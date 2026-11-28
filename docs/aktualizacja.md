@@ -49,7 +49,7 @@ Po `docker compose up -d bridge` łącznik nie wysyła już żadnych zapytań o 
 ```bash
 cd /opt/matter2supla
 sudo ./host/update.sh --check     # tylko pokaż wersję zainstalowaną i najnowsze wydanie
-sudo ./host/update.sh             # aktualizacja do najnowszego wydania (z pytaniem o potwierdzenie)
+sudo ./host/update.sh             # porównuje wersję z najnowszym wydaniem; aktualizuje tylko gdy jest nowsze (z pytaniem)
 sudo ./host/update.sh 0.3.0       # konkretna wersja (także powrót do starszej)
 sudo ./host/update.sh --yes       # bez pytania
 ```

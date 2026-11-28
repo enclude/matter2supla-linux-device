@@ -234,6 +234,11 @@ main() {
     exit 0
   fi
   if newer "$CURRENT" "$TARGET"; then
+    # Bez wskazanej wersji skrypt tylko podnosi wersję; cofnięcie wymaga jawnego argumentu.
+    if [ -z "$wanted" ]; then
+      echo "Zainstalowana wersja jest nowsza niż najnowsze wydanie - nic do zrobienia (starszą wersję podaj jako argument)."
+      exit 0
+    fi
     echo "UWAGA: wersja docelowa jest STARSZA od zainstalowanej."
   fi
 
