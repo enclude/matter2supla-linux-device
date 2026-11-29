@@ -10,6 +10,10 @@ Statyczna strona z przyciskiem „Wgraj firmware”: przeglądarka (Chrome lub E
 
 Na sprzęcie sprawdzony jest tylko wariant UART dla ESP32-C5 (ten sam, którego używa bramka). Wgranie tego wariantu przez stronę wykonano na płytce z powodzeniem; warianty C6, H2 i USB Serial/JTAG są tylko zbudowane.
 
+## Podstrona /esp - bramka na dwóch ESP32 (S3 + C5)
+
+`site/esp/` to osobny webflasher dla wersji bez Raspberry Pi (repozytorium [matter2supla-esp](https://github.com/enclude/matter2supla-esp)): krok 1 wgrywa radio `ot_rcp` na ESP32-C5 (ten sam plik co w `firmware/`), krok 2 firmware bramki na ESP32-S3. Firmware S3 nie jest budowany w tym obrazie: zbuduj go w repozytorium `matter2supla-esp` (`scripts/build-gateway.sh`) i dołącz poleceniem `./prepare-esp-firmware.sh <gateway-esp32s3.bin> [wersja]` przed `docker compose up -d --build`. Bez tego strona zadziała, ale zamiast przycisku S3 pokaże informację, że firmware nie jest opublikowany.
+
 ## Uruchomienie
 
 ```bash
