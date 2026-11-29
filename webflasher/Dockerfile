@@ -25,5 +25,3 @@ COPY site/ /usr/share/nginx/html/
 COPY --from=webtools /ewt/dist/web/ /usr/share/nginx/html/ewt/
 COPY --from=webtools /ewt/LICENSE /usr/share/nginx/html/ewt/LICENSE
 COPY --from=firmware /out/ /usr/share/nginx/html/firmware/
-# Firmware bramki ESP32-S3 (podstrona /esp) - z katalogu esp-firmware/, patrz prepare-esp-firmware.sh; może być pusty.
-COPY esp-firmware/ /usr/share/nginx/html/esp/firmware/

@@ -1,9 +1,0 @@
-{
-  "name": "Matter2Supla - radio Thread (ESP32-C5)",
-  "version": "ot_rcp (ESP-IDF)",
-  "new_install_prompt_erase": false,
-  "new_install_improv_wait_time": 0,
-  "builds": [
-    {"chipFamily": "ESP32-C5", "serialType": "uart", "parts": [{"path": "../firmware/ot_rcp-esp32c5-uart.bin", "offset": 0}]}
-  ]
-}

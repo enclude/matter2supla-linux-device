@@ -18,5 +18,3 @@ __pycache__/
 rcp-build/
 config/backup-request
 config/backup-result
-webflasher/esp-firmware/*
-!webflasher/esp-firmware/.gitkeep
