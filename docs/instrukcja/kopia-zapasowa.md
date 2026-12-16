@@ -1,8 +1,8 @@
-# Kopie zapasowe i odtwarzanie
+# Kopia zapasowa
 
-Stanu instalacji nie da się odtworzyć z repozytorium. Utrata katalogu `data/` oznacza ponowne parowanie wszystkich urządzeń, nową sieć Thread i nowe urządzenie w SUPLA Cloud (bez historii starego).
+Stanu instalacji nie da się odtworzyć z repozytorium. Utrata katalogu `data/` oznacza ponowne parowanie wszystkich urządzeń, nową sieć Thread i nowe urządzenie w SUPLA Cloud (bez historii starego). Kopia zapasowa pozwala po awarii albo wymianie hosta odtworzyć bramkę bez ponownego parowania.
 
-Sprawdzone na Raspberry Pi: tworzenie kopii, harmonogram, pobieranie z panelu, rozpakowanie kopii z porównaniem zawartości. **Pełne odtworzenie na drugim urządzeniu nie było wykonywane.**
+**Stan sprawdzenia:** na Raspberry Pi sprawdzone są tworzenie kopii, harmonogram, pobieranie z panelu i rozpakowanie kopii z porównaniem zawartości. **Pełne odtworzenie na drugim urządzeniu nie było wykonywane.**
 
 ## Co zawiera kopia
 
@@ -18,7 +18,8 @@ Plik `backups/m2s-backup-RRRRMMDD-GGMMSS.tar.gz`:
 
 Kod projektu nie jest kopiowany - pochodzi z repozytorium.
 
-> **Kopia zawiera wszystkie sekrety instalacji.** Kto ją ma, może przejąć kontrolę nad urządzeniami Matter i podszyć się pod urządzenie SUPLA. Przechowuj ją poza tym urządzeniem, w miejscu z ograniczonym dostępem.
+!!! warning "Kopia zawiera wszystkie sekrety instalacji"
+    Kto ją ma, może przejąć kontrolę nad urządzeniami Matter i podszyć się pod urządzenie SUPLA. Przechowuj ją poza tym urządzeniem, w miejscu z ograniczonym dostępem.
 
 ## Kopia na żądanie
 
@@ -35,7 +36,7 @@ Zmienne środowiskowe:
 | `M2S_BACKUP_DIR` | `./backups` | katalog docelowy |
 | `M2S_BACKUP_KEEP` | `14` | ile najnowszych kopii zostawić |
 
-Tych samych zmiennych używa `host/update.sh`, który przed aktualizacją zapisuje kopię do osobnego katalogu `backups-update/` ([aktualizacja.md](aktualizacje.md)) - rotacja codziennych kopii jej nie obejmuje.
+Tych samych zmiennych używa `host/update.sh`, który przed aktualizacją zapisuje kopię do osobnego katalogu `backups-update/` ([Aktualizacje](aktualizacje.md)) - rotacja codziennych kopii jej nie obejmuje.
 
 Jeśli `otbr` nie działa, kopia powstanie bez `dataset-active.txt` (skrypt wypisze ostrzeżenie).
 
@@ -73,7 +74,7 @@ Kopia leżąca na tej samej karcie SD nie chroni przed jej awarią. Możliwości
 
 ## Odtworzenie na innym urządzeniu
 
-1. Przygotuj nowy host jak przy instalacji, kroki 1–6 ([instalacja-raspberry-pi.md](../pierwsze-kroki/instalacja.md)): Docker, katalog projektu z repozytorium, `sudo ./host/setup-host.sh <interfejs>`, reguła udev dla dongla. Kroków z `.env`, katalogami i tworzeniem sieci Thread **nie wykonuj** - przyjdą z kopii.
+1. Przygotuj nowy host jak przy instalacji, kroki 1-6 ([Instalacja na Raspberry Pi](../pierwsze-kroki/instalacja.md)): Docker, katalog projektu z repozytorium, `sudo ./host/setup-host.sh <interfejs>`, reguła udev dla dongla. Kroków z `.env`, katalogami i tworzeniem sieci Thread **nie wykonuj** - przyjdą z kopii.
 2. **Wyłącz starą instalację** (`docker compose down` na starym hoście), jeśli jeszcze działa.
 3. Odtwórz:
 
@@ -88,7 +89,8 @@ Kopia leżąca na tej samej karcie SD nie chroni przed jej awarią. Możliwości
    docker compose up -d --build
    ```
 
-> **Nie uruchamiaj jednocześnie starej i odtworzonej instalacji.** Miałyby tę samą tożsamość w Matter, Thread i SUPLA.
+!!! warning "Nie uruchamiaj jednocześnie starej i odtworzonej instalacji"
+    Miałyby tę samą tożsamość w Matter, Thread i SUPLA.
 
 ### Zachowanie `restore.sh`
 
@@ -104,4 +106,4 @@ docker exec otbr ot-ctl dataset set active $(cat data/otbr/dataset-active.txt)
 docker exec otbr ot-ctl ifconfig up && docker exec otbr ot-ctl thread start
 ```
 
-Ta ścieżka nie była sprawdzana.
+Ta ścieżka nie była sprawdzana z kopią zapasową. Przy przejściu na radio ESP32-C6 (2026-12-16) border router pracował z nowym donglem jako `leader` na odtworzonym datasecie sieci Thread.

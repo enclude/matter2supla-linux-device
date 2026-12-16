@@ -1,6 +1,8 @@
-# Aktualizacja
+# Aktualizacje
 
-> **Stan sprawdzenia.** Sprawdzone na Raspberry Pi 4B: pipeline wydał `v0.2.0` (obrazy `0.2.0` i `latest`, wydanie w GitHubie), a `sudo ./host/update.sh --yes` zaktualizował działającą instalację z obrazów zbudowanych lokalnie (katalog bez repozytorium git) w ok. 1,5 minuty - kopia trafiła do `backups-update/`, `.env` zmienił się tylko o linię `M2S_VERSION`, `config/`, tożsamość urządzenia SUPLA i sieć Thread zostały bez zmian, kanały wróciły same, panel pokazuje wersję. Po wydaniu `v0.2.1` panel na wersji 0.2.0 zgłosił dostępną aktualizację, a drugie uruchomienie skryptu przeniosło instalację z 0.2.0 na 0.2.1 z tym samym wynikiem. Wycofanie po nieudanej aktualizacji i katalog będący repozytorium git sprawdzone tylko w kontenerze testowym z atrapami poleceń `docker` i `curl`.
+Nowe wersje bramki to obrazy kontenerów `bridge` i `supla-device` w GitHub Container Registry. Panel informuje o nowym wydaniu, a aktualizację uruchamiasz ręcznie jednym poleceniem na hoście; ustawienia, parowania i tożsamość SUPLA zostają.
+
+**Stan sprawdzenia:** sprawdzone na Raspberry Pi 4B: pipeline wydał `v0.2.0` (obrazy `0.2.0` i `latest`, wydanie w GitHubie), a `sudo ./host/update.sh --yes` zaktualizował działającą instalację z obrazów zbudowanych lokalnie (katalog bez repozytorium git) w ok. 1,5 minuty - kopia trafiła do `backups-update/`, `.env` zmienił się tylko o linię `M2S_VERSION`, `config/`, tożsamość urządzenia SUPLA i sieć Thread zostały bez zmian, kanały wróciły same, panel pokazuje wersję. Po wydaniu `v0.2.1` panel na wersji 0.2.0 zgłosił dostępną aktualizację, a drugie uruchomienie skryptu przeniosło instalację z 0.2.0 na 0.2.1 z tym samym wynikiem. Wycofanie po nieudanej aktualizacji i katalog będący repozytorium git sprawdzone tylko w kontenerze testowym z atrapami poleceń `docker` i `curl`.
 
 Zasada: **nic nie aktualizuje się samo.** Panel WWW tylko informuje, że jest nowsze wydanie; aktualizację uruchamia ręcznie użytkownik, jednym poleceniem na hoście.
 
@@ -36,7 +38,7 @@ Obrazy `ghcr.io/enclude/matter2supla-bridge` i `ghcr.io/enclude/matter2supla-sup
   ![Panel WWW - widok całości](../img/panel.png)
 - Wersje `dev` i `edge` nie są porównywane z wydaniami - komunikat się wtedy nie pojawia.
 
-Wyłączenie sprawdzania - w `config/devices.yaml` (edytuj przy zatrzymanym łączniku, patrz [panel-www.md](panel.md)):
+Wyłączenie sprawdzania - w `config/devices.yaml` (edytuj przy zatrzymanym łączniku, patrz [Panel WWW](panel.md)):
 
 ```yaml
 update_check: false
@@ -56,9 +58,11 @@ sudo ./host/update.sh --yes       # bez pytania
 
 Skrypt uruchamia wyłącznie użytkownik - nie ma timera ani wywołania z panelu.
 
-> **Instalacje sprzed wersji 0.2.0** nie mają jeszcze tego skryptu. Jednorazowo trzeba go dograć ręcznie: skopiować `host/update.sh` z repozytorium do katalogu `host/` na urządzeniu i nadać prawo wykonywania (`chmod +x host/update.sh`); w repozytorium git wystarczy `git pull`.
+!!! note "Instalacje sprzed wersji 0.2.0"
+    Nie mają jeszcze tego skryptu. Jednorazowo trzeba go dograć ręcznie: skopiować `host/update.sh` z repozytorium do katalogu `host/` na urządzeniu i nadać prawo wykonywania (`chmod +x host/update.sh`); w repozytorium git wystarczy `git pull`.
 
-> **Po aktualizacji z wersji 0.4.0 lub starszej** uruchom raz `sudo ./host/install-backup-timer.sh` - instaluje jednostki systemd potrzebne przyciskowi „Zrób kopię teraz” w panelu ([kopie-zapasowe.md](kopia-zapasowa.md#kopia-ręczna-z-panelu)). Harmonogram codziennych kopii zostaje bez zmian.
+!!! note "Po aktualizacji z wersji 0.4.0 lub starszej"
+    Uruchom raz `sudo ./host/install-backup-timer.sh` - instaluje jednostki systemd potrzebne przyciskowi „Zrób kopię teraz” w panelu ([Kopia zapasowa](kopia-zapasowa.md#kopia-ręczna-z-panelu)). Harmonogram codziennych kopii zostaje bez zmian.
 
 ### Co robi, krok po kroku
 
@@ -91,7 +95,7 @@ Uwaga: jeśli nowa wersja projektu zmienia w `docker-compose.yml` ustawienia kt�
 | `M2S_UPDATE_KEEP` | `5` | ile kopii sprzed aktualizacji zostawić |
 | `M2S_UPDATE_WAIT` | `45` | ile sekund obserwować usługi po starcie (po 10 s rozruchu) |
 
-Kopie w `backups-update/` zawierają te same sekrety co kopie codzienne ([kopie-zapasowe.md](kopia-zapasowa.md)); nie są widoczne w panelu.
+Kopie w `backups-update/` zawierają te same sekrety co kopie codzienne ([Kopia zapasowa](kopia-zapasowa.md)); nie są widoczne w panelu.
 
 ## Cofanie
 
@@ -118,12 +122,6 @@ sudo docker compose up -d
 
 Tag `przed-aktualizacja` wskazuje zawsze obrazy sprzed **ostatniej** aktualizacji.
 
-Stan instalacji (parowania, sieć Thread, tożsamość SUPLA) odtwarza się tylko wtedy, gdy rzeczywiście został uszkodzony - z kopii `backups-update/m2s-backup-….tar.gz` skryptem `host/restore.sh` ([kopie-zapasowe.md](kopia-zapasowa.md)).
+Stan instalacji (parowania, sieć Thread, tożsamość SUPLA) odtwarza się tylko wtedy, gdy rzeczywiście został uszkodzony - z kopii `backups-update/m2s-backup-….tar.gz` skryptem `host/restore.sh` ([Kopia zapasowa](kopia-zapasowa.md)).
 
-## Wydawanie nowej wersji (dla rozwijających projekt)
-
-1. Podnieś `version` w `bridge/pyproject.toml` (i `__version__` w `bridge/src/m2s_bridge/__init__.py`).
-2. Utwórz i wypchnij tag: `git tag v0.3.0 && git push origin v0.3.0`.
-3. Pipeline uruchamia testy, buduje oba obrazy dla amd64 i arm64, publikuje tagi `0.3.0` i `latest`, a na końcu tworzy wydanie z automatycznymi notatkami. Dopiero wtedy panel i `update.sh` widzą nową wersję - obrazy są już wtedy dostępne.
-
-Tag spoza schematu `vX.Y.Z` (np. `v0.3.0-rc1`) buduje obrazy tylko z tagiem commita, bez `latest` i bez wydania.
+Jak wydaje się nową wersję: [Testy i wydania](../dla-rozwijajacych/rozwoj.md#wydawanie-nowej-wersji).

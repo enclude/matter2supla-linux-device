@@ -1,0 +1,130 @@
+# Kanały i grupy świateł
+
+Kanały SUPLA bramki w zakładkach „Kanały” i „Grupy świateł” panelu: sterowanie i szczegóły urządzeń, nazwy, grupy świateł, kanały wirtualne, urządzenia bez kanału oraz wymiana urządzenia bez utraty kanału. Jakie urządzenia dostają jaki kanał: [Obsługiwane urządzenia](../informacje/urzadzenia.md).
+
+!!! warning "Kanały SUPLA są trwałe"
+    **Kanału nie da się usunąć ani zmienić jego typu** bez usunięcia całego urządzenia z SUPLA Cloud razem z historią. Dlatego bramka dopisuje kanały tylko na końcu, a urządzenie za kanałem można wymienić, ale kanału nie można zabrać. Wyjaśnienie: [Trwałość kanałów SUPLA](../informacje/jak-to-dziala.md#trwałość-kanałów-supla).
+
+## Lista kanałów
+
+![Sekcja „Kanały SUPLA”: gniazdko z licznikiem, rozwinięte światło i grupa ze swoimi światłami](../img/panel-kanaly.png)
+
+Na komputerze lista ma układ kolumn (kanał, nazwa i stan, informacje, przyciski) i zajmuje szerszą część okna; na telefonie te same dane układają się jedno pod drugim. Kliknięcie nazwy rozwija szczegóły. Lista urządzeń w zwartych wierszach: numer kanału, nazwa, stan (włączone / wyłączone / pomiar / niedostępne) i najważniejsza wartość - jasność światła, pomiary licznika, liczba świateł grupy. Przy urządzeniu niedostępnym widać, kiedy ostatnio dało znak życia.
+
+- **Przełącznik** - włącza i wyłącza urządzenie (dla grupy: wszystkie jej światła). Komenda idzie prosto do urządzenia; przełącznik i stan na liście pokazują to, co potwierdziło urządzenie.
+- **Znajdź** - urządzenie daje o sobie znać przez 15 s (żarówka pulsuje, gniazdko miga diodą); dla grupy robią to wszystkie jej światła. Przydaje się, gdy trzeba ustalić, która żarówka jest którym węzłem. Liczniki energii i czujniki tylko raportują stan, więc nie mają przełącznika ani przycisku „Znajdź”.
+- **Roleta** - zamiast przełącznika ma przyciski **Otwórz**, **Stop** i **Zamknij**, a stan w wierszu pokazuje położenie i ruch: „otwarta”, „zamknięta”, „37%” (stopień zamknięcia), „otwiera się”, „zamyka się”, „kalibracja w toku” albo „pozycja nieznana”. W szczegółach jest suwak „Zamknięcie” 0-100% (0 = otwarta, 100 = zamknięta, jak w SUPLA); roleta, która nie zna swojej pozycji (bez funkcji Matter PA_LF), suwaka nie ma - tylko informację, że działa otwórz, zamknij i stop. Kalibruje się w samym urządzeniu, nie z panelu ani z SUPLA. Sprawdzone tylko testami - bez prawdziwej rolety.
+- **Roleta (2 przekaźniki)** - te same przyciski **Otwórz**, **Stop**, **Zamknij** i suwak „Zamknięcie”, ale polecenia idą do silnika czasowego w `supla-device`, a nie prosto do przekaźników, więc pozycja liczy się tak samo jak przy poleceniach z SUPLA. Stan w wierszu pochodzi z raportu `supla-device`; bez niego („brak raportu z supla-device”, np. bez konta SUPLA albo przy zatrzymanym kontenerze `supla`) panel nie wysyła poleceń. Suwak pozycji działa dopiero po ustawieniu czasów otwierania i zamykania w SUPLA Cloud (do tego czasu stan ma dopisek „ustaw czasy w SUPLA Cloud”). W szczegółach są endpointy obu przekaźników i ich bieżący stan. Sprawdzone testami i na atrapie panelu - bez prawdziwego urządzenia.
+- **Po powrocie zasilania** (w szczegółach urządzenia) - co robi gniazdko lub żarówka po zaniku i powrocie prądu: „ostatni stan” (domyślnie w gniazdku IKEA), „zawsze włączone” (domyślnie w żarówkach KAJPLATS) albo „zawsze wyłączone”. Ustawienie zapisuje się w samym urządzeniu (atrybut Matter `StartUpOnOff`), nie w SUPLA; dla grupy dotyczy wszystkich jej świateł. Nie sprawdzone na sprzęcie.
+- **Szczegóły** - rozwija wiersz: suwaki jasności i bieli, rodzaj urządzenia, producent, model, wersja firmware, węzeł i endpoint Matter, kanał SUPLA, grupy, do których światło należy, oraz przyciski „Zmień nazwę” ([niżej](#nazwy-kanałów)) i „Diagnostyka” ([Panel WWW](panel.md#zrzut-diagnostyczny)).
+
+Pod urządzeniem, z wcięciem, stoją kanały i urządzenia od niego zależne: licznik energii pod swoim gniazdkiem, a pod grupą wszystkie jej światła (także te bez własnego kanału - można nimi sterować pojedynczo, a w szczegółach dodać im osobny kanał).
+
+Gdy kanałów jest więcej, nad listą pojawia się pole „Szukaj”: zawęża ją po nazwie, modelu, numerze węzła lub kanału i stanie (np. `niedostępne`, `wirtualny`, `wolny`, `odłączony`).
+
+Nowo sparowane urządzenie obsługiwanego typu pojawia się tu **samo** jako kolejny kanał, a `supla-device` restartuje się z nową konfiguracją. Automat można wyłączyć (`auto_add: false` w `config/devices.yaml`) - wtedy kanał dodaje się przyciskiem „Dodaj kanał” na liście urządzeń bez kanału.
+
+## Nazwy kanałów
+
+**Zmień nazwę** (w szczegółach kanału) - nazwa lokalna, widoczna w panelu; nie jest wysyłana do SUPLA Cloud i jej zmiana niczego w SUPLA nie rusza. Kanał dostaje ją w SUPLA tylko przy pierwszej rejestracji, czyli także po zmianie konta lub serwera - dzięki temu urządzenia od razu nazywają się tam tak jak w panelu. Nazwać można też urządzenie bez kanału (światło należące tylko do grupy, urządzenie nieobsługiwane); gdy dostanie kanał, nazwa przejdzie na ten kanał.
+
+Nazwę można nadać już przy parowaniu (pole „Nazwa”, [Parowanie](../pierwsze-kroki/parowanie.md#pole-nazwa)). Nazwa zmieniona w SUPLA Cloud albo w aplikacji nie wraca do panelu.
+
+## Grupy świateł
+
+![Sekcja „Grupy świateł”](../img/panel-grupy.png)
+
+Grupa to **jeden kanał SUPLA** (ściemniacz z regulacją bieli) sterujący kilkoma światłami naraz. Pojedyncze światła nadal działają jako osobne kanały - oba sposoby można mieszać, a jedno światło może mieć własny kanał i jednocześnie należeć do grupy.
+
+- **Utwórz grupę** - tworzy pustą grupę, jeszcze bez kanału SUPLA. Trwały kanał powstaje dopiero po dodaniu pierwszego światła (zaznaczeniem w składzie albo parowaniem z wyborem „Do grupy”), więc grupa utworzona na próbę niczego w SUPLA nie zajmuje. Raz nadany kanał zostaje, także gdy grupa znów będzie pusta.
+- **Skład** - po rozwinięciu grupy zaznacza się światła i zapisuje przyciskiem „Zapisz skład”. Skład można zmieniać dowolnie; numer kanału się nie zmienia.
+- Światło wyjęte z grupy nie dostaje kanału samo - trafia na listę urządzeń bez kanału.
+
+Grupa jest jednorodna: należą do niej tylko światła tego samego rodzaju. Są dwa rodzaje grup, wybierane przy tworzeniu (i nie do zmiany później): grupa świateł z regulacją bieli (np. KAJPLATS WS, kanał „ściemniacz CCT”) oraz grupa świateł kolorowych (np. KAJPLATS CWS, kanał „ściemniacz CCT + RGB”, z selektorem koloru jak przy pojedynczej żarówce). Na liście składu są tylko światła pasującego rodzaju; światła WS z CWS ani gniazdka dodać się nie da.
+
+Zachowanie grupy:
+
+- polecenie z SUPLA albo z panelu trafia do wszystkich dostępnych świateł grupy;
+- grupa jest „włączona”, gdy świeci którekolwiek światło; jasność i biel pokazywane są z pierwszego świecącego;
+- grupa jest „niedostępna” dopiero wtedy, gdy nie odpowiada żadne światło.
+
+Grupa z jednym światłem też ma sens: po wymianie żarówki podmienia się skład grupy, a kanał SUPLA z nazwą, harmonogramami i historią zostaje. Żarówka z własnym kanałem po wymianie zostawia martwy kanał, którego nie da się usunąć.
+
+## Kanały wirtualne
+
+Pod listą kanałów jest sekcja „Kanały wirtualne”. Kanał wirtualny to kanał SUPLA bez urządzenia - stan trzyma bramka i przetrwa on restart; zmienia się go z aplikacji SUPLA, harmonogramem, sceną albo z panelu. Działa także wtedy, gdy kontroler Matter nie odpowiada. Rodzaje:
+
+- **Przełącznik** - włącz / wyłącz (kanał przekaźnika w SUPLA);
+- **Ściemniacz** - sama jasność;
+- **Żarówka z regulacją bieli** - jasność i biel (kanał „ściemniacz CCT”);
+- **Żarówka RGB** - jasność, biel i kolor (kanał „ściemniacz CCT + RGB”); jak prawdziwa żarówka świeci w danej chwili bielą albo kolorem.
+
+Obsługa:
+
+- **Utwórz kanał wirtualny** - wybór rodzaju i nazwy (puste pole: nazwa z rodzaju i numeru, np. „Przełącznik wirtualny 1”). Licznik przy nagłówku pokazuje czynne kanały wirtualne; limit to 16, po jego osiągnięciu przycisk jest nieaktywny.
+- Na liście kanałów kanał wirtualny ma etykietę **wirtualny**, a w kolumnie informacji swój rodzaj zamiast modelu i węzła. Steruje się nim jak prawdziwym urządzeniem: przełącznikiem w wierszu, a w szczegółach suwakami jasności i bieli oraz kołem kolorów (te same elementy co dla świateł Matter). „Zmień nazwę” działa jak dla innych kanałów.
+- **Usuń kanał wirtualny** (w szczegółach) - kanał SUPLA zostaje jako **wolny kanał (offline)**, bo kanału nie da się usunąć. Następny kanał wirtualny tego samego rodzaju przejmie jego numer; przed utworzeniem panel mówi, czy powstanie nowy kanał, czy zostanie przejęty wolny. Przejęty kanał zaczyna jako wyłączony, a SUPLA zachowuje nazwę nadaną mu wcześniej w Cloud.
+
+Szczegóły (tematy MQTT, typy kanałów, plik stanu): [Tematy MQTT](../dla-rozwijajacych/tematy-mqtt.md#kanały-wirtualne). Panel sprawdzony wyrenderowaniem na przykładowych danych; sterowanie z aplikacji SUPLA niesprawdzone.
+
+## Urządzenia Matter bez kanału
+
+![Sekcja „Urządzenia Matter bez kanału”](../img/panel-bez-kanalu.png)
+
+Sekcja pojawia się, gdy sparowane są urządzenia, które nie mają kanału SUPLA:
+
+- kilka czujników na jednym endpoincie (ALPSTUGA: temperatura i wilgotność, CO2, PM2.5): przy ręcznym dodawaniu przycisk dodaje ten kanał, na którym go naciśnięto, ale zdejmuje też blokadę „bez kanału” z całego endpointu, więc pozostałe czujniki dopiszą się wtedy same;
+- typy jeszcze nieobsługiwane (np. zamki, termostaty) - można je sparować i pobrać diagnostykę, na podstawie której dopisuje się obsługę;
+- światła z regulacją bieli przy `lights_as_channels: false` ([ustawienia](../informacje/jak-to-dziala.md#plik-configdevicesyaml)) - bez kanału SUPLA, ale z przyciskami włącz/wyłącz oraz suwakami jasności i bieli. Domyślnie takie światło dostaje kanał „ściemniacz CCT” i te same suwaki są w sekcji kanałów. Światło kolorowe (KAJPLATS CWS) dostaje kanał „ściemniacz CCT + RGB”, a w szczegółach ma dodatkowo selektor koloru: koło barwy i nasycenia (kąt to barwa, odległość od środka to nasycenie, środek jest biały), osiem gotowych kolorów i pole `#rrggbb` z podglądem. Kolor trafia do żarówki po puszczeniu myszy lub palca (w trakcie przeciągania widać tylko podgląd, a odświeżanie listy jest wstrzymane), a jasność reguluje suwak obok. Wybór koloru przełącza żarówkę na tryb koloru, suwak bieli z powrotem na biel. Światła kolorowe mogą należeć tylko do grup świateł kolorowych. Żarówka kolorowa sparowana przed tą funkcją jest rozpoznawana jako światło z regulacją bieli bez kanału; po aktualizacji łącznika zmienia rodzaj na „światło kolorowe” i kanał można jej dodać przyciskiem „Dodaj kanał”.
+- urządzenia sparowane z wyborem „Bez kanału SUPLA” - mają przycisk „Dodaj kanał”, a światła także suwaki w szczegółach;
+- dwa przekaźniki jednego urządzenia, z których żaden nie ma kanału - oprócz wierszy obu przekaźników jest wiersz „dwa przekaźniki jako roleta” z przyciskiem „Dodaj jako roletę” (jeden kanał rolety zamiast dwóch kanałów przekaźników). Ten wiersz nie liczy się do `+N` przy zakładce.
+
+Przycisk **Usuń z kontrolera** rozparowuje urządzenie bez kanału (kontroler wysyła do niego RemoveFabric, a gdy nie odpowiada - usuwa je tylko u siebie). Żeby użyć go ponownie, trzeba je zresetować i sparować od nowa. Urządzenia z kanałem albo w grupie najpierw się odłącza.
+
+Światła należące do grupy nie są tu powtarzane - stoją pod swoją grupą w sekcji kanałów.
+
+Kanał dla typu nieobsługiwanego powstaje dopiero po dodaniu obsługi danego typu, właśnie dlatego, że później nie da się go zmienić.
+
+## Zamiana i odłączanie urządzeń
+
+Urządzenie za kanałem można wymienić (np. gniazdko po awarii) albo odłączyć, a kanał w SUPLA zostaje z numerem, nazwą, historią i harmonogramami. Przyciski są w szczegółach kanału urządzenia Matter; każda zmiana pyta o potwierdzenie i kończy się komunikatem z wynikiem. Zasady dopasowania i rozpoznawania: [niżej](#zasady-zamiany-i-odłączania).
+
+- **Odłącz urządzenie** - wszystkie kanały urządzenia (gniazdko razem z licznikiem) zostają w SUPLA jako offline, a światło wychodzi z grup. Drugie pytanie: „Usunąć też to urządzenie z kontrolera Matter?” - „Anuluj” zostawia je sparowane na liście urządzeń bez kanału (gotowe do ponownego podłączenia), „OK” je rozparowuje.
+- **Odłączony kanał** ma na liście znacznik „odłączony”, stan „odłączony - offline w SUPLA”, zachowaną nazwę (można ją zmienić) i numer węzła, który go obsługiwał („był: węzeł N”). Nie ma przełącznika.
+- **Zamień urządzenie / Podłącz urządzenie** - lista sparowanych urządzeń bez kanału, które pasują rodzajem (przekaźnik za przekaźnik, światło za takie samo światło, czujnik za taki sam czujnik); pozostałe są wymienione pod listą jako „nie pasują rodzajem”. Przy odłączonym kanale na liście jest też „to samo urządzenie”, jeśli nadal jest sparowane - to ponowne podłączenie. Wybrane urządzenie przejmuje wszystkie kanały i miejsca w grupach dotychczasowego; licznik energii przechodzi, gdy nowe urządzenie go ma, a inaczej zostaje odłączony. Dotychczasowe urządzenie trafia na listę bez kanału. Nowe urządzenie można też sparować od razu na miejsce starego: w zakładce Parowanie „Po sparowaniu: zastąp urządzenie w kanale N” ([Parowanie](../pierwsze-kroki/parowanie.md#zamiana-urządzenia-i-ponowne-parowanie)).
+- **Zamień w grupę** (kanał pojedynczego światła) - kanał staje się grupą świateł z tym światłem; numer, typ, nazwa i historia w SUPLA zostają, a do grupy można potem dołączać kolejne światła. Zmiana jest jednokierunkowa.
+- **Po resecie i ponownym parowaniu** (informacja w szczegółach) - czy łącznik zna już certyfikat urządzenia. Jeśli tak, urządzenie zresetowane i sparowane ponownie samo wraca do swoich kanałów, nazw i grup.
+
+**Stan sprawdzenia panelu:** napisane, sprawdzone testami jednostkowymi i wyrenderowaniem panelu z atrapą kontrolera (lista, szczegóły, ponowne podłączenie przyciskiem); na prawdziwych urządzeniach i w SUPLA niesprawdzone.
+
+### Zasady zamiany i odłączania
+
+Kanału nie wolno usunąć ani zmienić jego typu, ale **urządzenie za kanałem można wymienić**: numer kanału, typ, nazwa, historia i ustawienia w SUPLA zostają, zmienia się tylko węzeł Matter, z którego kanał bierze stan. Zasady są przeniesione z wersji ESP.
+
+**Odłączenie** dotyczy całego urządzenia (węzła), nie pojedynczego kanału: wszystkie jego kanały (np. gniazdko i licznik) dostają `detached: true` i zapamiętany węzeł (`former_node_id`, `former_endpoint`), są offline w SUPLA, nie przyjmują poleceń i zachowują nazwę. Światło wychodzi ze wszystkich grup. Węzeł domyślnie zostaje w kontrolerze jako urządzenie bez kanału (endpointy trafiają na listę `no_channel`, żeby automat nie założył mu nowych kanałów) - jak w wersji ESP, która urządzeń nie rozparowuje. Na życzenie kontroler usuwa go też ze swojej sieci (`remove_node`: polecenie RemoveFabric do urządzenia, a gdy nie odpowiada - usunięcie tylko po stronie kontrolera).
+
+**Zamiana** (także ponowne podłączenie tego samego węzła do jego odłączonych kanałów) też działa na całe urządzenie: nowy węzeł przejmuje wszystkie kanały i miejsca w grupach starego. Warunki:
+
+- nowy węzeł nie może mieć kanału ani być w grupie (wybiera się spośród urządzeń bez kanału albo paruje nowe z wyborem „zastąp urządzenie w kanale…”);
+- rodzaje muszą się zgadzać, bo typ kanału SUPLA się nie zmienia: przekaźnik za przekaźnik, światło z regulacją bieli za takie samo, światło kolorowe za kolorowe, czujnik za taki sam czujnik, roleta za roletę, roleta na dwóch przekaźnikach za urządzenie z dwoma wolnymi przekaźnikami. Najpierw szukana jest funkcja na tym samym numerze endpointu, potem na dowolnym;
+- brak którejkolwiek funkcji odrzuca całą zamianę (komunikat mówi, której brakuje; nic się nie zmienia). Wyjątek: **licznik energii** - gdy nowe gniazdko nie mierzy energii, kanał licznika zostaje odłączony (offline) i trzyma się nowego węzła, więc przy następnej zamianie na gniazdko z pomiarem wróci razem z resztą;
+- pozostałe funkcje nowego urządzenia trafiają na listę bez kanału (można je dodać ręcznie), a stare urządzenie, jeśli nadal jest w kontrolerze, zostaje tam jako zapasowe, bez kanału;
+- licznik i czujnik dostają listę pomiarów z nowego urządzenia (zmieniają się parametry kanału w `supla-device`, typ zostaje).
+
+Tematy MQTT ([Tematy MQTT](../dla-rozwijajacych/tematy-mqtt.md)) zależą od numeru węzła, więc po zamianie łącznik generuje nową konfigurację `supla-device`, a ten się restartuje. Zgodność typów pilnuje jak zawsze `channels.lock.json`.
+
+**Światło w grupę:** kanał pojedynczego światła może stać się grupą świateł z tym jednym światłem (`light_cct` → `light_group`, `light_rgb` → `light_rgb_group`). Obie strony mają w SUPLA ten sam typ kanału (`MatterLight` albo `MatterRgbLight`), więc numer, nazwa i historia zostają; zmieniają się tylko tematy MQTT (`<prefix>/group/<nazwa>/...`). Zmiana jest jednokierunkowa.
+
+### Rozpoznanie urządzenia sparowanego ponownie
+
+Po resecie fabrycznym urządzenie dostaje przy parowaniu nowy numer węzła. Łącznik rozpoznaje je po certyfikacie atestacji urządzenia (DAC): każdy egzemplarz ma własny, a reset go nie zmienia. Certyfikat pobiera polecenie `CertificateChainRequest` (klaster Operational Credentials 0x003E, endpoint 0, `certificateType` 1), wysyłane przez `device_command` kontrolera; zapisywany jest tylko odcisk - pierwsze 8 bajtów SHA-256 certyfikatu (jak w wersji ESP) - w `config/fingerprints.json`, nigdy sam certyfikat.
+
+- Odciski urządzeń sparowanych wcześniej zbiera zadanie w tle: co 30 s sprawdza dostępne węzły bez odcisku; po nieudanym odczycie węzeł czeka 10 minut. Urządzenie sparowane przed tą funkcją rozpozna się więc dopiero wtedy, gdy choć raz było dostępne po aktualizacji łącznika (w panelu: „Po resecie i ponownym parowaniu: rozpozna się samo”).
+- Nowy węzeł, którego odcisk zgadza się z odciskiem węzła mającego kanały, miejsca w grupach albo odłączone kanały, przejmuje je jak przy zamianie. Nowe kanały nie powstają, a wybór z formularza parowania (kanał, grupa, bez kanału) i pole „Nazwa” są wtedy pomijane. Stary węzeł nie może już wrócić (reset skasował jego wpis, a ten sam egzemplarz nie może być w jednej sieci Matter dwa razy), więc łącznik usuwa go z kontrolera, a jego odcisk z pliku.
+- Żeby nowe kanały nie powstały przed rozpoznaniem, automat czeka z kanałami nowego węzła, dopóki trwa odczyt (3 próby po najwyżej 10 s, co 3 s) - ale tylko wtedy, gdy jest w ogóle co przejąć (znany odcisk innego węzła z kanałami).
+- **Bezpieczny powrót:** gdy odcisku nie da się odczytać (urządzenie nie odpowiada, kontroler odrzuca polecenie, odpowiedź bez certyfikatu), łącznik zachowuje się jak dotąd - nowe urządzenie dostaje nowe kanały. Gdy odcisk się zgadza, ale funkcje nie pasują do starych kanałów, urządzenie zostaje bez kanału (nic się nie zmienia), a komunikat podpowiada przypisanie w panelu.
+- Identyfikator BasicInformation UniqueID (`0/40/18`) nie jest używany: specyfikacja pozwala na jego zmianę przy resecie fabrycznym. Numeru seryjnego (`0/40/15`) urządzenia IKEA w ogóle nie podają (sprawdzone w zrzutach z `bridge/tests/fixtures/`).
+
+### Stan sprawdzenia
+
+Napisane i sprawdzone testami jednostkowymi (odłączanie, zamiana, licznik za gniazdkiem, odrzucanie niezgodnych, grupy, światło w grupę, przejęcie po odcisku i powrót bez odcisku, spójność `channels.lock.json` po każdej operacji) oraz wyrenderowaniem panelu z atrapą kontrolera. Nazwy polecenia, pola zapytania (`certificateType`) i odpowiedzi (`certificate`, oddawane jako base64) sprawdzone w źródłach i modelu danych obrazu `matterjs-server` 1.6.1; uruchomiony lokalnie bez radia kontroler przyjmuje `device_command` z tymi argumentami i `remove_node` (odpowiada „węzeł nie istnieje”). **Na prawdziwych urządzeniach niesprawdzone:** odczyt certyfikatu z urządzeń IKEA, przejęcie po resecie i ponownym parowaniu, zamiana, odłączenie i usunięcie z kontrolera, zachowanie kanałów w SUPLA po zmianie tematów.
