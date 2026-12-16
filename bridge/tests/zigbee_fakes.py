@@ -248,6 +248,16 @@ class FakeGroups(dict):
         return group
 
 
+class FakeTopology:
+    def __init__(self) -> None:
+        self.neighbors: dict[str, list[Any]] = {}
+        self.routes: dict[str, list[Any]] = {}
+        self.scans = 0
+
+    async def scan(self) -> None:
+        self.scans += 1
+
+
 class FakeApp:
     def __init__(self, channel: int = 15) -> None:
         network = type("Net", (), {"channel": channel, "pan_id": 0x1A62, "extended_pan_id": "dd:dd:dd:dd:dd:dd:dd:dd"})()
@@ -256,7 +266,7 @@ class FakeApp:
         self.groups = FakeGroups()
         self.permits: list[int] = []
         self.moved_to: list[int] = []
-        self.topology = type("Topology", (), {"neighbors": {}, "routes": {}})()
+        self.topology = FakeTopology()
         self.scans = 0
         self.backups = self
 

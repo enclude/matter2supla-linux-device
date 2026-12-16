@@ -63,6 +63,7 @@ async def _run(config: Config, config_path: str) -> None:
         supla_mail=os.environ.get("SUPLA_MAIL", ""),
         data_dir=energy.data_dir_from_env(),
     )
+    _attach_zigbee(manager)
     task = asyncio.ensure_future(run(manager, password))
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
@@ -71,6 +72,22 @@ async def _run(config: Config, config_path: str) -> None:
         await task
     except asyncio.CancelledError:
         logging.getLogger(__name__).info("zatrzymano")
+
+
+def _attach_zigbee(manager: Any) -> None:
+    """Sieć Zigbee, gdy w .env wybrano radio (M2S_ZIGBEE_RADIO); zły wpis wyłącza tylko Zigbee."""
+    from .zigbee import ZigbeeService
+    from .zigbee_model import ZigbeeError, settings_from_env
+
+    log = logging.getLogger(__name__)
+    try:
+        settings = settings_from_env()
+    except ZigbeeError as err:
+        log.error("Zigbee wyłączone - błąd ustawień: %s", err)
+        return
+    if settings.enabled:
+        log.info("Zigbee: radio %s (%s), dane w %s", settings.radio, settings.path, settings.data_dir)
+        manager.attach_zigbee(ZigbeeService(settings, manager.core))
 
 
 def _describe_node(node: dict[str, Any]) -> str:
@@ -192,6 +209,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
     backup.add_argument("target", help="plik kopii, np. /data/energy-backup.db")
 
+    zb_backup = sub.add_parser(
+        "zigbee-backup", help="spójna kopia bazy sieci Zigbee (dla host/backup.sh, także przy działającym łączniku)"
+    )
+    zb_backup.add_argument("target", help="plik kopii, np. /zigbee/zigbee-backup.db")
+
+    serial_cmd = sub.add_parser(
+        "serial-tcp", help="port szeregowy radia jako gniazdo TCP dla serwera Ziggurat (bez resetu przy otwarciu)"
+    )
+    serial_cmd.add_argument("--device", default="/dev/zigbee-rcp")
+    serial_cmd.add_argument("--baudrate", type=int, default=460800)
+    serial_cmd.add_argument("--listen", default="127.0.0.1:6638", help="host:port (domyślnie 127.0.0.1:6638)")
+    serial_cmd.add_argument("--no-reset", action="store_true", help="bez impulsu resetu radia po otwarciu portu")
+
     commission = sub.add_parser("commission", help="sparuj urządzenie kodem (MT:… albo numerycznym)")
     commission.add_argument("code", nargs="?", help="bez argumentu - pytanie (kod nie trafi do historii powłoki)")
     commission.add_argument(
@@ -245,6 +275,20 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Błąd: kopia historii energii: {err}", file=sys.stderr)
                 return 1
             print(f"Zapisano {args.target}")
+        elif command == "zigbee-backup":
+            from .zigbee_model import settings_from_env
+
+            source = Path(settings_from_env().data_dir) / "zigbee.db"
+            try:
+                energy.backup_file(source, Path(args.target))
+            except (OSError, sqlite3.Error) as err:
+                print(f"Błąd: kopia bazy sieci Zigbee: {err}", file=sys.stderr)
+                return 1
+            print(f"Zapisano {args.target}")
+        elif command == "serial-tcp":
+            from .serial_tcp import main as serial_main
+
+            return serial_main(args.device, args.baudrate, args.listen, not args.no_reset)
         elif command == "commission":
             code = args.code or getpass.getpass("Kod parowania: ")
             asyncio.run(_commission(_matter_url(args), code.strip(), args.network_only))

@@ -1,0 +1,251 @@
+# SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+"""Zigbee w łączniku i panelu: kanały, parowanie z wyborem, grupy z Matter, usuwanie, kreator, mapa.
+
+Urządzenia są syntetyczne (zigbee_fakes.py), brama zha to atrapa."""
+
+import asyncio
+import json
+
+import pytest
+import yaml
+from aiohttp.test_utils import TestClient, TestServer
+
+from m2s_bridge import zigbee as zb
+from m2s_bridge.config import load_config, parse_config, zigbee_key
+from m2s_bridge.manager import Manager
+from m2s_bridge.web import create_app
+from m2s_bridge.zigbee_model import ZigbeeSettings
+
+from test_light import bulb_node
+from test_manager import FakeClient, FakeMqtt
+from test_zigbee_model import BACKUP
+from zigbee_fakes import (
+    BULB2_IEEE,
+    BULB_IEEE,
+    CONTACT_IEEE,
+    PLUG_IEEE,
+    Event,
+    FakeGateway,
+    Info,
+    bulb_snapshot,
+    contact_snapshot,
+    factory_for,
+    plug_snapshot,
+)
+
+SETTINGS = ZigbeeSettings(radio="ziggurat", path="ws://127.0.0.1:9999")
+PLUG_KEY = zigbee_key(PLUG_IEEE)
+
+
+async def make(tmp_path, gateway, setup=True):
+    zdir = tmp_path / "zigbee"
+    zdir.mkdir()
+    if setup:
+        (zdir / "setup.json").write_text(json.dumps({"mode": "new", "channel": 15}))
+    manager = Manager(parse_config({}), tmp_path / "devices.yaml", tmp_path / "supla" / "supla-device.yaml", "s", "m")
+    manager.mqtt = FakeMqtt()
+    service = zb.ZigbeeService(SETTINGS, manager.core, zdir, factory_for(gateway))
+    manager.attach_zigbee(service)
+    task = asyncio.create_task(service.run())
+    if setup:
+        async with asyncio.timeout(2):
+            while service.state != "running":
+                await asyncio.sleep(0.01)
+    return manager, service, task
+
+
+async def finish(task):
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+
+async def join(gateway, snapshot):
+    gateway.emit(Event("device_joined", device_info=Info(ieee=snapshot["ieee"])))
+    gateway.add(snapshot)
+    gateway.emit(Event("device_fully_initialized", new_join=True,
+                       device_info=Info(ieee=snapshot["ieee"], model=snapshot["model"], manufacturer="Synthetic",
+                                        pairing_status=Info(name="INITIALIZED"))))
+    await asyncio.sleep(0.1)
+
+
+async def test_existing_devices_get_channels_and_file_uses_ieee(tmp_path):
+    gateway = FakeGateway([plug_snapshot(), contact_snapshot()])
+    manager, _, task = await make(tmp_path, gateway)
+    names = [(d.name, d.type, d.supla_channel) for d in manager.config.devices]
+    assert names == [
+        ("plug_z1_zb556601", "onoff", 0),
+        ("plug_z1_zb556601_meter", "meter", 1),
+        ("door_z_zb556604_contact", "contact", 2),
+    ]
+    raw = yaml.safe_load((tmp_path / "devices.yaml").read_text())
+    assert raw["devices"][0]["transport"] == "zigbee" and raw["devices"][0]["ieee"] == PLUG_IEEE
+    assert load_config(tmp_path / "devices.yaml") == manager.config
+    supla = yaml.safe_load((tmp_path / "supla" / "supla-device.yaml").read_text())
+    assert supla["channels"][0]["source"]["state_topic"] == "m2s/zigbee/0011223344556601/1/onoff/state"
+    view = manager.snapshot()
+    assert view["devices"][0]["transport"] == "zigbee" and view["devices"][0]["ieee"] == PLUG_IEEE
+    assert view["zigbee"]["state"] == "running" and view["zigbee"]["devices"] == 2
+    await finish(task)
+
+
+async def test_join_without_channel_with_name(tmp_path):
+    gateway = FakeGateway([])
+    manager, service, task = await make(tmp_path, gateway)
+    await manager.start_zigbee_join(60, "none", "Lampka")
+    assert gateway.application_controller.permits == [60]
+    await join(gateway, bulb_snapshot())
+    assert manager.config.devices == ()
+    key = zigbee_key(BULB_IEEE)
+    assert (key, 1) in manager.config.no_channel
+    assert (key, 1, "Lampka") in manager.config.names
+    messages = manager.zigbee_view()["join"]["messages"]
+    assert "bez kanału" in messages[0]["message"]
+    candidate = next(c for c in manager.snapshot()["candidates"] if c["node_id"] == str(key))
+    assert candidate["transport"] == "zigbee" and candidate["control"] is not None  # światło sterowane z panelu
+    await finish(task)
+
+
+async def test_join_with_channel_and_name(tmp_path):
+    gateway = FakeGateway([])
+    manager, _, task = await make(tmp_path, gateway)
+    await manager.start_zigbee_join(60, "channel", "Biurko")
+    await join(gateway, plug_snapshot())
+    captions = [(d.type, d.caption) for d in manager.config.devices]
+    assert captions == [("onoff", "Biurko"), ("meter", "Biurko - licznik")]
+    await finish(task)
+
+
+async def test_mixed_group_and_native_zigbee_group(tmp_path):
+    gateway = FakeGateway([bulb_snapshot(BULB_IEEE), bulb_snapshot(BULB2_IEEE)])
+    manager, service, task = await make(tmp_path, gateway)
+    matter_bulb = bulb_node()
+    matter_bulb["node_id"] = 4
+    client = FakeClient()
+    manager.matter_client = client
+    await manager.core.matter_connected(client, [matter_bulb])
+    # światła z kanałami zostawiamy - grupa z trzech kolejnych endpointów: dwa Zigbee i jedno Matter
+    members = [(zigbee_key(BULB_IEEE), 1), (zigbee_key(BULB2_IEEE), 1), (4, 1)]
+    for node_id, endpoint in members:
+        manager.config = manager.config.__class__(**{**manager.config.__dict__, "devices": tuple(
+            d for d in manager.config.devices if (d.node_id, d.endpoint) != (node_id, endpoint)
+        )})
+    group = await manager.create_group("Salon", members)
+    assert group.members == tuple(members)
+    await service.sync_groups()
+    zgroups = list(gateway.application_controller.groups.values())
+    assert len(zgroups) == 1 and len(zgroups[0].members) == 2
+    await manager.device_command(group.name, "on")
+    assert zgroups[0].calls == [(6, "on", {})]
+    assert client.calls[-1] == ("device_command", (4, 1, 6, "On"))
+    await finish(task)
+
+
+async def test_remove_zigbee_device_without_channel(tmp_path):
+    gateway = FakeGateway([])
+    manager, service, task = await make(tmp_path, gateway)
+    await manager.start_zigbee_join(60, "none")
+    await join(gateway, bulb_snapshot())
+    key = zigbee_key(BULB_IEEE)
+    await manager.remove_node(key)
+    assert gateway.removed == [BULB_IEEE]
+    assert all(t[0] != key for t in manager.config.no_channel)
+    await finish(task)
+
+
+async def test_detach_zigbee_channel_keeps_former_ieee(tmp_path):
+    gateway = FakeGateway([plug_snapshot()])
+    manager, service, task = await make(tmp_path, gateway)
+    message = await manager.detach(manager.config.devices[0].name)
+    assert "Zigbee" in message
+    detached = manager.config.devices[0]
+    assert detached.detached and detached.transport == "zigbee"
+    raw = yaml.safe_load((tmp_path / "devices.yaml").read_text())
+    assert raw["devices"][0]["former_ieee"] == PLUG_IEEE
+    # ponowne podłączenie: to samo urządzenie (ten sam adres IEEE) przejmuje kanały
+    await manager.replace_device(detached.name, PLUG_KEY)
+    assert manager.config.devices[0].node_id == PLUG_KEY and not manager.config.devices[0].detached
+    await finish(task)
+
+
+async def web_client(manager):
+    client = TestClient(TestServer(create_app(manager)))
+    await client.start_server()
+    return client
+
+
+async def test_panel_wizard_takeover_with_names(tmp_path):
+    gateway = FakeGateway([])
+    restored = []
+    manager, service, task = await make(tmp_path, gateway, setup=False)
+
+    async def restorer(settings, data_dir, backup):
+        restored.append(backup["channel"])
+
+    service._restorer = restorer
+    client = await web_client(manager)
+    try:
+        state = await (await client.get("/api/state")).json()
+        assert state["zigbee"]["state"] == "setup"
+        bad = await client.post("/api/zigbee/setup", json={"mode": "takeover", "backup": {"metadata": {}}})
+        assert bad.status == 400 and "Open Coordinator Backup" in (await bad.json())["error"]
+        names = "devices:\n  '0x0011223344556601':\n    friendly_name: Gniazdko salon\n"
+        r = await client.post("/api/zigbee/setup", json={"mode": "takeover", "backup": BACKUP, "names": names})
+        summary = (await r.json())["summary"]
+        assert r.status == 200 and summary["channel"] == 15 and summary["names"] == 1
+        assert "key" not in json.dumps(summary).replace("coordinator_ieee", "")
+        async with asyncio.timeout(2):
+            while service.state != "running":
+                await asyncio.sleep(0.01)
+        assert restored == [15]
+        r = await client.post("/api/zigbee/setup", json={"mode": "new", "channel": 20})
+        assert r.status == 400  # kreator tylko raz
+        # urządzenie z kopii odzywa się i dostaje nazwę z Zigbee2MQTT
+        await join(gateway, plug_snapshot())
+        assert manager.config.devices[0].caption == "Gniazdko salon"
+    finally:
+        await client.close()
+        await finish(task)
+
+
+async def test_panel_permit_scan_channel_map_and_diagnostics(tmp_path):
+    gateway = FakeGateway([plug_snapshot()])
+    manager, service, task = await make(tmp_path, gateway)
+    client = await web_client(manager)
+    try:
+        r = await client.post("/api/zigbee/permit", json={"seconds": 60, "target": "channel", "name": ""})
+        assert r.status == 200 and gateway.application_controller.permits == [60]
+        state = await (await client.get("/api/state")).json()
+        assert state["zigbee"]["permit_left"] > 0 and state["zigbee"]["join"]["target"] == "channel"
+        r = await client.post("/api/zigbee/permit", json={"seconds": "x"})
+        assert r.status == 400
+        scan = await (await client.post("/api/zigbee/energy-scan", json={})).json()
+        assert scan["best"][0] == 20
+        r = await client.post("/api/zigbee/channel", json={"channel": 20})
+        assert r.status == 200 and gateway.application_controller.moved_to == [20]
+        data = await (await client.get("/api/zigbee-map")).json()
+        assert data["network"] == "zigbee" and any(n["label"] == "Plug Z1" for n in data["nodes"])
+        data = await (await client.post("/api/zigbee-map/refresh", json={})).json()
+        assert data["refresh"]["at"]
+        r = await client.get(f"/api/nodes/{PLUG_KEY}/diagnostics")
+        assert r.status == 200 and "zigbee-0011223344556601.json" in r.headers["Content-Disposition"]
+        assert (await r.json())["transport"] == "zigbee"
+        r = await client.post("/api/zigbee/names", json={"text": "'0x0011223344556604':\n  friendly_name: Drzwi\n"})
+        assert (await r.json())["added"] == 1
+    finally:
+        await client.close()
+        await finish(task)
+
+
+async def test_panel_without_zigbee(tmp_path):
+    manager = Manager(parse_config({}), tmp_path / "devices.yaml", tmp_path / "supla.yaml", "s", "m")
+    client = await web_client(manager)
+    try:
+        state = await (await client.get("/api/state")).json()
+        assert state["zigbee"] == {"enabled": False, "state": "disabled"}
+        r = await client.post("/api/zigbee/permit", json={"seconds": 60})
+        assert r.status == 400 and "wyłączona" in (await r.json())["error"]
+    finally:
+        await client.close()

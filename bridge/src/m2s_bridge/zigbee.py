@@ -1,0 +1,927 @@
+# SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+"""Sieć Zigbee w łączniku: biblioteka `zha` (bez Home Assistanta) w pętli asyncio łącznika.
+
+Łącznik sam jest koordynatorem sieci Zigbee: paruje urządzenia, steruje nimi i trzyma grupy. Radio to
+dongle z układem CC2652 (`znp`, np. Sonoff ZBDongle-P po USB), ESP32-C5/C6 z firmware `ot_rcp` przez
+serwer Ziggurat (`ziggurat`; stos Zigbee na serwerze, w radiu tylko 802.15.4) albo - niesprawdzone -
+dongle z układem Silicon Labs (`ezsp`).
+
+Cała wiedza o sieci (klucz, PAN, urządzenia, liczniki ramek) jest w bazie `zigbee.db` w katalogu danych
+Zigbee; serwer Ziggurat nie przechowuje stanu. Obok baza dostaje okresowo kopię sieci w formacie Open
+Coordinator Backup (`coordinator_backup.json`, ten sam format co w Zigbee2MQTT). Oba pliki są w kopii
+zapasowej (host/backup.sh).
+
+Biblioteki Zigbee są opcjonalne (dodatek `zigbee` w pyproject.toml, instalowany w obrazie): moduł
+importuje je dopiero przy starcie radia, więc łącznik bez nich działa normalnie, a testy reszty kodu ich
+nie potrzebują. Błąd radia nie zatrzymuje łącznika - sieć Zigbee wraca w tle (ponawianie z narastającą
+przerwą), a stan i błąd widać w panelu.
+
+Dla core.py sieć jest źródłem węzłów jak kontroler Matter (`device_command`, `write_attribute`): każde
+urządzenie to węzeł o kluczu z adresu IEEE z atrybutami w postaci Matter (zigbee_model.py).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import collections
+import contextlib
+import json
+import logging
+import os
+import random
+import time
+from pathlib import Path
+from typing import Any, Awaitable, Callable
+
+from . import zigbee_model as zm
+from .config import ieee_of, is_zigbee, zigbee_key
+from .zigbee_model import ZigbeeError, ZigbeeSettings
+
+log = logging.getLogger(__name__)
+
+RETRY_MIN_SEC = 5.0
+RETRY_MAX_SEC = 120.0
+RECONCILE_SEC = 10.0  # dostępność i zmiany, których nie zgłosiło zdarzenie
+BACKUP_EVERY_SEC = 6 * 3600
+BACKUP_FIRST_SEC = 120.0
+GROUP_SYNC_SEC = 600.0
+PERMIT_DEFAULT_SEC = 60
+PERMIT_MAX_SEC = 254
+COMMAND_TIMEOUT_SEC = 10.0
+TX_FAILURES_KEPT = 20
+JOIN_LIST_KEPT = 20
+GROUP_PREFIX = "m2s:"  # nazwa natywnej grupy Zigbee dla grupy świateł łącznika
+GROUP_ID_RANGE = (0x0100, 0xFEFF)  # jak w zha: poniżej 0x0100 przydzielają piloty touchlink
+TAKEOVER_NAME = "takeover.json"  # kopia z Zigbee2MQTT czekająca na zapis do radia (zawiera klucz sieci)
+ENERGY_SCAN_CHANNELS = zm.CHANNELS
+
+ReadyCallback = Callable[[int, bool], Awaitable[None]]
+GatewayFactory = Callable[[ZigbeeSettings, Path, "int | None"], Awaitable[Any]]
+RestoreFunction = Callable[[ZigbeeSettings, Path, dict], Awaitable[None]]
+
+
+# --- obiekty biblioteki -> zrzut (zigbee_model) -----------------------------------------------------
+
+
+def _jsonable(value: Any) -> Any:
+    """Wartość z pamięci zigpy -> JSON: typy zigpy to podklasy int/str/bytes (także wyliczenia)."""
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return str(value)
+    if isinstance(value, int):
+        return int(value)
+    if isinstance(value, float):
+        return float(value)
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value).hex()
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(v) for v in value]
+    return str(value)
+
+
+def _cluster_cache(cluster: Any) -> dict[str, Any]:
+    """Wartości atrybutów standardowych, które biblioteka już zna (bez zapytań do urządzenia)."""
+    result: dict[str, Any] = {}
+    for attr_id, attr_def in getattr(cluster, "attributes", {}).items():
+        if getattr(attr_def, "is_manufacturer_specific", False):
+            continue
+        try:
+            value = cluster.get(attr_id)
+        except Exception:  # noqa: BLE001 - nietypowy klaster z quirka nie może zatrzymać zrzutu
+            continue
+        if value is not None:
+            result[str(int(attr_id))] = _jsonable(value)
+    return result
+
+
+def _enum_name(value: Any) -> str | None:
+    return None if value is None else str(getattr(value, "name", value))
+
+
+def snapshot_of(device: Any) -> dict[str, Any]:
+    """Zrzut urządzenia zha (format opisany w zigbee_model.py)."""
+    zigpy_device = device.device
+    endpoints: dict[str, Any] = {}
+    for ep_id, endpoint in getattr(zigpy_device, "endpoints", {}).items():
+        if ep_id in zm.SKIPPED_ENDPOINTS or not hasattr(endpoint, "in_clusters"):
+            continue
+        endpoints[str(ep_id)] = {
+            "profile": _jsonable(getattr(endpoint, "profile_id", None)),
+            "device_type": _jsonable(getattr(endpoint, "device_type", None)),
+            "in": {str(int(cid)): _cluster_cache(cluster) for cid, cluster in endpoint.in_clusters.items()},
+            "out": sorted(int(cid) for cid in getattr(endpoint, "out_clusters", {})),
+        }
+    node_desc = getattr(zigpy_device, "node_desc", None)
+    logical = _enum_name(getattr(node_desc, "logical_type", None)) if node_desc is not None else None
+    mains = getattr(device, "is_mains_powered", None)
+    status = getattr(device, "status", None)
+    return {
+        "ieee": str(device.ieee),
+        "nwk": _jsonable(getattr(device, "nwk", None)),
+        "manufacturer": getattr(device, "manufacturer", None),
+        "model": getattr(device, "model", None),
+        "firmware": getattr(device, "firmware_version", None),
+        "quirk": getattr(device, "quirk_class", None),
+        "power_source": "Mains" if mains else "Battery" if mains is False else "Unknown",
+        "logical_type": logical,
+        "available": bool(getattr(device, "available", False)),
+        "initialized": _enum_name(status) == "INITIALIZED",
+        "last_seen": getattr(device, "last_seen", None),
+        "lqi": _jsonable(getattr(device, "lqi", None)),
+        "rssi": _jsonable(getattr(device, "rssi", None)),
+        "endpoints": endpoints,
+    }
+
+
+def _neighbor_dict(entry: Any) -> dict[str, Any]:
+    return {
+        "ieee": str(getattr(entry, "ieee", "")) or None,
+        "nwk": _jsonable(getattr(entry, "nwk", None)),
+        "device_type": _enum_name(getattr(entry, "device_type", None)),
+        "relationship": _enum_name(getattr(entry, "relationship", None)),
+        "rx_on_when_idle": _enum_name(getattr(entry, "rx_on_when_idle", None)),
+        "lqi": _jsonable(getattr(entry, "lqi", None)),
+        "depth": _jsonable(getattr(entry, "depth", None)),
+    }
+
+
+def _route_dict(entry: Any) -> dict[str, Any]:
+    return {
+        "dest_nwk": _jsonable(getattr(entry, "DstNWK", None)),
+        "next_hop": _jsonable(getattr(entry, "NextHop", None)),
+        "status": _enum_name(getattr(entry, "RouteStatus", None)),
+    }
+
+
+def _describe(err: BaseException) -> str:
+    text = str(err) or type(err).__name__
+    if "CHANNEL_ACCESS_FAILURE" in text or "CCA" in text:
+        text += " - kanał radiowy zakłócony (nadajnik nie dostał wolnego kanału); rozważ zmianę kanału Zigbee"
+    return text
+
+
+# --- prawdziwa biblioteka --------------------------------------------------------------------------
+
+
+def _zigpy_config(settings: ZigbeeSettings, data_dir: Path, channel: int | None) -> dict[str, Any]:
+    config: dict[str, Any] = {
+        "database_path": str(data_dir / zm.DB_NAME),
+        # Aktualizacje firmware urządzeń Zigbee nie są (jeszcze) obsługiwane w panelu - nic nie pobieramy.
+        "ota": {"enabled": False},
+    }
+    if channel is not None:
+        config["network"] = {"channel": channel, "channels": [channel]}
+    return config
+
+
+def build_zha_data(settings: ZigbeeSettings, data_dir: Path, channel: int | None) -> Any:
+    """Konfiguracja `zha.Gateway` (ZHAData) - osobno, żeby dało się ją sprawdzić bez radia."""
+    import zhaquirks
+    from zha.application.helpers import (
+        CoordinatorConfiguration,
+        DeviceOptions,
+        QuirksConfiguration,
+        ZHAConfiguration,
+        ZHAData,
+    )
+
+    return ZHAData(
+        config=ZHAConfiguration(
+            coordinator_configuration=CoordinatorConfiguration(
+                path=settings.path,
+                baudrate=settings.baudrate,
+                flow_control=settings.flow_control,  # type: ignore[arg-type]
+                radio_type=settings.radio,
+            ),
+            quirks_configuration=QuirksConfiguration(enabled=True, setup_function=zhaquirks.setup),
+            device_options=DeviceOptions(
+                # Zasilane z sieci: po tylu sekundach ciszy zha pyta urządzenie, a bez odpowiedzi - niedostępne.
+                consider_unavailable_mains=settings.mains_unavailable_sec,
+                consider_unavailable_battery=settings.battery_unavailable_sec,
+                enable_identify_on_join=True,
+            ),
+        ),
+        zigpy_config=_zigpy_config(settings, data_dir, channel),
+    )
+
+
+async def create_gateway(settings: ZigbeeSettings, data_dir: Path, channel: int | None) -> Any:
+    """Uruchamia `zha.Gateway`: radio, sieć (nowa na podanym kanale, gdy radio jej nie ma), urządzenia z bazy."""
+    from zha.application.gateway import Gateway
+
+    gateway = await Gateway.async_from_config(build_zha_data(settings, data_dir, channel))
+    await gateway.async_initialize()
+    await gateway.async_initialize_devices_and_entities()
+    return gateway
+
+
+async def restore_backup(settings: ZigbeeSettings, data_dir: Path, backup: dict[str, Any]) -> None:
+    """Zapisuje sieć z kopii Open Coordinator Backup do radia (jak `zigpy radio ... restore`)."""
+    import zigpy.backups
+    from zha.application.const import RadioType
+
+    controller = RadioType[settings.radio].controller
+    config = _zigpy_config(settings, data_dir, None)
+    config["device"] = {"path": settings.path, "baudrate": settings.baudrate, "flow_control": settings.flow_control}
+    app = await controller.new(config=config, auto_form=False, start_radio=False)
+    try:
+        await app.connect()
+        await app.backups.restore_backup(zigpy.backups.NetworkBackup.from_open_coordinator_json(backup))
+    finally:
+        await app.shutdown()
+
+
+# --- usługa ------------------------------------------------------------------------------------------
+
+
+class ZigbeeService:
+    """Cykl życia sieci Zigbee w łączniku i jej obsługa dla core.py, manager.py i panelu."""
+
+    def __init__(
+        self,
+        settings: ZigbeeSettings,
+        core: Any,
+        data_dir: Path | None = None,
+        gateway_factory: GatewayFactory | None = None,
+        restorer: RestoreFunction | None = None,
+    ) -> None:
+        self.settings = settings
+        self.core = core
+        self.data_dir = Path(data_dir if data_dir is not None else settings.data_dir)
+        self._factory = gateway_factory or create_gateway
+        self._restorer = restorer or restore_backup
+        self.gateway: Any = None
+        self.state = "disabled" if not settings.enabled else "starting"
+        self.error: str | None = None
+        self.on_ready: ReadyCallback | None = None  # manager: urządzenie gotowe (nowe albo po ponownym dołączeniu)
+        self.on_connected: Callable[[], Awaitable[Any]] | None = None  # manager: sieć działa (kanały nowych urządzeń)
+        self.joining: collections.OrderedDict[str, dict[str, Any]] = collections.OrderedDict()
+        self.permit_until = 0.0
+        self.tx_failures: collections.deque[dict[str, Any]] = collections.deque(maxlen=TX_FAILURES_KEPT)
+        self.energy: dict[str, Any] | None = None
+        self.topology_at: float | None = None
+        self.backup_at: float | None = None
+        self.backup_error: str | None = None
+        self.restarts = 0
+        self._wake = asyncio.Event()
+        self._lost = asyncio.Event()
+        self._pushed: dict[int, dict[str, Any]] = {}
+        self._dirty: set[str] = set()
+        self._flush_handle: asyncio.TimerHandle | None = None
+        self._unsubs: list[Callable[[], None]] = []
+        self._cluster_unsubs: dict[str, list[Callable[[], None]]] = {}
+        self._tasks: set[asyncio.Task[Any]] = set()
+        self._desired_groups: dict[str, set[tuple[str, int]]] = {}
+        self._group_lock = asyncio.Lock()
+        self._busy: str | None = None  # długa operacja (zmiana kanału, skan) - drugiej nie zaczynamy
+
+    # --- konfiguracja i stan -----------------------------------------------------------------
+
+    @property
+    def enabled(self) -> bool:
+        return self.settings.enabled
+
+    @property
+    def running(self) -> bool:
+        return self.state == "running" and self.gateway is not None
+
+    def _path(self, name: str) -> Path:
+        return self.data_dir / name
+
+    def setup_choice(self) -> dict[str, Any] | None:
+        try:
+            data = json.loads(self._path(zm.SETUP_NAME).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    def configured(self) -> bool:
+        """Sieć wybrana w kreatorze albo baza z poprzednich uruchomień (np. po odtworzeniu kopii)."""
+        return self.setup_choice() is not None or self._path(zm.DB_NAME).exists()
+
+    def _write_private(self, name: str, data: dict[str, Any]) -> None:
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        path = self._path(name)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        os.chmod(tmp, 0o600)
+        tmp.replace(path)
+
+    async def setup_new(self, channel: int) -> None:
+        """Kreator: nowa sieć na wybranym kanale (powstanie przy najbliższym starcie radia)."""
+        if channel not in zm.CHANNELS:
+            raise ZigbeeError("kanał Zigbee: 11-26")
+        if self.configured():
+            raise ZigbeeError("sieć Zigbee już jest - kreator służy tylko do pierwszego uruchomienia")
+        self._write_private(zm.SETUP_NAME, {"mode": "new", "channel": channel, "at": int(time.time())})
+        log.info("Zigbee: wybrano nową sieć na kanale %d", channel)
+        self._wake.set()
+
+    async def setup_takeover(self, backup: dict[str, Any]) -> dict[str, Any]:
+        """Kreator: przejęcie sieci z kopii Zigbee2MQTT (`coordinator_backup.json`); zwraca podsumowanie."""
+        summary = zm.check_backup(backup)
+        if self.configured():
+            raise ZigbeeError("sieć Zigbee już jest - kreator służy tylko do pierwszego uruchomienia")
+        self._write_private(TAKEOVER_NAME, backup)
+        self._write_private(
+            zm.SETUP_NAME,
+            {"mode": "takeover", "channel": summary["channel"], "source": summary["source"], "at": int(time.time())},
+        )
+        log.info(
+            "Zigbee: przejęcie sieci z kopii (%s, kanał %d, urządzeń w kopii %d)",
+            summary["source"], summary["channel"], summary["devices"],
+        )
+        self._wake.set()
+        return summary
+
+    def status(self) -> dict[str, Any]:
+        """Stan dla panelu - bez klucza sieci."""
+        result: dict[str, Any] = {
+            "enabled": self.enabled,
+            "state": self.state,
+            "error": self.error,
+            "radio": self.settings.radio,
+            "path": self.settings.path,
+            "default_channel": self.settings.channel,
+            "preferred_channels": list(zm.PREFERRED_CHANNELS),
+            "setup": self.setup_choice(),
+            "permit_left": max(0, round(self.permit_until - time.monotonic())) if self.running else 0,
+            "joining": list(self.joining.values()),
+            "tx_failures": list(self.tx_failures),
+            "energy": self.energy,
+            "busy": self._busy,
+            "backup_at": self.backup_at,
+            "backup_error": self.backup_error,
+            "topology_at": self.topology_at,
+        }
+        if self.running:
+            try:
+                state = self.gateway.application_controller.state
+                network, node = state.network_info, state.node_info
+                result["network"] = {
+                    "channel": int(network.channel),
+                    "pan_id": f"0x{int(network.pan_id):04x}",
+                    "extended_pan_id": str(network.extended_pan_id),
+                    "coordinator_ieee": str(node.ieee),
+                }
+            except Exception:  # noqa: BLE001 - stan sieci tylko dla informacji
+                result["network"] = None
+            result["devices"] = sum(1 for d in self._devices() if d is not None)
+        return result
+
+    # --- pętla główna --------------------------------------------------------------------------
+
+    async def run(self) -> None:
+        """Zadanie w tle łącznika: start radia, praca, a po błędzie ponowna próba (bez końca)."""
+        if not self.enabled:
+            return
+        delay = RETRY_MIN_SEC
+        while True:
+            if not self.configured():
+                self.state, self.error = "setup", None
+                await self._wake.wait()
+                self._wake.clear()
+                continue
+            self.state = "starting"
+            try:
+                await self._start()
+                self.state, self.error = "running", None
+                delay = RETRY_MIN_SEC
+                await self._serve()
+                self.error = "utracono połączenie z radiem Zigbee"
+            except asyncio.CancelledError:
+                await self._shutdown()
+                raise
+            except Exception as err:  # noqa: BLE001 - radio nie może zatrzymać łącznika
+                self.error = _describe(err)
+                log.warning("Zigbee: %s - ponowna próba za %.0f s", self.error, delay)
+            await self._shutdown()
+            self.state = "error"
+            self.restarts += 1
+            with contextlib.suppress(TimeoutError):
+                async with asyncio.timeout(delay):
+                    await self._wake.wait()
+            self._wake.clear()
+            delay = min(delay * 2, RETRY_MAX_SEC)
+
+    async def _start(self) -> None:
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        takeover = self._path(TAKEOVER_NAME)
+        if takeover.exists():
+            backup = json.loads(takeover.read_text(encoding="utf-8"))
+            zm.check_backup(backup)
+            log.info("Zigbee: zapis sieci z kopii do radia")
+            await self._restorer(self.settings, self.data_dir, backup)
+            takeover.unlink()  # klucz sieci jest już w radiu i w bazie; plik z kopią nie jest potrzebny
+        choice = self.setup_choice() or {}
+        channel = choice.get("channel") if choice.get("mode") == "new" else None
+        self._lost.clear()
+        self.gateway = await self._factory(self.settings, self.data_dir, channel)
+        self._unsubs.append(self.gateway.on_all_events(self._on_gateway_event))
+        nodes: dict[int, dict[str, Any]] = {}
+        for device in self._devices():
+            self._watch(device)
+            snapshot = snapshot_of(device)
+            if snapshot["initialized"]:
+                node = zm.node_of(snapshot)
+                nodes[zigbee_key(snapshot["ieee"])] = node
+        self._pushed = {key: node for key, node in nodes.items()}
+        await self.core.zigbee_connected(self, nodes)
+        if self.on_connected is not None:
+            await self.on_connected()
+        info = self.status().get("network") or {}
+        log.info(
+            "Zigbee: sieć działa (radio %s, kanał %s, urządzeń %d)", self.settings.radio, info.get("channel"), len(nodes)
+        )
+        self._spawn(self._periodic(), "okresowe")
+
+    async def _serve(self) -> None:
+        await self._lost.wait()
+
+    async def _shutdown(self) -> None:
+        for task in list(self._tasks):
+            task.cancel()
+        self._tasks.clear()
+        for unsub in self._unsubs:
+            with contextlib.suppress(Exception):
+                unsub()
+        self._unsubs.clear()
+        for unsubs in self._cluster_unsubs.values():
+            for unsub in unsubs:
+                with contextlib.suppress(Exception):
+                    unsub()
+        self._cluster_unsubs.clear()
+        if self._flush_handle is not None:
+            self._flush_handle.cancel()
+            self._flush_handle = None
+        gateway, self.gateway = self.gateway, None
+        self.permit_until = 0.0
+        if gateway is not None:
+            try:
+                await gateway.shutdown()
+            except Exception as err:  # noqa: BLE001
+                log.warning("Zigbee: zatrzymanie radia: %s", err)
+            with contextlib.suppress(Exception):
+                await self.core.zigbee_disconnected()
+        self._pushed.clear()
+
+    async def stop(self) -> None:
+        await self._shutdown()
+        self.state = "disabled" if not self.enabled else "stopped"
+
+    def _spawn(self, coro: Awaitable[Any], name: str) -> None:
+        task = asyncio.ensure_future(coro)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def _periodic(self) -> None:
+        last_backup = time.monotonic() - BACKUP_EVERY_SEC + BACKUP_FIRST_SEC
+        last_groups = time.monotonic()
+        while True:
+            await asyncio.sleep(RECONCILE_SEC)
+            try:
+                await self.reconcile()
+                now = time.monotonic()
+                if now - last_backup >= BACKUP_EVERY_SEC:
+                    last_backup = now
+                    await self.export_backup()
+                if now - last_groups >= GROUP_SYNC_SEC:
+                    last_groups = now
+                    await self.sync_groups()
+            except Exception:  # noqa: BLE001
+                log.exception("Zigbee: zadanie okresowe")
+
+    # --- zdarzenia ------------------------------------------------------------------------------
+
+    def _devices(self) -> list[Any]:
+        gateway = self.gateway
+        if gateway is None:
+            return []
+        return [d for d in gateway.devices.values() if not getattr(d, "is_coordinator", False)]
+
+    def _device(self, node_id: int) -> Any:
+        if self.gateway is None:
+            raise ZigbeeError("sieć Zigbee nie działa")
+        ieee = ieee_of(node_id)
+        for device in self._devices():
+            if str(device.ieee) == ieee:
+                return device
+        raise ZigbeeError(f"urządzenie Zigbee {ieee} nie jest w sieci")
+
+    def _watch(self, device: Any) -> None:
+        """Zmiany atrybutów urządzenia (raporty) -> szybka publikacja stanu."""
+        ieee = str(device.ieee)
+        if ieee in self._cluster_unsubs:
+            return
+        unsubs = []
+        for ep_id, endpoint in getattr(device.device, "endpoints", {}).items():
+            if ep_id in zm.SKIPPED_ENDPOINTS:
+                continue
+            for cluster in getattr(endpoint, "in_clusters", {}).values():
+                on_event = getattr(cluster, "on_event", None)
+                if on_event is None:
+                    continue
+                for name in ("attribute_updated", "attribute_cleared", "attribute_report", "attribute_written"):
+                    with contextlib.suppress(Exception):
+                        unsubs.append(on_event(name, lambda *_args, _ieee=ieee: self._mark(_ieee)))
+        self._cluster_unsubs[ieee] = unsubs
+
+    def _mark(self, ieee: str) -> None:
+        self._dirty.add(ieee)
+        if self._flush_handle is None:
+            loop = asyncio.get_running_loop()
+            self._flush_handle = loop.call_later(0.05, lambda: self._spawn(self._flush(), "publikacja"))
+
+    async def _flush(self) -> None:
+        self._flush_handle = None
+        dirty, self._dirty = self._dirty, set()
+        for device in self._devices():
+            if str(device.ieee) in dirty:
+                await self._push(device)
+
+    async def _push(self, device: Any) -> None:
+        snapshot = snapshot_of(device)
+        key = zigbee_key(snapshot["ieee"])
+        if not snapshot["initialized"]:
+            return  # rodzaj kanału ustalamy dopiero po pełnym rozpoznaniu urządzenia
+        node = zm.node_of(snapshot)
+        old = self._pushed.get(key)
+        if old is not None and old["available"] == node["available"] and old["attributes"] == node["attributes"]:
+            return
+        self._pushed[key] = node
+        await self.core.zigbee_node(key, node)
+
+    async def reconcile(self) -> None:
+        """Porównuje wszystkie urządzenia z tym, co dostał core.py (dostępność zmienia się bez zdarzeń)."""
+        present = set()
+        for device in self._devices():
+            present.add(zigbee_key(str(device.ieee)))
+            await self._push(device)
+        for key in [k for k in self._pushed if k not in present]:
+            del self._pushed[key]
+            await self.core.zigbee_node(key, None)
+        stale = time.monotonic() - 600
+        for ieee in [i for i, item in self.joining.items() if item.get("_t", 0) < stale and item["status"] != "joining"]:
+            self.joining.pop(ieee, None)
+
+    def _join_entry(self, ieee: str, status: str, **extra: Any) -> None:
+        entry = self.joining.pop(ieee, {"ieee": ieee, "model": None, "manufacturer": None})
+        entry.update(status=status, at=time.time(), _t=time.monotonic(), **{k: v for k, v in extra.items() if v})
+        self.joining[ieee] = entry
+        while len(self.joining) > JOIN_LIST_KEPT:
+            self.joining.popitem(last=False)
+
+    def _on_gateway_event(self, event: Any) -> None:
+        name = getattr(event, "event", None)
+        info = getattr(event, "device_info", None)
+        ieee = str(getattr(info, "ieee", None) or getattr(event, "ieee", "") or "")
+        if name == "connection_lost":
+            log.warning("Zigbee: utracono połączenie z radiem: %s", getattr(event, "exception", None))
+            self._lost.set()
+        elif name == "device_joined" and ieee:
+            log.info("Zigbee: dołącza urządzenie %s", ieee)
+            self._join_entry(ieee, "joining")
+        elif name == "raw_device_initialized" and ieee:
+            self._join_entry(ieee, "interview", model=getattr(info, "model", None), manufacturer=getattr(info, "manufacturer", None))
+        elif name == "device_fully_initialized" and ieee:
+            new_join = bool(getattr(event, "new_join", False))
+            pairing = _enum_name(getattr(info, "pairing_status", None))
+            log.info("Zigbee: urządzenie %s gotowe (%s)", ieee, pairing)
+            if ieee in self.joining or new_join:
+                self._join_entry(
+                    ieee, "ready" if pairing == "INITIALIZED" else "configured",
+                    model=getattr(info, "model", None), manufacturer=getattr(info, "manufacturer", None),
+                )
+            if pairing == "INITIALIZED":
+                self._spawn(self._device_ready(ieee, ieee in self.joining), "gotowe")
+        elif name == "device_left" and ieee:
+            log.info("Zigbee: urządzenie %s opuściło sieć", ieee)
+            self._mark(ieee)
+        elif name == "device_removed" and ieee:
+            self._join_entry(ieee, "removed")
+            self._cluster_unsubs.pop(ieee, None)
+            self._spawn(self.reconcile(), "usunięte")
+
+    async def _device_ready(self, ieee: str, joined_now: bool) -> None:
+        for device in self._devices():
+            if str(device.ieee) == ieee:
+                self._watch(device)
+                await self._push(device)
+        if self.on_ready is not None:
+            await self.on_ready(zigbee_key(ieee), joined_now)
+
+    # --- komendy (CommandSender dla core.py) -----------------------------------------------------
+
+    def _note_failure(self, what: str, err: BaseException) -> None:
+        text = _describe(err)
+        self.tx_failures.appendleft({"at": time.time(), "what": what, "error": text})
+        log.warning("Zigbee: %s: %s", what, text)
+
+    async def device_command(
+        self, node_id: int, endpoint_id: int, cluster_id: int, command_name: str, payload: dict[str, Any] | None = None
+    ) -> Any:
+        device = self._device(node_id)
+        attrs = (self._pushed.get(node_id) or {}).get("attributes", {})
+        command = zm.zcl_command(cluster_id, command_name, payload, {"on": attrs.get(f"{endpoint_id}/6/0")})
+        cluster = self._cluster(device, endpoint_id, command.cluster)
+        try:
+            async with asyncio.timeout(COMMAND_TIMEOUT_SEC):
+                result = await getattr(cluster, command.name)(**command.args)
+        except Exception as err:  # noqa: BLE001 - błąd radia, brak odpowiedzi, odmowa urządzenia
+            self._note_failure(f"{ieee_of(node_id)} {command.name}", err)
+            raise ZigbeeError(_describe(err)) from None
+        self._check_status(result, f"{ieee_of(node_id)} {command.name}")
+        self._expect(device, endpoint_id, command.expected)
+        return result
+
+    def _check_status(self, result: Any, what: str) -> None:
+        status = getattr(result, "status", None)
+        if status is None and isinstance(result, (list, tuple)) and len(result) >= 2:
+            status = result[1]
+        name = _enum_name(status)
+        if name is not None and name not in ("SUCCESS", "0"):
+            err = ZigbeeError(f"urządzenie odrzuciło komendę ({name})")
+            self._note_failure(what, err)
+            raise err
+
+    @staticmethod
+    def _cluster(device: Any, endpoint_id: int, cluster_id: int) -> Any:
+        endpoint = device.device.endpoints.get(endpoint_id)
+        cluster = endpoint.in_clusters.get(cluster_id) if endpoint is not None else None
+        if cluster is None:
+            raise ZigbeeError(f"urządzenie {device.ieee} nie ma klastra 0x{cluster_id:04x} na endpoincie {endpoint_id}")
+        return cluster
+
+    def _expect(self, device: Any, endpoint_id: int, expected: dict[tuple[int, int], Any]) -> None:
+        """Po udanej komendzie: przewidywany stan do pamięci urządzenia (raport z urządzenia go potwierdzi)."""
+        for (cluster_id, attr_id), value in expected.items():
+            with contextlib.suppress(Exception):
+                self._cluster(device, endpoint_id, cluster_id).update_attribute(attr_id, value)
+        self._mark(str(device.ieee))
+
+    async def write_attribute(self, node_id: int, attribute_path: str, value: Any) -> Any:
+        device = self._device(node_id)
+        endpoint_id, cluster_id, attr_id, zcl_value = zm.zcl_write(attribute_path, value)
+        cluster = self._cluster(device, endpoint_id, cluster_id)
+        try:
+            async with asyncio.timeout(COMMAND_TIMEOUT_SEC):
+                result = await cluster.write_attributes({attr_id: zcl_value})
+        except Exception as err:  # noqa: BLE001
+            self._note_failure(f"{ieee_of(node_id)} zapis {attribute_path}", err)
+            raise ZigbeeError(_describe(err)) from None
+        self._mark(str(device.ieee))
+        return result
+
+    # --- grupy ---------------------------------------------------------------------------------------
+
+    def set_groups(self, groups: dict[str, list[tuple[int, int]]]) -> None:
+        """Grupy świateł łącznika z ich członkami Zigbee; natywne grupy powstają przy `sync_groups`."""
+        desired: dict[str, set[tuple[str, int]]] = {}
+        for name, members in groups.items():
+            zigbee = {(ieee_of(n), e) for n, e in members if is_zigbee(n)}
+            if len(zigbee) >= 2:  # jedno światło i tak dostaje komendę wprost
+                desired[name] = zigbee
+        if desired != self._desired_groups:
+            self._desired_groups = desired
+            if self.running:
+                self._spawn(self.sync_groups(), "grupy")
+
+    def _zigpy_groups(self) -> dict[str, Any]:
+        groups = self.gateway.application_controller.groups
+        return {g.name[len(GROUP_PREFIX):]: g for g in groups.values() if str(getattr(g, "name", "")).startswith(GROUP_PREFIX)}
+
+    @staticmethod
+    def _members_of(group: Any) -> set[tuple[str, int]]:
+        return {(str(ieee), int(ep)) for ieee, ep in group.members}
+
+    async def sync_groups(self) -> None:
+        """Natywne grupy Zigbee zgodne z grupami świateł łącznika (urządzenie nieosiągalne - przy następnej próbie)."""
+        if not self.running:
+            return
+        async with self._group_lock:
+            app = self.gateway.application_controller
+            existing = self._zigpy_groups()
+            for name, group in existing.items():
+                if name not in self._desired_groups:
+                    for ieee, ep in self._members_of(group):
+                        await self._group_member(ieee, ep, group.group_id, add=False)
+                    with contextlib.suppress(Exception):
+                        app.groups.pop(group.group_id)
+                    log.info("Zigbee: usunięto grupę natywną %s", name)
+            for name, members in self._desired_groups.items():
+                group = existing.get(name)
+                if group is None:
+                    group_id = self._free_group_id()
+                    group = app.groups.add_group(group_id, GROUP_PREFIX + name)
+                    log.info("Zigbee: grupa natywna %s = 0x%04x", name, group_id)
+                current = self._members_of(group)
+                for ieee, ep in members - current:
+                    await self._group_member(ieee, ep, group.group_id, add=True)
+                for ieee, ep in current - members:
+                    await self._group_member(ieee, ep, group.group_id, add=False)
+
+    def _free_group_id(self) -> int:
+        used = set(self.gateway.application_controller.groups)
+        for _ in range(100):
+            candidate = random.randint(*GROUP_ID_RANGE)
+            if candidate not in used:
+                return candidate
+        raise ZigbeeError("brak wolnego numeru grupy Zigbee")
+
+    async def _group_member(self, ieee: str, ep: int, group_id: int, add: bool) -> None:
+        device = next((d for d in self._devices() if str(d.ieee) == ieee), None)
+        endpoint = device.device.endpoints.get(ep) if device is not None else None
+        if endpoint is None:
+            return
+        try:
+            async with asyncio.timeout(COMMAND_TIMEOUT_SEC):
+                if add:
+                    await endpoint.add_to_group(group_id, name=f"0x{group_id:04X}")
+                else:
+                    await endpoint.remove_from_group(group_id)
+        except Exception as err:  # noqa: BLE001 - urządzenie poza zasięgiem: spróbujemy przy kolejnej synchronizacji
+            self._note_failure(f"{ieee} {'dodanie do' if add else 'usunięcie z'} grupy 0x{group_id:04x}", err)
+
+    def native_members(self, group_name: str, members: list[tuple[int, int]]) -> list[tuple[int, int]]:
+        """Członkowie grupy łącznika, którzy są też w jej natywnej grupie Zigbee (dostaną jedną ramkę)."""
+        if not self.running or group_name not in self._desired_groups:
+            return []
+        group = self._zigpy_groups().get(group_name)
+        if group is None:
+            return []
+        inside = self._members_of(group)
+        return [(n, e) for n, e in members if is_zigbee(n) and (ieee_of(n), e) in inside]
+
+    async def group_command(
+        self, group_name: str, members: list[tuple[int, int]], cluster_id: int, command_name: str,
+        payload: dict[str, Any] | None = None,
+    ) -> None:
+        """Jedna ramka do natywnej grupy Zigbee; przewidywany stan trafia do pamięci każdego członka."""
+        group = self._zigpy_groups().get(group_name) if self.running else None
+        if group is None:
+            raise ZigbeeError(f"brak natywnej grupy Zigbee dla {group_name}")
+        command = zm.zcl_command(cluster_id, command_name, payload)
+        try:
+            async with asyncio.timeout(COMMAND_TIMEOUT_SEC):
+                await getattr(group.endpoint[command.cluster], command.name)(**command.args)
+        except Exception as err:  # noqa: BLE001
+            self._note_failure(f"grupa {group_name} {command.name}", err)
+            raise ZigbeeError(_describe(err)) from None
+        for node_id, endpoint_id in members:
+            with contextlib.suppress(ZigbeeError):
+                self._expect(self._device(node_id), endpoint_id, command.expected)
+
+    # --- parowanie, usuwanie, kanał ------------------------------------------------------------------
+
+    def _require_running(self) -> Any:
+        if not self.running:
+            raise ZigbeeError("sieć Zigbee nie działa" + (f": {self.error}" if self.error else ""))
+        return self.gateway.application_controller
+
+    async def permit(self, seconds: int = PERMIT_DEFAULT_SEC) -> None:
+        """Otwiera sieć na `seconds` (0 = zamyka)."""
+        app = self._require_running()
+        seconds = max(0, min(PERMIT_MAX_SEC, int(seconds)))
+        try:
+            await app.permit(time_s=seconds)
+        except Exception as err:  # noqa: BLE001
+            self._note_failure("otwarcie sieci", err)
+            raise ZigbeeError(_describe(err)) from None
+        self.permit_until = time.monotonic() + seconds
+        log.info("Zigbee: sieć %s", f"otwarta na {seconds} s" if seconds else "zamknięta")
+
+    @property
+    def permit_open(self) -> bool:
+        return self.running and self.permit_until > time.monotonic()
+
+    async def remove(self, node_id: int) -> None:
+        """Wysyła urządzeniu polecenie opuszczenia sieci i usuwa je z bazy."""
+        device = self._device(node_id)
+        try:
+            async with asyncio.timeout(30):
+                await self.gateway.async_remove_device(device.ieee)
+        except Exception as err:  # noqa: BLE001
+            self._note_failure(f"{device.ieee} usunięcie", err)
+            raise ZigbeeError(_describe(err)) from None
+        self._pushed.pop(node_id, None)
+        await self.core.zigbee_node(node_id, None)
+        log.info("Zigbee: usunięto urządzenie %s", device.ieee)
+
+    def snapshot(self, node_id: int) -> dict[str, Any]:
+        return snapshot_of(self._device(node_id))
+
+    def diagnostics(self, node_id: int) -> dict[str, Any]:
+        device = self._device(node_id)
+        extra: dict[str, Any] = {}
+        with contextlib.suppress(Exception):
+            extra["zha"] = json.loads(json.dumps(device.get_diagnostics_json(), default=str))
+            extra["zha"].pop("ieee", None)
+        return zm.diagnostics(snapshot_of(device), extra)
+
+    def snapshots(self) -> list[dict[str, Any]]:
+        return [snapshot_of(d) for d in self._devices()]
+
+    async def energy_scan(self) -> dict[str, Any]:
+        """Skan zakłóceń na wszystkich kanałach (kilka sekund, sieć działa dalej)."""
+        app = self._require_running()
+        if self._busy:
+            raise ZigbeeError(f"trwa inna operacja: {self._busy}")
+        self._busy = "skan zakłóceń"
+        try:
+            mask = _channel_mask(ENERGY_SCAN_CHANNELS)
+            async with asyncio.timeout(60):
+                raw = await app.energy_scan(channels=mask, duration_exp=4, count=1)
+        except Exception as err:  # noqa: BLE001
+            self._note_failure("skan zakłóceń", err)
+            raise ZigbeeError(_describe(err)) from None
+        finally:
+            self._busy = None
+        # Wartość 0-255: im wyżej, tym większe zakłócenia (energia w kanale).
+        channels = {int(k): int(v) for k, v in raw.items()}
+        self.energy = {"at": time.time(), "channels": channels, "best": _best_channels(channels)}
+        log.info("Zigbee: skan zakłóceń: %s", ", ".join(f"{c}: {v}" for c, v in sorted(channels.items())))
+        return self.energy
+
+    async def change_channel(self, channel: int) -> None:
+        """Przenosi sieć na inny kanał (urządzenia dostają polecenie zmiany; uśpione mogą wrócić później)."""
+        app = self._require_running()
+        if channel not in zm.CHANNELS:
+            raise ZigbeeError("kanał Zigbee: 11-26")
+        if self._busy:
+            raise ZigbeeError(f"trwa inna operacja: {self._busy}")
+        self._busy = f"zmiana kanału na {channel}"
+        try:
+            async with asyncio.timeout(180):
+                await app.move_network_to_channel(channel)
+        except Exception as err:  # noqa: BLE001
+            self._note_failure(f"zmiana kanału na {channel}", err)
+            raise ZigbeeError(_describe(err)) from None
+        finally:
+            self._busy = None
+        log.info("Zigbee: sieć przeniesiona na kanał %d", channel)
+        await self.export_backup()
+
+    async def scan_topology(self) -> None:
+        """Tablice sąsiadów i tras koordynatora i routerów (urządzeń na baterii nie budzi)."""
+        app = self._require_running()
+        if self._busy:
+            raise ZigbeeError(f"trwa inna operacja: {self._busy}")
+        self._busy = "odczyt mapy sieci"
+        try:
+            async with asyncio.timeout(180):
+                await app.topology.scan()
+        finally:
+            self._busy = None
+        self.topology_at = time.time()
+
+    def map_data(self, labels: dict[str, dict[str, str]]) -> dict[str, Any]:
+        if not self.running:
+            data = zm.build_map([], None, {}, {}, labels)
+        else:
+            app = self.gateway.application_controller
+            topology = app.topology
+            neighbors = {str(k): [_neighbor_dict(n) for n in v] for k, v in topology.neighbors.items()}
+            routes = {str(k): [_route_dict(r) for r in v] for k, v in topology.routes.items()}
+            coordinator = str(app.state.node_info.ieee)
+            data = zm.build_map(self.snapshots(), coordinator, neighbors, routes, labels)
+            with contextlib.suppress(Exception):
+                for node in data["nodes"]:
+                    if node["id"] == zm.COORDINATOR_ID:
+                        node["channel"] = int(app.state.network_info.channel)
+        data["refresh"] = {"at": self.topology_at} if self.topology_at else None
+        data["zigbee_running"] = self.running
+        return data
+
+    async def export_backup(self) -> None:
+        """Kopia sieci w formacie Open Coordinator Backup obok bazy (zawiera klucz sieci - plik 0600)."""
+        if not self.running:
+            return
+        app = self.gateway.application_controller
+        try:
+            backup = await app.backups.create_backup(load_devices=True)
+            self._write_private(zm.BACKUP_NAME, backup.as_open_coordinator_json())
+        except Exception as err:  # noqa: BLE001
+            self.backup_error = _describe(err)
+            log.warning("Zigbee: kopia sieci: %s", self.backup_error)
+            return
+        self.backup_at, self.backup_error = time.time(), None
+        log.info("Zigbee: zapisano kopię sieci (%s)", zm.BACKUP_NAME)
+
+
+def _best_channels(channels: dict[int, int]) -> list[int]:
+    """Kanały od najmniej zakłóconego; przy równej wartości pierwszeństwo mają 15, 20, 25, 11."""
+    order = {c: i for i, c in enumerate(zm.PREFERRED_CHANNELS)}
+    return sorted(channels, key=lambda c: (channels[c], order.get(c, len(order)), c))[:4]
+
+
+def _channel_mask(channels: tuple[int, ...]) -> Any:
+    """Maska kanałów dla zigpy (bit n = kanał n); bez biblioteki - zwykła liczba (testy)."""
+    mask = sum(1 << c for c in channels)
+    try:
+        import zigpy.types as t
+    except ImportError:
+        return mask
+    return t.Channels(mask)

@@ -116,7 +116,7 @@ async def _session(manager: Manager) -> None:
             with contextlib.suppress(Exception):
                 async with asyncio.timeout(5):
                     await manager.core.matter_disconnected()
-                    await manager.core.publish_offline()  # także kanały wirtualne
+                    await manager.core.publish_offline()  # także kanały wirtualne i urządzenia Zigbee  # także kanały wirtualne
                     await mqtt.publish(status_topic, "offline", qos=1, retain=True)
             manager.mqtt = None
 
@@ -129,6 +129,8 @@ async def run(manager: Manager, web_password: str | None = None) -> None:
     # Odciski certyfikatów urządzeń sparowanych wcześniej - do rozpoznania ich po ponownym parowaniu.
     fingerprint_task = asyncio.create_task(manager.collect_fingerprints())
     energy_task = asyncio.create_task(_energy_loop(manager))
+    # Sieć Zigbee działa niezależnie od brokera i kontrolera Matter; błędy radia ponawia sama (zigbee.py).
+    zigbee_task = asyncio.create_task(manager.zigbee.run()) if manager.zigbee is not None else None
     backoff = 1.0
     try:
         while True:
@@ -143,6 +145,10 @@ async def run(manager: Manager, web_password: str | None = None) -> None:
             update_task.cancel()
         fingerprint_task.cancel()
         energy_task.cancel()
+        if zigbee_task is not None:
+            zigbee_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await zigbee_task  # zatrzymanie radia zapisuje bazę sieci Zigbee
         try:
             manager.energy.close()  # niezapisane kubełki trafiają na dysk przy zatrzymaniu
         except Exception as err:

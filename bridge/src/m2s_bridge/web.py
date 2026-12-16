@@ -24,9 +24,10 @@ from urllib.parse import urlsplit
 from aiohttp import web
 
 from . import logs
-from .config import ConfigError, WebConfig
+from .config import ConfigError, WebConfig, ieee_of, is_zigbee
 from .manager import Manager, ManagerError
 from .qr import QrError, decode_matter_qr
+from .zigbee_model import ZigbeeError, z2m_names
 
 log = logging.getLogger(__name__)
 
@@ -490,13 +491,74 @@ def create_app(
         data = await manager.thread_map_view(refresh=True)
         return web.json_response(data, headers={"Cache-Control": "no-store"})
 
+    async def zigbee_permit(request: web.Request) -> web.Response:
+        data = await body(request)
+        name = data.get("name") or ""
+        if not isinstance(name, str):
+            raise ValueError("name musi być tekstem")
+        seconds = data.get("seconds", 60)
+        if isinstance(seconds, bool) or not isinstance(seconds, int):
+            raise ValueError("seconds musi być liczbą")
+        await manager.start_zigbee_join(seconds, str(data.get("target") or "channel"), name)
+        return web.json_response({"ok": True})
+
+    async def zigbee_setup(request: web.Request) -> web.Response:
+        data = await body(request)
+        mode = data.get("mode")
+        if mode == "new":
+            channel = data.get("channel")
+            if isinstance(channel, bool) or not isinstance(channel, int):
+                raise ValueError("channel musi być liczbą 11-26")
+            await manager.zigbee_setup_new(channel)
+            return web.json_response({"ok": True})
+        if mode == "takeover":
+            names = data.get("names")
+            if names is not None and not isinstance(names, str):
+                raise ValueError("names: treść pliku configuration.yaml albo devices.yaml Zigbee2MQTT")
+            summary = await manager.zigbee_takeover(data.get("backup"), names)
+            return web.json_response({"ok": True, "summary": summary})
+        raise ValueError("mode: new albo takeover")
+
+    async def zigbee_names(request: web.Request) -> web.Response:
+        data = await body(request)
+        text = data.get("text")
+        if not isinstance(text, str):
+            raise ValueError("text: treść pliku configuration.yaml albo devices.yaml Zigbee2MQTT")
+        try:
+            names = z2m_names(text)
+        except ZigbeeError as err:
+            raise ManagerError(str(err)) from None
+        return web.json_response({"ok": True, "found": len(names), "added": await manager.import_zigbee_names(names)})
+
+    async def zigbee_energy_scan(request: web.Request) -> web.Response:
+        await body(request)
+        return web.json_response(await manager.zigbee_energy_scan())
+
+    async def zigbee_channel(request: web.Request) -> web.Response:
+        data = await body(request)
+        channel = data.get("channel")
+        if isinstance(channel, bool) or not isinstance(channel, int):
+            raise ValueError("channel musi być liczbą 11-26")
+        await manager.zigbee_change_channel(channel)
+        return web.json_response({"ok": True})
+
+    async def zigbee_map_get(request: web.Request) -> web.Response:
+        data = await manager.zigbee_map_view(refresh=False)
+        return web.json_response(data, headers={"Cache-Control": "no-store"})
+
+    async def zigbee_map_refresh(request: web.Request) -> web.Response:
+        await body(request)
+        data = await manager.zigbee_map_view(refresh=True)
+        return web.json_response(data, headers={"Cache-Control": "no-store"})
+
     async def diagnostics(request: web.Request) -> web.Response:
         node_id = int(request.match_info["node_id"])
         dump = manager.diagnostics(node_id, full=request.query.get("full") == "1")
+        filename = f"zigbee-{ieee_of(node_id).replace(':', '')}.json" if is_zigbee(node_id) else f"matter-node-{node_id}.json"
         return web.json_response(
             dump,
             headers={
-                "Content-Disposition": f'attachment; filename="matter-node-{node_id}.json"',
+                "Content-Disposition": f'attachment; filename="{filename}"',
                 "Cache-Control": "no-store",
             },
         )
@@ -514,6 +576,13 @@ def create_app(
             web.get("/api/energy/{channel}", energy_view),
             web.get("/api/thread-map", thread_map_get),
             web.post("/api/thread-map/refresh", thread_map_refresh),
+            web.get("/api/zigbee-map", zigbee_map_get),
+            web.post("/api/zigbee-map/refresh", zigbee_map_refresh),
+            web.post("/api/zigbee/permit", zigbee_permit),
+            web.post("/api/zigbee/setup", zigbee_setup),
+            web.post("/api/zigbee/names", zigbee_names),
+            web.post("/api/zigbee/energy-scan", zigbee_energy_scan),
+            web.post("/api/zigbee/channel", zigbee_channel),
             web.get("/api/nodes/{node_id}/diagnostics", diagnostics),
             web.get("/api/backups/{name}", backup_download),
             web.post("/api/commission", commission),

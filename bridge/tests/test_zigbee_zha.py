@@ -1,0 +1,171 @@
+# SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+"""Zgodność z prawdziwymi bibliotekami zha i zigpy (bez radia): konfiguracja bramy, nazwy i pola komend,
+numery atrybutów ZCL użyte w przekładzie, odczyt pamięci klastra i zdarzenia zmian.
+
+Test pomijany, gdy biblioteki nie są zainstalowane (dodatek `zigbee` w pyproject.toml). Urządzenie
+budowane tu jest syntetyczne."""
+
+from unittest import mock
+
+import pytest
+
+zha = pytest.importorskip("zha")
+zigpy = pytest.importorskip("zigpy")
+
+import zigpy.device  # noqa: E402
+import zigpy.types as t  # noqa: E402
+import zigpy.zcl.clusters.closures as closures  # noqa: E402
+import zigpy.zcl.clusters.general as general  # noqa: E402
+import zigpy.zcl.clusters.homeautomation as homeautomation  # noqa: E402
+import zigpy.zcl.clusters.lighting as lighting  # noqa: E402
+import zigpy.zcl.clusters.measurement as measurement  # noqa: E402
+import zigpy.zcl.clusters.security as security  # noqa: E402
+import zigpy.zcl.clusters.smartenergy as smartenergy  # noqa: E402
+
+from m2s_bridge import zigbee as zb  # noqa: E402
+from m2s_bridge import zigbee_model as zm  # noqa: E402
+
+CLUSTERS = {
+    zm.ONOFF: general.OnOff,
+    zm.LEVEL: general.LevelControl,
+    zm.COLOR: lighting.Color,
+    zm.IDENTIFY: general.Identify,
+    zm.WINDOW_COVERING: closures.WindowCovering,
+}
+
+COMMANDS = [
+    (zm.ONOFF, "On", None),
+    (zm.ONOFF, "Off", None),
+    (zm.ONOFF, "Toggle", None),
+    (zm.LEVEL, "MoveToLevelWithOnOff", {"level": 100, "transitionTime": 4, "optionsMask": 0, "optionsOverride": 0}),
+    (zm.LEVEL, "MoveToLevel", {"level": 100}),
+    (zm.COLOR, "MoveToColorTemperature", {"colorTemperatureMireds": 300, "transitionTime": 4, "optionsMask": 1, "optionsOverride": 1}),
+    (zm.COLOR, "MoveToHueAndSaturation", {"hue": 10, "saturation": 100, "transitionTime": 4, "optionsMask": 1, "optionsOverride": 1}),
+    (zm.IDENTIFY, "Identify", {"identifyTime": 10}),
+    (zm.WINDOW_COVERING, "UpOrOpen", None),
+    (zm.WINDOW_COVERING, "DownOrClose", None),
+    (zm.WINDOW_COVERING, "StopMotion", None),
+    (zm.WINDOW_COVERING, "GoToLiftPercentage", {"liftPercent100thsValue": 5000}),
+]
+
+
+@pytest.mark.parametrize("cluster, name, payload", COMMANDS)
+def test_command_names_and_fields_exist_in_zigpy(cluster, name, payload):
+    command = zm.zcl_command(cluster, name, payload)
+    definition = getattr(CLUSTERS[command.cluster].ServerCommandDefs, command.name)
+    fields = {f.name: f for f in definition.schema.fields}
+    assert set(command.args) <= set(fields)
+    required = {n for n, f in fields.items() if not f.optional}
+    assert required <= set(command.args)
+    for attr in {a for _, a in command.expected}:
+        assert attr in CLUSTERS[command.cluster].attributes
+
+
+def test_attribute_ids_match_zcl_definitions():
+    assert general.OnOff.AttributeDefs.on_off.id == 0
+    assert general.OnOff.AttributeDefs.start_up_on_off.id == zm.STARTUP_ON_OFF
+    assert general.LevelControl.AttributeDefs.current_level.id == 0
+    assert general.PowerConfiguration.AttributeDefs.battery_percentage_remaining.id == 0x21
+    assert lighting.Color.AttributeDefs.color_temperature.id == 7
+    assert lighting.Color.AttributeDefs.color_mode.id == 8
+    assert lighting.Color.AttributeDefs.color_temp_physical_min.id == 0x400B
+    assert lighting.Color.AttributeDefs.color_temp_physical_max.id == 0x400C
+    assert measurement.TemperatureMeasurement.AttributeDefs.measured_value.id == 0
+    assert measurement.OccupancySensing.cluster_id == zm.OCCUPANCY
+    assert security.IasZone.AttributeDefs.zone_type.id == zm.ZONE_TYPE
+    assert security.IasZone.AttributeDefs.zone_status.id == zm.ZONE_STATUS
+    assert security.IasZone.ZoneType.Contact_Switch == zm.ZONE_CONTACT
+    assert security.IasZone.ZoneType.Water_Sensor == zm.ZONE_WATER
+    assert security.IasZone.ZoneType.Motion_Sensor == zm.ZONE_MOTION
+    metering = smartenergy.Metering.AttributeDefs
+    assert (metering.current_summ_delivered.id, metering.unit_of_measure.id) == (0, 0x0300)
+    assert (metering.multiplier.id, metering.divisor.id, metering.instantaneous_demand.id) == (0x0301, 0x0302, 0x0400)
+    electrical = homeautomation.ElectricalMeasurement.AttributeDefs
+    assert (electrical.rms_voltage.id, electrical.ac_voltage_multiplier.id, electrical.ac_voltage_divisor.id) == (0x0505, 0x0600, 0x0601)
+    assert (electrical.rms_current.id, electrical.ac_current_multiplier.id, electrical.ac_current_divisor.id) == (0x0508, 0x0602, 0x0603)
+    assert (electrical.active_power.id, electrical.ac_power_multiplier.id, electrical.ac_power_divisor.id) == (0x050B, 0x0604, 0x0605)
+    assert (electrical.ac_frequency.id, electrical.ac_frequency_multiplier.id, electrical.ac_frequency_divisor.id) == (0x0300, 0x0400, 0x0401)
+
+
+def test_gateway_configuration_object(tmp_path):
+    from zha.application.const import RadioType
+
+    for radio in zm.RADIO_TYPES:
+        assert RadioType[radio]
+        settings = zm.settings_from_env({"M2S_ZIGBEE_RADIO": radio})
+        data = zb.build_zha_data(settings, tmp_path, 20)
+        coordinator = data.config.coordinator_configuration
+        assert coordinator.radio_type == radio and coordinator.path == settings.path
+        assert data.config.device_options.consider_unavailable_mains == 600
+        assert data.zigpy_config["database_path"] == str(tmp_path / "zigbee.db")
+        assert data.zigpy_config["network"]["channel"] == 20
+    # konfiguracja zigpy przechodzi walidację biblioteki
+    from zigpy.config import CONFIG_SCHEMA
+
+    CONFIG_SCHEMA({**zb._zigpy_config(settings, tmp_path, 15), "device": {"path": "/dev/null"}})
+
+
+def synthetic_device():
+    app = mock.MagicMock()
+    device = zigpy.device.Device(app, t.EUI64.convert("00:11:22:33:44:55:66:07"), 0x1234)
+    endpoint = device.add_endpoint(1)
+    endpoint.profile_id = 260
+    endpoint.device_type = 0x0101
+    endpoint.add_input_cluster(general.OnOff.cluster_id)
+    endpoint.add_input_cluster(general.LevelControl.cluster_id)
+    return device
+
+
+def test_cluster_cache_and_events_on_real_cluster():
+    device = synthetic_device()
+    onoff = device.endpoints[1].in_clusters[6]
+    seen = []
+    for name in ("attribute_updated", "attribute_cleared", "attribute_report", "attribute_written"):
+        onoff.on_event(name, lambda *args: seen.append(args))
+    onoff.update_attribute(0, t.Bool.true)
+    onoff.update_attribute(general.OnOff.AttributeDefs.start_up_on_off.id, general.OnOff.StartUpOnOff.PreviousValue)
+    device.endpoints[1].in_clusters[8].update_attribute(0, 200)
+    assert seen
+    cache = zb._cluster_cache(onoff)
+    assert cache == {"0": 1, "16387": 255}
+    fake = mock.Mock(spec=["device", "ieee", "nwk", "available", "status", "is_mains_powered"])
+    fake.device, fake.ieee, fake.nwk, fake.available = device, device.ieee, device.nwk, True
+    fake.status = mock.Mock()
+    fake.status.name = "INITIALIZED"
+    fake.is_mains_powered = True
+    snapshot = zb.snapshot_of(fake)
+    attributes = zm.matter_attributes(snapshot)
+    assert attributes["1/6/0"] is True and attributes["1/8/0"] == 200 and attributes["1/6/16387"] is None
+    from m2s_bridge.manager import endpoint_type
+
+    assert endpoint_type(attributes, 1) == "light_dimmer"
+
+
+def test_group_endpoint_cluster_access():
+    from zigpy.group import Groups
+
+    app = mock.MagicMock()
+    groups = Groups(app)
+    group = groups.add_group(0x1234, "m2s:salon")
+    cluster = group.endpoint[general.OnOff.cluster_id]
+    assert hasattr(cluster, "off") and hasattr(cluster, "on")
+    assert group.name.startswith(zb.GROUP_PREFIX)
+
+
+def test_backup_round_trip_through_zigpy():
+    import zigpy.backups
+
+    from test_zigbee_model import BACKUP
+
+    backup = zigpy.backups.NetworkBackup.from_open_coordinator_json(BACKUP)
+    assert backup.network_info.channel == 15
+    again = backup.as_open_coordinator_json()
+    assert zm.check_backup(again)["pan_id"] == "1a62"
+
+
+def test_channel_mask():
+    mask = zb._channel_mask((11, 15, 26))
+    assert isinstance(mask, t.Channels)
+    assert mask == t.Channels.from_channel_list([11, 15, 26])

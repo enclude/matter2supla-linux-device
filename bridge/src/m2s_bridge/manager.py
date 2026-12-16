@@ -31,7 +31,12 @@ from .config import (
     ConfigError,
     Device,
     check_devices,
+    ieee_of,
+    is_zigbee,
+    node_text,
+    node_token,
     save_config,
+    zigbee_key,
 )
 from .core import DIMMER_TYPE, LIGHT_TYPES, RGB_KINDS, RGB_TYPE, BridgeCore
 from .diagnostics import build_diagnostics
@@ -40,10 +45,12 @@ from .replace import ReplaceError, Slot
 from .supla_config import SUPLA_TYPES, ChannelConflictError, write_supla_config
 from .topics import set_topic
 from .version import UpdateChecker
+from .zigbee_model import ZigbeeError, check_backup, z2m_names
 
 log = logging.getLogger(__name__)
 
 COMMISSION_TIMEOUT_SEC = 300
+ZIGBEE_JOIN_GRACE_SEC = 180  # po zamknięciu sieci urządzenie może jeszcze kończyć rozpoznanie (interview)
 # Co zrobić z urządzeniem po sparowaniu: osobny kanał (domyślnie), bez kanału, `group:<nazwa>`
 # albo roleta na dwóch przekaźnikach (dwa przekaźniki urządzenia jako jeden kanał rolety).
 TARGET_CHANNEL = "channel"
@@ -246,6 +253,16 @@ class Manager:
         # Historia liczników energii (energy.py): baza w katalogu danych łącznika, bez niego tylko w pamięci.
         self.energy = energy.EnergyStore(data_dir / energy.DB_NAME if data_dir else None)
         self.thread_map = thread_map.ThreadMapService()  # mapa sieci Thread (thread_map.py)
+        # Sieć Zigbee (zigbee.py) - None, gdy łącznik działa bez niej; ustawiana w cli.py.
+        self.zigbee: Any = None
+        # Otwarta sieć Zigbee z wyborem „po sparowaniu”: urządzenia spoza `known` czekają na ten wybór.
+        self.zigbee_join: dict[str, Any] | None = None
+
+    def attach_zigbee(self, service: Any) -> None:
+        """Podłącza sieć Zigbee: gotowe urządzenie (nowe albo po ponownym dołączeniu) -> wybór z panelu i kanały."""
+        self.zigbee = service
+        service.on_ready = self._zigbee_ready
+        service.on_connected = self.auto_add
 
     def _modernize_captions(self) -> None:
         """Nazwy z dawnym długim łącznikiem w dopisku: poprawione w pamięci i od razu zapisane w devices.yaml."""
@@ -431,11 +448,12 @@ class Manager:
         return result
 
     def _new_name(self, product: Any, node_id: int, endpoint: int, taken: set[str], kind: str = "") -> str:
-        slug = _SLUG.sub("_", str(product or "").lower()).strip("_") or "matter"
+        slug = _SLUG.sub("_", str(product or "").lower()).strip("_") or ("zigbee" if is_zigbee(node_id) else "matter")
+        token = node_token(node_id)  # Zigbee: końcówka adresu IEEE zamiast (bardzo dużego) klucza
         if kind in ("meter", relay_cover.RELAY_COVER_TYPE) or kind in sensor.SENSOR_TYPES:
-            name = f"{slug}_{node_id}_{kind}"
+            name = f"{slug}_{token}_{kind}"
         else:
-            name = f"{slug}_{node_id}" if endpoint == 1 else f"{slug}_{node_id}_e{endpoint}"
+            name = f"{slug}_{token}" if endpoint == 1 else f"{slug}_{token}_e{endpoint}"
         candidate, counter = name, 2
         while candidate in taken:
             candidate = f"{name}_{counter}"
@@ -533,9 +551,11 @@ class Manager:
             added: list[Device] = []
             for candidate in self.candidates():
                 held = self._known_before_commission
-                if held is not None and candidate["node_id"] not in held:
-                    continue  # o tym węźle zdecyduje wynik trwającego parowania
                 node_id = candidate["node_id"]
+                if held is not None and node_id not in held and not is_zigbee(node_id):
+                    continue  # o tym węźle zdecyduje wynik trwającego parowania
+                if self._zigbee_held(node_id):
+                    continue  # nowe urządzenie Zigbee: najpierw wybór „po sparowaniu” z panelu
                 if node_id in self._identity_pending:
                     continue  # trwa sprawdzanie, czy to urządzenie sparowane wcześniej
                 if candidate["supported"] and self._needs_identity(node_id):
@@ -551,8 +571,8 @@ class Manager:
                 await self._apply(devices)
                 for dev in added:
                     log.info(
-                        "dodano kanał SUPLA %d: %s (węzeł %d, endpoint %d)",
-                        dev.supla_channel, dev.name, dev.node_id, dev.endpoint,
+                        "dodano kanał SUPLA %d: %s (%s, endpoint %d)",
+                        dev.supla_channel, dev.name, node_text(dev.node_id), dev.endpoint,
                     )
             return added
 
@@ -786,7 +806,7 @@ class Manager:
         else:
             done = await self.core.set_light(dev, brightness, temperature)
         if not done:
-            raise ManagerError("komenda nie została wykonana - urządzenie niedostępne lub błąd Matter")
+            raise ManagerError("komenda nie została wykonana - urządzenie niedostępne lub błąd sieci Matter / Zigbee")
 
     async def set_cover(self, name: str, command: str | None = None, position: int | None = None) -> None:
         """Roleta z panelu: `command` open / close / stop albo `position` 0 (otwarta) - 100 (zamknięta)."""
@@ -811,7 +831,7 @@ class Manager:
         else:
             raise ManagerError("podaj komendę albo pozycję rolety")
         if not await self.core.set_cover(dev, target):
-            raise ManagerError("komenda nie została wykonana - urządzenie niedostępne lub błąd Matter")
+            raise ManagerError("komenda nie została wykonana - urządzenie niedostępne lub błąd sieci Matter / Zigbee")
 
     async def _set_relay_cover(self, dev: Device, command: str | None, position: int | None) -> None:
         """Roleta na dwóch przekaźnikach: polecenie trafia do silnika czasowego w supla-device."""
@@ -844,7 +864,7 @@ class Manager:
         if not self.core.can_identify(dev):
             raise ManagerError("to urządzenie nie obsługuje identyfikacji albo jest niedostępne")
         if not await self.core.identify(dev):
-            raise ManagerError("komenda nie została wykonana - urządzenie niedostępne lub błąd Matter")
+            raise ManagerError("komenda nie została wykonana - urządzenie niedostępne lub błąd sieci Matter / Zigbee")
 
     async def set_startup(self, name: str, mode: str) -> None:
         dev = self._find(name)
@@ -853,7 +873,7 @@ class Manager:
         if not self.core.can_set_startup(dev):
             raise ManagerError("to urządzenie nie obsługuje tego ustawienia albo jest niedostępne")
         if not await self.core.set_startup(dev, mode):
-            raise ManagerError("nie udało się zapisać ustawienia - urządzenie niedostępne lub błąd Matter")
+            raise ManagerError("nie udało się zapisać ustawienia - urządzenie niedostępne lub błąd sieci Matter / Zigbee")
 
     async def set_caption(self, name: str, caption: str) -> None:
         async with self._change_lock:
@@ -884,7 +904,7 @@ class Manager:
 
     async def _set_name(self, node_id: int, endpoint: int, caption: str) -> None:
         if node_id not in self.core.nodes:
-            raise ManagerError(f"matter-server nie zna węzła {node_id}")
+            raise ManagerError(f"nie ma takiego urządzenia: {node_text(node_id)}")
         caption = caption.strip()[:MAX_CAPTION_LEN]
         names = [n for n in self.config.names if (n[0], n[1]) != (node_id, endpoint)]
         if caption:
@@ -902,7 +922,7 @@ class Manager:
         if self._find(name).detached:
             raise ManagerError("to wolny kanał bez źródła - nie przyjmuje poleceń")
         if not await self.core.send_command(self._find(name), mapped):
-            raise ManagerError("komenda nie została wykonana - urządzenie niedostępne lub błąd Matter")
+            raise ManagerError("komenda nie została wykonana - urządzenie niedostępne lub błąd sieci Matter / Zigbee")
 
     # --- zamiana, odłączanie i ponowne parowanie ----------------------------
 
@@ -928,6 +948,8 @@ class Manager:
         return any(n != node_id and self._has_slots(n) for n in self.fingerprints.nodes())
 
     def _needs_identity(self, node_id: int) -> bool:
+        if is_zigbee(node_id):
+            return False  # adres IEEE nie zmienia się po ponownym parowaniu - to samo urządzenie ma ten sam klucz
         return node_id not in self._identity_checked and not self._in_use(node_id) and self._takeover_possible(node_id)
 
     def _find_channel(self, name: str) -> Device:
@@ -940,14 +962,14 @@ class Manager:
     def _old_of(dev: Device) -> tuple[int | None, Device | None]:
         """Stary węzeł kanału urządzenia Matter i - dla kanału odłączonego bez zapisanego węzła - sam kanał."""
         if dev.supla_channel == NO_CHANNEL or dev.type in GROUP_TYPES or dev.type in virtual.VIRTUAL_TYPES:
-            raise ManagerError("zamienić można tylko urządzenie Matter za kanałem SUPLA (nie grupę ani kanał wirtualny)")
+            raise ManagerError("zamienić można tylko urządzenie Matter lub Zigbee za kanałem SUPLA (nie grupę ani kanał wirtualny)")
         if dev.has_node:
             return dev.node_id, None
         return (dev.former_node_id, None) if dev.former_node_id is not None else (None, dev)
 
     def _node_label(self, node_id: int) -> str:
         attrs = self.core.nodes.get(node_id, {}).get("attributes", {})
-        return str(self._local_name(node_id, 0) or attrs.get("0/40/5") or attrs.get("0/40/3") or f"węzeł {node_id}")
+        return str(self._local_name(node_id, 0) or attrs.get("0/40/5") or attrs.get("0/40/3") or node_text(node_id))
 
     def _plan_replace(self, old_node: int | None, new_node: int, only: Device | None = None) -> ReplacePlan:
         """Dopasowuje węzeł `new_node` do kanałów i miejsc w grupach węzła `old_node` - bez zapisu.
@@ -1109,7 +1131,7 @@ class Manager:
         async with self._change_lock:
             dev = self._find_channel(name)
             if not dev.has_node or dev.supla_channel == NO_CHANNEL:
-                raise ManagerError("odłączyć można tylko urządzenie Matter za kanałem SUPLA")
+                raise ManagerError("odłączyć można tylko urządzenie Matter lub Zigbee za kanałem SUPLA")
             node_id = dev.node_id
             devices, channels, released = [], 0, []
             for d in self.config.devices:
@@ -1127,13 +1149,15 @@ class Manager:
             # Bez tego `auto_add` od razu założyłby odłączonemu urządzeniu nowe kanały.
             held = [(node_id, e) for e in node_endpoints(attrs)] + released
             await self._apply(devices, list(self.config.no_channel) + held)
-            message = f"Węzeł {node_id} odłączony: kanały ({channels}) zostają w SUPLA jako offline"
+            message = (
+                f"Urządzenie Zigbee {ieee_of(node_id)} odłączone" if is_zigbee(node_id) else f"Węzeł {node_id} odłączony"
+            ) + f": kanały ({channels}) zostają w SUPLA jako offline"
             message += f", światło wyszło z grup ({len(released)})." if released else "."
             log.info(message)
             if remove:
                 try:
                     await self._remove_node(node_id)
-                    message += " Urządzenie usunięte z kontrolera Matter."
+                    message += " Urządzenie usunięte z sieci Zigbee." if is_zigbee(node_id) else " Urządzenie usunięte z kontrolera Matter."
                 except ManagerError as err:
                     message += f" Nie udało się usunąć urządzenia z kontrolera: {err}"
         return message
@@ -1146,6 +1170,9 @@ class Manager:
     async def _remove_node(self, node_id: int) -> None:
         if self._in_use(node_id):
             raise ManagerError("to urządzenie obsługuje kanał SUPLA albo jest w grupie - najpierw je odłącz")
+        if is_zigbee(node_id):
+            await self._remove_zigbee(node_id)
+            return
         if node_id not in self.core.nodes:
             raise ManagerError(f"matter-server nie zna węzła {node_id}")
         try:
@@ -1160,13 +1187,26 @@ class Manager:
             self.fingerprints.forget(node_id)  # odcisk zostaje, gdy węzeł obsługiwał odłączone kanały
         log.info("węzeł %d usunięty z kontrolera Matter", node_id)
 
+    async def _remove_zigbee(self, node_id: int) -> None:
+        """Urządzenie Zigbee dostaje polecenie opuszczenia sieci i znika z bazy (zigbee.py)."""
+        if self.zigbee is None:
+            raise ManagerError("sieć Zigbee jest wyłączona")
+        try:
+            await self.zigbee.remove(node_id)
+        except ZigbeeError as err:
+            raise ManagerError(f"nie usunięto: {err}") from None
+        no_channel = [t for t in self.config.no_channel if t[0] != node_id]
+        names = [n for n in self.config.names if n[0] != node_id]
+        await self._apply(list(self.config.devices), no_channel, names, regenerate=False)
+        log.info("%s usunięte z sieci Zigbee", node_text(node_id))
+
     async def convert_to_group(self, name: str) -> Device:
         """Kanał pojedynczego światła staje się grupą z tym światłem: ten sam numer i typ kanału SUPLA."""
         async with self._change_lock:
             dev = self._find_channel(name)
             group_type = LIGHT_TO_GROUP.get(dev.type)
             if group_type is None or not dev.has_node or dev.supla_channel == NO_CHANNEL:
-                raise ManagerError("w grupę można zamienić tylko kanał pojedynczego światła Matter")
+                raise ManagerError("w grupę można zamienić tylko kanał pojedynczego światła Matter lub Zigbee")
             if SUPLA_TYPES[group_type] != SUPLA_TYPES[dev.type]:
                 raise ManagerError("grupa ma inny typ kanału SUPLA niż to światło")  # pilnuje trwałości kanału
             group = Device(
@@ -1279,6 +1319,8 @@ class Manager:
             client = self.matter_client
             if client is None:
                 return
+            if is_zigbee(node_id):
+                continue  # odcisk certyfikatu to pojęcie Matter
             now = time.monotonic()
             if (
                 not node["available"]
@@ -1662,9 +1704,161 @@ class Manager:
             f"dół: endpoint {pair[1]}). Ustaw czasy otwierania i zamykania w SUPLA Cloud."
         )
 
+    # --- Zigbee ------------------------------------------------------------
+
+    def _zigbee_service(self) -> Any:
+        if self.zigbee is None or not self.zigbee.enabled:
+            raise ManagerError("sieć Zigbee jest wyłączona (M2S_ZIGBEE_RADIO w .env)")
+        return self.zigbee
+
+    def _zigbee_join_active(self) -> dict[str, Any] | None:
+        join = self.zigbee_join
+        if join is None or time.monotonic() > join["until"] + ZIGBEE_JOIN_GRACE_SEC:
+            return None
+        return join
+
+    def _zigbee_held(self, node_id: int) -> bool:
+        """Nowe urządzenie Zigbee z okna parowania: kanały powstaną dopiero po zastosowaniu wyboru z panelu."""
+        join = self._zigbee_join_active()
+        return join is not None and is_zigbee(node_id) and node_id not in join["known"] and node_id not in join["done"]
+
+    async def start_zigbee_join(self, seconds: int = 60, target: str = TARGET_CHANNEL, name: str = "") -> None:
+        """Otwiera sieć Zigbee na `seconds`; nowe urządzenia dostają nazwę i przeznaczenie z formularza."""
+        service = self._zigbee_service()
+        target = target or TARGET_CHANNEL
+        name = name.strip()[:MAX_CAPTION_LEN]
+        if target.startswith(TARGET_GROUP_PREFIX):
+            self._find_group(target[len(TARGET_GROUP_PREFIX):])
+        elif target.startswith(TARGET_REPLACE_PREFIX):
+            self._old_of(self._find_channel(target[len(TARGET_REPLACE_PREFIX):]))
+        elif target not in (TARGET_CHANNEL, TARGET_NONE, TARGET_COVER_RELAYS):
+            raise ManagerError("nieznany wybór przeznaczenia urządzenia")
+        try:
+            await service.permit(seconds)
+        except ZigbeeError as err:
+            raise ManagerError(str(err)) from None
+        if seconds <= 0:
+            self.zigbee_join = None
+            return
+        self.zigbee_join = {
+            "target": target,
+            "name": name,
+            "until": time.monotonic() + seconds,
+            "known": {n for n in self.core.nodes if is_zigbee(n)},
+            "pending": set(),  # dołączyło, czeka na zastosowanie wyboru
+            "done": set(),
+            "messages": [],
+        }
+        log.info("Zigbee: parowanie przez %d s (po sparowaniu: %s%s)", seconds, target, ", z nazwą" if name else "")
+
+    async def _zigbee_ready(self, node_id: int, joined_now: bool) -> None:
+        """Urządzenie Zigbee rozpoznane (zigbee.py): wybór z okna parowania, potem zwykłe dopisanie kanałów."""
+        join = self._zigbee_join_active()
+        try:
+            if join is not None and node_id not in join["known"] and node_id not in join["done"]:
+                join["pending"].add(node_id)
+                try:
+                    message = await self._apply_zigbee_choice(node_id, join)
+                except (ManagerError, ConfigError, OSError, TimeoutError) as err:
+                    message = f"urządzenie sparowane, ale nie udało się go przypisać: {err}"
+                    log.error("Zigbee: %s", message)
+                finally:
+                    join["pending"].discard(node_id)
+                    join["done"].add(node_id)
+                join["messages"].append({"ieee": ieee_of(node_id), "message": message})
+        finally:
+            await self.auto_add()
+
+    async def _apply_zigbee_choice(self, node_id: int, join: dict[str, Any]) -> str:
+        target, name = join["target"], join["name"]
+        message = f"Dołączyło {node_text(node_id)}."
+        if target.startswith(TARGET_REPLACE_PREFIX):
+            return message + " " + await self._replace_after_pairing(node_id, None, target[len(TARGET_REPLACE_PREFIX):])
+        if name:
+            index = len(join["done"]) + 1
+            message += " " + await self._name_new_node(node_id, None, name if index == 1 else f"{name} {index}")
+        if target != TARGET_CHANNEL:
+            message += " " + await self._assign_new_node(node_id, None, target)
+        return message
+
+    def zigbee_view(self) -> dict[str, Any]:
+        if self.zigbee is None:
+            return {"enabled": False, "state": "disabled"}
+        view = self.zigbee.status()
+        join = self._zigbee_join_active()
+        view["join"] = None if join is None else {
+            "target": join["target"],
+            "name": join["name"],
+            "messages": join["messages"][-10:],
+        }
+        return view
+
+    async def zigbee_setup_new(self, channel: int) -> None:
+        try:
+            await self._zigbee_service().setup_new(channel)
+        except ZigbeeError as err:
+            raise ManagerError(str(err)) from None
+
+    async def zigbee_takeover(self, backup: Any, names_text: str | None = None) -> dict[str, Any]:
+        """Kreator: przejęcie sieci Zigbee2MQTT z jej kopii; opcjonalnie nazwy urządzeń z pliku Zigbee2MQTT."""
+        service = self._zigbee_service()
+        try:
+            check_backup(backup)
+            names = z2m_names(names_text) if names_text else {}
+            summary = await service.setup_takeover(backup)
+        except ZigbeeError as err:
+            raise ManagerError(str(err)) from None
+        summary["names"] = await self.import_zigbee_names(names) if names else 0
+        return summary
+
+    async def import_zigbee_names(self, names: dict[str, str]) -> int:
+        """Nazwy urządzeń z Zigbee2MQTT jako nazwy lokalne (endpoint 0) - nie nadpisują nadanych w panelu."""
+        async with self._change_lock:
+            current = list(self.config.names)
+            named = {(n, e) for n, e, _ in current}
+            fresh = [
+                (key, 0, name[:MAX_CAPTION_LEN])
+                for ieee, name in names.items()
+                if (key := zigbee_key(ieee), 0) not in named
+            ]
+            if fresh:
+                await self._apply(list(self.config.devices), names=current + fresh, regenerate=False)
+        log.info("Zigbee: nazwy z Zigbee2MQTT: %d", len(fresh))
+        return len(fresh)
+
+    async def zigbee_energy_scan(self) -> dict[str, Any]:
+        try:
+            return await self._zigbee_service().energy_scan()
+        except ZigbeeError as err:
+            raise ManagerError(str(err)) from None
+
+    async def zigbee_change_channel(self, channel: int) -> None:
+        try:
+            await self._zigbee_service().change_channel(channel)
+        except ZigbeeError as err:
+            raise ManagerError(str(err)) from None
+
+    async def zigbee_map_view(self, refresh: bool = False) -> dict[str, Any]:
+        """Mapa sieci Zigbee (ten sam model co mapa Thread); `refresh` = skan tablic koordynatora i routerów."""
+        service = self._zigbee_service()
+        if refresh:
+            try:
+                await service.scan_topology()
+            except ZigbeeError as err:
+                raise ManagerError(str(err)) from None
+        labels = {ieee_of(n): {**v, "node_id": str(n)} for n, v in self.node_labels().items() if is_zigbee(n)}
+        return service.map_data(labels)
+
     # --- diagnostyka --------------------------------------------------------
 
     def diagnostics(self, node_id: int, full: bool = False) -> dict[str, Any]:
+        if is_zigbee(node_id):
+            if self.zigbee is None:
+                raise ManagerError("sieć Zigbee jest wyłączona")
+            try:
+                return self.zigbee.diagnostics(node_id)
+            except ZigbeeError as err:
+                raise ManagerError(str(err)) from None
         node = self.core.nodes.get(node_id)
         if node is None:
             raise ManagerError(f"matter-server nie zna węzła {node_id}")
@@ -1734,7 +1928,7 @@ class Manager:
             label = (
                 own[0].split(": ", 1)[1] if own
                 else f"grupa {groups[node_id][0]}" if node_id in groups
-                else self._local_name(node_id, None) or self._local_name(node_id, 1) or product or f"węzeł {node_id}"
+                else self._local_name(node_id, None) or self._local_name(node_id, 1) or product or node_text(node_id)
             )
             detail = " · ".join(
                 [p for p in (str(attrs.get("0/40/1") or ""), product) if p]
@@ -1776,6 +1970,7 @@ class Manager:
                 members.append(
                     {
                         "node_id": str(node_id),
+                        "transport": "zigbee" if is_zigbee(node_id) else "matter",
                         "endpoint": endpoint,
                         "device": self._plain_view(member) if member else None,
                     }
@@ -1793,6 +1988,8 @@ class Manager:
             "caption": dev.caption or "",
             # identyfikatory węzłów jako tekst: mogą przekraczać zakres liczb JavaScript
             "node_id": str(dev.node_id),
+            "transport": dev.transport if dev.has_node or dev.detached else None,
+            "ieee": dev.ieee,
             "endpoint": dev.endpoint,
             "type": dev.type,
             "supla_channel": dev.supla_channel,
@@ -1873,7 +2070,13 @@ class Manager:
         extras = {(d.node_id, d.endpoint): self._device_view(d) for d in self._extras}
         candidates = []
         for c in self.candidates():
-            item = {**c, "node_id": str(c["node_id"]), "can_remove": not self._in_use(c["node_id"])}
+            item = {
+                **c,
+                "node_id": str(c["node_id"]),
+                "transport": "zigbee" if is_zigbee(c["node_id"]) else "matter",
+                "ieee": ieee_of(c["node_id"]) if is_zigbee(c["node_id"]) else None,
+                "can_remove": not self._in_use(c["node_id"]),
+            }
             item["control"] = extras.get((c["node_id"], c["endpoint"]))
             candidates.append(item)
         return {
@@ -1900,4 +2103,5 @@ class Manager:
             "candidates": candidates,
             "commission": self.commission_state,
             "identity_message": self.identity_message,
+            "zigbee": self.zigbee_view(),
         }
