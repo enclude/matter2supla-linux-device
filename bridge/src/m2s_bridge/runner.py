@@ -40,6 +40,7 @@ async def _matter_loop(manager: Manager) -> None:
             )
             manager.server_info = info
             manager.matter_client = client
+            await manager.sync_wifi(client)  # sieć Wi-Fi dla urządzeń Matter over Wi-Fi, przed parowaniem
             await core.matter_connected(client, nodes)
             await manager.auto_add()
             backoff = 1.0

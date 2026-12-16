@@ -4,8 +4,8 @@
 """Dzienniki dla zakładki „Logi” panelu: własny (z pamięci) i kontrolera Matter (z pliku).
 
 Kontroler zapisuje dziennik do pliku (`LOG_FILE` w docker-compose.yml); łącznik czyta tylko jego
-koniec. Kody parowania i długie ciągi szesnastkowe (certyfikaty, klucze) są wycinane przed
-pokazaniem w panelu.
+koniec. Kody parowania, długie ciągi szesnastkowe (certyfikaty, klucze) i zgłoszone sekrety (hasło
+sieci Wi-Fi) są wycinane przed pokazaniem w panelu.
 """
 
 from __future__ import annotations
@@ -24,10 +24,20 @@ DEFAULT_MATTER_LOG = "/matter-data/logs/matter-server.log"
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 _PAIRING_CODE = re.compile(r"MT:[A-Z0-9.\-]{6,}")
 _LONG_HEX = re.compile(r"\b[0-9a-fA-F]{48,}\b")
+MIN_SECRET_LEN = 8  # krótszych ciągów nie wycinamy, bo pasowałyby do zwykłego tekstu
+_secrets: set[str] = set()
+
+
+def add_secret(value: str) -> None:
+    """Zgłasza wartość, która nie może się pojawić w dziennikach pokazywanych w panelu."""
+    if len(value) >= MIN_SECRET_LEN:
+        _secrets.add(value)
 
 
 def clean(line: str) -> str:
     line = _ANSI.sub("", line).rstrip()
+    for secret in _secrets:
+        line = line.replace(secret, "(ukryte)")
     line = _PAIRING_CODE.sub("MT:(ukryty)", line)
     return _LONG_HEX.sub(lambda m: m.group(0)[:12] + "…", line)
 

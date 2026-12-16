@@ -7,6 +7,8 @@ pre-restore-*/
 config/devices.yaml
 config/supla/
 config/web-sessions.json
+config/wifi.json
+config/wifi.json.tmp
 
 # Python
 __pycache__/

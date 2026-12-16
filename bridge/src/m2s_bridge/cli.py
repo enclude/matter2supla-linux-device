@@ -17,7 +17,7 @@ from typing import Any
 
 from pathlib import Path
 
-from . import logs
+from . import logs, wifi
 from .config import Config, ConfigError, MatterConfig, load_config
 from .matter_client import MatterClient, MatterConnectionError, MatterError
 from .supla_config import ChannelConflictError, write_supla_config
@@ -113,6 +113,22 @@ async def _set_thread_dataset(url: str, dataset: str) -> None:
     print("Dataset Thread zapisany w matter-server.")
 
 
+async def _set_wifi(url: str, path: Path, ssid: str | None, remove: bool) -> None:
+    """Zapisuje sieć Wi-Fi w łączniku (plik obok devices.yaml) i przekazuje ją kontrolerowi."""
+    async with MatterClient(url) as client:
+        if remove:
+            await client.command("remove_wifi_credentials")
+            wifi.remove(path)
+            print("Sieć Wi-Fi usunięta z łącznika i z matter-server.")
+            return
+        ssid = (ssid or input("Nazwa sieci Wi-Fi (SSID): ")).strip()
+        # hasło tylko z pytania: nie trafia do historii powłoki ani na listę procesów
+        creds = wifi.validate(ssid, getpass.getpass("Hasło sieci Wi-Fi: "))
+        await client.command("set_wifi_credentials", ssid=creds.ssid, credentials=creds.secret)
+        wifi.save(path, creds)
+    print(f"Sieć Wi-Fi „{creds.ssid}” zapisana w łączniku ({path}) i w matter-server.")
+
+
 async def _commission(url: str, code: str, network_only: bool) -> None:
     # Parowanie przez Thread trwa długo — osobny, dłuższy limit czasu.
     async with MatterClient(url, command_timeout=300) as client:
@@ -163,6 +179,12 @@ def build_parser() -> argparse.ArgumentParser:
     dataset = sub.add_parser("set-thread-dataset", help="przekaż dataset Thread do matter-server")
     dataset.add_argument("dataset", nargs="?", help="hex z `ot-ctl dataset active -x`; bez argumentu — pytanie")
 
+    wifi_cmd = sub.add_parser(
+        "set-wifi-credentials", help="zapisz sieć Wi-Fi dla urządzeń Matter over Wi-Fi i przekaż ją do matter-server"
+    )
+    wifi_cmd.add_argument("ssid", nargs="?", help="nazwa sieci; bez argumentu - pytanie. Hasło zawsze z pytania")
+    wifi_cmd.add_argument("--remove", action="store_true", help="usuń zapisaną sieć z łącznika i z matter-server")
+
     commission = sub.add_parser("commission", help="sparuj urządzenie kodem (MT:… albo numerycznym)")
     commission.add_argument("code", nargs="?", help="bez argumentu — pytanie (kod nie trafi do historii powłoki)")
     commission.add_argument(
@@ -200,11 +222,20 @@ def main(argv: list[str] | None = None) -> int:
         elif command == "set-thread-dataset":
             value = args.dataset or getpass.getpass("Dataset Thread (hex): ")
             asyncio.run(_set_thread_dataset(_matter_url(args), value.strip()))
+        elif command == "set-wifi-credentials":
+            path = Path(args.config).parent / wifi.WIFI_FILE_NAME
+            try:
+                asyncio.run(_set_wifi(_matter_url(args), path, args.ssid, args.remove))
+            except OSError as err:
+                raise wifi.WifiError(f"nie można zapisać {path}: {err.strerror or err}") from None
         elif command == "commission":
             code = args.code or getpass.getpass("Kod parowania: ")
             asyncio.run(_commission(_matter_url(args), code.strip(), args.network_only))
     except (ConfigError, ChannelConflictError, ValueError) as err:
         print(f"Błąd konfiguracji: {err}", file=sys.stderr)
+        return 2
+    except wifi.WifiError as err:
+        print(f"Błąd: {err}", file=sys.stderr)
         return 2
     except (MatterConnectionError, MatterError) as err:
         print(f"Błąd: {err}", file=sys.stderr)

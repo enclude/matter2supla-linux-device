@@ -318,6 +318,20 @@ def create_app(
         await manager.set_thread_dataset(str(data.get("dataset", "")))
         return web.json_response({"ok": True})
 
+    async def wifi_set(request: web.Request) -> web.Response:
+        data = await body(request)
+        ssid, wifi_password = data.get("ssid", ""), data.get("password") or ""
+        if not isinstance(ssid, str) or not isinstance(wifi_password, str):
+            raise ValueError("ssid i password muszą być tekstem")
+        sent = await manager.set_wifi(ssid, wifi_password)
+        # w odpowiedzi tylko stan, nigdy hasło
+        return web.json_response({"ok": True, "sent": sent, "wifi": manager.wifi_view()})
+
+    async def wifi_remove(request: web.Request) -> web.Response:
+        await body(request)
+        await manager.clear_wifi()
+        return web.json_response({"ok": True, "wifi": manager.wifi_view()})
+
     async def add_device(request: web.Request) -> web.Response:
         data = await body(request)
         kind = data.get("type")
@@ -458,6 +472,8 @@ def create_app(
             web.post("/api/qr", qr),
             web.post("/api/supla", supla_account),
             web.post("/api/thread-dataset", thread_dataset),
+            web.post("/api/wifi", wifi_set),
+            web.post("/api/wifi/remove", wifi_remove),
             web.post("/api/devices", add_device),
             web.post("/api/groups", group_create),
             web.post("/api/names", node_name),

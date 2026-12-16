@@ -233,6 +233,30 @@
     </form>
     <div id="commission-status"></div>
 
+    <details id="wifi-details">
+      <summary>Sieć Wi-Fi dla urządzeń Matter over Wi-Fi</summary>
+      <div>
+        <p class="hint" id="wifi-state"></p>
+        <form id="wifi-form">
+          <div class="field">
+            <label for="wifi-ssid">Nazwa sieci (SSID)</label>
+            <input type="text" id="wifi-ssid" maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+          </div>
+          <div class="field">
+            <label for="wifi-password">Hasło</label>
+            <input type="password" id="wifi-password" maxlength="64" autocomplete="new-password">
+            <p class="hint" id="wifi-password-hint">Hasło nie jest nigdy pokazywane ani odsyłane przez panel.</p>
+          </div>
+          <div class="actions" style="justify-content:flex-start">
+            <button>Zapisz sieć Wi-Fi</button>
+            <button type="button" id="wifi-remove" hidden>Usuń zapisaną sieć</button>
+          </div>
+        </form>
+        <div id="wifi-status"></div>
+        <p class="hint">Potrzebne tylko dla urządzeń Matter na Wi-Fi (np. Sonoff MINI-RBS): kontroler przekazuje im nazwę i hasło przez Bluetooth w trakcie parowania. Sieć musi działać w paśmie 2,4 GHz, a urządzenie po połączeniu musi być w tej samej podsieci co ten serwer. Urządzenia Wi-Fi nie korzystają z radia Thread; parowanie nadal wymaga Bluetootha w serwerze.</p>
+      </div>
+    </details>
+
     <details>
       <summary>Dataset sieci Thread</summary>
       <div>
@@ -389,6 +413,7 @@ function stateText(dev) {
 const relayText = (value) => (value === true ? "włączony" : value === false ? "wyłączony" : "nieznany");
 let busy = false;
 let suplaDirty = false;
+let wifiDirty = false;
 let firstState = true;
 
 async function post(path, payload) {
@@ -968,6 +993,24 @@ function render(state) {
     "Bluetooth w kontrolerze jest wyłączony — dostępne tylko parowanie urządzeń będących już w sieci.";
   if (!state.server.bluetooth && !$("network-only").dataset.touched) $("network-only").checked = true;
   $("dataset-state").textContent = state.server.thread_dataset_set ? "Dataset jest zapisany w kontrolerze." : "Dataset nie jest jeszcze ustawiony.";
+  renderWifi(state.wifi);
+}
+
+function renderWifi(w) {
+  if (!w) return;
+  let text;
+  if (!w.password_set) {
+    text = w.controller_set ? `Łącznik nie ma zapisanej sieci; kontroler ma sieć „${w.controller_ssid}” ustawioną inną drogą.` : "Sieć Wi-Fi nie jest zapisana.";
+  } else {
+    text = `Zapisana sieć: „${w.ssid}” (hasło zapisane). ` +
+      (w.controller_set && w.controller_ssid === w.ssid ? "Kontroler ma tę sieć." : "Kontroler dostanie ją po połączeniu.");
+  }
+  $("wifi-state").textContent = text;
+  if (w.error) notice($("wifi-status"), "bad", w.error);
+  $("wifi-remove").hidden = !w.password_set;
+  $("wifi-password").required = !w.password_set;
+  $("wifi-password").placeholder = w.password_set ? "bez zmian - zostaw puste" : "";
+  if (!wifiDirty && !["wifi-ssid", "wifi-password"].includes(document.activeElement.id)) $("wifi-ssid").value = w.ssid || "";
 }
 
 async function refresh() {
@@ -1056,6 +1099,20 @@ $("group-form").addEventListener("submit", (e) => {
   const caption = $("group-caption").value, kind = $("group-kind").value;
   act(async () => { await post("/api/groups", { caption, members: [], kind }); $("group-caption").value = ""; groupsDirty = false; }, $("group-status"));
 });
+$("wifi-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  let sent = true;
+  await act(async () => {
+    const result = await post("/api/wifi", { ssid: $("wifi-ssid").value, password: $("wifi-password").value });
+    $("wifi-password").value = ""; wifiDirty = false; sent = result.sent;
+  }, $("wifi-status"));
+  if (!sent) notice($("wifi-status"), "warn", "Zapisano w łączniku. Kontroler Matter jest teraz niedostępny - dostanie sieć po połączeniu.");
+});
+for (const id of ["wifi-ssid", "wifi-password"]) $(id).addEventListener("input", () => { wifiDirty = true; });
+$("wifi-remove").onclick = () => {
+  if (confirm("Usunąć zapisaną sieć Wi-Fi z łącznika i kontrolera? Sparowane urządzenia Wi-Fi działają dalej."))
+    act(async () => { await post("/api/wifi/remove", {}); $("wifi-password").value = ""; wifiDirty = false; }, $("wifi-status"));
+};
 $("dataset-form").addEventListener("submit", (e) => {
   e.preventDefault();
   act(async () => { await post("/api/thread-dataset", { dataset: $("dataset").value }); $("dataset").value = ""; }, $("dataset-status"));

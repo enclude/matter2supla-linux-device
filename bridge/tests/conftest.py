@@ -40,6 +40,7 @@ class FakeMatterServer:
         self.commands: list[dict[str, Any]] = []
         self.fail_device_command = False
         self.apply_commands = True  # po komendzie On/Off wyślij attribute_updated jak prawdziwe urządzenie
+        self.info = dict(SERVER_INFO)
         self._server: Any = None
         self._clients: set[Any] = set()
         self.port = 0
@@ -69,7 +70,7 @@ class FakeMatterServer:
     async def _handle(self, ws: Any) -> None:
         self._clients.add(ws)
         try:
-            await ws.send(json.dumps(SERVER_INFO))
+            await ws.send(json.dumps(self.info))
             async for raw in ws:
                 msg = json.loads(raw)
                 self.commands.append(msg)
@@ -84,6 +85,14 @@ class FakeMatterServer:
                         reply["result"] = None
                 elif command in ("set_thread_dataset", "commission_with_code"):
                     reply["result"] = self.nodes[0] if command == "commission_with_code" else None
+                elif command == "set_wifi_credentials":
+                    # jak matterjs-server: hasło nie wraca w żadnej odpowiedzi, server_info ma tylko nazwę sieci
+                    self.info.update(wifi_credentials_set=True, wifi_ssid=msg["args"]["ssid"])
+                    reply["result"] = {}
+                elif command == "remove_wifi_credentials":
+                    self.info["wifi_credentials_set"] = False
+                    self.info.pop("wifi_ssid", None)
+                    reply["result"] = {}
                 else:
                     reply.update(error_code=9, details=f"Invalid command {command}")
                 await ws.send(json.dumps(reply))

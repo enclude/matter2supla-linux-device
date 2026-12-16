@@ -16,7 +16,7 @@ from typing import Any
 
 import aiomqtt
 
-from . import cover, light, meter, relay_cover, sensor
+from . import cover, light, logs, meter, relay_cover, sensor, wifi
 from .config import (
     GROUP_MEMBER_TYPE,
     GROUP_TYPE,
@@ -126,6 +126,13 @@ class Manager:
         self._supla_mail = supla_mail
         self._account_path = supla_output.parent / ACCOUNT_FILE_NAME if supla_output else None
         self._load_account()
+        # Sieć Wi-Fi dla urządzeń Matter over Wi-Fi (plik obok devices.yaml, hasło tylko w nim).
+        self._wifi_path = config_path.parent / wifi.WIFI_FILE_NAME if config_path else None
+        self._wifi: wifi.WifiCredentials | None = None
+        self._wifi_synced = False  # czy kontroler dostał bieżące dane w tym uruchomieniu łącznika
+        self._wifi_mtime: tuple[int, int, int] | None = None
+        self.wifi_error: str | None = None
+        self._load_wifi()
         self.core = BridgeCore(config, self.publish)
         self.mqtt: aiomqtt.Client | None = None
         self.matter_client: Any = None
@@ -788,6 +795,124 @@ class Manager:
             self.supla_error = str(err)
             log.error("konfiguracja SUPLA: %s", err)
 
+    # --- sieć Wi-Fi dla urządzeń Matter over Wi-Fi ---------------------------
+
+    def _wifi_file_mtime(self) -> tuple[int, int, int] | None:
+        """Znacznik wersji pliku (czas, i-węzeł, rozmiar): zapis atomowy zawsze zmienia i-węzeł."""
+        try:
+            st = self._wifi_path.stat() if self._wifi_path is not None else None
+        except OSError:
+            return None
+        return (st.st_mtime_ns, st.st_ino, st.st_size) if st is not None else None
+
+    def _load_wifi(self) -> None:
+        self._wifi_mtime = self._wifi_file_mtime()
+        try:
+            self._wifi = wifi.load(self._wifi_path)
+        except wifi.WifiError as err:
+            self._wifi = None
+            self.wifi_error = str(err)
+            log.error("sieć Wi-Fi: %s", err)
+            return
+        if self._wifi is not None:
+            logs.add_secret(self._wifi.secret)
+
+    def _refresh_wifi(self) -> None:
+        """Plik mógł zmienić polecenie `m2s-bridge set-wifi-credentials` - wtedy wczytujemy go ponownie."""
+        if self._wifi_file_mtime() != self._wifi_mtime:
+            self._wifi_synced = False
+            self.wifi_error = None
+            self._load_wifi()
+
+    def wifi_view(self) -> dict[str, Any]:
+        """Stan dla panelu - bez hasła."""
+        self._refresh_wifi()
+        info = self.server_info
+        return {
+            "ssid": self._wifi.ssid if self._wifi else "",
+            "password_set": self._wifi is not None,
+            "controller_set": bool(info.get("wifi_credentials_set")),
+            "controller_ssid": info.get("wifi_ssid") or "",
+            "synced": self._wifi_synced,
+            "error": self.wifi_error,
+        }
+
+    async def sync_wifi(self, client: Any) -> None:
+        """Po połączeniu z kontrolerem: przekazuje zapisaną sieć, jeśli kontroler jej nie ma albo ma inną.
+
+        Kontroler sam trzyma dane w `data/matter`, ale łącznik przekazuje je raz na swoje uruchomienie
+        (hasło mogło się zmienić przy tej samej nazwie sieci) i zawsze, gdy kontroler zgłasza inną sieć.
+        Błąd kontrolera nie zatrzymuje łącznika - widać go w panelu.
+        """
+        self._refresh_wifi()
+        creds = self._wifi
+        if creds is None:
+            return
+        info = client.server_info if isinstance(getattr(client, "server_info", None), dict) else self.server_info
+        matches = bool(info.get("wifi_credentials_set")) and info.get("wifi_ssid") == creds.ssid
+        if self._wifi_synced and matches:
+            return
+        try:
+            await client.command("set_wifi_credentials", ssid=creds.ssid, credentials=creds.secret)
+        except MatterError as err:
+            self.wifi_error = f"kontroler odrzucił dane sieci Wi-Fi: {err.details or err.error_code}"
+            log.warning("sieć Wi-Fi: %s", self.wifi_error)
+            return
+        self._wifi_synced, self.wifi_error = True, None
+        log.info("sieć Wi-Fi „%s” przekazana kontrolerowi Matter", creds.ssid)
+
+    async def set_wifi(self, ssid: str, password: str) -> bool:
+        """Zapisuje sieć Wi-Fi; zwraca True, gdy kontroler już ją dostał (False: dostanie po połączeniu).
+
+        Puste hasło przy niezmienionej nazwie sieci zostawia zapisane hasło (panel go nie zna).
+        """
+        current = self._wifi
+        if not password and current is not None and ssid.strip() == current.ssid:
+            password = current.secret
+        try:
+            creds = wifi.validate(ssid, password)
+        except wifi.WifiError as err:
+            raise ManagerError(str(err)) from None
+        async with self._change_lock:
+            client = self.matter_client
+            sent = False
+            if client is not None:
+                # najpierw kontroler: odrzucone dane nie trafiają do pliku
+                try:
+                    await client.command("set_wifi_credentials", ssid=creds.ssid, credentials=creds.secret)
+                    sent = True
+                except MatterError as err:
+                    raise ManagerError(f"kontroler odrzucił dane sieci Wi-Fi: {err.details or err.error_code}") from None
+                except MatterConnectionError:
+                    sent = False
+            if self._wifi_path is not None:
+                try:
+                    wifi.save(self._wifi_path, creds)
+                except OSError as err:
+                    raise ManagerError(f"nie można zapisać danych sieci Wi-Fi: {err.strerror or err}") from None
+            logs.add_secret(creds.secret)
+            self._wifi, self._wifi_synced, self.wifi_error = creds, sent, None
+            self._wifi_mtime = self._wifi_file_mtime()
+        log.info(
+            "sieć Wi-Fi „%s” zapisana%s", creds.ssid, "" if sent else " - kontroler dostanie ją po połączeniu"
+        )
+        return sent
+
+    async def clear_wifi(self) -> None:
+        """Usuwa sieć Wi-Fi z łącznika i z kontrolera (wymaga połączenia z kontrolerem)."""
+        async with self._change_lock:
+            try:
+                await self._client().command("remove_wifi_credentials")
+            except (MatterError, MatterConnectionError) as err:
+                raise ManagerError(f"nie udało się usunąć danych sieci Wi-Fi z kontrolera: {err}") from None
+            try:
+                wifi.remove(self._wifi_path)
+            except OSError as err:
+                raise ManagerError(f"nie można usunąć pliku z danymi sieci Wi-Fi: {err.strerror or err}") from None
+            self._wifi, self._wifi_synced, self.wifi_error = None, False, None
+            self._wifi_mtime = None
+        log.info("sieć Wi-Fi usunięta z łącznika i kontrolera")
+
     # --- parowanie ----------------------------------------------------------
 
     def _client(self) -> Any:
@@ -1039,6 +1164,7 @@ class Manager:
                 "thread_dataset_set": bool(info.get("thread_credentials_set")),
                 "bluetooth": bool(info.get("bluetooth_enabled")),
             },
+            "wifi": self.wifi_view(),
             "auto_add": self.config.auto_add,
             "version": self.updates.info(),
             "supla": {"server": self._supla_server, "mail": self._supla_mail},
