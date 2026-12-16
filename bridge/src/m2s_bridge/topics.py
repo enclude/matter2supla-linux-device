@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from .config import GROUP_TYPES, Device
+from .config import GROUP_TYPES, Device, ieee_of, is_zigbee
 from .virtual import VIRTUAL_TYPES
 
 
@@ -19,6 +19,10 @@ def _base(prefix: str, dev: Device) -> str:
     if dev.detached:
         # Kanał odłączonego urządzenia: bez węzła, więc tematy od nazwy (stan zawsze „niedostępne”).
         return f"{prefix}/detached/{dev.name}"
+    if is_zigbee(dev.node_id):
+        # Urządzenie Zigbee: adres IEEE bez dwukropków (stały, nie zmienia się po ponownym parowaniu);
+        # człon `zigbee` oddziela te tematy od numerycznych węzłów Matter.
+        return f"{prefix}/zigbee/{ieee_of(dev.node_id).replace(':', '')}/{dev.endpoint}/{dev.type}"
     return f"{prefix}/{dev.node_id}/{dev.endpoint}/{dev.type}"
 
 

@@ -42,8 +42,15 @@ Kanały wirtualne (`virtual_*`, patrz virtual.py): tematy `<prefix>/virtual/<naz
   stan    `S B` - S: 1/0/-1, B: jasność 1-100
   komenda `B`   - 0 = wyłącz, 1-100 = jasność
   Kanał wirtualny jest dostępny zawsze, gdy działa łącznik (nie zależy od kontrolera Matter).
+Światło z samą jasnością (`light_dimmer`, typ urządzenia Dimmable Light) ma format ściemniacza: stan `S B`, komenda `B`.
 Kanał bez źródła (`detached`, wolny kanał wirtualny albo odłączone urządzenie) jest zawsze niedostępny.
 Stany są publikowane z flagą retain.
+
+Źródła węzłów: kontroler Matter (`matter_connected`, `handle_event`) i sieć Zigbee łącznika
+(`zigbee_connected`, `zigbee_node`, patrz zigbee.py). Urządzenie Zigbee trafia tu jako węzeł o kluczu
+z adresu IEEE (config.ZIGBEE_KEY_BASE) z atrybutami w tej samej postaci co węzeł Matter
+(`endpoint/klaster/atrybut`, zigbee_model.py), a komendy idą do źródła, do którego należy węzeł
+(`CommandSender`: `device_command`, `write_attribute`). Stan, tematy i komendy są więc wspólne.
 """
 
 from __future__ import annotations
@@ -55,8 +62,9 @@ import time
 from typing import Any, Awaitable, Callable, Protocol
 
 from . import cover, light, meter, relay_cover, sensor, virtual
-from .config import GROUP_MEMBER_TYPE, GROUP_TYPES, NO_CHANNEL, RGB_GROUP_TYPE, Config, Device
+from .config import GROUP_MEMBER_TYPE, GROUP_TYPES, NO_CHANNEL, RGB_GROUP_TYPE, Config, Device, is_zigbee, node_text
 from .matter_client import MatterConnectionError, MatterError
+from .zigbee_model import ZigbeeError
 from .topics import command_topic, position_topic, set_topic, state_topic
 
 log = logging.getLogger(__name__)
@@ -69,7 +77,8 @@ STARTUP_VALUES: dict[str, int | None] = {"previous": None, "off": 0, "on": 1, "t
 STARTUP_NAMES = {0: "off", 1: "on", 2: "toggle"}
 IDENTIFY_CLUSTER = 0x0003
 IDENTIFY_SEC = 15  # tyle urządzenie daje o sobie znać (żarówka pulsuje, gniazdko miga diodą)
-LIGHT_TYPES = ("light_cct", "light_rgb", *GROUP_TYPES, *virtual.VIRTUAL_LIGHT_TYPES)
+DIMMER_TYPE = "light_dimmer"
+LIGHT_TYPES = ("light_cct", "light_rgb", DIMMER_TYPE, *GROUP_TYPES, *virtual.VIRTUAL_LIGHT_TYPES)
 RGB_TYPE = "light_rgb"
 RGB_KINDS = (RGB_TYPE, RGB_GROUP_TYPE, virtual.VIRTUAL_RGB)  # światło kolorowe, grupa takich świateł, żarówka wirtualna RGB
 
@@ -87,6 +96,8 @@ Publish = Callable[[str, str, bool], Awaitable[None]]
 
 
 class CommandSender(Protocol):
+    """Źródło węzłów przyjmujące komendy: klient matter-server albo sieć Zigbee łącznika."""
+
     async def device_command(
         self,
         node_id: int,
@@ -95,6 +106,12 @@ class CommandSender(Protocol):
         command_name: str,
         payload: dict[str, Any] | None = None,
     ) -> Any: ...
+
+    async def write_attribute(self, node_id: int, attribute_path: str, value: Any) -> Any: ...
+
+
+# Błędy komend, po których łącznik przypomina faktyczny stan zamiast przerywać obsługę.
+COMMAND_ERRORS = (MatterError, MatterConnectionError, ZigbeeError)
 
 
 def onoff_path(endpoint: int) -> str:
@@ -111,6 +128,8 @@ class BridgeCore:
         self._offline = False
         self._prefix = config.mqtt.topic_prefix
         self._matter: CommandSender | None = None
+        self._zigbee: CommandSender | None = None
+        # Węzły obu źródeł w jednym słowniku: klucze Matter i Zigbee się nie pokrywają (config.ZIGBEE_KEY_BASE).
         self._nodes: dict[int, dict[str, Any]] = {}
         self._published: dict[str, str] = {}
         # Kiedy węzeł ostatnio dał znak życia (czas systemowy); przetrwa ponowne połączenie z kontrolerem.
@@ -141,6 +160,13 @@ class BridgeCore:
                     self._by_node.setdefault(node_id, []).append(dev)
             elif dev.has_node:
                 self._by_node.setdefault(dev.node_id, []).append(dev)
+        self._sync_native_groups()
+
+    def _sync_native_groups(self) -> None:
+        """Członkowie Zigbee grup świateł trafiają też do natywnych grup Zigbee (zigbee.py)."""
+        set_groups = getattr(self._zigbee, "set_groups", None)
+        if set_groups is not None:
+            set_groups({d.name: list(d.members) for d in self._devices if d.type in GROUP_TYPES})
 
     @staticmethod
     def members_of(group: Device) -> list[Device]:
@@ -169,6 +195,18 @@ class BridgeCore:
         return self._matter
 
     @property
+    def zigbee(self) -> CommandSender | None:
+        return self._zigbee
+
+    def sender_of(self, node_id: int) -> CommandSender | None:
+        """Źródło, które obsługuje węzeł (None, gdy z nim nie ma połączenia)."""
+        return self._zigbee if is_zigbee(node_id) else self._matter
+
+    def _drop_nodes(self, zigbee: bool) -> None:
+        for node_id in [n for n in self._nodes if is_zigbee(n) == zigbee]:
+            del self._nodes[node_id]
+
+    @property
     def set_topics(self) -> list[str]:
         """Tematy subskrybowane przez łącznik: komendy (`set`) i raporty pozycji rolet na przekaźnikach."""
         return list(self._by_set_topic) + list(self._by_position_topic)
@@ -176,7 +214,7 @@ class BridgeCore:
     # --- stan ---------------------------------------------------------------
 
     def _attributes(self, dev: Device) -> dict[str, Any] | None:
-        if self._matter is None:
+        if self.sender_of(dev.node_id) is None:
             return None
         node = self._nodes.get(dev.node_id)
         if node is None or not node["available"]:
@@ -282,6 +320,8 @@ class BridgeCore:
             return None
         low, high = light.mireds_range(attributes, dev.endpoint)
         temperature = light.mireds_to_temperature(mireds, low, high) if isinstance(mireds, int) else 50
+        if dev.type == DIMMER_TYPE:
+            temperature = None  # sama jasność, bez bieli
         result = {"state": state, "brightness": light.level_to_percent(level), "temperature": temperature}
         if dev.type == RGB_TYPE:
             mode, rgb = self._color_of(attributes, dev.endpoint)
@@ -365,6 +405,8 @@ class BridgeCore:
                     f"{current['state']} {current['mode']} {current['brightness']} "
                     f"{current['temperature']} {red} {green} {blue}"
                 )
+            if dev.type == DIMMER_TYPE:
+                return "-1 0" if current is None else f"{current['state']} {current['brightness']}"
             if current is None:
                 return "-1 0 0"
             return f"{current['state']} {current['brightness']} {current['temperature']}"
@@ -415,17 +457,17 @@ class BridgeCore:
 
     async def matter_connected(self, matter: CommandSender, nodes: list[dict[str, Any]]) -> None:
         self._matter = matter
-        self._nodes.clear()
+        self._drop_nodes(zigbee=False)
         for node in nodes or []:
             self._store_node(node)
         for dev in self._devices:
             if dev.type in GROUP_TYPES:
                 for node_id, _ in dev.members:
-                    if node_id not in self._nodes:
+                    if not is_zigbee(node_id) and node_id not in self._nodes:
                         log.warning("%s: węzeł %d z grupy nie istnieje w matter-server", dev.name, node_id)
                 continue
-            if not dev.has_node:
-                continue  # kanał wirtualny albo kanał bez źródła
+            if not dev.has_node or is_zigbee(dev.node_id):
+                continue  # kanał wirtualny, kanał bez źródła albo urządzenie Zigbee
             node = self._nodes.get(dev.node_id)
             if node is None:
                 log.warning("%s: węzeł %d nie istnieje w matter-server", dev.name, dev.node_id)
@@ -474,7 +516,45 @@ class BridgeCore:
 
     async def matter_disconnected(self) -> None:
         self._matter = None
-        self._nodes.clear()
+        self._drop_nodes(zigbee=False)
+        await self.publish_all()
+
+    # --- Zigbee -> MQTT -----------------------------------------------------
+
+    async def zigbee_connected(self, source: CommandSender, nodes: dict[int, dict[str, Any]]) -> None:
+        """Sieć Zigbee działa: węzły jak od kontrolera Matter (`available`, `attributes`), klucze z adresów IEEE."""
+        self._zigbee = source
+        self._drop_nodes(zigbee=True)
+        for node_id, node in nodes.items():
+            self._put_zigbee(node_id, node)
+        self._sync_native_groups()
+        for dev in self._devices:
+            if dev.has_node and is_zigbee(dev.node_id) and dev.node_id not in self._nodes:
+                log.warning("%s: %s nie jest w sieci Zigbee łącznika", dev.name, node_text(dev.node_id))
+        await self.publish_all()
+
+    def _put_zigbee(self, node_id: int, node: dict[str, Any]) -> None:
+        if node.get("available"):
+            self._last_seen[node_id] = float(node.get("last_seen") or time.time())
+        self._nodes[node_id] = {
+            "available": bool(node.get("available")),
+            "attributes": dict(node.get("attributes") or {}),
+        }
+
+    async def zigbee_node(self, node_id: int, node: dict[str, Any] | None) -> None:
+        """Nowy albo zmieniony stan urządzenia Zigbee (None: urządzenie opuściło sieć)."""
+        if not is_zigbee(node_id):
+            raise ValueError(f"{node_id} nie jest kluczem urządzenia Zigbee")
+        if node is None:
+            self._nodes.pop(node_id, None)
+        else:
+            self._put_zigbee(node_id, node)
+        if node_id in self._by_node:
+            await self._publish_devices(self._by_node[node_id], force=False)
+
+    async def zigbee_disconnected(self) -> None:
+        self._zigbee = None
+        self._drop_nodes(zigbee=True)
         await self.publish_all()
 
     async def handle_event(self, event: str, data: Any) -> None:
@@ -522,7 +602,7 @@ class BridgeCore:
     # --- MQTT -> Matter -----------------------------------------------------
 
     async def _invoke(self, dev: Device, cluster: int, command: str, payload: dict[str, Any] | None = None) -> bool:
-        matter = self._matter
+        matter = self.sender_of(dev.node_id)
         if matter is None or self.state_of(dev) == STATE_INVALID:
             log.warning("%s: komenda %s odrzucona - urządzenie niedostępne", dev.name, command)
             return False
@@ -533,7 +613,7 @@ class BridgeCore:
                 await matter.device_command(dev.node_id, dev.endpoint, cluster, command, payload)
             log.info("%s: wysłano %s %s", dev.name, command, payload or "")
             return True
-        except (MatterError, MatterConnectionError) as err:
+        except COMMAND_ERRORS as err:
             log.error("%s: komenda %s nie powiodła się: %s", dev.name, command, err)
             # Przypominamy faktyczny stan, żeby SUPLA nie pokazywała niewykonanej zmiany.
             await self._publish_devices([dev], force=True)
@@ -547,7 +627,11 @@ class BridgeCore:
         if dev.type in GROUP_TYPES:
             if command == "Toggle":
                 command = "Off" if self.state_of(dev) == 1 else "On"
-            return await self._fan_out(dev, lambda member: self._invoke(member, ONOFF_CLUSTER, command))
+            return await self._fan_out(
+                dev,
+                lambda member: self._invoke(member, ONOFF_CLUSTER, command),
+                lambda _natives: [(ONOFF_CLUSTER, command, None)],
+            )
         return await self._invoke(dev, ONOFF_CLUSTER, command)
 
     def startup_of(self, dev: Device) -> str | None:
@@ -584,14 +668,14 @@ class BridgeCore:
             members = [m for m in self.members_of(dev) if self.can_set_startup(m)]
             results = await asyncio.gather(*(self.set_startup(m, mode) for m in members))
             return bool(results) and all(results)
-        matter, attributes = self._matter, self._attributes(dev)
+        matter, attributes = self.sender_of(dev.node_id), self._attributes(dev)
         if matter is None or attributes is None:
             log.warning("%s: zapis ustawienia odrzucony - urządzenie niedostępne", dev.name)
             return False
         path = f"{dev.endpoint}/{ONOFF_CLUSTER}/{STARTUP_ATTRIBUTE}"
         try:
             await matter.write_attribute(dev.node_id, path, STARTUP_VALUES[mode])
-        except (MatterError, MatterConnectionError) as err:
+        except COMMAND_ERRORS as err:
             log.error("%s: zapis %s nie powiódł się: %s", dev.name, path, err)
             return False
         attributes[path] = STARTUP_VALUES[mode]
@@ -623,17 +707,94 @@ class BridgeCore:
             return await self._fan_out(dev, lambda member: self.identify(member, seconds))
         return await self._invoke(dev, IDENTIFY_CLUSTER, "Identify", {"identifyTime": seconds})
 
-    async def _fan_out(self, group: Device, action: Callable[[Device], Awaitable[bool]]) -> bool:
-        """Wykonuje komendę na wszystkich dostępnych światłach grupy; True, gdy udało się choć jedno."""
+    def _native_members(self, group: Device, members: list[Device]) -> list[Device]:
+        """Światła grupy, które dostaną komendę jedną ramką natywnej grupy Zigbee (co najmniej dwa)."""
+        native_of = getattr(self._zigbee, "native_members", None)
+        if native_of is None:
+            return []
+        inside = set(native_of(group.name, [(m.node_id, m.endpoint) for m in members]))
+        natives = [m for m in members if (m.node_id, m.endpoint) in inside]
+        return natives if len(natives) >= 2 else []
+
+    async def _fan_out(
+        self,
+        group: Device,
+        action: Callable[[Device], Awaitable[bool]],
+        frames: Callable[[list[Device]], list[tuple[int, str, dict[str, Any] | None]] | None] | None = None,
+    ) -> bool:
+        """Wykonuje komendę na wszystkich dostępnych światłach grupy; True, gdy udało się choć jedno.
+
+        `frames` podaje komendy wspólne dla świateł z natywnej grupy Zigbee (None - każde światło osobno):
+        te światła dostają je jedną ramką na całą grupę, pozostałe (Matter, spoza grupy) - pojedynczo."""
         members = [m for m in self.members_of(group) if self.state_of(m) != STATE_INVALID]
         if not members:
             log.warning("%s: komenda odrzucona - żadne światło grupy nie jest dostępne", group.name)
             return False
-        results = await asyncio.gather(*(action(member) for member in members))
+        natives = self._native_members(group, members) if frames is not None else []
+        commands = frames(natives) if natives and frames is not None else None
+        calls: list[Awaitable[bool]] = []
+        if commands:
+            calls.append(self._group_frames(group, natives, commands))
+            members = [m for m in members if m not in natives]
+        calls.extend(action(member) for member in members)
+        results = await asyncio.gather(*calls)
         if not all(results):
             # Przypominamy faktyczny stan grupy, żeby SUPLA nie pokazywała niewykonanej zmiany.
             await self._publish_devices([group], force=True)
         return any(results)
+
+    async def _group_frames(
+        self, group: Device, natives: list[Device], commands: list[tuple[int, str, dict[str, Any] | None]]
+    ) -> bool:
+        source = self._zigbee
+        targets = [(m.node_id, m.endpoint) for m in natives]
+        try:
+            for cluster, command, payload in commands:
+                await source.group_command(group.name, targets, cluster, command, payload)  # type: ignore[union-attr]
+                log.info("%s: wysłano %s %s do grupy Zigbee (%d świateł)", group.name, command, payload or "", len(targets))
+        except COMMAND_ERRORS as err:
+            log.error("%s: komenda dla grupy Zigbee nie powiodła się: %s", group.name, err)
+            return False
+        return True
+
+    def _light_frames(
+        self, natives: list[Device], brightness: int | None, temperature: int | None,
+        rgb: tuple[int, int, int] | None = None,
+    ) -> list[tuple[int, str, dict[str, Any] | None]] | None:
+        """Komendy dla natywnej grupy Zigbee; None, gdy światła potrzebują różnych wartości (zakres bieli)."""
+        frames: list[tuple[int, str, dict[str, Any] | None]] = []
+        options = {"optionsMask": light.EXECUTE_IF_OFF, "optionsOverride": light.EXECUTE_IF_OFF}
+        if brightness is not None:
+            brightness = max(0, min(100, brightness))
+        if rgb is not None and brightness != 0:
+            hue, saturation = light.rgb_to_hs(*rgb)
+            frames.append((
+                light.COLOR_CLUSTER, "MoveToHueAndSaturation",
+                {"hue": hue, "saturation": saturation, "transitionTime": light.TRANSITION, **options},
+            ))
+        elif temperature is not None and 0 <= temperature <= 100 and brightness != 0:
+            ranges = {light.mireds_range(self._attributes(m) or {}, m.endpoint) for m in natives}
+            if len(ranges) != 1:
+                return None
+            low, high = ranges.pop()
+            frames.append((
+                light.COLOR_CLUSTER, "MoveToColorTemperature",
+                {
+                    "colorTemperatureMireds": light.temperature_to_mireds(temperature, low, high),
+                    "transitionTime": light.TRANSITION, **options,
+                },
+            ))
+        if brightness == 0:
+            frames.append((ONOFF_CLUSTER, "Off", None))
+        elif brightness is not None:
+            frames.append((
+                light.LEVEL_CLUSTER, "MoveToLevelWithOnOff",
+                {
+                    "level": light.percent_to_level(brightness), "transitionTime": light.TRANSITION,
+                    "optionsMask": 0, "optionsOverride": 0,
+                },
+            ))
+        return frames or None
 
     async def set_cover(self, dev: Device, command: str | int) -> bool:
         """Roleta: "open" / "close" / "stop" albo pozycja 1-99 (0 = otwarta, 100 = zamknięta)."""
@@ -670,7 +831,7 @@ class BridgeCore:
         command = "On" if on else "Off"
         lock = self._relay_locks.setdefault(dev.name, asyncio.Lock())
         async with lock:
-            matter, attributes = self._matter, self._attributes(dev)
+            matter, attributes = self.sender_of(dev.node_id), self._attributes(dev)
             if matter is None or attributes is None:
                 log.warning("%s: komenda %s %s odrzucona - urządzenie niedostępne", dev.name, relay, command)
                 return False
@@ -685,7 +846,7 @@ class BridgeCore:
                 return False
             try:
                 await matter.device_command(dev.node_id, endpoint, ONOFF_CLUSTER, command)
-            except (MatterError, MatterConnectionError) as err:
+            except COMMAND_ERRORS as err:
                 log.error("%s: komenda %s %s nie powiodła się: %s", dev.name, relay, command, err)
                 await self._publish_devices([dev], force=True)
                 return False
@@ -716,13 +877,17 @@ class BridgeCore:
             return await self.set_virtual(dev, brightness=brightness, temperature=temperature)
         if dev.type in GROUP_TYPES:
             # Każde światło porównuje polecenie z własnym stanem, więc grupa się wyrównuje.
-            return await self._fan_out(dev, lambda member: self.set_light(member, brightness, temperature))
+            return await self._fan_out(
+                dev,
+                lambda member: self.set_light(member, brightness, temperature),
+                lambda natives: self._light_frames(natives, brightness, None if dev.type == DIMMER_TYPE else temperature),
+            )
         current = self.light_state(dev)
         if current is None:
             log.warning("%s: komenda światła odrzucona - urządzenie niedostępne", dev.name)
             return False
         ok = True
-        if temperature is not None and not 0 <= temperature <= 100:
+        if (temperature is not None and not 0 <= temperature <= 100) or dev.type == DIMMER_TYPE:
             temperature = None
         if temperature is not None and temperature != current["temperature"]:
             low, high = light.mireds_range(self._attributes(dev) or {}, dev.endpoint)
@@ -773,7 +938,11 @@ class BridgeCore:
             return await self.set_virtual(dev, brightness=brightness, temperature=temperature, rgb=rgb)
         if dev.type == RGB_GROUP_TYPE:
             # Każde światło porównuje polecenie z własnym stanem, więc grupa się wyrównuje.
-            return await self._fan_out(dev, lambda member: self.set_light_rgb(member, brightness, temperature, rgb))
+            return await self._fan_out(
+                dev,
+                lambda member: self.set_light_rgb(member, brightness, temperature, rgb),
+                lambda natives: self._light_frames(natives, brightness, temperature, rgb),
+            )
         current = self.light_state(dev)
         attributes = self._attributes(dev)
         if current is None or attributes is None:

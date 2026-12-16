@@ -33,7 +33,7 @@ from .config import (
     check_devices,
     save_config,
 )
-from .core import LIGHT_TYPES, RGB_KINDS, RGB_TYPE, BridgeCore
+from .core import DIMMER_TYPE, LIGHT_TYPES, RGB_KINDS, RGB_TYPE, BridgeCore
 from .diagnostics import build_diagnostics
 from .matter_client import MatterConnectionError, MatterError
 from .replace import ReplaceError, Slot
@@ -55,8 +55,12 @@ TARGET_REPLACE_PREFIX = "replace:"
 NEW_NODE_WAIT_SEC = 15
 MAX_CAPTION_LEN = 100  # nazwa lokalna: ten sam limit przy zmianie nazwy i w polu „Nazwa” przy parowaniu
 MAX_GROUP_MEMBERS = 32
-# Pojedyncze światła, które mogą mieć własny kanał SUPLA (do grupy trafiają tylko `light_cct`).
-SINGLE_LIGHTS = ("light_cct", RGB_TYPE)
+# Pojedyncze światła, które mogą mieć własny kanał SUPLA (do grup trafiają tylko rodzaje z GROUP_MEMBER_TYPE).
+SINGLE_LIGHTS = ("light_cct", RGB_TYPE, DIMMER_TYPE)
+# Typy urządzenia (Descriptor.DeviceTypeList) światła z samą jasnością: Dimmable Light. Tylko wtedy endpoint
+# z LevelControl bez ColorControl dostaje kanał ściemniacza - kanał jest trwały, a LevelControl mają też
+# np. niektóre gniazdka i wentylatory.
+DIMMABLE_LIGHT_TYPES = (0x0101,)
 LEVEL_CONTROL_CLUSTER = 8
 # Rozpoznanie urządzenia sparowanego ponownie (odcisk certyfikatu DAC, identity.py).
 IDENTITY_ATTEMPTS = 3  # urządzenie tuż po sparowaniu dołącza do sieci i bywa chwilę nieosiągalne
@@ -146,7 +150,17 @@ def endpoint_type(attributes: dict[str, Any], endpoint: int) -> str | None:
         return "onoff"
     if light.level_path(endpoint) in attributes and light.mireds_path(endpoint) in attributes:
         return RGB_TYPE if light.is_color_capable(attributes, endpoint) else "light_cct"
+    if light.level_path(endpoint) in attributes and _is_dimmable_light(attributes, endpoint):
+        return DIMMER_TYPE
     return None
+
+
+def _is_dimmable_light(attributes: dict[str, Any], endpoint: int) -> bool:
+    """Endpoint opisany jako Dimmable Light i bez żadnego atrybutu ColorControl."""
+    listed = attributes.get(f"{endpoint}/29/0")
+    types = {item.get("0") for item in listed if isinstance(item, dict)} if isinstance(listed, list) else set()
+    has_color = any(path.startswith(f"{endpoint}/{light.COLOR_CLUSTER}/") for path in attributes)
+    return bool(types & set(DIMMABLE_LIGHT_TYPES)) and not has_color
 
 
 def node_slots(attributes: dict[str, Any]) -> list[Slot]:

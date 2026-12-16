@@ -28,6 +28,8 @@ SUPLA_TYPES = {
     "onoff": "CustomRelay",
     "light_cct": "MatterLight",
     "light_rgb": "MatterRgbLight",
+    # Światło z samą jasnością (typ urządzenia Dimmable Light): ten sam kanał co ściemniacz wirtualny.
+    "light_dimmer": "MatterDimmer",
     "meter": "MatterMeter",
     "light_group": "MatterLight",
     "light_rgb_group": "MatterRgbLight",
@@ -48,7 +50,7 @@ SUPLA_TYPES = {
     "virtual_cct": "MatterLight",
     "virtual_rgb": "MatterRgbLight",
 }
-LIGHT_TYPES = ("light_cct", "light_rgb", "light_group", "light_rgb_group", "virtual_dimmer", "virtual_cct", "virtual_rgb")
+LIGHT_TYPES = ("light_cct", "light_rgb", "light_dimmer", "light_group", "light_rgb_group", "virtual_dimmer", "virtual_cct", "virtual_rgb")
 
 # Nazwy typów z YAML oznaczające ten sam typ kanału po stronie serwera SUPLA - przejście
 # między nimi nie narusza trwałości kanałów (MatterMeter to jednofazowy ElectricityMeterParsed).

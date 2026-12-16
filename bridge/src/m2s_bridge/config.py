@@ -19,7 +19,7 @@ from .virtual import MAX_VIRTUAL, VIRTUAL_TYPES
 # Typy urządzeń obsługiwane przez łącznik (`cover` - roleta Matter, patrz cover.py; `cover_relays` -
 # roleta na dwóch przekaźnikach, patrz relay_cover.py; `virtual_*` - kanały wirtualne, patrz virtual.py).
 DEVICE_TYPES = (
-    "onoff", "light_cct", "light_rgb", "meter", "light_group", "light_rgb_group", "cover", "cover_relays", *SENSOR_TYPES,
+    "onoff", "light_cct", "light_rgb", "light_dimmer", "meter", "light_group", "light_rgb_group", "cover", "cover_relays", *SENSOR_TYPES,
     *VIRTUAL_TYPES,
 )
 # Roleta na dwóch przekaźnikach: `endpoint` to przekaźnik "góra", `endpoint_down` - "dół" (ten sam węzeł).
@@ -38,6 +38,52 @@ NO_CHANNEL = -1
 
 MAX_SUPLA_CHANNEL = 127  # zakres `channel_number` w supla-device
 _NAME_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+
+# Transport urządzenia: Matter (węzeł kontrolera) albo Zigbee (adres IEEE w sieci łącznika, patrz zigbee.py).
+MATTER, ZIGBEE = "matter", "zigbee"
+TRANSPORTS = (MATTER, ZIGBEE)
+# Wewnątrz łącznika urządzenie Zigbee ma klucz węzła 2**64 + adres IEEE: identyfikatory węzłów Matter są
+# 64-bitowe, więc klucze obu transportów się nie pokrywają, a cała logika kanałów, grup, zamiany i nazw
+# działa na jednym rodzaju klucza. W devices.yaml klucz się nie pojawia - tam jest `ieee`.
+ZIGBEE_KEY_BASE = 1 << 64
+_IEEE_RE = re.compile(r"^(?:0x)?([0-9a-f]{16})$")
+
+
+def parse_ieee(value: Any) -> str:
+    """Adres IEEE w postaci `00:12:4b:00:01:02:03:04` z tej postaci, `0x00124b...` albo 16 znaków hex."""
+    text = str(value).strip().lower().replace(":", "").replace("-", "")
+    match = _IEEE_RE.fullmatch(text)
+    if match is None or int(match.group(1), 16) in (0, (1 << 64) - 1):
+        raise ConfigError(f"nieprawidłowy adres IEEE: {value!r}")
+    hexed = match.group(1)
+    return ":".join(hexed[i:i + 2] for i in range(0, 16, 2))
+
+
+def zigbee_key(ieee: str) -> int:
+    """Klucz węzła dla urządzenia Zigbee (patrz ZIGBEE_KEY_BASE)."""
+    return ZIGBEE_KEY_BASE + int(parse_ieee(ieee).replace(":", ""), 16)
+
+
+def is_zigbee(node_id: int | None) -> bool:
+    return isinstance(node_id, int) and node_id >= ZIGBEE_KEY_BASE
+
+
+def ieee_of(node_id: int) -> str:
+    """Adres IEEE urządzenia Zigbee z klucza węzła."""
+    if not is_zigbee(node_id):
+        raise ValueError(f"{node_id} nie jest kluczem urządzenia Zigbee")
+    hexed = f"{node_id - ZIGBEE_KEY_BASE:016x}"
+    return ":".join(hexed[i:i + 2] for i in range(0, 16, 2))
+
+
+def node_token(node_id: int) -> str:
+    """Krótki, stały fragment nazwy technicznej: numer węzła Matter albo `zb` + koniec adresu IEEE."""
+    return f"zb{ieee_of(node_id).replace(':', '')[-6:]}" if is_zigbee(node_id) else str(node_id)
+
+
+def node_text(node_id: int) -> str:
+    """Opis węzła w komunikatach: „węzeł 5” albo „urządzenie Zigbee 00:12:...”."""
+    return f"urządzenie Zigbee {ieee_of(node_id)}" if is_zigbee(node_id) else f"węzeł {node_id}"
 _PREFIX_RE = re.compile(r"^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$")
 
 
@@ -92,8 +138,17 @@ class Device:
 
     @property
     def has_node(self) -> bool:
-        """Czy za wpisem stoi węzeł Matter (nie: grupa, kanał wirtualny, kanał bez źródła)."""
+        """Czy za wpisem stoi węzeł Matter albo urządzenie Zigbee (nie: grupa, kanał wirtualny, kanał bez źródła)."""
         return not self.detached and self.type not in GROUP_TYPES and self.type not in VIRTUAL_TYPES
+
+    @property
+    def transport(self) -> str:
+        """`zigbee` dla urządzenia Zigbee (także odłączonego), w pozostałych przypadkach `matter`."""
+        return ZIGBEE if is_zigbee(self.node_id) or is_zigbee(self.former_node_id) else MATTER
+
+    @property
+    def ieee(self) -> str | None:
+        return ieee_of(self.node_id) if is_zigbee(self.node_id) else None
 
 
 @dataclass(frozen=True)
@@ -151,22 +206,38 @@ def _measurements(item: dict[str, Any], dev_type: str, where: str) -> tuple[str,
     return tuple(m for m in MEASUREMENTS if m in value)
 
 
+def _node_of(item: dict[str, Any], where: str) -> int:
+    """Klucz węzła z mapy: `node_id` (Matter) albo `ieee` (Zigbee)."""
+    if "ieee" in item:
+        if "node_id" in item:
+            raise ConfigError(f"{where}: podaj node_id (Matter) albo ieee (Zigbee), nie oba")
+        try:
+            return zigbee_key(item["ieee"])
+        except ConfigError as err:
+            raise ConfigError(f"{where}.ieee: {err}") from None
+    return _require_int(item["node_id"], f"{where}.node_id", 1, ZIGBEE_KEY_BASE - 1)
+
+
+def _node_to_raw(node_id: int) -> dict[str, Any]:
+    return {"ieee": ieee_of(node_id)} if is_zigbee(node_id) else {"node_id": node_id}
+
+
 def _targets(value: Any, where: str) -> tuple[tuple[int, int], ...]:
-    """Lista par (węzeł, endpoint) zapisana jako `[{node_id: N, endpoint: E}, ...]`."""
+    """Lista par (węzeł, endpoint) zapisana jako `[{node_id: N, endpoint: E}, ...]` (Zigbee: `ieee` zamiast `node_id`)."""
     if value is None:
         return ()
     if not isinstance(value, list):
         raise ConfigError(f"{where}: oczekiwano listy")
     result: list[tuple[int, int]] = []
     for index, item in enumerate(value):
-        if not isinstance(item, dict) or "node_id" not in item or "endpoint" not in item:
-            raise ConfigError(f"{where}[{index}]: oczekiwano mapy z polami node_id i endpoint")
+        if not isinstance(item, dict) or not ({"node_id", "ieee"} & set(item)) or "endpoint" not in item:
+            raise ConfigError(f"{where}[{index}]: oczekiwano mapy z polami node_id (albo ieee) i endpoint")
         target = (
-            _require_int(item["node_id"], f"{where}[{index}].node_id", 1),
+            _node_of(item, f"{where}[{index}]"),
             _require_int(item["endpoint"], f"{where}[{index}].endpoint", 0, 65535),
         )
         if target in result:
-            raise ConfigError(f"{where}: powtórzony węzeł {target[0]} endpoint {target[1]}")
+            raise ConfigError(f"{where}: powtórzony {node_text(target[0])} endpoint {target[1]}")
         result.append(target)
     return tuple(result)
 
@@ -178,18 +249,18 @@ def _names(value: Any) -> tuple[tuple[int, int, str], ...]:
         raise ConfigError("names: oczekiwano listy")
     result: dict[tuple[int, int], str] = {}
     for index, item in enumerate(value):
-        if not isinstance(item, dict) or not {"node_id", "endpoint", "caption"} <= set(item):
-            raise ConfigError(f"names[{index}]: oczekiwano mapy z polami node_id, endpoint i caption")
+        if not isinstance(item, dict) or not ({"node_id", "ieee"} & set(item)) or not {"endpoint", "caption"} <= set(item):
+            raise ConfigError(f"names[{index}]: oczekiwano mapy z polami node_id (albo ieee), endpoint i caption")
         target = (
-            _require_int(item["node_id"], f"names[{index}].node_id", 1),
+            _node_of(item, f"names[{index}]"),
             _require_int(item["endpoint"], f"names[{index}].endpoint", 0, 65535),
         )
         result[target] = str(item["caption"])
     return tuple((node_id, endpoint, caption) for (node_id, endpoint), caption in result.items())
 
 
-def _targets_to_raw(targets: tuple[tuple[int, int], ...]) -> list[dict[str, int]]:
-    return [{"node_id": node_id, "endpoint": endpoint} for node_id, endpoint in targets]
+def _targets_to_raw(targets: tuple[tuple[int, int], ...]) -> list[dict[str, Any]]:
+    return [{**_node_to_raw(node_id), "endpoint": endpoint} for node_id, endpoint in targets]
 
 
 def _section(raw: dict[str, Any], key: str) -> dict[str, Any]:
@@ -257,6 +328,23 @@ def parse_config(raw: Any) -> Config:
         if not isinstance(item, dict):
             raise ConfigError(f"{where}: oczekiwano mapy")
         is_group = item.get("type") in GROUP_TYPES
+        transport = item.get("transport", MATTER)
+        if transport not in TRANSPORTS:
+            raise ConfigError(f"{where}.transport: dozwolone {', '.join(TRANSPORTS)}")
+        zigbee = transport == ZIGBEE
+        if zigbee and (is_group or item.get("type") in VIRTUAL_TYPES):
+            raise ConfigError(f"{where}.transport: grupa i kanał wirtualny nie mają transportu")
+        if zigbee and item.get("node_id") is not None:
+            raise ConfigError(f"{where}: urządzenie Zigbee ma adres `ieee` zamiast node_id")
+        if not zigbee and (item.get("ieee") is not None or item.get("former_ieee") is not None):
+            raise ConfigError(f"{where}: pole ieee dotyczy urządzeń Zigbee (transport: zigbee)")
+        if zigbee:
+            # Dalej obie drogi korzystają z jednego klucza węzła (patrz ZIGBEE_KEY_BASE).
+            item = dict(item)
+            if item.get("ieee") is not None:
+                item["node_id"] = _node_of({"ieee": item.pop("ieee")}, where)
+            if item.get("former_ieee") is not None:
+                item["former_node_id"] = _node_of({"ieee": item.pop("former_ieee")}, f"{where}.former")
         detached = item.get("detached", False)
         if not isinstance(detached, bool):
             raise ConfigError(f"{where}.detached musi być wartością true/false")
@@ -266,7 +354,7 @@ def parse_config(raw: Any) -> Config:
         required = ("name", "type") if is_group else (
             ("name", "type", "supla_channel") if nodeless else ("name", "node_id", "endpoint", "type", "supla_channel")
         )
-        missing = [k for k in required if k not in item]
+        missing = [("ieee" if zigbee and k == "node_id" else k) for k in required if k not in item]
         if missing:
             raise ConfigError(f"{where}: brak pól: {', '.join(missing)}")
         name = str(item["name"])
@@ -302,12 +390,17 @@ def parse_config(raw: Any) -> Config:
         if item.get("former_node_id") is not None or item.get("former_endpoint") is not None:
             if not detached or dev_type in VIRTUAL_TYPES:
                 raise ConfigError(f"{where}: former_node_id i former_endpoint dotyczą tylko odłączonego urządzenia (detached)")
-            former_node_id = _require_int(item.get("former_node_id"), f"{where}.former_node_id", 1)
+            former_node_id = (
+                item["former_node_id"] if zigbee and is_zigbee(item.get("former_node_id"))
+                else _require_int(item.get("former_node_id"), f"{where}.former_node_id", 1, ZIGBEE_KEY_BASE - 1)
+            )
             former_endpoint = _require_int(item.get("former_endpoint", 0), f"{where}.former_endpoint", 0, 65535)
         devices.append(
             Device(
                 name=name,
-                node_id=0 if nodeless else _require_int(item["node_id"], f"{where}.node_id", 1),
+                node_id=0 if nodeless else (
+                    item["node_id"] if zigbee else _require_int(item["node_id"], f"{where}.node_id", 1, ZIGBEE_KEY_BASE - 1)
+                ),
                 endpoint=0 if nodeless else _require_int(item["endpoint"], f"{where}.endpoint", 0, 65535),
                 type=dev_type,
                 supla_channel=NO_CHANNEL
@@ -368,14 +461,22 @@ def config_to_raw(config: Config) -> dict[str, Any]:
                 item["supla_channel"] = dev.supla_channel
             item["members"] = _targets_to_raw(dev.members)
         elif not dev.has_node:
+            if dev.transport == ZIGBEE:
+                item["transport"] = ZIGBEE
             item.update(type=dev.type, supla_channel=dev.supla_channel)
             if dev.detached:
                 item["detached"] = True
                 if dev.former_node_id is not None:
-                    item["former_node_id"] = dev.former_node_id
+                    if is_zigbee(dev.former_node_id):
+                        item["former_ieee"] = ieee_of(dev.former_node_id)
+                    else:
+                        item["former_node_id"] = dev.former_node_id
                     item["former_endpoint"] = dev.former_endpoint or 0
         else:
-            item.update(node_id=dev.node_id, endpoint=dev.endpoint)
+            if dev.transport == ZIGBEE:
+                item.update(transport=ZIGBEE, ieee=dev.ieee, endpoint=dev.endpoint)
+            else:
+                item.update(node_id=dev.node_id, endpoint=dev.endpoint)
             if dev.endpoint_down is not None:
                 item["endpoint_down"] = dev.endpoint_down
             item.update(type=dev.type, supla_channel=dev.supla_channel)
@@ -397,14 +498,14 @@ def config_to_raw(config: Config) -> dict[str, Any]:
         raw["no_channel"] = _targets_to_raw(config.no_channel)
     if config.names:
         raw["names"] = [
-            {"node_id": node_id, "endpoint": endpoint, "caption": caption}
+            {**_node_to_raw(node_id), "endpoint": endpoint, "caption": caption}
             for node_id, endpoint, caption in config.names
         ]
     return raw
 
 
 _FILE_HEADER = (
-    "# Mapowanie urządzeń Matter na kanały SUPLA. Plik jest też zapisywany przez łącznik\n"
+    "# Mapowanie urządzeń Matter i Zigbee na kanały SUPLA. Plik jest też zapisywany przez łącznik\n"
     "# (automatyczne dopisywanie urządzeń, panel WWW) - komentarze dodane ręcznie nie przetrwają.\n"
     "# UWAGA: supla_channel jest trwały. Wolno tylko dopisywać urządzenia z kolejnym numerem;\n"
     "# kanału nie usuwa się - zostaje jako `detached: true` (offline, bez źródła).\n"
@@ -446,7 +547,7 @@ def _check_unique(devices: list[Device]) -> None:
             target = (dev.node_id, endpoint, slot_of(dev.type))
             if target in seen_targets:
                 raise ConfigError(
-                    f"węzeł {dev.node_id} endpoint {endpoint} zmapowany dwukrotnie "
+                    f"{node_text(dev.node_id)} endpoint {endpoint} zmapowany dwukrotnie "
                     f"({seen_targets[target]} i {dev.name})"
                 )
             seen_targets[target] = dev.name
