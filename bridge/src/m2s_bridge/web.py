@@ -292,8 +292,11 @@ def create_app(
 
     async def commission(request: web.Request) -> web.Response:
         data = await body(request)
+        name = data.get("name") or ""
+        if not isinstance(name, str):
+            raise ValueError("name musi być tekstem")
         manager.start_commission(
-            str(data.get("code", "")), bool(data.get("network_only")), str(data.get("target") or "channel")
+            str(data.get("code", "")), bool(data.get("network_only")), str(data.get("target") or "channel"), name
         )
         return web.json_response({"ok": True})
 

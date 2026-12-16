@@ -220,6 +220,11 @@
         <div id="qr-status"></div>
       </div>
       <div class="field">
+        <label for="commission-name">Nazwa (opcjonalnie)</label>
+        <input type="text" id="commission-name" maxlength="100" autocomplete="off" placeholder="np. Lampa salon">
+        <p class="hint">Nazwa lokalna nowych kanałów i zarazem ich nazwa początkowa w SUPLA (przy pierwszej rejestracji kanału). Gniazdko z licznikiem: „Lampa salon” i „Lampa salon — licznik”; kolejne przekaźniki urządzenia dostają numer, czujniki kilku rodzajów dopisek rodzaju. Światło do grupy albo bez kanału dostaje tę nazwę w panelu. Puste pole: nazwa z modelu urządzenia.</p>
+      </div>
+      <div class="field">
         <label class="check"><input type="checkbox" id="network-only">
           <span>Urządzenie jest już w sieci (udostępnione z innej aplikacji) — paruj bez Bluetootha</span></label>
       </div>
@@ -1085,8 +1090,8 @@ $("network-only").addEventListener("change", (e) => { e.target.dataset.touched =
 $("commission-form").addEventListener("submit", (e) => {
   e.preventDefault();
   act(async () => {
-    await post("/api/commission", { code: $("code").value, network_only: $("network-only").checked, target: $("commission-target").value });
-    $("code").value = "";
+    await post("/api/commission", { code: $("code").value, network_only: $("network-only").checked, target: $("commission-target").value, name: $("commission-name").value });
+    $("code").value = ""; $("commission-name").value = "";
   });
 });
 $("backup-now").onclick = () => {

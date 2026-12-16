@@ -47,6 +47,7 @@ TARGET_NONE = "none"
 TARGET_COVER_RELAYS = relay_cover.RELAY_COVER_TYPE
 TARGET_GROUP_PREFIX = "group:"
 NEW_NODE_WAIT_SEC = 15
+MAX_CAPTION_LEN = 100  # nazwa lokalna: ten sam limit przy zmianie nazwy i w polu „Nazwa” przy parowaniu
 MAX_GROUP_MEMBERS = 32
 # Pojedyncze światła, które mogą mieć własny kanał SUPLA (do grupy trafiają tylko `light_cct`).
 SINGLE_LIGHTS = ("light_cct", RGB_TYPE)
@@ -338,6 +339,8 @@ class Manager:
         node = self.core.nodes.get(candidate["node_id"], {"attributes": {}})
         label = node["attributes"].get("0/40/5")
         local = self._local_name(candidate["node_id"], candidate["endpoint"]) if kind != "meter" else None
+        # nazwa całego węzła (pole „Nazwa” przy parowaniu, nazwa urządzenia jeszcze nieobsługiwanego)
+        local = local or self._local_name(candidate["node_id"], 0)
         caption = str(local or label or candidate["product"] or "")
         if kind in sensor.SENSOR_TYPES and len({k for k, _ in sensor.slots(node["attributes"])}) > 1:
             caption = f"{caption}{SENSOR_CAPTION_SUFFIX[kind]}"  # kilka czujników jednego urządzenia: odróżniamy je nazwą
@@ -682,7 +685,7 @@ class Manager:
                 d.type == "onoff" and d.node_id == target.node_id for d in self.config.devices
             ):
                 raise ManagerError("nazwa licznika wynika z nazwy gniazdka — zmień nazwę gniazdka")
-            caption = caption.strip()[:100]
+            caption = caption.strip()[:MAX_CAPTION_LEN]
             devices = [
                 dataclasses.replace(d, caption=caption or None) if d is target else d
                 for d in self.config.devices
@@ -724,7 +727,7 @@ class Manager:
     async def _set_name(self, node_id: int, endpoint: int, caption: str) -> None:
         if node_id not in self.core.nodes:
             raise ManagerError(f"matter-server nie zna węzła {node_id}")
-        caption = caption.strip()[:100]
+        caption = caption.strip()[:MAX_CAPTION_LEN]
         names = [n for n in self.config.names if (n[0], n[1]) != (node_id, endpoint)]
         if caption:
             names.append((node_id, endpoint, caption))
@@ -929,8 +932,10 @@ class Manager:
         except (MatterError, MatterConnectionError) as err:
             raise ManagerError(str(err)) from err
 
-    def start_commission(self, code: str, network_only: bool, target: str = TARGET_CHANNEL) -> None:
+    def start_commission(self, code: str, network_only: bool, target: str = TARGET_CHANNEL, name: str = "") -> None:
+        """Paruje urządzenie w tle; `name` (opcjonalna) to nazwa lokalna nowych kanałów i endpointów."""
         code = code.strip()
+        name = name.strip()[:MAX_CAPTION_LEN]
         if not code:
             raise ManagerError("podaj kod parowania")
         if self.commission_state["running"]:
@@ -941,17 +946,21 @@ class Manager:
         elif target not in (TARGET_CHANNEL, TARGET_NONE, TARGET_COVER_RELAYS):
             raise ManagerError("nieznany wybór przeznaczenia urządzenia")
         client = self._client()
-        if target != TARGET_CHANNEL:
+        if target != TARGET_CHANNEL or name:
+            # kanały nowego węzła powstają dopiero po zapisaniu wyboru i nazwy
             self._known_before_commission = set(self.core.nodes)
         log.info(
-            "parowanie: start (%s, po sparowaniu: %s)",
+            "parowanie: start (%s, po sparowaniu: %s%s)",
             "urządzenie już w sieci" if network_only else "przez Bluetooth",
             target,
+            ", z nazwą" if name else "",
         )
         self.commission_state = {"running": True, "message": "Parowanie trwa (do kilku minut)…", "error": None}
-        self._commission_task = asyncio.create_task(self._commission(client, code, network_only, target))
+        self._commission_task = asyncio.create_task(self._commission(client, code, network_only, target, name))
 
-    async def _commission(self, client: Any, code: str, network_only: bool, target: str = TARGET_CHANNEL) -> None:
+    async def _commission(
+        self, client: Any, code: str, network_only: bool, target: str = TARGET_CHANNEL, name: str = ""
+    ) -> None:
         args: dict[str, Any] = {"code": code}
         if network_only:
             args["network_only"] = True
@@ -959,6 +968,8 @@ class Manager:
             node = await client.command("commission_with_code", timeout=COMMISSION_TIMEOUT_SEC, **args)
             node_id = node.get("node_id") if isinstance(node, dict) else None
             message = f"Sparowano węzeł {node_id}." if node_id is not None else "Sparowano."
+            if name and node_id is not None:
+                message += " " + await self._name_new_node(node_id, node, name)
             if target != TARGET_CHANNEL and node_id is not None:
                 message += " " + await self._assign_new_node(node_id, node, target)
             self.commission_state = {"running": False, "message": message, "error": None}
@@ -978,8 +989,8 @@ class Manager:
                 self._known_before_commission = None
                 await self.auto_add()  # reszta endpointów nowego węzła idzie zwykłą drogą
 
-    async def _assign_new_node(self, node_id: int, node: Any, target: str) -> str:
-        """Stosuje wybór z formularza parowania do świeżo sparowanego węzła; zwraca opis dla panelu."""
+    async def _new_node_attributes(self, node_id: int, node: Any) -> dict[str, Any]:
+        """Atrybuty świeżo sparowanego węzła: z odpowiedzi na parowanie albo ze zdarzenia node_added."""
         attributes = node.get("attributes") if isinstance(node, dict) else None
         if not isinstance(attributes, dict) or not attributes:
             # Odpowiedź bez atrybutów: czekamy, aż węzeł dotrze zdarzeniem node_added.
@@ -989,6 +1000,41 @@ class Manager:
             attributes = self.core.nodes[node_id]["attributes"]
         if node_id not in self.core.nodes:
             self.core.nodes[node_id] = {"available": True, "attributes": dict(attributes)}
+        return attributes
+
+    def _pairing_names(self, node_id: int, attributes: dict[str, Any], name: str) -> list[tuple[int, int, str]]:
+        """Nazwy lokalne z pola „Nazwa” przy parowaniu.
+
+        Węzeł (endpoint 0) dostaje samą nazwę - z niej biorą nazwę kanały bez własnej nazwy endpointu
+        (licznik bez gniazdka, czujnik). Przekaźniki, światła i rolety dostają nazwę na swoim endpoincie;
+        przy kilku takich endpointach kolejne mają numer („Nazwa 2”). Czujniki tego samego endpointu
+        rozróżnia dopisek rodzaju (`SENSOR_CAPTION_SUFFIX`), licznik gniazdka - „ — licznik”
+        (`link_meter_captions`). Endpoint, który dostanie kanał, przenosi nazwę do `caption` kanału.
+        """
+        names = [(node_id, 0, name)]
+        controls = sorted((set(onoff_endpoints(attributes)) | set(cover.endpoints(attributes))) - {0})
+        for index, endpoint in enumerate(controls):
+            names.append((node_id, endpoint, name if index == 0 else f"{name} {index + 1}"[:MAX_CAPTION_LEN]))
+        for endpoint in sorted({e for _, e in sensor.slots(attributes)} - set(controls) - {0}):
+            names.append((node_id, endpoint, name))
+        return names
+
+    async def _name_new_node(self, node_id: int, node: Any, name: str) -> str:
+        """Zapisuje nazwę z formularza parowania dla świeżo sparowanego węzła (przed utworzeniem jego kanałów)."""
+        try:
+            attributes = await self._new_node_attributes(node_id, node)
+        except TimeoutError:
+            attributes = {}  # sama nazwa węzła; kanały i tak wezmą ją jako zapasową
+        async with self._change_lock:
+            fresh = self._pairing_names(node_id, attributes, name)
+            targets = {(n, e) for n, e, _ in fresh}
+            names = [n for n in self.config.names if (n[0], n[1]) not in targets] + fresh
+            await self._apply(list(self.config.devices), names=names, regenerate=False)
+        return f"Nazwa: „{name}”."
+
+    async def _assign_new_node(self, node_id: int, node: Any, target: str) -> str:
+        """Stosuje wybór z formularza parowania do świeżo sparowanego węzła; zwraca opis dla panelu."""
+        attributes = await self._new_node_attributes(node_id, node)
         endpoints = onoff_endpoints(attributes)
         async with self._change_lock:
             held = [
