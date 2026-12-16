@@ -38,6 +38,7 @@ SUPLA_TYPES = {
     "thermo": "ThermometerParsed",
     "motion": "BinaryParsed",
     "contact": "BinaryParsed",
+    "cover": "MatterCover",
 }
 LIGHT_TYPES = ("light_cct", "light_rgb", "light_group", "light_rgb_group")
 
@@ -63,7 +64,8 @@ class ChannelConflictError(ValueError):
 
 
 def _light_channel(config: Config, dev: Device) -> dict[str, Any]:
-    """Kanał rozszerzenia MatterLight (supla-device/extensions/matter_light)."""
+    """Kanał rozszerzenia z tematami stanu i komend: MatterLight, MatterRgbLight
+    (supla-device/extensions/matter_light) i MatterCover (extensions/matter_cover)."""
     prefix = config.mqtt.topic_prefix
     channel: dict[str, Any] = {
         "type": SUPLA_TYPES[dev.type],
@@ -144,7 +146,8 @@ def _sensor_channel(config: Config, dev: Device) -> dict[str, Any]:
 def _channel(config: Config, dev: Device) -> dict[str, Any]:
     if dev.type in SENSOR_PARAMETERS:
         return _sensor_channel(config, dev)
-    if dev.type in LIGHT_TYPES:
+    if dev.type in LIGHT_TYPES or dev.type == "cover":
+        # Roleta ma ten sam kształt kanału co światło. Nie wymaga protokołu 28 (wystarcza domyślny).
         return _light_channel(config, dev)
     if dev.type == "meter":
         return _meter_channel(config, dev)

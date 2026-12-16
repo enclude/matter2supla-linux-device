@@ -15,8 +15,8 @@ import yaml
 from .meter import MEASUREMENTS
 from .sensor import SENSOR_TYPES, slot_of
 
-# Typy urządzeń obsługiwane przez łącznik. Kolejne (jasność, czujniki) dojdą tutaj.
-DEVICE_TYPES = ("onoff", "light_cct", "light_rgb", "meter", "light_group", "light_rgb_group", *SENSOR_TYPES)
+# Typy urządzeń obsługiwane przez łącznik. Kolejne dojdą tutaj (`cover` - roleta, patrz cover.py).
+DEVICE_TYPES = ("onoff", "light_cct", "light_rgb", "meter", "light_group", "light_rgb_group", "cover", *SENSOR_TYPES)
 
 # Grupa świateł: jeden kanał SUPLA sterujący kilkoma światłami naraz. Nie ma własnego węzła
 # (node_id i endpoint są zerowe), a jej skład (`members`) wolno zmieniać bez wpływu na kanał.

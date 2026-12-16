@@ -27,6 +27,10 @@ Licznik energii (`meter`), dla kanału ElectricityMeterParsed w supla-device:
           pomiary zapisane dla urządzenia; pusty komunikat = niedostępne (kasuje też stan
           zachowany w brokerze, więc supla-device nie dostanie starych wartości)
   komend nie ma — łącznik nie subskrybuje dla licznika żadnego tematu
+Roleta (`cover`, klaster WindowCovering), format dla rozszerzenia MatterCover (szczegóły w cover.py):
+  stan    `S P D C` — S: 1/-1, P: pozycja 0 (otwarta) – 100 (zamknięta) albo -1, D: 0 stoi,
+          1 otwiera się, 2 zamyka się; C: 1 = kalibracja w toku
+  komenda `OPEN` / `CLOSE` / `STOP` / `0`–`100` (pozycja; 0 = OPEN, 100 = CLOSE)
 Stany są publikowane z flagą retain.
 """
 
@@ -38,7 +42,7 @@ import logging
 import time
 from typing import Any, Awaitable, Callable, Protocol
 
-from . import light, meter, sensor
+from . import cover, light, meter, sensor
 from .config import GROUP_MEMBER_TYPE, GROUP_TYPES, NO_CHANNEL, RGB_GROUP_TYPE, Config, Device
 from .matter_client import MatterConnectionError, MatterError
 from .topics import set_topic, state_topic
@@ -160,6 +164,8 @@ class BridgeCore:
         attributes = self._attributes(dev)
         if attributes is None:
             return STATE_INVALID
+        if dev.type == cover.COVER_TYPE:
+            return 1  # roleta nie ma OnOff: dostępna, gdy dostępny jest jej węzeł
         value = attributes.get(onoff_path(dev.endpoint))
         if isinstance(value, bool):
             return int(value)
@@ -227,7 +233,16 @@ class BridgeCore:
             return None
         return sensor.values(attributes, dev.type, dev.endpoint, dev.measurements)
 
+    def cover_state(self, dev: Device) -> dict[str, Any] | None:
+        """Stan rolety (pozycja, kierunek, kalibracja, czy jedzie do pozycji) albo None, gdy niedostępna."""
+        attributes = self._attributes(dev)
+        if attributes is None:
+            return None
+        return cover.state(attributes, dev.endpoint)
+
     def state_payload(self, dev: Device) -> str:
+        if dev.type == cover.COVER_TYPE:
+            return cover.payload(self.cover_state(dev))
         if dev.type in sensor.SENSOR_TYPES:
             current = self.sensor_state(dev)
             return "" if current is None else json.dumps(current)
@@ -315,6 +330,14 @@ class BridgeCore:
                         dev.node_id,
                         dev.endpoint,
                     )
+            elif dev.type == cover.COVER_TYPE:
+                if not cover.is_cover_endpoint(node["attributes"], dev.endpoint):
+                    log.warning(
+                        "%s: węzeł %d nie ma klastra WindowCovering na endpoincie %d",
+                        dev.name,
+                        dev.node_id,
+                        dev.endpoint,
+                    )
             elif onoff_path(dev.endpoint) not in node["attributes"]:
                 log.warning(
                     "%s: węzeł %d nie ma klastra OnOff na endpoincie %d",
@@ -388,14 +411,18 @@ class BridgeCore:
             return values.pop() if len(values) == 1 else "mixed"
         attributes = self._attributes(dev)
         path = f"{dev.endpoint}/{ONOFF_CLUSTER}/{STARTUP_ATTRIBUTE}"
-        if attributes is None or path not in attributes:
-            return None
+        if dev.type == cover.COVER_TYPE or attributes is None or path not in attributes:
+            return None  # roleta: ewentualny OnOff na jej endpoincie nie jest przez nas obsługiwany
         return STARTUP_NAMES.get(attributes[path], "previous") if attributes[path] is not None else "previous"
 
     def can_set_startup(self, dev: Device) -> bool:
         if dev.type in GROUP_TYPES:
             return any(self.can_set_startup(m) for m in self.members_of(dev))
-        return dev.type != "meter" and dev.type not in sensor.SENSOR_TYPES and self.startup_of(dev) is not None
+        return (
+            dev.type not in ("meter", cover.COVER_TYPE)
+            and dev.type not in sensor.SENSOR_TYPES
+            and self.startup_of(dev) is not None
+        )
 
     async def set_startup(self, dev: Device, mode: str) -> bool:
         """Ustawia zachowanie po powrocie zasilania w samym urządzeniu (atrybut StartUpOnOff)."""
@@ -455,6 +482,27 @@ class BridgeCore:
             # Przypominamy faktyczny stan grupy, żeby SUPLA nie pokazywała niewykonanej zmiany.
             await self._publish_devices([group], force=True)
         return any(results)
+
+    async def set_cover(self, dev: Device, command: str | int) -> bool:
+        """Roleta: "open" / "close" / "stop" albo pozycja 1-99 (0 = otwarta, 100 = zamknięta)."""
+        if command == cover.OPEN or command == 0:
+            return await self._invoke(dev, cover.COVER_CLUSTER, cover.CMD_OPEN)
+        if command == cover.CLOSE or command == 100:
+            return await self._invoke(dev, cover.COVER_CLUSTER, cover.CMD_CLOSE)
+        if command == cover.STOP:
+            return await self._invoke(dev, cover.COVER_CLUSTER, cover.CMD_STOP)
+        if isinstance(command, bool) or not isinstance(command, int) or not 0 < command < 100:
+            log.warning("%s: nieznana komenda rolety %r", dev.name, command)
+            return False
+        attributes = self._attributes(dev)
+        if attributes is not None and not cover.can_position(attributes, dev.endpoint):
+            # Bez funkcji PA_LF urządzenie nie zna pozycji i nie ma komendy GoToLiftPercentage.
+            log.warning("%s: roleta nie obsługuje ustawiania pozycji pośredniej (%d%%)", dev.name, command)
+            await self._publish_devices([dev], force=True)
+            return False
+        return await self._invoke(
+            dev, cover.COVER_CLUSTER, cover.CMD_GO_TO, {"liftPercent100thsValue": command * 100}
+        )
 
     async def set_light(self, dev: Device, brightness: int | None, temperature: int | None) -> bool:
         """Ustawia jasność (0 = zgaś, 1–100) i/lub biel (0–100). Pomija to, co już jest ustawione."""
@@ -577,6 +625,13 @@ class BridgeCore:
             text = payload.decode("utf-8", errors="replace")
         else:
             text = "" if payload is None else str(payload)
+        if dev.type == cover.COVER_TYPE:
+            command = cover.parse_command(text)
+            if command is None:
+                log.warning("%s: nieznana komenda rolety %r", dev.name, text[:40])
+                return
+            await self.set_cover(dev, command)
+            return
         if dev.type in RGB_KINDS:
             try:
                 values = [int(part) for part in text.split()]
