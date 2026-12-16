@@ -1414,7 +1414,7 @@ async function energyLoad() {
     $("energy-box").hidden = !meters.length;
     $("energy-empty").replaceChildren(meters.length ? "" : el("p", "empty", "Brak liczników energii. Licznik pojawi się sam po sparowaniu gniazdka z pomiarem energii (np. IKEA GRILLPLATS)."));
     notice($("energy-status"), "warn", list.storage_error
-      ? `Historia nie jest zapisywana na dysku (${list.storage_error}) - wykresy znikną po restarcie łącznika. Na hoście, w katalogu projektu: sudo mkdir -p data/bridge && sudo chown 1000:1000 data/bridge && docker compose up -d bridge`
+      ? `Historia nie jest zapisywana na dysku (${list.storage_error}) - wykresy znikną po restarcie łącznika. Na hoście, w katalogu projektu: sudo mkdir -p data/bridge && sudo chown 1000:1000 data/bridge && docker compose restart bridge`
       : null);
     $("energy-hint").textContent = `Łącznik zapisuje pomiary liczników: moc co 5 minut przez ${list.raw_keep_days} dni, energię co godzinę przez ${Math.round(list.hourly_keep_days / 365)} lata, sumy dzienne bez limitu. Energia pochodzi z licznika urządzenia (po resecie licznika liczy od zera). Wykres należy do kanału SUPLA - zostaje po zamianie urządzenia.`;
     if (!meters.length) return;
