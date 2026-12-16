@@ -1,0 +1,7 @@
+# Budowa odbywa się w /tmp; te wpisy chronią przed przypadkowym `idf.py build` w repozytorium.
+build/
+managed_components/
+dependencies.lock
+sdkconfig
+sdkconfig.old
+out/
