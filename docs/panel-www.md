@@ -97,6 +97,7 @@ Lista „Po sparowaniu” decyduje, co stanie się z nowym urządzeniem:
 
 - **Osobny kanał SUPLA** (domyślnie) - urządzenie dostaje własny kanał, jak dotąd;
 - **Do grupy: …** - światło trafia do wybranej [grupy świateł](#grupy-świateł) i nie dostaje własnego kanału;
+- **Roleta na dwóch przekaźnikach (góra/dół)** - dwa przekaźniki urządzenia (np. podwójny przekaźnik sterujący silnikiem rolety) dostają jeden kanał rolety zamiast dwóch kanałów przekaźników: niższy endpoint = góra, następny = dół; kolejne przekaźniki i licznik dostają kanały jak zwykle. Urządzenie bez dwóch przekaźników zostaje bez kanału, a panel pokazuje błąd ([opis rolety](jak-to-dziala.md#roleta-na-dwóch-przekaźnikach));
 - **Bez kanału SUPLA** - urządzenie jest tylko sparowane; kanał można dodać później przyciskiem „Dodaj kanał”.
 
 Wybór ma znaczenie, bo kanał SUPLA jest trwały: światło sparowane z domyślnym ustawieniem dostaje własny kanał od razu. Do grupy można je dodać także później, ale kanał już zostanie.
@@ -114,6 +115,7 @@ Na komputerze lista ma układ kolumn (kanał, nazwa i stan, informacje, przycisk
 - **Przełącznik** - włącza i wyłącza urządzenie (dla grupy: wszystkie jej światła). Komenda idzie prosto do urządzenia; przełącznik i stan na liście pokazują to, co potwierdziło urządzenie.
 - **Znajdź** - urządzenie daje o sobie znać przez 15 s (żarówka pulsuje, gniazdko miga diodą); dla grupy robią to wszystkie jej światła. Przydaje się, gdy trzeba ustalić, która żarówka jest którym węzłem. Liczniki energii i czujniki tylko raportują stan, więc nie mają przełącznika ani przycisku „Znajdź”.
 - **Roleta** - zamiast przełącznika ma przyciski **Otwórz**, **Stop** i **Zamknij**, a stan w wierszu pokazuje położenie i ruch: „otwarta”, „zamknięta”, „37%” (stopień zamknięcia), „otwiera się”, „zamyka się”, „kalibracja w toku” albo „pozycja nieznana”. W szczegółach jest suwak „Zamknięcie” 0-100% (0 = otwarta, 100 = zamknięta, jak w SUPLA); roleta, która nie zna swojej pozycji (bez funkcji Matter PA_LF), suwaka nie ma - tylko informację, że działa otwórz, zamknij i stop. Kalibruje się w samym urządzeniu, nie z panelu ani z SUPLA. Sprawdzone tylko testami - bez prawdziwej rolety.
+- **Roleta (2 przekaźniki)** - te same przyciski **Otwórz**, **Stop**, **Zamknij** i suwak „Zamknięcie”, ale polecenia idą do silnika czasowego w `supla-device`, a nie prosto do przekaźników, więc pozycja liczy się tak samo jak przy poleceniach z SUPLA. Stan w wierszu pochodzi z raportu `supla-device`; bez niego („brak raportu z supla-device”, np. bez konta SUPLA albo przy zatrzymanym kontenerze `supla`) panel nie wysyła poleceń. Suwak pozycji działa dopiero po ustawieniu czasów otwierania i zamykania w SUPLA Cloud (do tego czasu stan ma dopisek „ustaw czasy w SUPLA Cloud”). W szczegółach są endpointy obu przekaźników i ich bieżący stan. Sprawdzone testami i na atrapie panelu - bez prawdziwego urządzenia.
 - **Po powrocie zasilania** (w szczegółach urządzenia) - co robi gniazdko lub żarówka po zaniku i powrocie prądu: „ostatni stan” (domyślnie w gniazdku IKEA), „zawsze włączone” (domyślnie w żarówkach KAJPLATS) albo „zawsze wyłączone”. Ustawienie zapisuje się w samym urządzeniu (atrybut Matter `StartUpOnOff`), nie w SUPLA; dla grupy dotyczy wszystkich jej świateł. Nie sprawdzone na sprzęcie.
 - **Przejdź do SUPLA** - otwiera w nowej karcie ten kanał w SUPLA Cloud. Przycisk pojawia się po wpisaniu numeru kanału z Cloud: w szczegółach kanału „Ustaw odnośnik do SUPLA” przyjmuje numer albo wklejony adres (`https://cloud.supla.org/channels/12345`) i na życzenie uzupełnia pozostałe kanały kolejnymi numerami. Numeru kanału w Cloud urządzenie samo nie zna; po zmianie konta lub serwera odnośniki są kasowane.
 - **Szczegóły** - rozwija wiersz: suwaki jasności i bieli, rodzaj urządzenia, producent, model, wersja firmware, węzeł i endpoint Matter, kanał SUPLA, grupy, do których światło należy, oraz przyciski „Zmień nazwę” i „Diagnostyka” (patrz niżej).
@@ -159,7 +161,8 @@ Sekcja pojawia się, gdy sparowane są urządzenia, które nie mają kanału SUP
 
   ![Panel WWW - kanały SUPLA](img/panel-kanaly.png)
 
-- urządzenia sparowane z wyborem „Bez kanału SUPLA” - mają przycisk „Dodaj kanał”, a światła także suwaki w szczegółach.
+- urządzenia sparowane z wyborem „Bez kanału SUPLA” - mają przycisk „Dodaj kanał”, a światła także suwaki w szczegółach;
+- dwa przekaźniki jednego urządzenia, z których żaden nie ma kanału - oprócz wierszy obu przekaźników jest wiersz „dwa przekaźniki jako roleta” z przyciskiem „Dodaj jako roletę” (jeden kanał rolety zamiast dwóch kanałów przekaźników). Ten wiersz nie liczy się do `+N` przy zakładce.
 
 Światła należące do grupy nie są tu powtarzane - stoją pod swoją grupą w sekcji kanałów.
 
