@@ -19,6 +19,13 @@
 //                                  T: biel 0-100, R G Bl: kolor 0-255
 //   set_topic    "M B T R G Bl"    M: 0 = zgaś, 1 = biel, 2 = kolor
 //
+// Trzeci typ, "MatterDimmer", to sam ściemniacz (kanał SUPLA_CHANNELTYPE_DIMMER, funkcja
+// domyślna DIMMER) - dla ściemniacza wirtualnego łącznika. Ta sama klasa co MatterLight w trybie
+// samej jasności; typ, lista funkcji i flagi kanału są takie jak w ściemniaczu wirtualnym wersji ESP
+// (klasa bazowa LightingPwmBase, potem setType(DIMMER) i setDefaultFunction(DIMMER)).
+//   state_topic  "S B"    S: 1/0/-1, B: jasność 1-100
+//   set_topic    "B"      B: 0 = zgaś, 1-100 = jasność
+//
 // Konfiguracja kanału w supla-device.yaml:
 //   - type: MatterLight
 //     state_topic: "m2s/3/1/light_cct/state"
@@ -54,18 +61,50 @@ class MatterLight : public Supla::Control::LightingPwmBase {
  public:
   MatterLight(std::string stateTopic,
               std::string setTopic,
-              uint32_t expirationSec)
+              uint32_t expirationSec,
+              bool dimmerOnly = false)
       : stateTopic(std::move(stateTopic)),
         setTopic(std::move(setTopic)),
-        expirationMs(expirationSec * 1000) {
-    channel.setFuncList(SUPLA_RGBW_BIT_FUNC_DIMMER |
-                        SUPLA_RGBW_BIT_FUNC_DIMMER_CCT);
-    channel.setDefault(SUPLA_CHANNELFNC_DIMMER_CCT);
+        expirationMs(expirationSec * 1000),
+        dimmerOnly(dimmerOnly) {
+    if (dimmerOnly) {
+      // Jak ściemniacz wirtualny w wersji ESP: lista funkcji zostaje domyślna z LightingPwmBase.
+      channel.setType(SUPLA_CHANNELTYPE_DIMMER);
+      channel.setDefaultFunction(SUPLA_CHANNELFNC_DIMMER);
+    } else {
+      channel.setFuncList(SUPLA_RGBW_BIT_FUNC_DIMMER |
+                          SUPLA_RGBW_BIT_FUNC_DIMMER_CCT);
+      channel.setDefault(SUPLA_CHANNELFNC_DIMMER_CCT);
+    }
     channel.setStateOffline();
   }
 
   // Wyjścia PWM nie istnieją — światłem steruje urządzenie Matter.
   void setRGBCCTValueOnDevice(uint32_t[5], int) override {
+  }
+
+  // Ściemniacz ma tylko jasność: kolor i biel zawsze zerowe (jak w wersji ESP).
+  void setRGBCCT(int red,
+                 int green,
+                 int blue,
+                 int colorBrightness,
+                 int whiteBrightness,
+                 int whiteTemperature,
+                 bool toggle = false,
+                 bool instant = false) override {
+    if (dimmerOnly) {
+      red = green = blue = 0;
+      colorBrightness = 0;
+      whiteTemperature = 0;
+    }
+    LightingPwmBase::setRGBCCT(red,
+                               green,
+                               blue,
+                               colorBrightness,
+                               whiteBrightness,
+                               whiteTemperature,
+                               toggle,
+                               instant);
   }
 
   // Do światła trafiają wyłącznie polecenia z serwera SUPLA. Wewnętrzne wywołania setRGBCCT
@@ -89,6 +128,10 @@ class MatterLight : public Supla::Control::LightingPwmBase {
   }
 
  private:
+  const char *typeName() const {
+    return dimmerOnly ? "MatterDimmer" : "MatterLight";
+  }
+
   void setOnline(bool online) {
     if (online == isOnline && onlineKnown) {
       return;
@@ -100,7 +143,8 @@ class MatterLight : public Supla::Control::LightingPwmBase {
     } else {
       channel.setStateOffline();
     }
-    SUPLA_LOG_INFO("MatterLight[%d] %s",
+    SUPLA_LOG_INFO("%s[%d] %s",
+                   typeName(),
                    getChannelNumber(),
                    online ? "online" : "offline");
   }
@@ -112,21 +156,27 @@ class MatterLight : public Supla::Control::LightingPwmBase {
     commandPending = false;
     auto &client = Supla::LinuxMqttClient::getInstance();
     if (!client || !isOnline) {
-      SUPLA_LOG_WARNING("MatterLight[%d] command dropped: light unavailable",
+      SUPLA_LOG_WARNING("%s[%d] command dropped: light unavailable",
+                        typeName(),
                         getChannelNumber());
       return;
     }
     char payload[24] = {};
-    snprintf(payload,
-             sizeof(payload),
-             "%d %d",
-             requested.whiteBrightness,
-             requested.whiteTemperature);
+    if (dimmerOnly) {
+      snprintf(payload, sizeof(payload), "%d", requested.whiteBrightness);
+    } else {
+      snprintf(payload,
+               sizeof(payload),
+               "%d %d",
+               requested.whiteBrightness,
+               requested.whiteTemperature);
+    }
     // Trzeci argument to flagi biblioteki MQTT-C, nie numer QoS: wartość 1 oznaczałaby
     // "retain", a zachowane polecenie wróciłoby do światła po restarcie łącznika.
     auto error = client->publish(setTopic, payload, MQTT_PUBLISH_QOS_1);
     if (error != MQTT_OK) {
-      SUPLA_LOG_WARNING("MatterLight[%d] command \"%s\" not sent (error %d)",
+      SUPLA_LOG_WARNING("%s[%d] command \"%s\" not sent (error %d)",
+                        typeName(),
                         getChannelNumber(),
                         payload,
                         static_cast<int>(error));
@@ -135,7 +185,7 @@ class MatterLight : public Supla::Control::LightingPwmBase {
     holdOffUntilMs = now + kHoldOffMs;
     holdOff = true;
     SUPLA_LOG_INFO(
-        "MatterLight[%d] sent \"%s\"", getChannelNumber(), payload);
+        "%s[%d] sent \"%s\"", typeName(), getChannelNumber(), payload);
   }
 
   void readDeviceState(uint32_t now) {
@@ -157,15 +207,19 @@ class MatterLight : public Supla::Control::LightingPwmBase {
     int state = -1;
     int brightness = 0;
     int temperature = 0;
-    if (sscanf(message.content.c_str(),
-               "%d %d %d",
-               &state,
-               &brightness,
-               &temperature) != 3 ||
-        state < 0 || state > 1 || brightness < 0 || brightness > 100 ||
-        temperature < 0 || temperature > 100) {
+    int fields = sscanf(message.content.c_str(),
+                        "%d %d %d",
+                        &state,
+                        &brightness,
+                        &temperature);
+    if (fields != (dimmerOnly ? 2 : 3) || state < 0 || state > 1 ||
+        brightness < 0 || brightness > 100 || temperature < 0 ||
+        temperature > 100) {
       setOnline(false);
       return;
+    }
+    if (dimmerOnly) {
+      temperature = 0;
     }
     setOnline(true);
 
@@ -186,17 +240,18 @@ class MatterLight : public Supla::Control::LightingPwmBase {
     }
     // Stan zmieniony poza SUPLA (panel, inny kontroler) — przyjmujemy go i raportujemy
     // serwerowi; nie jest to polecenie, więc nic nie wraca do światła.
-    SUPLA_LOG_INFO("MatterLight[%d] device state: brightness %d, temperature %d",
+    SUPLA_LOG_INFO("%s[%d] device state: brightness %d, temperature %d",
+                   typeName(),
                    getChannelNumber(),
                    whiteBrightness,
                    temperature);
-    LightingPwmBase::setRGBCCT(
-        -1, -1, -1, -1, whiteBrightness, temperature, false, true);
+    setRGBCCT(-1, -1, -1, -1, whiteBrightness, temperature, false, true);
   }
 
   const std::string stateTopic;
   const std::string setTopic;
   const uint32_t expirationMs;
+  const bool dimmerOnly;
   uint32_t lastPollMs = 0;
   uint32_t holdOffUntilMs = 0;
   uint32_t appliedRevision = 0;
@@ -421,16 +476,19 @@ class MatterRgbLight : public Supla::Control::LightingPwmBase {
   bool onlineKnown = false;
 };
 
-bool AddMatterLight(const Supla::Linux::ChannelFactoryContext &context) {
+bool AddLight(const Supla::Linux::ChannelFactoryContext &context,
+              bool dimmerOnly) {
   const auto &ch = context.channel;
   auto &config = context.config;
+  const char *type = dimmerOnly ? "MatterDimmer" : "MatterLight";
 
   auto stateParameter = config.getAndMarkChannelParameter(ch, "state_topic");
   auto setParameter = config.getAndMarkChannelParameter(ch, "set_topic");
   if (!stateParameter || !setParameter) {
     SUPLA_LOG_ERROR(
-        "Channel[%d] config: MatterLight requires state_topic and set_topic",
-        context.channelNumber);
+        "Channel[%d] config: %s requires state_topic and set_topic",
+        context.channelNumber,
+        type);
     return false;
   }
   int expirationSec = 0;
@@ -450,17 +508,27 @@ bool AddMatterLight(const Supla::Linux::ChannelFactoryContext &context) {
     Supla::LinuxMqttClient::getInstance(config)->subscribeTopic(stateTopic);
   } catch (const std::exception &) {
     SUPLA_LOG_ERROR(
-        "Channel[%d] config: MatterLight requires a valid mqtt section",
-        context.channelNumber);
+        "Channel[%d] config: %s requires a valid mqtt section",
+        context.channelNumber,
+        type);
     return false;
   }
 
   SUPLA_LOG_INFO(
-      "Channel[%d] config: adding MatterLight", context.channelNumber);
+      "Channel[%d] config: adding %s", context.channelNumber, type);
   auto light = new MatterLight(stateTopic,
                                setParameter.as<std::string>(),
-                               static_cast<uint32_t>(expirationSec));
+                               static_cast<uint32_t>(expirationSec),
+                               dimmerOnly);
   return config.addCommonChannelParameters(ch, light);
+}
+
+bool AddMatterLight(const Supla::Linux::ChannelFactoryContext &context) {
+  return AddLight(context, false);
+}
+
+bool AddMatterDimmer(const Supla::Linux::ChannelFactoryContext &context) {
+  return AddLight(context, true);
 }
 
 bool AddMatterRgbLight(const Supla::Linux::ChannelFactoryContext &context) {
@@ -516,6 +584,8 @@ void initMatterLightExtension() {
                                                      AddMatterLight);
   ChannelFactoryRegistry::instance().registerFactory(
       "matter_rgb_light", "MatterRgbLight", AddMatterRgbLight);
+  ChannelFactoryRegistry::instance().registerFactory(
+      "matter_dimmer", "MatterDimmer", AddMatterDimmer);
 }
 
 }  // namespace Linux
