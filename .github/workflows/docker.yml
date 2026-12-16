@@ -45,7 +45,14 @@ jobs:
       - name: Instalacja
         working-directory: bridge
         run: pip install -e ".[dev]"
-      - name: Testy
+      # Najpierw bez bibliotek Zigbee: łącznik ma działać i bez nich (testy zgodności z zha są pomijane).
+      - name: Testy (bez bibliotek Zigbee)
+        working-directory: bridge
+        run: python -m pytest -q
+      - name: Instalacja bibliotek Zigbee (zha, zigpy)
+        working-directory: bridge
+        run: pip install -e ".[dev,zigbee]"
+      - name: Testy (z bibliotekami Zigbee)
         working-directory: bridge
         run: python -m pytest -q
 

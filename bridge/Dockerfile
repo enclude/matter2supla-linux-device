@@ -7,7 +7,7 @@ ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 WORKDIR /app
 COPY pyproject.toml ./
 COPY src ./src
-RUN pip install . && useradd --uid 1000 --create-home m2s
+RUN pip install ".[zigbee]" && useradd --uid 1000 --create-home m2s
 USER m2s
 ENV M2S_CONFIG=/config/devices.yaml
 # Wersja i commit wbudowane w obraz (ustawia je pipeline; budowa lokalna: `dev`). Na końcu pliku,
