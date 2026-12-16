@@ -65,6 +65,8 @@ Każdy punkt to osobny commit z testami (`bridge/tests`), w tej kolejności. Pun
 
 **1.9 Mapa Thread** - nowy `thread_map.py` z diagnostyki OTBR (REST na `127.0.0.1:8081` albo `ot-ctl meshdiag`; do sprawdzenia).
 
+Decyzja użytkownika (2026-12-16): w panelu mają być mapy sieci dla obu radiów - Thread/Matter (1.9) i Zigbee (3.7) - oraz wykresy energii (1.8).
+
 **1.10 Aktualizacje urządzeń** - wystawienie w panelu wbudowanego dostawcy OTA `matterjs-server` (API do sprawdzenia; kontroler już sam pobiera pliki do `data/matter/ota`). Bez osobnego modułu jak w ESP.
 
 **1.11 Kopia w panelu** - odtworzenie przez wysłanie pliku i „stan początkowy” (mechanizm jak kopia ręczna: plik żądania + jednostka systemd, łącznik bez dostępu do Dockera); ochrona tożsamości SUPLA (nie startować `supla`, gdy jest konto, a brak `guid_auth.yaml`).
@@ -110,6 +112,8 @@ Zasady: import jest jednokierunkowy (ESP → Linux); kopia z rodzajem kanału, k
 
 **3.6** Radia po sieci - patrz etap 4. Próbny koprocesor w `matter2supla-esp` zostaje bez zmian do czasu próby 4.0.
 
+**3.7 Mapa sieci Zigbee** (decyzja użytkownika 2026-12-16) - w panelu, obok mapy Thread z 1.9: koordynator, routery i urządzenia końcowe z jakością łączy. Źródło danych w `zha`/`zigpy` do sprawdzenia.
+
 ## Etap 4: radia po sieci (serwer bez USB i bez Bluetooth)
 
 Cel użytkownika: nic nie podłączać do serwera ani maszyny wirtualnej; radia jako pudełka ESP po Wi-Fi, znajdowane przez mDNS; łącznik ma działać także w kontenerze LXC.
@@ -154,6 +158,10 @@ Strona Linux:
 
 Kolejność względem etapu 3: moduł Zigbee (3.2-3.5) powstaje i jest testowany na ZBDongle-P; próba 4.0 może iść równolegle, bo nie zależy od kodu łącznika.
 
+## Strona wgrywania wersji Linux (decyzja użytkownika 2026-12-16)
+
+Docelowo wersja Linux dostaje stronę wgrywania z podobnymi możliwościami jak strona wersji ESP (kroki instalacji, zakładka Debug z konsolą szeregową na żywo), ale **bez obsługi plików kopii `.m2s`** (bez przeglądarki i edytora kopii). Strona ma stać obok obecnej strony wgrywania, na tym samym serwerze, pod innym portem. Dziś `webflasher/` wgrywa tylko `ot_rcp`; zakres rozbudowy ustalić przed pracą.
+
 ## Dokumentacja przez GitHub Pages (decyzja użytkownika)
 
 Dokumentacja z `docs/` ma być publikowana jako strona GitHub Pages. Robione na początku etapu 1, żeby każda kolejna funkcja od razu trafiała na stronę:
@@ -180,9 +188,11 @@ Dokumentacja z `docs/` ma być publikowana jako strona GitHub Pages. Robione na 
 | Punkt | Stan |
 | --- | --- |
 | Dokumentacja przez GitHub Pages | `mkdocs.yml` i workflow napisane, budowa lokalna `--strict` przechodzi; workflow jeszcze nie był uruchomiony na GitHubie |
-| 1.1 Brakujące rodzaje czujników | napisane, testy jednostkowe przechodzą; na sprzęcie i w SUPLA niesprawdzone |
+| 1.1 Brakujące rodzaje czujników | napisane, testy jednostkowe przechodzą. Czujnik ruchu (`motion`) sprawdzony na sprzęcie 2026-12-16: IKEA MYGGSPRAY sparowany przez Bluetooth na Raspberry Pi, automatyczny kanał ruchu zarejestrowany w SUPLA bez konfliktu kanałów, zdarzenie ruchu dotarło do kanału. Pozostałe typy (`thermo`, `contact`, licznik z `CumulativeEnergyExported`) na sprzęcie i w SUPLA niesprawdzone |
 | 1.2 Rolety Matter | roleta Matter (WindowCovering): napisane, testy jednostkowe przechodzą, rozszerzenie `matter_cover` się kompiluje i `supla-device` przyjmuje kanał `MatterCover` (uruchomienie z lokalnym brokerem, bez serwera SUPLA); na prawdziwej rolecie i w SUPLA niesprawdzone. Roleta na dwóch przekaźnikach (`cover_relays`, rozszerzenie `matter_relay_cover`): napisane, testy jednostkowe przechodzą, rozszerzenie się kompiluje, a uruchomienie `supla-device` z lokalnym brokerem (bez serwera SUPLA, czasy przejazdu z pliku stanu) potwierdziło polecenia przekaźników, blokadę, liczenie pozycji i jej zapis; na prawdziwym urządzeniu i w SUPLA niesprawdzone. Oba warianty napisane, sprzęt niesprawdzony |
 | 1.2a Matter over Wi-Fi | napisane, testy jednostkowe przechodzą: sieć Wi-Fi w panelu (zakładka Parowanie) i poleceniem `set-wifi-credentials`, plik `config/wifi.json` (0600, w kopii zapasowej, poza repozytorium), przekazanie kontrolerowi po połączeniu i po zmianie, usuwanie, hasło poza API i dziennikami. Sprawdzone na `matterjs-server` 1.6.1 uruchomionym lokalnie bez radia: `set_wifi_credentials` (`ssid`, `credentials`) zapisuje sieć trwale (przetrwała restart kontenera), `server_info` i `get_all_credentials` zwracają tylko nazwę sieci, dziennik kontrolera ma `<redacted>`, `remove_wifi_credentials` czyści wpis. Parowanie prawdziwego urządzenia Wi-Fi (MINI-RBS) z Linuksa niesprawdzone |
 | 1.3 Kanały wirtualne | napisane, testy jednostkowe przechodzą: przełącznik (`CustomRelay`), ściemniacz (nowy typ `MatterDimmer` w rozszerzeniu `matter_light`), żarówka CCT (`MatterLight`) i RGB (`MatterRgbLight`) - typy, listy funkcji i flagi kanałów jak w ESP (porównane w źródłach `supla-device`); stan w `config/virtual-state.json`, limit 16, usunięty kanał zostaje jako `detached: true` (offline) i przejmuje go następny kanał tego samego rodzaju; panel (tworzenie, nazwa, sterowanie, usuwanie) sprawdzony wyrenderowaniem. Rozszerzenie się kompiluje; uruchomienie łącznika i `supla-device` z lokalnym brokerem, bez kontrolera Matter i bez serwera SUPLA: kanały online, polecenia wracają jako stan, wolny kanał offline, zatrzymanie łącznika = offline, stan wraca po restarcie. Rejestracja na serwerze SUPLA i sterowanie z aplikacji niesprawdzone. Znacznik `detached` jest ogólny (kanał bez źródła) - do użycia w 1.4 |
 | 1.4 Zamiana, odłączanie i ponowne parowanie | pole „Nazwa” przy parowaniu: napisane, testy jednostkowe przechodzą, formularz sprawdzony wyrenderowaniem panelu; na prawdziwym parowaniu i w SUPLA niesprawdzone. Odłączenie (kanały `detached` z `former_node_id`, wyjście z grup, węzeł zostaje albo `remove_node`), zamiana i ponowne podłączenie całego urządzenia z kontrolą rodzaju (licznik opcjonalny, idzie za gniazdkiem), światło → grupa na tym samym kanale, cel parowania „zastąp urządzenie w kanale”, rozpoznanie po odcisku DAC (`CertificateChainRequest` przez `device_command`, odcisk w `config/fingerprints.json`, zbieranie w tle, przejęcie kanałów, nazw i grup, bezpieczny powrót bez odcisku): napisane, testy jednostkowe przechodzą (w tym `check_lock` po każdej operacji), panel sprawdzony wyrenderowaniem z atrapą kontrolera. Nazwy polecenia i pól sprawdzone w źródłach i modelu `matterjs-server` 1.6.1 oraz uruchomieniem kontrolera bez radia (polecenie przyjęte, „węzeł nie istnieje”). Na prawdziwych urządzeniach i w SUPLA niesprawdzone |
+| Radio Thread ESP32-C6 po USB | sprawdzone na sprzęcie 2026-12-16: ESP32-C6 z `ot_rcp` w wariancie UART ze strony wgrywania działa jako radio Thread z OTBR (stan `leader` na odtworzonym datasecie); wcześniej wariant niesprawdzony |
+| Dokumentacja: układ działów jak w wersji ESP | 2026-12-16: działy Pierwsze kroki, Instrukcja, Informacje, Dla rozwijających (katalogi w `docs/`), nowe strony Wybierz sprzęt, Pierwsze uruchomienie, Kanały i grupy świateł, Obsługiwane urządzenia, Architektura, Tematy MQTT, Pisanie dokumentacji; budowa `--strict` przechodzi |
 | Pozostałe punkty | nierozpoczęte |
