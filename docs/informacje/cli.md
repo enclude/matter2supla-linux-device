@@ -33,9 +33,9 @@ docker compose run --rm bridge diagnostics <node_id> > node.json
 
 Uwagi:
 
-- `commission` czeka na wynik do 5 minut. Nie ma pola nazwy - nazwę kanałów nadaje się w panelu ([parowanie.md](../pierwsze-kroki/parowanie.md#pole-nazwa)).
+- `commission` czeka na wynik do 5 minut. Nie ma pola nazwy - nazwę kanałów nadaje się w panelu ([Parowanie](../pierwsze-kroki/parowanie.md#pole-nazwa)).
 - `set-wifi-credentials` robi to samo co formularz sieci Wi-Fi w panelu; działający łącznik zauważa zmianę pliku sam (panel pokaże nową sieć przy najbliższym odświeżeniu).
-- `gen-supla-config` w normalnej pracy nie jest potrzebne - łącznik generuje konfigurację sam. Opcji `--force` używa się **wyłącznie** po świadomym usunięciu urządzenia z SUPLA Cloud ([jak-to-dziala.md](jak-to-dziala.md#trwałość-kanałów-supla)).
+- `gen-supla-config` w normalnej pracy nie jest potrzebne - łącznik generuje konfigurację sam. Opcji `--force` używa się **wyłącznie** po świadomym usunięciu urządzenia z SUPLA Cloud ([Jak działa bramka](jak-to-dziala.md#trwałość-kanałów-supla)).
 - Pełnego zrzutu (`--full`) nie publikuj.
 
 ## Opcje globalne
