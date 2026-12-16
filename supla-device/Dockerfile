@@ -16,11 +16,11 @@ RUN git init -q supla-device && cd supla-device \
     && git fetch -q --depth 1 origin "${SUPLA_DEVICE_REF}" \
     && git checkout -q FETCH_HEAD
 # Własne rozszerzenia (dodatkowe typy kanałów): MatterLight — ściemniacz z regulacją bieli,
-# MatterMeter — jednofazowy licznik energii.
+# MatterMeter — jednofazowy licznik energii, MatterCover — roleta.
 COPY extensions /src/m2s-extensions
 WORKDIR /src/supla-device/extras/examples/linux/build
 RUN cmake -DCMAKE_BUILD_TYPE=Release \
-          "-DSUPLA_LINUX_EXTENSION_DIRS=/src/m2s-extensions/matter_light;/src/m2s-extensions/matter_meter" .. \
+          "-DSUPLA_LINUX_EXTENSION_DIRS=/src/m2s-extensions/matter_light;/src/m2s-extensions/matter_meter;/src/m2s-extensions/matter_cover" .. \
     && make -j"$(nproc)" \
     && ./supla-device-linux --version
 
