@@ -91,6 +91,8 @@ Wpisz **serwer** (np. `svrXX.supla.org`, bez `https://` i portu - adres widać w
 
 Formularz przyjmuje kod `MT:…` albo kod numeryczny. Kod można wpisać, albo odczytać ze zdjęcia: „Zrób zdjęcie kodu QR” (aparat telefonu) / „Wybierz zdjęcie z galerii”. Zdjęcie jest dekodowane lokalnie w łączniku i nigdzie nie jest zapisywane; limit rozmiaru to 12 MB (przeglądarka zmniejsza zdjęcie przed wysłaniem).
 
+Pole „Nazwa” (opcjonalne, do 100 znaków) nadaje nowym kanałom nazwę lokalną, która jest też ich nazwą początkową w SUPLA: gniazdko dostaje samą nazwę, licznik tę nazwę z dopiskiem „licznik”, kolejne przekaźniki numer, czujniki kilku rodzajów dopisek rodzaju; światło dodawane do grupy albo urządzenie bez kanału dostaje ją jako nazwę w panelu. Puste pole - nazwa z modelu urządzenia. Szczegóły: [parowanie.md](parowanie.md#pole-nazwa).
+
 Pole wyboru „Urządzenie jest już w sieci…” przełącza na parowanie bez Bluetootha. Jeśli kontroler nie ma Bluetootha, panel zaznacza je sam i wyświetla o tym informację.
 
 Lista „Po sparowaniu” decyduje, co stanie się z nowym urządzeniem:
@@ -101,6 +103,8 @@ Lista „Po sparowaniu” decyduje, co stanie się z nowym urządzeniem:
 - **Bez kanału SUPLA** - urządzenie jest tylko sparowane; kanał można dodać później przyciskiem „Dodaj kanał”.
 
 Wybór ma znaczenie, bo kanał SUPLA jest trwały: światło sparowane z domyślnym ustawieniem dostaje własny kanał od razu. Do grupy można je dodać także później, ale kanał już zostanie.
+
+W rozwijanej części „Sieć Wi-Fi dla urządzeń Matter over Wi-Fi” zapisuje się nazwę (SSID) i hasło sieci, którą kontroler przekaże przez Bluetooth urządzeniom Matter na Wi-Fi (np. Sonoff MINI-RBS). Panel pokazuje zapisaną nazwę sieci i to, czy kontroler ją ma, ale **hasła nigdy nie pokazuje ani nie odsyła** - pole hasła zostawione puste przy tej samej nazwie sieci zachowuje zapisane hasło. „Usuń zapisaną sieć” usuwa ją z łącznika i z kontrolera (wymaga połączenia z kontrolerem). Gdy kontroler jest niedostępny w chwili zapisu, łącznik zapamiętuje sieć i przekazuje ją po połączeniu. Wymagania (2,4 GHz, ta sama podsieć co serwer, Bluetooth w serwerze, radio Thread niepotrzebne): [parowanie.md](parowanie.md#urządzenia-matter-na-wi-fi).
 
 W rozwijanej części „Dataset sieci Thread” widać, czy kontroler ma zapisany dataset, i można go wkleić (wynik `docker exec otbr ot-ctl dataset active -x`).
 

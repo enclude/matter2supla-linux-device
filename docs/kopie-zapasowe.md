@@ -13,7 +13,7 @@ Plik `backups/m2s-backup-RRRRMMDD-GGMMSS.tar.gz`:
 | `data/matter` | tożsamość kontrolera Matter i parowania |
 | `data/otbr` | ustawienia sieci Thread oraz `dataset-active.txt` - dataset zapisany czytelnie, żeby sieć dało się odtworzyć także na innym donglu |
 | `data/supla` | GUID / AUTHKEY urządzenia SUPLA |
-| `config/` | `devices.yaml` (mapowanie kanałów), `supla/` (konto, wygenerowana konfiguracja, `channels.lock.json`), konfiguracja Mosquitto |
+| `config/` | `devices.yaml` (mapowanie kanałów), `supla/` (konto, wygenerowana konfiguracja, `channels.lock.json`), `wifi.json` (nazwa i hasło sieci Wi-Fi dla urządzeń Matter na Wi-Fi, jeśli zapisane), konfiguracja Mosquitto |
 | `.env` | ustawienia, w tym hasło panelu |
 
 Kod projektu nie jest kopiowany - pochodzi z repozytorium.

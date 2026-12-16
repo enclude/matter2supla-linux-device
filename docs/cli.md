@@ -16,6 +16,7 @@ Bez polecenia (tak działa usługa `bridge`) wykonywane jest `run`.
 | `nodes` | wypisuje wersję kontrolera, czy ustawiony jest dataset Thread i Bluetooth, oraz sparowane węzły (node_id, dostępność, VID/PID, nazwa, endpointy OnOff) |
 | `commission [kod] [--network-only]` | paruje urządzenie kodem `MT:…` albo numerycznym; bez argumentu pyta o kod (nie trafia do historii powłoki); `--network-only` - bez Bluetootha, dla urządzenia będącego już w sieci |
 | `set-thread-dataset [hex]` | przekazuje kontrolerowi dataset Thread; bez argumentu pyta o wartość |
+| `set-wifi-credentials [ssid] [--remove]` | zapisuje sieć Wi-Fi dla urządzeń Matter na Wi-Fi w łączniku (`wifi.json` obok `devices.yaml`, uprawnienia 0600) i przekazuje ją kontrolerowi; hasło **zawsze z pytania** (nie trafia do historii powłoki ani na listę procesów); bez `ssid` pyta też o nazwę; `--remove` usuwa sieć z łącznika i kontrolera |
 | `diagnostics <node_id> [--full]` | wypisuje zrzut diagnostyczny węzła (JSON); `--full` - bez usuwania numeru seryjnego i danych sieci |
 | `gen-supla-config [--output plik] [--server adres] [--mail e-mail] [--force]` | generuje `supla-device.yaml` z `devices.yaml`; `--force` pomija kontrolę trwałości kanałów |
 
@@ -26,12 +27,14 @@ docker compose run --rm bridge nodes
 docker compose run --rm bridge commission
 docker compose run --rm bridge commission --network-only
 docker compose run --rm bridge set-thread-dataset "$(docker exec otbr ot-ctl dataset active -x | head -1)"
+docker compose run --rm bridge set-wifi-credentials NazwaSieci
 docker compose run --rm bridge diagnostics <node_id> > node.json
 ```
 
 Uwagi:
 
-- `commission` czeka na wynik do 5 minut.
+- `commission` czeka na wynik do 5 minut. Nie ma pola nazwy - nazwę kanałów nadaje się w panelu ([parowanie.md](parowanie.md#pole-nazwa)).
+- `set-wifi-credentials` robi to samo co formularz sieci Wi-Fi w panelu; działający łącznik zauważa zmianę pliku sam (panel pokaże nową sieć przy najbliższym odświeżeniu).
 - `gen-supla-config` w normalnej pracy nie jest potrzebne - łącznik generuje konfigurację sam. Opcji `--force` używa się **wyłącznie** po świadomym usunięciu urządzenia z SUPLA Cloud ([jak-to-dziala.md](jak-to-dziala.md#trwałość-kanałów-supla)).
 - Pełnego zrzutu (`--full`) nie publikuj.
 
@@ -59,4 +62,4 @@ Podaje się je przed nazwą polecenia.
 
 ## Kody wyjścia
 
-`0` - powodzenie; `1` - błąd połączenia z kontrolerem lub błąd Matter; `2` - błąd konfiguracji (w tym konflikt kanałów).
+`0` - powodzenie; `1` - błąd połączenia z kontrolerem lub błąd Matter; `2` - błąd konfiguracji (w tym konflikt kanałów) albo błędne dane sieci Wi-Fi.

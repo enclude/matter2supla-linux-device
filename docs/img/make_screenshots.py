@@ -60,6 +60,8 @@ STATE = {
     "mqtt_connected": True,
     "matter_connected": True,
     "server": {"version": "matter.js/0.16", "thread_dataset_set": True, "bluetooth": True},
+    "wifi": {"ssid": "PrzykladowaSiec", "password_set": True, "controller_set": True,
+             "controller_ssid": "PrzykladowaSiec", "synced": True, "error": None},
     "auto_add": True,
     "version": {
         "current": "0.2.0",

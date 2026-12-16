@@ -1,10 +1,11 @@
 # Parowanie urządzeń
 
-Są dwie drogi. Sprawdzona jest pierwsza.
+Są trzy drogi. Sprawdzona na sprzęcie jest pierwsza.
 
 | Droga | Wymaga | Stan |
 | --- | --- | --- |
 | **Bezpośrednio do własnej sieci Thread** | Bluetooth w hoście, dataset Thread zapisany w kontrolerze | sprawdzone na RPi 4B (GRILLPLATS, KAJPLATS) |
+| **Urządzenie Matter na Wi-Fi** (np. Sonoff MINI-RBS) | Bluetooth w hoście, sieć Wi-Fi zapisana w panelu ([niżej](#urządzenia-matter-na-wi-fi)) | **niesprawdzone na sprzęcie** - napisane; polecenie kontrolera sprawdzone na uruchomionym lokalnie kontrolerze bez radia |
 | **Urządzenie jest już w sieci** (udostępnione z innej aplikacji, np. IKEA) | kod wygenerowany w tamtej aplikacji | **niesprawdzone**; urządzenie zostaje w sieci Thread tamtego huba, dongle nie bierze udziału |
 
 ## Przed pierwszym parowaniem
@@ -43,11 +44,46 @@ Dla innych urządzeń sposób wejścia w tryb parowania i resetu podaje instrukc
 
    ![Panel WWW - parowanie](img/panel-parowanie.png)
 2. Podaj kod: wpisz `MT:…` / kod numeryczny albo użyj „Zrób zdjęcie kodu QR” (telefon; panel musi być dostępny z LAN - [panel-www.md](panel-www.md#z-sieci-lan---z-hasłem)). Kod QR jest na naklejce urządzenia.
-3. Pole „Urządzenie jest już w sieci…” zostaw **odznaczone** (parowanie przez Bluetooth).
-4. Wybierz w polu „Po sparowaniu”, co ma się stać z urządzeniem: osobny kanał SUPLA (domyślnie), dodanie światła do [grupy świateł](panel-www.md#grupy-świateł), roleta na dwóch przekaźnikach albo brak kanału. Kanał SUPLA jest trwały, więc światło przeznaczone tylko do grupy i podwójny przekaźnik sterujący roletą trzeba wskazać tu, przed parowaniem - z domyślnym wyborem każdy przekaźnik dostanie własny kanał i rolety z nich już nie będzie. Urządzenie sparowane „bez kanału” można zamienić w roletę później, z listy urządzeń bez kanału ([roleta na dwóch przekaźnikach](jak-to-dziala.md#roleta-na-dwóch-przekaźnikach)).
-5. „Sparuj”. Parowanie trwa do kilku minut (limit: 5 minut); wynik pojawi się pod formularzem.
+3. Opcjonalnie wpisz **„Nazwa”** (np. „Lampa salon”) - [niżej](#pole-nazwa).
+4. Pole „Urządzenie jest już w sieci…” zostaw **odznaczone** (parowanie przez Bluetooth).
+5. Wybierz w polu „Po sparowaniu”, co ma się stać z urządzeniem: osobny kanał SUPLA (domyślnie), dodanie światła do [grupy świateł](panel-www.md#grupy-świateł), roleta na dwóch przekaźnikach albo brak kanału. Kanał SUPLA jest trwały, więc światło przeznaczone tylko do grupy i podwójny przekaźnik sterujący roletą trzeba wskazać tu, przed parowaniem - z domyślnym wyborem każdy przekaźnik dostanie własny kanał i rolety z nich już nie będzie. Urządzenie sparowane „bez kanału” można zamienić w roletę później, z listy urządzeń bez kanału ([roleta na dwóch przekaźnikach](jak-to-dziala.md#roleta-na-dwóch-przekaźnikach)).
+6. „Sparuj”. Parowanie trwa do kilku minut (limit: 5 minut); wynik pojawi się pod formularzem.
 
 Po udanym parowaniu urządzenie obsługiwanego typu samo pojawia się w „Kanały SUPLA”, a `supla-device` restartuje się z nową konfiguracją. Sprawdź działanie przyciskami Włącz/Wyłącz, potem ustaw funkcję kanału w SUPLA Cloud.
+
+### Pole „Nazwa”
+
+Pole jest opcjonalne (do 100 znaków, jak przy zmianie nazwy w panelu; spacje na początku i końcu są obcinane). Wpisana nazwa staje się lokalną nazwą nowych kanałów, a przez to ich **nazwą początkową w SUPLA** - serwer SUPLA ustawia ją tylko kanałowi, który nie ma jeszcze nazwy, czyli przy jego pierwszej rejestracji ([nazwy są lokalne](panel-www.md#kanały-supla)):
+
+- gniazdko lub przekaźnik dostaje samą nazwę, a jego licznik energii tę nazwę z dopiskiem „licznik” (tak samo jak przy późniejszej zmianie nazwy gniazdka);
+- kolejne przekaźniki, światła i rolety tego samego urządzenia dostają numer: „Garaż”, „Garaż 2”;
+- czujnik dający kilka kanałów (np. ALPSTUGA) - nazwę z dopiskiem rodzaju, jak dotąd z nazwą modelu (temperatura i wilgotność, CO2, PM2.5); pojedynczy czujnik - samą nazwę;
+- roleta na dwóch przekaźnikach - samą nazwę;
+- światło dodawane do grupy albo urządzenie „bez kanału SUPLA” - nazwę lokalną w panelu (grupa zachowuje swoją nazwę); gdy urządzenie dostanie później własny kanał, kanał przejmie tę nazwę.
+
+Puste pole: kanały dostają nazwę z modelu urządzenia, jak dotąd. Kanały nowego urządzenia powstają dopiero po zapisaniu nazwy, więc nazwa trafia do SUPLA już przy pierwszej rejestracji. Nazwę zmienia się potem w panelu; kanału, który już jest w SUPLA, to nie przemianuje - wtedy zmień nazwę w aplikacji SUPLA.
+
+**Stan:** napisane i sprawdzone testami jednostkowymi oraz wyglądem formularza; na prawdziwym parowaniu i w SUPLA niesprawdzone.
+
+## Urządzenia Matter na Wi-Fi
+
+Urządzenia Matter na Wi-Fi (np. moduł rolet Sonoff MINI-RBS) paruje się przez Bluetooth tak samo jak urządzenia Thread, ale w trakcie parowania kontroler musi przekazać im nazwę i hasło sieci Wi-Fi. Dlatego przed pierwszym takim parowaniem:
+
+1. W zakładce „Parowanie” rozwiń „Sieć Wi-Fi dla urządzeń Matter over Wi-Fi”, wpisz nazwę sieci (SSID) i hasło, „Zapisz sieć Wi-Fi”. Łącznik zapisuje je u siebie i od razu przekazuje kontrolerowi Matter; później przekazuje je po każdym swoim uruchomieniu i zawsze, gdy kontroler ich nie ma (np. po odtworzeniu kontrolera od zera).
+2. Paruj jak zwykle (kod, „Sparuj”), z odznaczonym „Urządzenie jest już w sieci…”.
+
+Wymagania:
+
+- **Bluetooth w hoście** jest potrzebny jak przy urządzeniach Thread - przez niego idzie parowanie. Kontroler przekazuje sieć Wi-Fi tylko przy parowaniu przez Bluetooth; przy „Urządzenie jest już w sieci” jej nie używa.
+- **Sieć 2,4 GHz** - te urządzenia zwykle nie obsługują 5 GHz. Sieci otwarte (bez hasła) nie są obsługiwane; hasło ma 8-64 znaki.
+- **Ta sama podsieć co serwer.** Po sparowaniu kontroler znajduje urządzenie przez mDNS i rozmawia z nim bezpośrednio po IPv6, więc urządzenie musi trafić do tej samej sieci lokalnej (podsieci) co host z łącznikiem. Sieć gości albo osobna sieć dla IoT za routerem zwykle to uniemożliwia.
+- **Radio Thread nie jest potrzebne** - urządzenia Wi-Fi nie korzystają z dongla ani z `otbr`; można je parować także bez sieci Thread.
+
+Zapisana sieć jest jedna (taka, jaką dostaje każde nowo parowane urządzenie Wi-Fi). Zmiana albo usunięcie sieci w panelu nie dotyczy urządzeń już sparowanych - zostają w sieci, którą dostały przy parowaniu. Hasła panel nie pokazuje: by zmienić samą nazwę sieci, trzeba wpisać hasło ponownie; zapis tej samej nazwy z pustym hasłem zostawia zapisane hasło.
+
+Gdzie leżą dane: nazwa i hasło są w pliku `config/wifi.json` (uprawnienia 0600, poza repozytorium, w [kopii zapasowej](kopie-zapasowe.md#co-zawiera-kopia)). Kontroler Matter trzyma własną kopię w `data/matter`. Hasło nie trafia do dziennika łącznika i nie wraca w żadnej odpowiedzi panelu ani kontrolera (panel dostaje tylko nazwę sieci i informację, że hasło jest zapisane); zakładka „Logi” wycina je także z dziennika kontrolera.
+
+**Stan:** napisane i sprawdzone testami jednostkowymi; polecenia kontrolera (`set_wifi_credentials`, `remove_wifi_credentials`) sprawdzone na `matterjs-server` 1.6.1 uruchomionym lokalnie bez radia i bez Bluetootha. Parowanie prawdziwego urządzenia Wi-Fi z Linuksa niesprawdzone (moduł MINI-RBS działał z wersją ESP).
 
 ## Parowanie z wiersza poleceń
 
@@ -60,6 +96,15 @@ Polecenie zapyta o kod (dzięki temu kod nie trafia do historii powłoki). Waria
 ```bash
 docker compose run --rm bridge commission --network-only
 ```
+
+Sieć Wi-Fi dla urządzeń Matter na Wi-Fi (hasło zawsze z pytania, nie z wiersza poleceń):
+
+```bash
+docker compose run --rm bridge set-wifi-credentials NazwaSieci
+docker compose run --rm bridge set-wifi-credentials --remove
+```
+
+Nazwę kanałów z wiersza poleceń ustawia się po parowaniu w panelu - `commission` nie ma pola nazwy.
 
 ## Ile to trwa i jak to śledzić
 
@@ -84,4 +129,4 @@ Komunikat błędu jest w panelu oraz w logach: `docker compose logs bridge matte
 
 ## Sekrety
 
-Kody parowania `MT:…` i dataset Thread są sekretami - nie zapisuj ich w repozytorium, zgłoszeniach ani zrzutach ekranu. Panel ukrywa oba pola jak hasła.
+Kody parowania `MT:…`, dataset Thread i hasło sieci Wi-Fi są sekretami - nie zapisuj ich w repozytorium, zgłoszeniach ani zrzutach ekranu. Panel ukrywa te pola jak hasła.
