@@ -87,7 +87,8 @@ nav:
       - Panel WWW: instrukcja/panel.md
       - Kanały i grupy świateł: instrukcja/kanaly.md
       - Wykresy energii: instrukcja/energia.md
-      - Mapa sieci Thread: instrukcja/mapa-sieci.md
+      - Mapa sieci: instrukcja/mapa-sieci.md
+      - Zigbee: instrukcja/zigbee.md
       - Kopia zapasowa: instrukcja/kopia-zapasowa.md
       - Aktualizacje: instrukcja/aktualizacje.md
       - Rozwiązywanie problemów: instrukcja/rozwiazywanie-problemow.md

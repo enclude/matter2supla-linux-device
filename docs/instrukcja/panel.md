@@ -12,11 +12,11 @@ Zrzuty ekranu pokazują panel na przykładowych danych (skrypt [`docs/img/make_s
 
 | Zakładka | Co jest w środku |
 | --- | --- |
-| **Kanały** | lista kanałów SUPLA ze sterowaniem i szczegółami, kanały wirtualne, urządzenia Matter bez kanału, zamiana i odłączanie urządzeń; opis: [Kanały i grupy świateł](kanaly.md). Liczba przy zakładce to liczba kanałów, a dopisek `+N` oznacza urządzenia czekające bez kanału |
+| **Kanały** | lista kanałów SUPLA ze sterowaniem i szczegółami (urządzenia Zigbee z oznaczeniem „Zigbee”), kanały wirtualne, urządzenia bez kanału, zamiana i odłączanie urządzeń; opis: [Kanały i grupy świateł](kanaly.md). Liczba przy zakładce to liczba kanałów, a dopisek `+N` oznacza urządzenia czekające bez kanału |
 | **Grupy świateł** | tworzenie grup i zmiana ich składu: [Grupy świateł](kanaly.md#grupy-świateł) |
 | **Energia** | moc i zużycie energii liczników na wykresach (24 h, dzień, miesiąc, rok): [Wykresy energii](energia.md) |
-| **Mapa sieci** | urządzenia Thread, ich role i jakość łączy między nimi: [Mapa sieci Thread](mapa-sieci.md) |
-| **Parowanie** | formularz parowania (kod albo zdjęcie kodu QR, nazwa, cel parowania), sieć Wi-Fi dla urządzeń Matter na Wi-Fi, dataset sieci Thread: [niżej](#parowanie-urządzenia) |
+| **Mapa sieci** | urządzenia Thread albo Zigbee, ich role i jakość łączy między nimi: [Mapa sieci](mapa-sieci.md) |
+| **Parowanie** | formularz parowania (kod albo zdjęcie kodu QR, nazwa, cel parowania), sieć Wi-Fi dla urządzeń Matter na Wi-Fi, dataset sieci Thread, sieć Zigbee (gdy włączona: stan, kreator, parowanie, kanał radiowy - [Zigbee](zigbee.md)): [niżej](#parowanie-urządzenia) |
 | **System** | konto SUPLA ([Pierwsze uruchomienie](../pierwsze-kroki/pierwsze-uruchomienie.md#3-wpisz-konto-supla)) i kopie zapasowe ([niżej](#kopie-zapasowe)) |
 | **Logi** | dziennik kontrolera Matter i łącznika: [niżej](#logi) |
 
@@ -146,7 +146,7 @@ Niżej lista kopii (ręcznych i z harmonogramu) z przyciskiem „Pobierz”. Kop
 
 ## Zrzuty ekranu
 
-Dane na zrzutach są przykładowe. Zrzuty poszczególnych części panelu są przy ich opisach: [kanały](kanaly.md#lista-kanałów), [grupy świateł](kanaly.md#grupy-świateł), [urządzenia bez kanału](kanaly.md#urządzenia-matter-bez-kanału), [parowanie](#parowanie-urządzenia), [logi](#logi), [kopie zapasowe](#kopie-zapasowe), [logowanie](../pierwsze-kroki/pierwsze-uruchomienie.md#2-otwórz-panel) i [konto SUPLA](../pierwsze-kroki/pierwsze-uruchomienie.md#3-wpisz-konto-supla).
+Dane na zrzutach są przykładowe. Zrzuty poszczególnych części panelu są przy ich opisach: [kanały](kanaly.md#lista-kanałów), [grupy świateł](kanaly.md#grupy-świateł), [urządzenia bez kanału](kanaly.md#urządzenia-bez-kanału), [parowanie](#parowanie-urządzenia), [logi](#logi), [kopie zapasowe](#kopie-zapasowe), [logowanie](../pierwsze-kroki/pierwsze-uruchomienie.md#2-otwórz-panel) i [konto SUPLA](../pierwsze-kroki/pierwsze-uruchomienie.md#3-wpisz-konto-supla).
 
 Panel na telefonie (zakładka „Parowanie”):
 

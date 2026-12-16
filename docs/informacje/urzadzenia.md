@@ -21,7 +21,8 @@ Typ urządzenia łącznik rozpoznaje sam po parowaniu: czyta listę klastrów ka
 | PowerSource (0x002F), poziom baterii | pole `battery` kanału czujnika | poziom baterii w stanie kanału | na sprzęcie (KLIPPBOK, TIMMERFLOTTE) |
 | WindowCovering (0x0102) | `cover` | roleta (`MatterCover`) | testy i `supla-device` z lokalnym brokerem; bez prawdziwej rolety ([niżej](#roleta-matter)) |
 | dwa endpointy OnOff, tylko na wyraźny wybór | `cover_relays` | roleta z czasem przejazdu (`MatterRelayCover`) | testy i `supla-device` z lokalnym brokerem; bez prawdziwego urządzenia ([niżej](#roleta-na-dwóch-przekaźnikach)) |
-| AirQuality (0x005B), zamki, termostaty, sam ściemniacz bez regulacji bieli i inne | - | bez kanału | nieobsługiwane; można sparować i pobrać zrzut diagnostyczny |
+| OnOff + LevelControl bez regulacji bieli (typ urządzenia „ściemniane światło” 0x0101) | `light_dimmer` | ściemniacz (`MatterDimmer`) | tylko testy jednostkowe; nie ma jeszcze rodzaju grupy dla takich świateł |
+| AirQuality (0x005B), zamki, termostaty i inne | - | bez kanału | nieobsługiwane; można sparować i pobrać zrzut diagnostyczny |
 
 Kolumna „Typ” to typ urządzenia w `config/devices.yaml`, a w nawiasie przy kanale SUPLA jest typ kanału w `supla-device`. Kanały SUPLA bez urządzenia (przełącznik, ściemniacz, żarówki) opisuje [Kanały wirtualne](../instrukcja/kanaly.md#kanały-wirtualne). Jak urządzenia wyglądają w SUPLA Cloud i w aplikacji: [Widok w SUPLA](widok-w-supla.md). Format tematów MQTT każdego rodzaju: [Tematy MQTT](../dla-rozwijajacych/tematy-mqtt.md).
 
@@ -49,7 +50,7 @@ Gdy kontroler zgłosi nowy węzeł, łącznik szuka endpointów z klastrem OnOff
 - OnOff bez LevelControl → typ `onoff`, kanał SUPLA `CustomRelay`; przy `auto_add: true` dopisywany od razu z kolejnym numerem;
 - OnOff + LevelControl + temperatura bieli → typ `light_cct`, kanał SUPLA `MatterLight` (ściemniacz CCT, własne rozszerzenie `supla-device`); przy `lights_as_channels: false` bez kanału, sterowanie tylko z panelu;
 - OnOff + LevelControl + temperatura bieli + barwa i nasycenie (ColorCapabilities, bit HS) → typ `light_rgb`, kanał SUPLA `MatterRgbLight`; mogą należeć do grup typu `light_rgb_group`, ale nie do `light_group` (grupa obejmuje światła jednego rodzaju);
-- inne światła (np. sam ściemniacz bez regulacji bieli) → bez kanału, jeszcze nieobsługiwane;
+- OnOff + LevelControl bez regulacji bieli na endpoincie typu „ściemniane światło” (0x0101) → typ `light_dimmer`, kanał SUPLA `MatterDimmer` (ściemniacz, sama jasność); inne światła → bez kanału, jeszcze nieobsługiwane;
 - endpoint z pomiarem mocy lub energii → typ `meter`, kanał SUPLA `MatterMeter` (jednofazowy licznik energii, własne rozszerzenie `supla-device`); w panelu stoi pod swoim gniazdkiem, a jego nazwa wynika z nazwy gniazdka;
 - czujnik zalania (BooleanState na endpoincie typu 0x0043) → typ `leak`, kanał SUPLA `BinaryParsed`; dopisywany od razu jak gniazdko (przy `auto_add: true`);
 - temperatura (0x0402) razem z wilgotnością (0x0405) na jednym lub różnych endpointach → typ `climate`, kanał SUPLA `ThermHygroMeterParsed`; sama temperatura → typ `thermo`, kanał `ThermometerParsed`, ale dopiero gdy z listy klastrów węzła (Descriptor) wynika, że wilgotności nie ma - inaczej łącznik czeka, żeby nie zająć kanału złym typem;
@@ -93,13 +94,36 @@ Sprawdzone: testy jednostkowe łącznika na ręcznie zbudowanych atrybutach (nie
 
 Format tematów: [Tematy MQTT](../dla-rozwijajacych/tematy-mqtt.md#roleta-na-dwóch-przekaźnikach).
 
+## Urządzenia Zigbee
+
+Urządzenia Zigbee ([Zigbee](../instrukcja/zigbee.md)) przechodzą przez to samo rozpoznanie co urządzenia Matter: łącznik przekłada klastry ZCL urządzenia na postać Matter i dalej dobiera kanał jak wyżej. Klastry wspólne dla obu standardów (OnOff, LevelControl, ColorControl, WindowCovering, temperatura, wilgotność, obecność, Identify) mają te same numery i atrybuty, więc przechodzą bez zmian. Przeliczane są:
+
+| Zigbee (ZCL) | Postać Matter | Typ i kanał SUPLA |
+| --- | --- | --- |
+| OnOff (0x0006) bez LevelControl | bez zmian | `onoff`, przekaźnik (`CustomRelay`) |
+| OnOff + LevelControl na urządzeniu „ściemniane światło” (HA 0x0101, ZLL 0x0100) | typ urządzenia 0x0101 | `light_dimmer`, ściemniacz (`MatterDimmer`) |
+| + ColorControl z temperaturą bieli | bez zmian | `light_cct` (`MatterLight`) |
+| + ColorControl z barwą i nasyceniem | bez zmian | `light_rgb` (`MatterRgbLight`) |
+| Metering (0x0702) w kWh, ElectricalMeasurement (0x0B04) | ElectricalEnergyMeasurement 0x0091 (mWh), ElectricalPowerMeasurement 0x0090 (mV, mA, mW) z mnożnikami i dzielnikami urządzenia | `meter` (`MatterMeter`) |
+| IAS Zone (0x0500), typ „kontaktron” albo „klamka” | BooleanState 0x0045 na typie 0x0015 (alarm = otwarte, czyli `false`) | `contact` (`BinaryParsed`) |
+| IAS Zone, typ „czujnik wody” | BooleanState 0x0045 na typie 0x0043 | `leak` (`BinaryParsed`) |
+| IAS Zone, typ „czujnik ruchu” (gdy brak klastra OccupancySensing) | OccupancySensing 0x0406 | `motion` (`BinaryParsed`) |
+| TemperatureMeasurement (0x0402), RelativeHumidity (0x0405) | bez zmian | `climate` albo `thermo` |
+| PowerConfiguration (0x0001), BatteryPercentageRemaining | PowerSource 0x002F/12 (ta sama skala 0,5 %) | pole `battery` kanału czujnika |
+| WindowCovering (0x0102) | bez zmian | `cover` (`MatterCover`) |
+| Basic (0x0000) | BasicInformation (producent, model, wersja) | opis w panelu |
+
+Pozostałe urządzenia (piloty, przyciski, termostaty, urządzenia Tuya bez obsługi w `zha-quirks` itd.) zostają w sieci bez kanału, z diagnostyką. Zrzut diagnostyczny urządzenia Zigbee zawiera endpointy, klastry i atrybuty z pamięci biblioteki (bez klucza sieci).
+
+**Stan sprawdzenia:** przekład i dobór kanałów sprawdzone testami jednostkowymi na zmyślonych urządzeniach (gniazdko z pomiarem, żarówka CCT, ściemniacz, czujnik otwarcia); żadne prawdziwe urządzenie Zigbee nie było jeszcze sparowane z łącznikiem.
+
 ## Urządzenia Matter na Wi-Fi
 
 Urządzenia Matter na Wi-Fi (np. moduł rolet Sonoff MINI-RBS) paruje się przez Bluetooth tak jak urządzenia Thread, ale kontroler przekazuje im nazwę i hasło sieci Wi-Fi zapisane wcześniej w panelu. Muszą trafić do tej samej podsieci co host. Wymagania i stan sprawdzenia: [Parowanie](../pierwsze-kroki/parowanie.md#urządzenia-matter-na-wi-fi).
 
 ## Urządzenie nieobsługiwane
 
-Urządzenie nieznanego typu można sparować: trafia na listę [Urządzenia Matter bez kanału](../instrukcja/kanaly.md#urządzenia-matter-bez-kanału) i nie zajmuje numeru kanału SUPLA. Jego zrzut diagnostyczny (przycisk „Diagnostyka” w panelu) jest punktem wyjścia do dopisania obsługi; dołącz go do [zgłoszenia](https://github.com/enclude/matter2supla-linux-device/issues). Jak dopisuje się nowy typ: [Testy i wydania](../dla-rozwijajacych/rozwoj.md#dopisywanie-obsługi-nowego-typu-urządzenia).
+Urządzenie nieznanego typu można sparować: trafia na listę [Urządzenia bez kanału](../instrukcja/kanaly.md#urządzenia-bez-kanału) i nie zajmuje numeru kanału SUPLA. Jego zrzut diagnostyczny (przycisk „Diagnostyka” w panelu) jest punktem wyjścia do dopisania obsługi; dołącz go do [zgłoszenia](https://github.com/enclude/matter2supla-linux-device/issues). Jak dopisuje się nowy typ: [Testy i wydania](../dla-rozwijajacych/rozwoj.md#dopisywanie-obsługi-nowego-typu-urządzenia).
 
 ## Znane ograniczenia
 

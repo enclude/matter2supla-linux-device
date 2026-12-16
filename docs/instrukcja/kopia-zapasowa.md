@@ -14,6 +14,7 @@ Plik `backups/m2s-backup-RRRRMMDD-GGMMSS.tar.gz`:
 | `data/otbr` | ustawienia sieci Thread oraz `dataset-active.txt` - dataset zapisany czytelnie, żeby sieć dało się odtworzyć także na innym donglu |
 | `data/supla` | GUID / AUTHKEY urządzenia SUPLA |
 | `data/bridge` | historia liczników energii (`energy.db`, [Wykresy energii](energia.md)); gdy łącznik działa, kopia bazy powstaje przez niego (`energy-backup`), bez zatrzymywania |
+| `data/zigbee` | sieć Zigbee, jeśli używana: `zigbee.db` (sieć, urządzenia, grupy; przy radiu ESP z Ziggurat to jedyne miejsce zapisu sieci) i `coordinator_backup.json`; gdy łącznik działa, kopia bazy powstaje przez niego (`zigbee-backup`) ([Zigbee](zigbee.md#kopia-zapasowa)) |
 | `config/` | `devices.yaml` (mapowanie kanałów), `supla/` (konto, wygenerowana konfiguracja, `channels.lock.json`), `wifi.json` (nazwa i hasło sieci Wi-Fi dla urządzeń Matter na Wi-Fi, jeśli zapisane), `virtual-state.json` (stan kanałów wirtualnych), `fingerprints.json` (odciski certyfikatów urządzeń do rozpoznania po ponownym parowaniu), konfiguracja Mosquitto |
 | `.env` | ustawienia, w tym hasło panelu |
 

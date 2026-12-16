@@ -11,8 +11,9 @@ Bramka to pięć usług w kontenerach Dockera na jednym hoście. Ta strona opisu
 | `mqtt` | `eclipse-mosquitto:2` | broker dla lokalnych usług stosu |
 | `bridge` | budowany z `bridge/` | łącznik Matter ⇄ MQTT, generator konfiguracji SUPLA, panel WWW |
 | `supla` | budowany z `supla-device/` | `supla-device` dla Linuksa - wirtualne urządzenie w SUPLA Cloud |
+| `zigbee-serial`, `ziggurat` | obraz łącznika, `ghcr.io/zigpy/ziggurat-addon` | tylko z dodatkiem `docker-compose.zigbee-esp.yml`: port płytki ESP jako gniazdo TCP i stos radiowy Zigbee nad nim ([Zigbee](../instrukcja/zigbee.md)) |
 
-Przepływ: urządzenie Matter ⇄ `matter-server` ⇄ `bridge` ⇄ MQTT ⇄ `supla` ⇄ SUPLA Cloud.
+Przepływ: urządzenie Matter ⇄ `matter-server` ⇄ `bridge` ⇄ MQTT ⇄ `supla` ⇄ SUPLA Cloud. Urządzenia Zigbee (dodatek) obsługuje sam `bridge`: radio ⇄ `bridge` ⇄ MQTT ⇄ `supla`.
 
 ## Dostępność (offline)
 
@@ -87,6 +88,7 @@ Wpis na liście `devices`: `name` (litery, cyfry, `_`, `-`), opcjonalny `caption
 | `data/matter` | tożsamość kontrolera Matter i parowania | nie |
 | `data/supla` | GUID / AUTHKEY urządzenia SUPLA | nie |
 | `data/bridge` | historia liczników energii `energy.db` ([Wykresy energii](../instrukcja/energia.md)) | nie |
+| `data/zigbee` | sieć Zigbee: baza `zigbee.db` i kopia `coordinator_backup.json`, z kluczem sieci ([Zigbee](../instrukcja/zigbee.md)) | nie |
 | `backups/` | kopie zapasowe | nie |
 
 ## Porty
@@ -99,5 +101,6 @@ Wszystkie usługi pracują w sieci hosta i domyślnie nasłuchują **tylko na `1
 | 1883 | Mosquitto (bez uwierzytelniania) |
 | 8081, 8080 | REST i WWW border routera (z REST korzysta mapa sieci w panelu) |
 | 8099 | panel łącznika (z LAN dopiero po ustawieniu `web.host` i hasła) |
+| 6638, 9999 | tylko z dodatkiem Zigbee ESP: port płytki jako TCP (`zigbee-serial`) i WebSocket serwera Ziggurat |
 
 Żadnego z nich nie wystawiaj do Internetu. Dostęp zdalny do usług lokalnych: tunel SSH, np. `ssh -L 5580:127.0.0.1:5580 <użytkownik>@<adres-rpi>`.

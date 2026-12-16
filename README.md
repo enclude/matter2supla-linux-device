@@ -1,6 +1,6 @@
 # matter2supla-linux-device
 
-Most **Matter over Thread → SUPLA** na Linuksie. Urządzenia Matter (gniazdka, światła) są widoczne w SUPLA Cloud jako kanały jednego wirtualnego urządzenia SUPLA „Matter2Supla”, ze sterowaniem w obie strony.
+Most **Matter over Thread → SUPLA** na Linuksie, opcjonalnie także dla urządzeń Zigbee. Urządzenia Matter (gniazdka, światła) są widoczne w SUPLA Cloud jako kanały jednego wirtualnego urządzenia SUPLA „Matter2Supla”, ze sterowaniem w obie strony.
 
 ```text
 GRILLPLATS / KAJPLATS / czujniki
@@ -79,6 +79,9 @@ Co obsługuje łącznik:
 | Pole „Nazwa” przy parowaniu: nazwa lokalna nowych kanałów i ich nazwa początkowa w SUPLA ([opis](docs/pierwsze-kroki/parowanie.md#pole-nazwa)) | napisane i sprawdzone testami jednostkowymi; na prawdziwym parowaniu i w SUPLA niesprawdzone |
 | Kanały wirtualne (przełącznik, ściemniacz, żarówka z regulacją bieli i RGB): kanały SUPLA bez urządzenia, stan w bramce, sterowanie z SUPLA i z panelu, usunięty kanał zostaje wolny dla następnego tego samego rodzaju ([opis](docs/instrukcja/kanaly.md#kanały-wirtualne)) | napisane i sprawdzone testami jednostkowymi oraz uruchomieniem łącznika i `supla-device` z lokalnym brokerem (bez kontrolera Matter i bez serwera SUPLA); rejestracja na serwerze SUPLA i sterowanie z aplikacji niesprawdzone |
 | Zamiana i odłączanie urządzeń: odłączenie (kanały offline, opcjonalnie usunięcie z kontrolera), zamiana i ponowne podłączenie z kontrolą rodzaju, światło w grupę na tym samym kanale, rozpoznanie urządzenia sparowanego ponownie po certyfikacie DAC ([opis](docs/instrukcja/kanaly.md#zamiana-i-odłączanie-urządzeń)) | napisane i sprawdzone testami jednostkowymi oraz wyrenderowaniem panelu; na prawdziwych urządzeniach i w SUPLA niesprawdzone |
+| Zigbee w łączniku (bez Zigbee2MQTT): radio Sonoff ZBDongle-P (`znp`) albo druga płytka ESP z `ot_rcp` i stosem Ziggurat; kreator pierwszego uruchomienia (przejęcie sieci z Zigbee2MQTT z jej `coordinator_backup.json` i nazwami urządzeń albo nowa sieć z wyborem kanału), parowanie z panelu, te same kanały SUPLA co dla Matter, skan zakłóceń i zmiana kanału, błędy nadawania w panelu, kopia sieci ([opis](docs/instrukcja/zigbee.md)) | napisane i sprawdzone testami jednostkowymi (atrapa sieci), testami z prawdziwymi bibliotekami `zha`/`zigpy` bez radia, budową obrazu i wyrenderowaniem panelu; z prawdziwym radiem i urządzeniami niesprawdzone. Droga radiowa ESP32-C5 + Ziggurat sprawdzona osobną próbą na sprzęcie (2026-12-16) |
+| Grupy świateł mieszające Matter i Zigbee, z natywną grupą Zigbee dla członków Zigbee; mapa sieci Zigbee w zakładce „Mapa sieci” | napisane i sprawdzone testami jednostkowymi oraz wyrenderowaniem panelu; na sprzęcie niesprawdzone |
+| Ściemniacz bez regulacji bieli (Matter i Zigbee) jako kanał SUPLA „ściemniacz” (`MatterDimmer`) | napisane i sprawdzone testami jednostkowymi; na sprzęcie niesprawdzone; bez rodzaju grupy |
 | Inne czujniki i typy urządzeń | nieobsługiwane - można sparować i pobrać zrzut diagnostyczny |
 
 Radio Thread: sprawdzone na sprzęcie są ESP32-C5 (wariant UART) i ESP32-C6 (wariant UART ze strony wgrywania, 2026-12-16: OTBR jako `leader` na odtworzonym datasecie). Jeszcze niesprawdzone na sprzęcie: instalacja `host/install.sh` na czystym systemie, odtworzenie kopii zapasowej na drugim urządzeniu, ESP32-H2 i wariant dla wbudowanego portu USB jako dongle.
@@ -92,7 +95,7 @@ Ta sama dokumentacja jako strona: <https://enclude.github.io/matter2supla-linux-
 | Dział | Strony |
 | --- | --- |
 | Pierwsze kroki | [Wybierz sprzęt](docs/pierwsze-kroki/sprzet.md), [Radio Thread](docs/pierwsze-kroki/radio.md) (wgranie `ot_rcp`), [Instalacja na Raspberry Pi](docs/pierwsze-kroki/instalacja.md), [Maszyna wirtualna na Proxmox](docs/pierwsze-kroki/proxmox-vm.md), [Pierwsze uruchomienie](docs/pierwsze-kroki/pierwsze-uruchomienie.md), [Parowanie](docs/pierwsze-kroki/parowanie.md) |
-| Instrukcja | [Panel WWW](docs/instrukcja/panel.md), [Kanały i grupy świateł](docs/instrukcja/kanaly.md), [Wykresy energii](docs/instrukcja/energia.md), [Mapa sieci Thread](docs/instrukcja/mapa-sieci.md), [Kopia zapasowa](docs/instrukcja/kopia-zapasowa.md), [Aktualizacje](docs/instrukcja/aktualizacje.md), [Rozwiązywanie problemów](docs/instrukcja/rozwiazywanie-problemow.md) |
+| Instrukcja | [Panel WWW](docs/instrukcja/panel.md), [Kanały i grupy świateł](docs/instrukcja/kanaly.md), [Wykresy energii](docs/instrukcja/energia.md), [Mapa sieci](docs/instrukcja/mapa-sieci.md), [Zigbee](docs/instrukcja/zigbee.md), [Kopia zapasowa](docs/instrukcja/kopia-zapasowa.md), [Aktualizacje](docs/instrukcja/aktualizacje.md), [Rozwiązywanie problemów](docs/instrukcja/rozwiazywanie-problemow.md) |
 | Informacje | [Obsługiwane urządzenia](docs/informacje/urzadzenia.md), [Widok w SUPLA](docs/informacje/widok-w-supla.md), [Jak działa bramka](docs/informacje/jak-to-dziala.md) (dostępność, trwałość kanałów, pliki, porty), [Polecenia CLI](docs/informacje/cli.md) |
 | Dla rozwijających | [Architektura](docs/dla-rozwijajacych/architektura.md), [Tematy MQTT](docs/dla-rozwijajacych/tematy-mqtt.md), [Testy i wydania](docs/dla-rozwijajacych/rozwoj.md), [Pisanie dokumentacji](docs/dla-rozwijajacych/dokumentacja.md), [plan prac](docs/dla-rozwijajacych/plan-esp-import-zigbee.md), [Zigbee: ustalenia](docs/dla-rozwijajacych/zigbee-ustalenia.md) |
 
@@ -102,6 +105,7 @@ Ta sama dokumentacja jako strona: <https://enclude.github.io/matter2supla-linux-
 - [matter-js/matterjs-server](https://github.com/matter-js/matterjs-server)
 - [SUPLA/supla-device](https://github.com/SUPLA/supla-device) - `extras/examples/linux`
 - ESP-IDF, przykład `examples/openthread/ot_rcp`
+- [zigpy/zha](https://github.com/zigpy/zha), [zigpy](https://github.com/zigpy/zigpy), [zigpy/ziggurat](https://github.com/zigpy/ziggurat) - Zigbee (opcjonalnie)
 
 ## Licencja
 
@@ -109,4 +113,4 @@ Copyright © 2026 Zjawa.IT - Jarosław Zjawiński, <kontakt@zjawa.it>.
 
 Projekt jest wolnym oprogramowaniem na licencji **GNU General Public License w wersji 2 lub (do wyboru) dowolnej późniejszej** (`GPL-2.0-or-later`) - pełny tekst w pliku [LICENSE](LICENSE). W skrócie: wolno używać, kopiować, zmieniać i rozpowszechniać, pod warunkiem zachowania informacji o autorze i licencji oraz udostępniania zmienionych wersji na tej samej licencji, razem z kodem źródłowym. Oprogramowanie jest dostarczane bez jakiejkolwiek gwarancji.
 
-Obraz `matter2supla-supla-device` zawiera [supla-device](https://github.com/SUPLA/supla-device) (AC SOFTWARE SP. Z O.O., `GPL-2.0-or-later`) zbudowany z commita przypiętego w `supla-device/Dockerfile`, z rozszerzeniami z katalogu `supla-device/extensions/`. Pozostałe komponenty (OTBR, matterjs-server, Mosquitto) są używane jako osobne, niezmienione obrazy na własnych licencjach.
+Obraz `matter2supla-supla-device` zawiera [supla-device](https://github.com/SUPLA/supla-device) (AC SOFTWARE SP. Z O.O., `GPL-2.0-or-later`) zbudowany z commita przypiętego w `supla-device/Dockerfile`, z rozszerzeniami z katalogu `supla-device/extensions/`. Obraz `matter2supla-bridge` zawiera biblioteki Zigbee: `zha`, `zha-quirks` i `zigpy-ziggurat` (Apache-2.0) oraz `zigpy`, `zigpy-znp` i `bellows` (GPL-3.0) - obraz jako całość podlega więc w praktyce GPL-3.0, a pliki tego projektu zostają na licencji GPL-2.0-or-later. Pozostałe komponenty (OTBR, matterjs-server, Mosquitto, serwer Ziggurat) są używane jako osobne, niezmienione obrazy na własnych licencjach.

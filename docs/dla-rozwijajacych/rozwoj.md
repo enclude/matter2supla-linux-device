@@ -14,6 +14,15 @@ Pracując w WSL na dysku Windows (`/mnt/c/…`), trzymaj środowisko wirtualne p
 
 Testy używają atrap kontrolera Matter i MQTT (`tests/conftest.py`).
 
+Testy Zigbee działają bez bibliotek radia: `tests/zigbee_fakes.py` to atrapa bramki `zha` ze zmyślonymi urządzeniami (gniazdko z pomiarem, żarówka CCT, ściemniacz, czujnik otwarcia). Testy z prawdziwymi bibliotekami (`tests/test_zigbee_zha.py`: nazwy komend i atrybutów `zigpy`, konfiguracja `zha`, maska kanałów, kopia sieci) wymagają dodatku `zigbee` i bez niego są pomijane:
+
+```bash
+.venv/bin/pip install -e ".[dev,zigbee]"
+.venv/bin/pytest
+```
+
+Pipeline (`.github/workflows/docker.yml`) uruchamia testy dwa razy: bez bibliotek Zigbee (łącznik ma działać bez nich) i z nimi. Wersje `zha`, `zigpy` i bibliotek radia są przypięte w `pyproject.toml`, bo API `zha` zmienia się między wersjami.
+
 ## Test z prawdziwym brokerem
 
 ```bash

@@ -146,6 +146,9 @@ STATE = {
     "candidates": [
         {"node_id": "4", "available": True, "vendor": "IKEA of Sweden", "product": "MYGGBETT door/window sensor",
          "endpoint": None, "supported": False, "reason": "typ urządzenia jeszcze nieobsługiwany", "control": None},
+        {"node_id": str((1 << 64) + 0x00124B000000A04), "transport": "zigbee", "ieee": "00:01:24:b0:00:00:0a:04",
+         "available": True, "vendor": "Przykładowy producent", "product": "Pilot Zigbee", "endpoint": None,
+         "supported": False, "reason": "typ urządzenia jeszcze nieobsługiwany", "control": None, "can_remove": True},
     ],
     "commission": {"running": False, "message": None, "error": None},
     "zigbee": {

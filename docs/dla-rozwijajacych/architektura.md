@@ -13,17 +13,19 @@ flowchart LR
   B -- "MQTT" --> Q["mqtt<br/>Mosquitto"]
   Q -- "MQTT" --> S["supla<br/>supla-device"]
   S --> C["SUPLA Cloud"]
+  Z["Urządzenia Zigbee"] -. "802.15.4" .-> ZR["radio Zigbee (USB):<br/>dongle Z-Stack albo<br/>ESP ot_rcp + Ziggurat"]
+  ZR -.-> B
 ```
 
-Wszystkie usługi pracują w sieci hosta. Rola każdej usługi, porty i pliki: [Jak działa bramka](../informacje/jak-to-dziala.md). Format tematów MQTT między łącznikiem a `supla-device`: [Tematy MQTT](tematy-mqtt.md).
+Wszystkie usługi pracują w sieci hosta. Zigbee jest opcjonalnym dodatkiem (linie przerywane): kontrolerem sieci Zigbee jest sam łącznik (biblioteka `zha` na `zigpy`), bez osobnej usługi w rodzaju Zigbee2MQTT. Wariant z płytką ESP dokłada dwie usługi pomocnicze: `zigbee-serial` (port płytki jako gniazdo TCP, `m2s-bridge serial-tcp`) i `ziggurat` (stos radiowy Zigbee nad radiem 802.15.4, bez własnego stanu) - [Zigbee](../instrukcja/zigbee.md). Rola każdej usługi, porty i pliki: [Jak działa bramka](../informacje/jak-to-dziala.md). Format tematów MQTT między łącznikiem a `supla-device`: [Tematy MQTT](tematy-mqtt.md).
 
 ## Moduły łącznika (`bridge/src/m2s_bridge/`)
 
 | Plik | Rola |
 | --- | --- |
 | `cli.py` | wiersz poleceń ([Polecenia CLI](../informacje/cli.md)) |
-| `config.py` | wczytywanie, walidacja i zapis `devices.yaml` |
-| `core.py` | logika Matter ⇄ MQTT, niezależna od transportu |
+| `config.py` | wczytywanie, walidacja i zapis `devices.yaml`; urządzenia Zigbee mają `transport: zigbee` i `ieee`, a w pamięci klucz `2^64 + adres IEEE` (nie koliduje z numerami węzłów Matter) |
+| `core.py` | logika urządzenia ⇄ MQTT, niezależna od transportu: jeden słownik węzłów w postaci Matter (`endpoint/klaster/atrybut`), komendy wysyłane przez źródło węzła (`sender_of`: klient Matter albo usługa Zigbee); grupy z członkami Zigbee wysyłają im jedną ramkę natywnej grupy |
 | `matter_client.py` | cienki klient WebSocket kontrolera |
 | `manager.py` | lista urządzeń, automatyczne kanały, parowanie, dane dla panelu |
 | `runner.py` | połączenia z brokerem i kontrolerem, ponawianie |
@@ -44,6 +46,9 @@ Wszystkie usługi pracują w sieci hosta. Rola każdej usługi, porty i pliki: [
 | `identity.py` | odcisk certyfikatu urządzenia (DAC) i jego zapis w `config/fingerprints.json` - rozpoznanie po ponownym parowaniu |
 | `version.py` | wersja wbudowana w obraz i sprawdzanie najnowszego wydania na GitHubie |
 | `energy.py` | historia liczników energii w SQLite (`data/bridge/energy.db`): próbki co 10 s zbierane w pamięci, zapis paczką co 15 minut, kubełki minutowe (10 dni), godzinowe (2 lata) i dzienne (bez limitu), obsługa resetu licznika i przerw, dane wykresów dla panelu, kopia bazy (`energy-backup`) |
+| `zigbee.py` | sieć Zigbee na `zha.Gateway` (bez Home Assistanta): start w tle z ponawianiem, kreator (nowa sieć albo przejęcie z `coordinator_backup.json`), zdarzenia urządzeń, zrzuty dla core.py, komendy i zapis atrybutów, natywne grupy, parowanie, usuwanie, skan zakłóceń, zmiana kanału, skan topologii, kopia sieci; importuje `zha` dopiero przy starcie (dodatek `zigbee` w `pyproject.toml`) |
+| `zigbee_model.py` | część Zigbee bez bibliotek radia: ustawienia z `M2S_ZIGBEE_*`, przekład klastrów ZCL na atrybuty Matter (IAS Zone, Metering, ElectricalMeasurement, PowerConfiguration, Basic), komendy i zapis ZCL, zrzut diagnostyczny, mapa sieci z tablic sąsiadów (LQI), kontrola pliku kopii, nazwy z plików Zigbee2MQTT |
+| `serial_tcp.py` | port szeregowy radia jako gniazdo TCP dla serwera Ziggurat (otwarcie bez resetu płytek z CH340/CH343) |
 | `thread_map.py` | mapa sieci Thread: model węzłów i łączy (niezależny od rodzaju sieci, z myślą o Zigbee) z atrybutów ThreadNetworkDiagnostics (`0/53/1` rola, `0/53/7` sąsiedzi, `0/53/8` trasy, `0/53/13` lider, `0/53/64` RLOC16) i GeneralDiagnostics (`0/51/0` - własny adres rozszerzony); odczyt na żądanie przez `read_attribute`; opcjonalnie border router z REST OTBR (`GET /node`) |
 
 ## Rozszerzenia supla-device

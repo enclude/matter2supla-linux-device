@@ -67,11 +67,11 @@ Obsługa:
 
 Szczegóły (tematy MQTT, typy kanałów, plik stanu): [Tematy MQTT](../dla-rozwijajacych/tematy-mqtt.md#kanały-wirtualne). Panel sprawdzony wyrenderowaniem na przykładowych danych; sterowanie z aplikacji SUPLA niesprawdzone.
 
-## Urządzenia Matter bez kanału
+## Urządzenia bez kanału
 
-![Sekcja „Urządzenia Matter bez kanału”](../img/panel-bez-kanalu.png)
+![Sekcja „Urządzenia bez kanału”](../img/panel-bez-kanalu.png)
 
-Sekcja pojawia się, gdy sparowane są urządzenia, które nie mają kanału SUPLA:
+Sekcja pojawia się, gdy sparowane są urządzenia Matter albo Zigbee (oznaczenie „Zigbee”), które nie mają kanału SUPLA:
 
 - kilka czujników na jednym endpoincie (ALPSTUGA: temperatura i wilgotność, CO2, PM2.5): przy ręcznym dodawaniu przycisk dodaje ten kanał, na którym go naciśnięto, ale zdejmuje też blokadę „bez kanału” z całego endpointu, więc pozostałe czujniki dopiszą się wtedy same;
 - typy jeszcze nieobsługiwane (np. zamki, termostaty) - można je sparować i pobrać diagnostykę, na podstawie której dopisuje się obsługę;
@@ -79,7 +79,7 @@ Sekcja pojawia się, gdy sparowane są urządzenia, które nie mają kanału SUP
 - urządzenia sparowane z wyborem „Bez kanału SUPLA” - mają przycisk „Dodaj kanał”, a światła także suwaki w szczegółach;
 - dwa przekaźniki jednego urządzenia, z których żaden nie ma kanału - oprócz wierszy obu przekaźników jest wiersz „dwa przekaźniki jako roleta” z przyciskiem „Dodaj jako roletę” (jeden kanał rolety zamiast dwóch kanałów przekaźników). Ten wiersz nie liczy się do `+N` przy zakładce.
 
-Przycisk **Usuń z kontrolera** rozparowuje urządzenie bez kanału (kontroler wysyła do niego RemoveFabric, a gdy nie odpowiada - usuwa je tylko u siebie). Żeby użyć go ponownie, trzeba je zresetować i sparować od nowa. Urządzenia z kanałem albo w grupie najpierw się odłącza.
+Przycisk **Usuń z kontrolera** rozparowuje urządzenie bez kanału (kontroler wysyła do niego RemoveFabric, a gdy nie odpowiada - usuwa je tylko u siebie). Żeby użyć go ponownie, trzeba je zresetować i sparować od nowa. Przy urządzeniu Zigbee ten sam przycisk nazywa się **Usuń z sieci Zigbee** i wysyła polecenie opuszczenia sieci ([Zigbee](zigbee.md#parowanie)). Urządzenia z kanałem albo w grupie najpierw się odłącza.
 
 Światła należące do grupy nie są tu powtarzane - stoją pod swoją grupą w sekcji kanałów.
 

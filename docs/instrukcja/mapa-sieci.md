@@ -1,4 +1,4 @@
-# Mapa sieci Thread
+# Mapa sieci
 
 Zakładka „Mapa sieci” w panelu pokazuje, jak urządzenia Matter over Thread łączą się ze sobą i z border routerem oraz jak dobre są te łącza. Pomaga znaleźć urządzenie ze słabym zasięgiem albo miejsce, w którym przyda się kolejne urządzenie zasilane z sieci.
 
@@ -35,3 +35,9 @@ Sieć Thread sama zmienia trasy, więc mapa to obraz z chwili odczytu, nie stał
 Łącznik pyta border router (OTBR) o jego adres przez REST, domyślnie `http://127.0.0.1:8081`. Gdy REST nie odpowiada, border router jest na mapie jako „Lider sieci spoza kontrolera” albo „Router spoza kontrolera” - z adresu, który podają urządzenia. Adres REST zmienia zmienna `M2S_OTBR_REST` w kontenerze `bridge`; pusta wartość wyłącza zapytania.
 
 Inne border routery w domu (np. DIRIGERA, Apple TV) i urządzenia sparowane z innym kontrolerem też mogą być widoczne jako urządzenia „spoza kontrolera”, jeśli są w tej samej sieci Thread.
+
+## Sieć Zigbee
+
+Gdy włączone jest [Zigbee](zigbee.md), nad mapą jest przełącznik **Thread (Matter) / Zigbee**. Mapa Zigbee ma ten sam wygląd: w środku koordynator (radio Zigbee łącznika), wokół routery (urządzenia zasilane z sieci), za nimi urządzenia na baterii przy swoim rodzicu. Jakość łącza 0-3 wynika z LQI (0-255) zapisanego w tablicach sąsiadów koordynatora i routerów (od 170 dobra, od 85 średnia, niżej słaba), osobno dla obu kierunków, gdy obie strony podają wpis. W szczegółach urządzenia są adres IEEE i adres sieciowy (NWK).
+
+„Odśwież (odczyt z urządzeń)” pyta o tablice sąsiadów i tras tylko koordynator i routery (do 3 minut); urządzeń na baterii nie budzi, a urządzenia niedostępne są pokazywane bez łączy. Mapa Zigbee jest sprawdzona tylko testami jednostkowymi i wyrenderowaniem panelu na przykładowej sieci.

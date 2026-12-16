@@ -4,6 +4,8 @@
 
 `m2s` to domyślny prefiks tematów (`mqtt.topic_prefix`), `<node>` to numer węzła Matter, a `<endpoint>` numer endpointu.
 
+Urządzenia Zigbee mają te same tematy i formaty, tylko zamiast numeru węzła jest stały adres IEEE bez dwukropków, poprzedzony słowem `zigbee`: `m2s/zigbee/<ieee>/<endpoint>/<typ>/...`, np. `m2s/zigbee/00124b0000000a01/1/onoff/state`. Numer węzła Matter nigdy nie zawiera liter, więc tematy obu rodzajów się nie mieszają. Grupy i kanały wirtualne nie zależą od transportu (`m2s/group/...`, `m2s/virtual/...`).
+
 ## Przekaźnik i gniazdko
 
 Dla gniazdka (typ `onoff`); `m2s` to domyślny `mqtt.topic_prefix`:
@@ -38,9 +40,18 @@ Zasady:
 
 Kolor idzie do żarówki jako barwa i nasycenie (`MoveToHueAndSaturation`), a przy żarówce w trybie XY stan jest przeliczany ze współrzędnych XY. Kanał SUPLA to `MatterRgbLight` (ściemniacz CCT + RGB). W aplikacji SUPLA biel i kolor mają osobne suwaki, ale żarówka świeci tylko jednym trybem naraz: o trybie decyduje ta część, którą ostatnio zmieniono.
 
+Ściemniacz bez regulacji bieli (`light_dimmer`, Matter i Zigbee) ma ten sam format co ściemniacz wirtualny:
+
+| Kierunek | Temat | Treść |
+| --- | --- | --- |
+| urządzenie → SUPLA | `m2s/<node>/<endpoint>/light_dimmer/state` (retained) | `S B` - `S`: 1 świeci, 0 zgaszone, -1 niedostępne; `B`: jasność 1-100 |
+| SUPLA → urządzenie | `m2s/<node>/<endpoint>/light_dimmer/set` | `B` - 0 = zgaś, 1-100 = jasność |
+
+Kanał SUPLA to `MatterDimmer` (ściemniacz z rozszerzenia `matter_light`).
+
 ### Grupy świateł
 
-Grupa świateł to wpis typu `light_group` (światła `light_cct`, kanał SUPLA `MatterLight`) albo `light_rgb_group` (światła `light_rgb`, kanał `MatterRgbLight`, format tematów jak dla pojedynczej żarówki kolorowej) z listą `members` (pary węzeł/endpoint) zamiast własnego węzła. Dla SUPLA jest zwykłym kanałem światła; tematy MQTT: `<prefix>/group/<nazwa>/state|set`. Łącznik rozsyła polecenie do wszystkich świateł grupy i składa z nich jeden stan. Obsługa w panelu: [Grupy świateł](../instrukcja/kanaly.md#grupy-świateł).
+Grupa świateł to wpis typu `light_group` (światła `light_cct`, kanał SUPLA `MatterLight`) albo `light_rgb_group` (światła `light_rgb`, kanał `MatterRgbLight`, format tematów jak dla pojedynczej żarówki kolorowej) z listą `members` (pary węzeł/endpoint) zamiast własnego węzła. Dla SUPLA jest zwykłym kanałem światła; tematy MQTT: `<prefix>/group/<nazwa>/state|set`. Łącznik rozsyła polecenie do wszystkich świateł grupy i składa z nich jeden stan. Grupa może łączyć światła Matter i Zigbee tego samego rodzaju; gdy są w niej co najmniej dwa światła Zigbee, dostają one jedną ramkę natywnej grupy Zigbee (`m2s:<nazwa>`), a światła Matter - polecenia pojedynczo. Członkowie w `devices.yaml`: `{node_id: N, endpoint: E}` dla Matter, `{ieee: "aa:bb:...", endpoint: E}` dla Zigbee. Obsługa w panelu: [Grupy świateł](../instrukcja/kanaly.md#grupy-świateł).
 
 ## Licznik energii
 

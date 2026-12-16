@@ -1,6 +1,6 @@
 # Zigbee: ustalenia z rozmowy 2026-12-16
 
-**Uwaga:** część ustaleń poniżej jest nieaktualna - zweryfikowane informacje o bibliotekach, model dongla i decyzja o radiach po sieci są w [planie](plan-esp-import-zigbee.md).
+**Uwaga:** część ustaleń poniżej jest nieaktualna - zweryfikowane informacje o bibliotekach, model dongla, wynik próby na sprzęcie i decyzja o radiach po sieci są w [planie](plan-esp-import-zigbee.md), a opis gotowej obsługi Zigbee w [Zigbee](../instrukcja/zigbee.md).
 
 Zapis burzy mózgów o dołożeniu Zigbee do bramki Matter2Supla. Rozmowa zaczęła się w repozytorium wersji ESP (`matter2supla-esp`) i tam powstał kod próbny; wniosek końcowy dotyczy tego repozytorium. W tym repozytorium nie zmieniono żadnego kodu.
 
