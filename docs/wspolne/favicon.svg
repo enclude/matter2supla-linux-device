@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it> -->
+  <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+  <!-- Ikona taka jak na stronach Matter2Supla ESP (logo i ikona karty dokumentacji). -->
+  <rect width="64" height="64" rx="14" fill="#0d3b2e"/>
+  <g fill="#d99a3d">
+    <rect x="0" y="17" width="7" height="5" rx="1.5"/><rect x="0" y="29.5" width="7" height="5" rx="1.5"/><rect x="0" y="42" width="7" height="5" rx="1.5"/>
+    <rect x="57" y="17" width="7" height="5" rx="1.5"/><rect x="57" y="29.5" width="7" height="5" rx="1.5"/><rect x="57" y="42" width="7" height="5" rx="1.5"/>
+  </g>
+  <rect x="11" y="11" width="42" height="42" rx="7" fill="#124a3a" stroke="#1f6b54" stroke-width="1.5"/>
+  <path d="M20 44V21l12 15 12-15v23" fill="none" stroke="#f4f7f5" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="32" cy="36" r="3.4" fill="#d99a3d" stroke="#124a3a" stroke-width="1.2"/>
+</svg>

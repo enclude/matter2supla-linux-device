@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
 # Strona dokumentacji (Material for MkDocs), publikowana na GitHub Pages przez .github/workflows/docs.yml.
-# Budowa lokalna: pip install "mkdocs-material>=9.7.5,<10" && mkdocs build --strict
+# Wygląd taki jak na stronie dokumentacji Matter2Supla ESP: docs/css/m2s.css, kroje i ikona w docs/wspolne/.
+# Budowa lokalna: pip install "mkdocs-material>=9.7.5,<10" && mkdocs build --strict (opis w docs/rozwoj.md).
 site_name: Matter2Supla Linux
 site_description: Bramka Matter over Thread do SUPLA na Linuksie
 site_url: https://enclude.github.io/matter2supla-linux-device/
@@ -14,8 +15,11 @@ copyright: © 2026 Zjawa.IT - Jarosław Zjawiński · dokumentacja na licencji G
 theme:
   name: material
   language: pl
-  font: false          # bez krojów pobieranych z zewnętrznych serwerów
+  font: false          # kroje własne (docs/css/m2s.css), strona nie ładuje ich z zewnętrznych serwerów
+  logo: wspolne/favicon.svg
+  favicon: wspolne/favicon.svg
   features:
+    - navigation.tabs
     - navigation.sections
     - navigation.top
     - navigation.footer
@@ -26,18 +30,30 @@ theme:
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
+      primary: custom
+      accent: custom
       toggle:
         icon: material/weather-night
         name: Tryb ciemny
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
+      primary: custom
+      accent: custom
       toggle:
         icon: material/weather-sunny
         name: Tryb jasny
 
+extra_css:
+  - css/m2s.css
+
+# Kod, adresy stron panelu i polecenia zostają bez zmian w tłumaczu przeglądarki.
+extra_javascript:
+  - js/bez-tlumaczenia.js
+
 markdown_extensions:
   - admonition
   - attr_list
+  - md_in_html
   - tables
   - toc:
       permalink: true
@@ -46,7 +62,12 @@ markdown_extensions:
         kwds:
           case: lower
   - pymdownx.details
-  - pymdownx.superfences
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.keys
 
 validation:
   links:

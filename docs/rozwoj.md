@@ -83,11 +83,25 @@ Budowa obu obrazów była sprawdzona na x86-64 i na arm64 (Raspberry Pi 4B).
 
 Katalog `docs/` jest publikowany jako strona GitHub Pages (<https://enclude.github.io/matter2supla-linux-device/>) przez `.github/workflows/docs.yml`: Material for MkDocs, konfiguracja w `mkdocs.yml`. Workflow uruchamia się po zmianie `docs/` albo `mkdocs.yml` na gałęzi `main`. Jednorazowo w repozytorium trzeba ustawić Settings - Pages - Source: GitHub Actions.
 
-Budowa lokalna (taka sama jak w workflow; martwy odnośnik kończy ją błędem):
+### Wygląd
+
+Strona wygląda tak samo jak dokumentacja wersji ESP (<https://enclude.github.io/matter2supla-esp/>): zielony nagłówek w stylu płytki drukowanej, miedziane akcenty, zakładki działów u góry, tryb jasny i ciemny według ustawień systemu. Wszystko, czego potrzebuje, leży w `docs/` i jest w repozytorium, więc budowa nie wymaga żadnego skryptu ani plików z innych repozytoriów:
+
+- `docs/css/m2s.css` - kolory, kroje pisma i wygląd nagłówka, tabel, ramek i kart; kopia pliku z repozytorium wersji ESP. Zmiany wyglądu warto wprowadzać w obu repozytoriach.
+- `docs/wspolne/fonts/` - kroje Chakra Petch (nagłówki), IBM Plex Sans (tekst) i IBM Plex Mono (kod) w formacie WOFF2, z licencjami SIL Open Font License 1.1 (`LICENSE-*.txt`, publikowane razem ze stroną). Strona nie ładuje krojów z zewnętrznych serwerów (`font: false` w `mkdocs.yml`).
+- `docs/wspolne/favicon.svg` - logo w nagłówku i ikona karty przeglądarki.
+- `docs/js/bez-tlumaczenia.js` - oznacza kod, polecenia i adresy jako nietłumaczone (`translate="no"`), żeby tłumacz w przeglądarce ich nie zmieniał.
+
+W `mkdocs.yml` są też rozszerzenia Markdown takie jak w wersji ESP: ramki (`!!! note`), zwijane sekcje (`??? note`), atrybuty i Markdown wewnątrz HTML (np. karty `<div class="grid cards" markdown>`), klawisze (`++ctrl+c++`) i bloki `mermaid`.
+
+### Budowa lokalna
+
+Taka sama jak w workflow; martwy odnośnik albo ostrzeżenie kończy ją błędem. Środowisko wirtualne trzymaj poza `/mnt/c`, a stronę buduj poza repozytorium:
 
 ```bash
 uv venv /tmp/m2s-docs-venv && uv pip install -p /tmp/m2s-docs-venv "mkdocs-material>=9.7.5,<10"
-/tmp/m2s-docs-venv/bin/mkdocs build --strict -d /tmp/m2s-site
+NO_MKDOCS_2_WARNING=true /tmp/m2s-docs-venv/bin/mkdocs build --strict -d /tmp/m2s-site
+NO_MKDOCS_2_WARNING=true /tmp/m2s-docs-venv/bin/mkdocs serve     # podgląd pod http://127.0.0.1:8000
 ```
 
 - Nowy plik w `docs/` dopisz do `nav` w `mkdocs.yml`.
