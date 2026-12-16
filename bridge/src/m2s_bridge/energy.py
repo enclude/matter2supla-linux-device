@@ -100,6 +100,18 @@ def local_zone() -> dt.tzinfo:
         return dt.datetime.now().astimezone().tzinfo or dt.timezone.utc
 
 
+def zone_name(zone: dt.tzinfo) -> str | None:
+    """Nazwa strefy IANA dla przeglądarki (podpisy osi w czasie łącznika) albo None, gdy nieznana."""
+    key = getattr(zone, "key", None)
+    if key == "localtime":
+        try:
+            target = os.readlink("/etc/localtime")
+            key = target.split("zoneinfo/", 1)[1] if "zoneinfo/" in target else None
+        except OSError:
+            key = None
+    return key if key and key != "localtime" else None
+
+
 @dataclass
 class Bucket:
     """Kubełek minutowy w pamięci (jeszcze niezapisany)."""
@@ -514,7 +526,7 @@ class EnergyStore:
             "start": start,
             "end": end,
             "now": int(now),
-            "tz": getattr(self.zone, "key", None) or str(self.zone),
+            "tz": zone_name(self.zone),
             "prev": prev if prev and oldest and prev >= oldest[: len(prev)] else None,
             "next": nxt,
             "power": power,

@@ -286,3 +286,8 @@ async def test_energy_api_requires_login(paths):  # noqa: F811
         assert (await client.get("/api/energy/1")).status == 401
     finally:
         await client.close()
+
+
+def test_zone_name_for_browser() -> None:
+    assert energy.zone_name(ZoneInfo("Europe/Warsaw")) == "Europe/Warsaw"
+    assert energy.zone_name(dt.timezone.utc) is None  # przeglądarka użyje wtedy własnej strefy

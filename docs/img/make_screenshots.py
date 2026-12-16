@@ -6,14 +6,19 @@
 Nie łączy się z niczym: prawdziwa aplikacja WWW łącznika dostaje atrapę z gotowym stanem.
 Użycie (z katalogu repozytorium, w środowisku z zainstalowanym łącznikiem i Playwright):
 
-    python docs/img/make_screenshots.py [ścieżka-do-chromium]
+    python docs/img/make_screenshots.py [ścieżka-do-chromium] [--only energia,mapa]
+
+`--only` robi tylko wybrane zrzuty (nazwy plików bez przedrostka „panel-” i rozszerzenia,
+np. `energia`, `energia-miesiac`, `mapa`) - pozostałe pliki zostają bez zmian.
 """
 
 from __future__ import annotations
 
 import asyncio
 import copy
+import math
 import os
+import random
 import sys
 import tempfile
 import time
@@ -22,6 +27,8 @@ from pathlib import Path
 from aiohttp import web
 from playwright.async_api import async_playwright
 
+from m2s_bridge import thread_map
+from m2s_bridge.energy import EnergyStore
 from m2s_bridge.web import create_app
 
 # Przykładowy dziennik kontrolera dla zakładki „Logi” (zmyślone adresy i identyfikatory).
@@ -142,13 +149,113 @@ BACKUPS = [
 ]
 
 
+METER_CHANNEL, METER_CAPTION = 2, "Gniazdko - biurko - licznik"
+
+
+def desk_power(t: float) -> float:
+    """Zmyślony pobór gniazdka przy biurku: noc ok. 2 W, wieczorem komputer, w dni robocze praca od 8 do 17."""
+    local = time.localtime(t)
+    hour = local.tm_hour + local.tm_min / 60
+    workday = local.tm_wday < 5
+    if workday and 8 <= hour < 17:
+        base = 85 + 40 * math.sin(hour * 1.7)
+    elif 18 <= hour < 23:
+        base = 60 if local.tm_yday % 3 else 140
+    else:
+        base = 2.0
+    return max(0.0, base + random.uniform(-4, 4) + (180 if workday and 12 <= hour < 12.4 else 0))
+
+
+def energy_store() -> EnergyStore:
+    """Historia z 40 dni: próbka co minutę, licznik urządzenia wyzerowany w połowie (zanik zasilania)."""
+    random.seed(7)
+    clock = [NOW - 40 * 86400]
+    store = EnergyStore(None, clock=lambda: clock[0])
+    kwh = 0.8
+    while clock[0] < NOW:
+        clock[0] += 60
+        if abs(clock[0] - (NOW - 20 * 86400)) < 30:
+            kwh = 0.0  # reset licznika
+        if NOW - 6 * 86400 < clock[0] < NOW - 6 * 86400 + 5 * 3600:
+            continue  # gniazdko niedostępne przez 5 godzin
+        power = desk_power(clock[0])
+        kwh += power * 60 / 3_600_000
+        store.sample(METER_CHANNEL, "2/2", {"power": round(power, 1), "voltage": 236.0, "current": power / 236,
+                                            "energy": round(kwh, 4)})
+    store.flush()
+    return store
+
+
+def map_nodes() -> dict[int, dict]:
+    """Zmyślona sieć Thread: border router w środku, gniazdka i żarówki jako routery, czujniki na baterii."""
+    def node(node_id, role, neighbors, available=True):
+        ext = f"{node_id:016X}"
+        return {"node_id": node_id, "available": available, "attributes": {
+            "0/49/65532": 2, "0/53/1": role, "0/53/0": 16, "0/53/7": neighbors, "0/53/8": [],
+            "0/51/0": [{"4": __import__("base64").b64encode(bytes.fromhex(ext)).decode(), "7": 4}]}}
+
+    def nb(other, lqi, rssi, child=False, rx_on=True):
+        ext = 0xBB00000000000001 if other == "br" else other
+        rloc = {"br": 0x5400, 2: 0x0800, 3: 0x1000, 5: 0x2C00, 6: 0x3000, 14: 0x4000, 15: 0x0801, 16: 0x1001, 17: 0x1002, 7: 0x0C00}[other]
+        return {"0": ext, "1": 12, "2": rloc, "5": lqi, "6": rssi, "7": rssi, "10": rx_on, "11": rx_on, "13": child}
+
+    return {
+        2: node(2, 5, [nb("br", 3, -52), nb(3, 3, -61), nb(5, 2, -74), nb(6, 2, -77), nb(14, 3, -66),
+                       nb(15, 3, -58, child=True, rx_on=False)]),
+        3: node(3, 5, [nb("br", 3, -49), nb(2, 3, -60), nb(5, 3, -63), nb(6, 3, -65), nb(14, 2, -79),
+                       nb(16, 2, -81, child=True, rx_on=False), nb(17, 3, -55, child=True)]),
+        5: node(5, 5, [nb("br", 2, -76), nb(2, 2, -73), nb(3, 3, -62), nb(6, 3, -41), nb(14, 1, -90)]),
+        6: node(6, 5, [nb("br", 2, -78), nb(2, 3, -70), nb(3, 3, -64), nb(5, 3, -40)]),
+        14: node(14, 5, [nb("br", 1, -88), nb(2, 3, -65), nb(3, 2, -80), nb(5, 1, -91)]),
+        15: node(15, 2, [nb(2, 3, -57)]),
+        16: node(16, 2, [nb(3, 2, -82)]),
+        17: node(17, 3, [nb(3, 3, -54)]),
+        7: node(7, 5, [], available=False),
+    }
+
+
 class FakeManager:
     def __init__(self) -> None:
         self.state = copy.deepcopy(STATE)
         self.config_path = None  # atrapa nie ma katalogu konfiguracji
+        self.energy = energy_store()
 
     def snapshot(self) -> dict:
         return copy.deepcopy(self.state)
+
+    def energy_meters(self) -> dict:
+        meter = next(d for d in self.state["devices"] if d["type"] == "meter")
+        return {"meters": [{"channel": METER_CHANNEL, "name": meter["name"], "caption": METER_CAPTION, "detached": False,
+                            "available": True, "values": meter["meter"], **self.energy.summary(METER_CHANNEL)}],
+                "persistent": True, "storage_error": None, "raw_keep_days": 10, "hourly_keep_days": 731}
+
+    def energy_view(self, channel: int, view: str, anchor: str | None) -> dict:
+        data = self.energy.view(channel, view, anchor)
+        data["caption"], data["persistent"] = METER_CAPTION, True
+        return data
+
+    async def thread_map_view(self, refresh: bool = False) -> dict:
+        labels = {int(d["node_id"]): {"label": d["caption"], "detail": d.get("product") or ""}
+                  for d in self.state["devices"] if d["supla_channel"] >= 0 and d["type"] != "meter"
+                  and d["type"] not in ("light_group",)}
+        labels[5] = {"label": "grupa Żyrandol - jadalnia, światło 1", "detail": "KAJPLATS GU10 WS 575lm"}
+        labels[6] = {"label": "grupa Żyrandol - jadalnia, światło 2", "detail": "KAJPLATS GU10 WS 575lm"}
+        labels[17] = {"label": "Powietrze - salon", "detail": "ALPSTUGA air quality monitor"}
+        data = thread_map.build(map_nodes(), labels, {"ext_address": "BB00000000000001", "rloc16": 0x5400, "role": "leader"})
+        data.update(refresh={"read": 6, "failed": 1, "skipped_sleepy": 2, "duration_s": 4.2, "at": NOW - 40},
+                    matter_connected=True, border_router={"configured": True, "found": True, "error": None})
+        return data
+
+
+ONLY = None
+if "--only" in sys.argv:
+    index = sys.argv.index("--only")
+    ONLY = set(sys.argv[index + 1].split(","))
+    del sys.argv[index:index + 2]
+
+
+def wanted(name: str) -> bool:
+    return ONLY is None or name.removeprefix("panel-") in ONLY
 
 
 async def main() -> None:
@@ -188,38 +295,76 @@ async def main() -> None:
 
         page = await open_page(1320, 640)
         await page.goto(base + "/login")
-        await page.screenshot(path=OUT / "panel-logowanie.png")
+        if wanted("logowanie"):
+            await page.screenshot(path=OUT / "panel-logowanie.png")
 
         await login(page)
-        await page.screenshot(path=OUT / "panel.png", full_page=True)
-        async def shot(tab: str, selector: str, name: str) -> None:
-            await page.click(f'.tabs button[data-tab="{tab}"]')
-            await page.locator(selector).screenshot(path=OUT / f"{name}.png")
+        if wanted("panel"):
+            await page.screenshot(path=OUT / "panel.png", full_page=True)
+
+        async def shot(tab: str, selector: str, name: str, target=None) -> None:
+            if not wanted(name):
+                return
+            target = target or page
+            await target.click(f'.tabs button[data-tab="{tab}"]')
+            await target.wait_for_timeout(300)
+            await target.locator(selector).screenshot(path=OUT / f"{name}.png")
 
         await page.click('.tabs button[data-tab="kanaly"]')
         await page.locator("#devices .item", has_text="Lampa - sypialnia").locator("button.more").click()  # szczegóły światła kolorowego
         await page.wait_for_timeout(400)
         await shot("kanaly", "#tab-kanaly section >> nth=0", "panel-kanaly")
         await shot("kanaly", "#candidates-section", "panel-bez-kanalu")
-        await page.click('.tabs button[data-tab="grupy"]')
-        await page.locator("#groups summary").first.click()
+        if wanted("grupy"):
+            await page.click('.tabs button[data-tab="grupy"]')
+            await page.locator("#groups summary").first.click()
         await shot("grupy", "#tab-grupy section", "panel-grupy")
         await shot("parowanie", "#tab-parowanie section", "panel-parowanie")
         await shot("system", "#tab-system section >> nth=0", "panel-konto-supla")
         await shot("system", "#tab-system section >> nth=1", "panel-kopie")
 
-        await page.add_style_tag(content="#log-view { height: auto !important; }")
+        # Energia: 24 h z podpowiedzią nad wykresem mocy, potem miesiąc (słupki dni).
+        if wanted("energia") or wanted("energia-miesiac"):
+            await page.set_viewport_size({"width": 1320, "height": 1100})  # cała sekcja na ekranie - przewinięcie zdjęłoby podpowiedź
+            await page.click('.tabs button[data-tab="energia"]')
+            await page.wait_for_timeout(500)  # przerysowanie po zmianie rozmiaru okna
+            await page.wait_for_selector("#energy-power svg")
+            await page.locator("#energy-power svg").scroll_into_view_if_needed()
+            box = await page.locator("#energy-power svg").bounding_box()
+            await page.mouse.move(box["x"] + box["width"] * 0.62, box["y"] + box["height"] * 0.5)
+            if wanted("energia"):
+                await page.locator("#tab-energia section").screenshot(path=OUT / "panel-energia.png")
+            await page.click('#energy-views button[data-view="month"]')
+            await page.wait_for_timeout(400)
+            await page.locator("#energy-bars svg").scroll_into_view_if_needed()
+            box = await page.locator("#energy-bars svg").bounding_box()
+            await page.mouse.move(box["x"] + box["width"] * 0.3, box["y"] + box["height"] * 0.6)
+            if wanted("energia-miesiac"):
+                await page.locator("#tab-energia section").screenshot(path=OUT / "panel-energia-miesiac.png")
+            await page.click('#energy-views button[data-view="24h"]')
+            await page.set_viewport_size({"width": 1320, "height": 640})
+        if wanted("mapa"):
+            await page.click('.tabs button[data-tab="mapa"]')
+            await page.wait_for_selector("#map-graph svg")
+            await shot("mapa", "#tab-mapa section >> nth=0", "panel-mapa")
+
+        if wanted("logi"):
+            await page.add_style_tag(content="#log-view { height: auto !important; }")
         await shot("logi", "#tab-logi section", "panel-logi")
 
-        manager.state["commission"] = {"running": True, "message": "Parowanie trwa (do kilku minut)…", "error": None}
-        await page.wait_for_timeout(2500)
-        await shot("parowanie", "#tab-parowanie section", "panel-parowanie-trwa")
-        manager.state["commission"] = STATE["commission"]
+        if wanted("parowanie-trwa"):
+            manager.state["commission"] = {"running": True, "message": "Parowanie trwa (do kilku minut)…", "error": None}
+            await page.wait_for_timeout(2500)
+            await shot("parowanie", "#tab-parowanie section", "panel-parowanie-trwa")
+            manager.state["commission"] = STATE["commission"]
 
-        phone = await open_page(390, 800, mobile=True)
-        await login(phone)  # telefon z ustawionym kontem SUPLA zaczyna od zakładki „Parowanie”
-        await phone.wait_for_selector("#tab-parowanie:not([hidden])")
-        await phone.screenshot(path=OUT / "panel-telefon.png", full_page=True)
+        if wanted("telefon") or wanted("energia-telefon"):
+            phone = await open_page(390, 800, mobile=True)
+            await login(phone)  # telefon z ustawionym kontem SUPLA zaczyna od zakładki „Parowanie”
+            await phone.wait_for_selector("#tab-parowanie:not([hidden])")
+            if wanted("telefon"):
+                await phone.screenshot(path=OUT / "panel-telefon.png", full_page=True)
+            await shot("energia", "#tab-energia section", "panel-energia-telefon", phone)
         await browser.close()
     await runner.cleanup()
 

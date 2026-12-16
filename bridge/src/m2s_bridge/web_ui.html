@@ -12,12 +12,16 @@
     --bg: #f4f5f2; --card: #ffffff; --ink: #1c2321; --muted: #66706c; --line: #dfe3de;
     --accent: #0b7a53; --accent-ink: #ffffff; --warn: #9a5b00; --warn-bg: #fff4dc;
     --bad: #a3271f; --bad-bg: #fdecea; --on: #0b7a53; --off: #7b8581;
+    --chart: #1f6fb2; --chart-fill: rgba(31, 111, 178, 0.14); --grid: #e9ece8;
+    --q3: #1b7f3b; --q2: #b56a00; --q1: #b3261e; --q0: #b3261e; --qn: #8a948f; --node-router: #1f6fb2;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #141816; --card: #1d2320; --ink: #e8ece9; --muted: #98a39e; --line: #2e3632;
       --accent: #37b585; --accent-ink: #08130e; --warn: #f0b860; --warn-bg: #33290f;
       --bad: #ff8f85; --bad-bg: #3a1a17; --on: #37b585; --off: #7b8581;
+      --chart: #6cb0ec; --chart-fill: rgba(108, 176, 236, 0.16); --grid: #28302c;
+      --q3: #4cc77a; --q2: #f0a443; --q1: #ff7b70; --q0: #ff7b70; --qn: #7d8883; --node-router: #6cb0ec;
     }
   }
   * { box-sizing: border-box; }
@@ -25,6 +29,7 @@
   main { max-width: 860px; margin: 0 auto; padding: 24px 16px 48px; }
   body[data-tab=logi] main { max-width: min(1800px, 100%); }  /* dziennik: cała szerokość okna */
   body[data-tab=kanaly] main { max-width: 1240px; }            /* lista urządzeń w kolumnach */
+  body[data-tab=energia] main, body[data-tab=mapa] main { max-width: 1240px; }
   header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; margin-bottom: 20px; }
   h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
   h2 { font-size: 15px; margin: 0 0 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; }
@@ -139,6 +144,54 @@
   .facts { display: grid; grid-template-columns: max-content 1fr; gap: 3px 16px; margin: 0; font-size: 13px; }
   .facts dt { color: var(--muted); }
   .facts dd { margin: 0; overflow-wrap: anywhere; }
+  /* Energia: wykresy rysowane w SVG, bez zewnętrznych bibliotek */
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; border-left: 1px solid var(--line); }
+  .seg button:first-child { border-left: 0; }
+  .seg button[aria-pressed=true] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .chart-bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
+  .chart-bar select { width: auto; flex: 1 1 240px; max-width: 420px; }
+  .period { display: flex; gap: 6px; align-items: center; margin-left: auto; }
+  .period strong { min-width: 150px; text-align: center; font-variant-numeric: tabular-nums; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 4px 0 16px; }
+  .tile { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+  .tile .k { font-size: 12px; color: var(--muted); }
+  .tile .v { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .chart { position: relative; margin: 6px 0 18px; }
+  .chart h3 { font-size: 14px; margin: 0 0 4px; }
+  .chart svg { display: block; width: 100%; height: auto; overflow: visible; touch-action: pan-y; }
+  .chart .axis { font-size: 11px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+  .chart .gridline { stroke: var(--grid); stroke-width: 1; }
+  .chart .baseline { stroke: var(--line); stroke-width: 1; }
+  .chart .line { fill: none; stroke: var(--chart); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .chart .area { fill: var(--chart-fill); stroke: none; }
+  .chart .bar { fill: var(--chart); }
+  .chart .bar.partial { fill-opacity: 0.5; }
+  .chart .bar.hover { fill: var(--accent); fill-opacity: 1; }
+  .chart .cross { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+  .chart .dot { fill: var(--chart); stroke: var(--card); stroke-width: 2; }
+  .chart .empty-text { font-size: 13px; fill: var(--muted); }
+  .tip { position: absolute; pointer-events: none; background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 7px; padding: 5px 9px; font-size: 12px; line-height: 1.4; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); white-space: nowrap; z-index: 2; }
+  .tip b { font-variant-numeric: tabular-nums; }
+  table.data { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.data th, table.data td { text-align: left; padding: 5px 8px; border-top: 1px solid var(--line); vertical-align: top; }
+  table.data th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  table.data td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  table.data tr.sub td:first-child { padding-left: 26px; }
+  /* Mapa sieci */
+  #map-graph { position: relative; }
+  #map-graph svg { display: block; width: 100%; height: auto; margin: 0 auto; touch-action: manipulation; }
+  #map-graph text { font-size: 12px; fill: var(--ink); paint-order: stroke; stroke: var(--card); stroke-width: 3px; stroke-linejoin: round; }
+  #map-graph g.node { cursor: pointer; }
+  #map-graph g.node:focus { outline: none; }
+  #map-graph g.node:focus-visible circle + circle { stroke: var(--accent); stroke-width: 3; }
+  #map-graph path { transition: opacity 0.12s; }
+  .q3 { color: var(--q3); } .q2 { color: var(--q2); } .q1, .q0 { color: var(--q1); } .qn { color: var(--qn); }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--muted); align-items: center; margin-top: 8px; }
+  .legend svg { vertical-align: middle; }
+  #map-detail { margin-top: 12px; }
+  .map-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; font-size: 13px; }
+  .map-card .facts { margin: 6px 0; }
   @media (max-width: 979px) {
     .line, .item.child .line { grid-template-columns: 44px 1fr auto; grid-template-areas: "chan info actions" "chan sum actions"; }
     .line.head { display: none; }
@@ -169,6 +222,8 @@
   <nav class="tabs" role="tablist" aria-label="Części panelu">
     <button type="button" role="tab" data-tab="kanaly">Kanały <span class="count" id="count-kanaly"></span></button>
     <button type="button" role="tab" data-tab="grupy">Grupy świateł <span class="count" id="count-grupy"></span></button>
+    <button type="button" role="tab" data-tab="energia">Energia</button>
+    <button type="button" role="tab" data-tab="mapa">Mapa sieci</button>
     <button type="button" role="tab" data-tab="parowanie">Parowanie</button>
     <button type="button" role="tab" data-tab="system">System</button>
     <button type="button" role="tab" data-tab="logi">Logi</button>
@@ -228,6 +283,57 @@
       <button>Utwórz grupę</button>
     </form>
     <div id="group-status"></div>
+  </section>
+  </div>
+
+  <div class="tab" id="tab-energia" role="tabpanel" hidden>
+  <section>
+    <h2>Zużycie energii</h2>
+    <div id="energy-empty"></div>
+    <div id="energy-box" hidden>
+      <div class="chart-bar">
+        <select id="energy-meter" aria-label="Licznik energii"></select>
+        <div class="seg" role="group" aria-label="Zakres wykresu" id="energy-views">
+          <button type="button" data-view="24h">24 h</button>
+          <button type="button" data-view="day">Dzień</button>
+          <button type="button" data-view="month">Miesiąc</button>
+          <button type="button" data-view="year">Rok</button>
+        </div>
+        <div class="period">
+          <button type="button" id="energy-prev" aria-label="Poprzedni okres">‹</button>
+          <strong id="energy-period"></strong>
+          <button type="button" id="energy-next" aria-label="Następny okres">›</button>
+        </div>
+      </div>
+      <div class="tiles" id="energy-tiles"></div>
+      <div class="chart" id="energy-power"></div>
+      <div class="chart" id="energy-bars"></div>
+      <details id="energy-table-box">
+        <summary>Tabela</summary>
+        <div><table class="data" id="energy-table"></table></div>
+      </details>
+    </div>
+    <div id="energy-status"></div>
+    <p class="hint" id="energy-hint"></p>
+  </section>
+  </div>
+
+  <div class="tab" id="tab-mapa" role="tabpanel" hidden>
+  <section>
+    <h2>Sieć Thread</h2>
+    <p class="hint" style="margin:0 0 12px">Urządzenia zasilane z sieci (żarówki, gniazdka) są routerami i przekazują dane dalej; urządzenia na baterii łączą się z jednym routerem i stoją obok niego. Jakość łącza w skali 0-3 (3 = najlepsza) dla obu kierunków: odbiór w jednym urządzeniu / odbiór w drugim. Kolor linii to słabszy z kierunków. Trasy w sieci Thread zmieniają się same; mapa pokazuje stan z chwili odczytu.</p>
+    <div class="chart-bar">
+      <button type="button" class="primary" id="map-refresh">Odśwież (odczyt z urządzeń)</button>
+      <span class="meta" id="map-state">Wczytywanie…</span>
+    </div>
+    <div id="map-notes"></div>
+    <div id="map-graph"></div>
+    <div class="legend" id="map-legend"></div>
+    <div id="map-detail"></div>
+  </section>
+  <section>
+    <h2>Łącza</h2>
+    <div id="map-table"><p class="empty">Brak danych.</p></div>
   </section>
   </div>
 
@@ -701,6 +807,7 @@ function summary(dev) {
     return parts.join(" · ");
   }
   if (dev.meter) parts.push(meterText(dev.meter));
+  if (dev.energy && dev.energy.today_wh) parts.push("dziś " + energyText(dev.energy.today_wh));
   if (dev.sensor) parts.push(sensorText(dev));
   if (!isGroup(dev) && dev.type !== "meter") {
     // Model, a gdy jest już w tytule (urządzenie bez własnej nazwy) - numer węzła, żeby dało się je odróżnić.
@@ -795,6 +902,12 @@ function detailsBox(dev, options) {
       act(async () => { const r = await post(`/api/devices/${encodeURIComponent(dev.name)}/detach`, { remove }); alert(r.message); });
     };
     tools.append(detach);
+  }
+  if (dev.type === "meter" && dev.supla_channel >= 0) {
+    const chart = el("button", null, "Wykres");
+    chart.title = "Moc i zużycie energii w zakładce Energia";
+    chart.onclick = () => showEnergy(dev.supla_channel);
+    tools.append(chart);
   }
   if (!isGroup(dev) && !dev.virtual && !dev.detached) tools.append(diagLink(dev.node_id));
   left.append(tools);
@@ -941,7 +1054,7 @@ function renderCandidates(state) {
   }));
 }
 
-const TABS = ["kanaly", "grupy", "parowanie", "system", "logi"];
+const TABS = ["kanaly", "grupy", "energia", "mapa", "parowanie", "system", "logi"];
 
 async function refreshLogs(force) {
   // Dziennik pobieramy tylko, gdy zakładka jest widoczna i włączone jest odświeżanie.
@@ -970,6 +1083,8 @@ function showTab(name, remember) {
   document.body.dataset.tab = name;
   for (const button of document.querySelectorAll(".tabs button")) button.setAttribute("aria-selected", String(button.dataset.tab === name));
   if (remember && location.hash.slice(1) !== name) history.replaceState(null, "", "#" + name);
+  if (name === "energia") energyLoad();
+  if (name === "mapa") mapLoad(false);
 }
 
 function renderCounts(state) {
@@ -1254,6 +1369,559 @@ $("wifi-remove").onclick = () => {
 $("dataset-form").addEventListener("submit", (e) => {
   e.preventDefault();
   act(async () => { await post("/api/thread-dataset", { dataset: $("dataset").value }); $("dataset").value = ""; }, $("dataset-status"));
+});
+
+// --- Energia: wykresy mocy i energii (SVG rysowane ręcznie, bez bibliotek) -------------------------
+const NUM = (value, digits) => value.toLocaleString("pl-PL", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const SVG_NS = "http://www.w3.org/2000/svg";
+function svgEl(tag, attrs, text) {
+  const e = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) if (v != null) e.setAttribute(k, v);
+  if (text != null) e.textContent = text;
+  return e;
+}
+function powerText(w) {
+  if (w == null) return "-";
+  return Math.abs(w) >= 1000 ? `${NUM(w / 1000, 2)} kW` : `${NUM(w, w < 10 ? 1 : 0)} W`;
+}
+function energyText(wh) {
+  if (wh == null) return "-";
+  return Math.abs(wh) >= 1000 ? `${NUM(wh / 1000, wh >= 100000 ? 0 : 2)} kWh` : `${NUM(wh, wh < 10 ? 1 : 0)} Wh`;
+}
+function niceTicks(max, count = 4) {
+  // „Okrągłe” podziałki osi od zera: 1, 2, 2,5 albo 5 razy potęga dziesięciu.
+  if (!(max > 0)) max = 1;
+  const raw = max / count, power = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * power).find((s) => s >= raw);
+  const top = Math.ceil(max / step - 1e-9) * step;
+  const ticks = [];
+  for (let v = 0; v <= top + step / 2; v += step) ticks.push(+v.toFixed(10));
+  return ticks;
+}
+const energyUi = { channel: null, view: "24h", at: null, data: null, meters: null, timer: null, busy: false };
+
+async function energyLoad() {
+  // Lista liczników i dane bieżącego wykresu; co minutę od nowa, dopóki zakładka jest otwarta.
+  clearTimeout(energyUi.timer);
+  if ($("tab-energia").hidden) return;
+  energyUi.timer = setTimeout(energyLoad, 60000);
+  try {
+    const response = await fetch("/api/energy");
+    if (response.status === 401) { location.href = "/login"; return; }
+    const list = await response.json();
+    energyUi.meters = list;
+    const meters = list.meters;
+    $("energy-box").hidden = !meters.length;
+    $("energy-empty").replaceChildren(meters.length ? "" : el("p", "empty", "Brak liczników energii. Licznik pojawi się sam po sparowaniu gniazdka z pomiarem energii (np. IKEA GRILLPLATS)."));
+    notice($("energy-status"), "warn", list.storage_error
+      ? `Historia nie jest zapisywana na dysku (${list.storage_error}) - wykresy znikną po restarcie łącznika. Na hoście, w katalogu projektu: sudo mkdir -p data/bridge && sudo chown 1000:1000 data/bridge && docker compose up -d bridge`
+      : null);
+    $("energy-hint").textContent = `Łącznik zapisuje pomiary liczników: moc co 5 minut przez ${list.raw_keep_days} dni, energię co godzinę przez ${Math.round(list.hourly_keep_days / 365)} lata, sumy dzienne bez limitu. Energia pochodzi z licznika urządzenia (po resecie licznika liczy od zera). Wykres należy do kanału SUPLA - zostaje po zamianie urządzenia.`;
+    if (!meters.length) return;
+    const select = $("energy-meter");
+    const options = meters.map((m) => [String(m.channel), `${m.caption} · kanał ${m.channel}${m.detached ? " (odłączony)" : ""}`]);
+    if (JSON.stringify(options) !== select.dataset.options) {
+      select.replaceChildren(...options.map(([value, label]) => { const o = el("option", null, label); o.value = value; return o; }));
+      select.dataset.options = JSON.stringify(options);
+    }
+    if (energyUi.channel == null || !meters.some((m) => m.channel === energyUi.channel)) energyUi.channel = meters[0].channel;
+    select.value = String(energyUi.channel);
+    await energyFetch();
+  } catch (err) {
+    notice($("energy-status"), "bad", "Nie udało się pobrać historii: " + err.message);
+  }
+}
+
+async function energyFetch() {
+  const query = new URLSearchParams({ view: energyUi.view });
+  if (energyUi.at) query.set("at", energyUi.at);
+  const response = await fetch(`/api/energy/${energyUi.channel}?${query}`);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "błąd " + response.status);
+  energyUi.data = data;
+  energyRender();
+}
+
+function energyPeriodLabel(d) {
+  const at = new Date(d.start * 1000);
+  const fmt = (opts) => timeFormat(d.tz, opts).format(at);
+  if (d.view === "24h") return "ostatnie 24 godziny";
+  if (d.view === "day") return fmt({ weekday: "short", day: "numeric", month: "long", year: "numeric" });
+  if (d.view === "month") return fmt({ month: "long", year: "numeric" });
+  return fmt({ year: "numeric" });
+}
+
+function energyRender() {
+  const d = energyUi.data;
+  if (!d) return;
+  const meter = energyUi.meters.meters.find((m) => m.channel === d.channel) || {};
+  for (const b of $("energy-views").querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.view === d.view));
+  $("energy-period").textContent = energyPeriodLabel(d);
+  $("energy-prev").disabled = !d.prev;
+  $("energy-next").disabled = !d.next;
+  $("energy-prev").hidden = $("energy-next").hidden = d.view === "24h";
+  const periodName = { "24h": "W ciągu 24 h", day: "Ten dzień", month: "Ten miesiąc", year: "Ten rok" }[d.view];
+  const tiles = [
+    ["Moc teraz", meter.available ? powerText(meter.values.power) : (meter.detached ? "odłączony" : "niedostępny")],
+    ["Dziś", energyText(meter.today_wh)],
+    ["W tym miesiącu", energyText(meter.month_wh)],
+  ];
+  // Bieżący dzień i miesiąc są już w kafelkach „Dziś” i „W tym miesiącu”.
+  if (!((d.view === "day" || d.view === "month") && !d.next)) tiles.push([periodName, energyText(d.total_wh)]);
+  tiles.push(["Licznik urządzenia", meter.counter_kwh == null ? "-" : `${NUM(meter.counter_kwh, 3)} kWh`]);
+  $("energy-tiles").replaceChildren(...tiles.map(([k, v]) => { const t = el("div", "tile"); t.append(el("div", "k", k), el("div", "v", v)); return t; }));
+  const power = $("energy-power");
+  power.hidden = !d.power;
+  if (d.power) drawPowerChart(power, d);
+  drawEnergyBars($("energy-bars"), d);
+  energyTable(d);
+}
+
+function chartBox(container, title, ariaLabel, height) {
+  // Szerokość z kontenera (przerysowanie przy zmianie rozmiaru okna); wysokość stała.
+  const width = Math.max(300, Math.round(container.clientWidth || container.parentElement.clientWidth || 600));
+  const narrow = width < 520;
+  const m = { top: 10, right: narrow ? 8 : 14, bottom: 24, left: narrow ? 46 : 56 };
+  const svg = svgEl("svg", { viewBox: `0 0 ${width} ${height}`, role: "img", "aria-label": ariaLabel });
+  const tip = el("div", "tip");
+  tip.hidden = true;
+  container.replaceChildren(el("h3", null, title), svg, tip);
+  return { svg, tip, width, height, m, narrow, iw: width - m.left - m.right, ih: height - m.top - m.bottom };
+}
+
+function yAxis(box, ticks, scaleY, label) {
+  const { svg, m, iw } = box;
+  for (const t of ticks) {
+    const y = scaleY(t);
+    svg.append(svgEl("line", { class: t === 0 ? "baseline" : "gridline", x1: m.left, x2: m.left + iw, y1: y, y2: y }));
+    svg.append(svgEl("text", { class: "axis", x: m.left - 6, y: y + 4, "text-anchor": "end" }, label(t)));
+  }
+}
+
+function showTip(box, html, x, y) {
+  const tip = box.tip;
+  tip.innerHTML = html;
+  tip.hidden = false;
+  const scale = box.svg.getBoundingClientRect().width / box.width || 1;
+  const left = Math.min(Math.max(0, x * scale - tip.offsetWidth / 2), box.svg.getBoundingClientRect().width - tip.offsetWidth);
+  tip.style.left = left + "px";
+  tip.style.top = Math.max(0, y * scale - tip.offsetHeight - 10) + 24 + "px";
+}
+
+function timeFormat(tz, opts) {
+  // Czas w strefie łącznika; gdy przeglądarka jej nie zna - w strefie przeglądarki.
+  try { return new Intl.DateTimeFormat("pl-PL", { timeZone: tz || undefined, ...opts }); }
+  catch (err) { return new Intl.DateTimeFormat("pl-PL", opts); }
+}
+
+function drawPowerChart(container, d) {
+  const step = d.power.step;
+  const box = chartBox(container, step === 300 ? "Moc (średnia co 5 minut)" : "Moc (średnia co godzinę)",
+    `Wykres mocy: ${energyPeriodLabel(d)}`, 220);
+  const { svg, m, iw, ih } = box;
+  const x0 = d.view === "24h" ? d.now - 86400 : d.start, x1 = d.view === "24h" ? d.now : d.end;
+  const points = d.power.points.filter((p) => p[0] >= x0 - step && p[0] < x1);
+  const maxW = Math.max(...points.map((p) => p[1]), 0);
+  const kilo = maxW >= 1000;
+  const ticks = niceTicks(Math.max(maxW, kilo ? 1000 : 10));
+  const top = ticks[ticks.length - 1];
+  const sx = (t) => m.left + ((t - x0) / (x1 - x0)) * iw;
+  const sy = (w) => m.top + ih - (w / top) * ih;
+  yAxis(box, ticks, sy, (t) => (kilo ? `${NUM(t / 1000, top >= 10000 ? 0 : 1)} kW` : `${NUM(t, 0)} W`));
+  // Oś czasu: pełne godziny co 3 (na wąskim ekranie co 6) w strefie czasowej łącznika.
+  const hourFmt = timeFormat(d.tz, { hour: "2-digit", minute: "2-digit" });
+  const every = box.narrow ? 6 : 3;
+  for (let t = Math.ceil(x0 / 3600) * 3600; t <= x1; t += 3600) {
+    const label = hourFmt.format(new Date(t * 1000));
+    if (Number(label.slice(0, 2)) % every || !label.endsWith(":00")) continue;
+    const x = sx(t);
+    if (x < m.left + 14 || x > m.left + iw - 14) continue;
+    svg.append(svgEl("line", { class: "gridline", x1: x, x2: x, y1: m.top + ih, y2: m.top + ih + 4 }));
+    svg.append(svgEl("text", { class: "axis", x, y: m.top + ih + 17, "text-anchor": "middle" }, label));
+  }
+  if (!points.length) {
+    svg.append(svgEl("text", { class: "empty-text", x: m.left + iw / 2, y: m.top + ih / 2, "text-anchor": "middle" }, "Brak pomiarów mocy w tym okresie"));
+    return;
+  }
+  // Linia przez środek przedziału; przerwa w danych (urządzenie niedostępne) przerywa linię.
+  const runs = [];
+  let run = [];
+  for (const p of points) {
+    if (run.length && p[0] - run[run.length - 1][0] > step * 1.5) { runs.push(run); run = []; }
+    run.push(p);
+  }
+  runs.push(run);
+  const mid = (p) => sx(Math.min(x1, p[0] + step / 2));
+  for (const r of runs) {
+    const line = r.map((p, i) => `${i ? "L" : "M"}${mid(p).toFixed(1)} ${sy(p[1]).toFixed(1)}`).join("");
+    if (r.length > 1) {
+      svg.append(svgEl("path", { class: "area", d: `${line}L${mid(r[r.length - 1]).toFixed(1)} ${sy(0)}L${mid(r[0]).toFixed(1)} ${sy(0)}Z` }));
+      svg.append(svgEl("path", { class: "line", d: line }));
+    } else {
+      svg.append(svgEl("circle", { class: "dot", cx: mid(r[0]), cy: sy(r[0][1]), r: 3 }));
+    }
+  }
+  const cross = svgEl("line", { class: "cross", y1: m.top, y2: m.top + ih, visibility: "hidden" });
+  const dot = svgEl("circle", { class: "dot", r: 4.5, visibility: "hidden" });
+  const hit = svgEl("rect", { x: m.left, y: m.top, width: iw, height: ih, fill: "transparent" });
+  svg.append(cross, dot, hit);
+  const spanFmt = timeFormat(d.tz, step === 300 ? { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
+  const move = (event) => {
+    const rect = svg.getBoundingClientRect();
+    const x = ((event.clientX - rect.left) / rect.width) * box.width;
+    let best = points[0];
+    for (const p of points) if (Math.abs(mid(p) - x) < Math.abs(mid(best) - x)) best = p;
+    const cx = mid(best), cy = sy(best[1]);
+    cross.setAttribute("x1", cx); cross.setAttribute("x2", cx); cross.setAttribute("visibility", "visible");
+    dot.setAttribute("cx", cx); dot.setAttribute("cy", cy); dot.setAttribute("visibility", "visible");
+    const span = `${spanFmt.format(new Date(best[0] * 1000))} - ${timeFormat(d.tz, { hour: "2-digit", minute: "2-digit" }).format(new Date((best[0] + step) * 1000))}`;
+    showTip(box, `${span}<br>średnio <b>${powerText(best[1])}</b>${best[2] != null ? ` · maks. <b>${powerText(best[2])}</b>` : ""}`, cx, cy);
+  };
+  const leave = () => { cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); box.tip.hidden = true; };
+  hit.addEventListener("pointermove", move);
+  hit.addEventListener("pointerdown", move);
+  hit.addEventListener("pointerleave", leave);
+}
+
+function drawEnergyBars(container, d) {
+  const slots = d.bars.slots;
+  const unitName = { hour: "na godzinę", day: "na dzień", month: "na miesiąc" }[d.bars.step];
+  const box = chartBox(container, `Energia ${unitName}`, `Wykres energii ${unitName}: ${energyPeriodLabel(d)}`, 220);
+  const { svg, m, iw, ih } = box;
+  const maxWh = Math.max(...slots.map((s) => s.wh || 0), 0);
+  const kilo = maxWh >= 1000;
+  const ticks = niceTicks(Math.max(maxWh, kilo ? 1000 : 1));
+  const top = ticks[ticks.length - 1];
+  const sy = (wh) => m.top + ih - (wh / top) * ih;
+  yAxis(box, ticks, sy, (t) => (kilo ? `${NUM(t / 1000, top >= 10000 ? 0 : (top >= 2000 ? 1 : 2))} kWh` : `${NUM(t, t % 1 ? 1 : 0)} Wh`));
+  const band = iw / slots.length;
+  const barW = Math.max(2, Math.min(30, band - 2));
+  const labelEvery = Math.max(1, Math.ceil(26 / band));
+  const now = d.now;
+  const nextT = (i) => (i + 1 < slots.length ? slots[i + 1].t : d.end);
+  const bars = [];
+  slots.forEach((s, i) => {
+    const cx = m.left + band * (i + 0.5);
+    if (i % labelEvery === 0) svg.append(svgEl("text", { class: "axis", x: cx, y: m.top + ih + 17, "text-anchor": "middle" }, s.label));
+    if (!s.wh) { bars.push(null); return; }
+    const h = Math.max(1, ih - (sy(s.wh) - m.top));
+    const x = cx - barW / 2, y = m.top + ih - h, r = Math.min(4, barW / 2, h);
+    // Słupek z zaokrąglonym wierzchołkiem, przyklejony do osi.
+    const path = `M${x} ${m.top + ih}V${y + r}Q${x} ${y} ${x + r} ${y}H${x + barW - r}Q${x + barW} ${y} ${x + barW} ${y + r}V${m.top + ih}Z`;
+    const partial = s.t <= now && now < nextT(i);
+    const bar = svgEl("path", { class: "bar" + (partial ? " partial" : ""), d: path });
+    svg.append(bar);
+    bars.push(bar);
+  });
+  if (!slots.some((s) => s.wh)) {
+    svg.append(svgEl("text", { class: "empty-text", x: m.left + iw / 2, y: m.top + ih / 2, "text-anchor": "middle" }, "Brak danych o energii w tym okresie"));
+  }
+  const hit = svgEl("rect", { x: m.left, y: m.top, width: iw, height: ih, fill: "transparent" });
+  svg.append(hit);
+  let hovered = null;
+  const move = (event) => {
+    const rect = svg.getBoundingClientRect();
+    const x = ((event.clientX - rect.left) / rect.width) * box.width;
+    const i = Math.min(slots.length - 1, Math.max(0, Math.floor((x - m.left) / band)));
+    if (hovered) hovered.classList.remove("hover");
+    hovered = bars[i];
+    if (hovered) hovered.classList.add("hover");
+    const s = slots[i];
+    const partial = s.t <= now && now < nextT(i);
+    const value = s.wh == null ? (s.t > now ? "przyszłość" : "brak danych") : `<b>${energyText(s.wh)}</b>${partial ? " (do teraz)" : ""}`;
+    showTip(box, `${s.title}<br>${value}${s.max_w != null ? ` · maks. moc <b>${powerText(s.max_w)}</b>` : ""}`,
+      m.left + band * (i + 0.5), s.wh ? sy(s.wh) : m.top + ih);
+  };
+  hit.addEventListener("pointermove", move);
+  hit.addEventListener("pointerdown", move);
+  hit.addEventListener("pointerleave", () => { if (hovered) hovered.classList.remove("hover"); box.tip.hidden = true; });
+}
+
+function energyTable(d) {
+  const table = $("energy-table");
+  const head = el("tr");
+  head.append(el("th", null, { hour: "Godzina", day: "Dzień", month: "Miesiąc" }[d.bars.step]), el("th", null, "Energia"), el("th", null, "Maks. moc"));
+  const rows = d.bars.slots.filter((s) => s.wh != null).map((s) => {
+    const tr = el("tr");
+    tr.append(el("td", null, s.title), el("td", "num", energyText(s.wh)), el("td", "num", powerText(s.max_w)));
+    return tr;
+  });
+  const total = el("tr");
+  total.append(el("th", null, "Razem"), el("th", "num", energyText(d.total_wh)), el("th"));
+  table.replaceChildren(head, ...rows, total);
+}
+
+function energyGo(view, at) {
+  energyUi.view = view;
+  energyUi.at = at || null;
+  energyFetch().catch((err) => notice($("energy-status"), "bad", err.message));
+}
+for (const b of $("energy-views").querySelectorAll("button")) b.onclick = () => energyGo(b.dataset.view, null);
+$("energy-prev").onclick = () => energyUi.data && energyUi.data.prev && energyGo(energyUi.view, energyUi.data.prev);
+$("energy-next").onclick = () => energyUi.data && energyUi.data.next && energyGo(energyUi.view, energyUi.data.next);
+$("energy-meter").onchange = () => { energyUi.channel = Number($("energy-meter").value); energyFetch().catch(() => {}); };
+function showEnergy(channel) { energyUi.channel = channel; showTab("energia", true); }
+
+// --- Mapa sieci: graf węzłów i łączy (model niezależny od rodzaju sieci, patrz thread_map.py) -------
+const mapUi = { data: null, selected: null, hover: null, auto: false, busy: false, narrow: null };
+const QUALITY = ["brak", "słaba", "średnia", "dobra"];
+const KIND_LABEL = { border_router: "border router", router: "router", end_device: "urządzenie końcowe", sleepy: "na baterii (uśpione)", unknown: "nieznana rola" };
+const ROLE_LABEL = { leader: "lider sieci", router: "router", reed: "urządzenie końcowe (może zostać routerem)", end_device: "urządzenie końcowe", sleepy_end_device: "urządzenie uśpione (na baterii)", unassigned: "bez roli" };
+const linkQuality = (l) => { const q = [l.quality_ab, l.quality_ba].filter((v) => v != null); return q.length ? Math.min(...q) : null; };
+const qClass = (q) => (q == null ? "qn" : "q" + q);
+const qText = (q) => (q == null ? "nieznana" : QUALITY[q]);
+
+async function mapLoad(refresh) {
+  if (mapUi.busy) return;
+  mapUi.busy = true;
+  $("map-refresh").disabled = true;
+  if (refresh) $("map-state").textContent = "Odczyt tablic sąsiadów z urządzeń (do kilkudziesięciu sekund)…";
+  try {
+    const response = await fetch(refresh ? "/api/thread-map/refresh" : "/api/thread-map", refresh
+      ? { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" } : {});
+    if (response.status === 401) { location.href = "/login"; return; }
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "błąd " + response.status);
+    mapUi.data = data;
+    mapRender();
+    // Pierwsze otwarcie mapy po starcie łącznika: dane kontrolera mogą mieć dobę - odczyt od razu.
+    if (!refresh && !mapUi.auto && !data.refresh && data.matter_connected && data.nodes.length) {
+      mapUi.auto = true;
+      mapUi.busy = false;
+      return mapLoad(true);
+    }
+  } catch (err) {
+    $("map-state").textContent = "Błąd: " + err.message;
+  } finally {
+    mapUi.busy = false;
+    $("map-refresh").disabled = false;
+  }
+}
+$("map-refresh").onclick = () => mapLoad(true);
+
+function mapRender() {
+  const d = mapUi.data;
+  const r = d.refresh;
+  const time = (t) => new Date(t * 1000).toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" });
+  $("map-state").textContent = !d.matter_connected ? "Brak połączenia z kontrolerem Matter."
+    : r ? `Odczyt z urządzeń o ${time(r.at)}: odpowiedziało ${r.read}${r.failed ? `, bez odpowiedzi ${r.failed}` : ""}${r.skipped_sleepy ? `, pominięte na baterii ${r.skipped_sleepy}` : ""} (${NUM(r.duration_s, 1)} s).`
+    : "Dane z pamięci kontrolera (odczytuje je sam raz na dobę).";
+  const notes = [...d.notes];
+  if (d.border_router.configured && !d.border_router.found) notes.push("Border router nie odpowiada przez REST - na mapie jest jako router spoza kontrolera (zwykle lider sieci).");
+  $("map-notes").replaceChildren(...notes.map((n) => el("div", "notice warn", n)));
+  if (mapUi.selected && !d.nodes.some((n) => n.id === mapUi.selected)) mapUi.selected = null;
+  if (!d.nodes.length) {
+    $("map-graph").replaceChildren(el("p", "empty", d.matter_connected ? "Brak urządzeń Thread." : "Mapa pojawi się po połączeniu z kontrolerem Matter."));
+    $("map-legend").replaceChildren();
+    $("map-table").replaceChildren(el("p", "empty", "Brak danych."));
+    $("map-detail").replaceChildren();
+    return;
+  }
+  mapGraph(d);
+  mapLegend();
+  mapTable(d);
+  mapDetail();
+}
+
+function mapOrder(d) {
+  // Kolejność na obwodzie: urządzenia środka, potem każdy router z urządzeniami podrzędnymi zaraz za nim.
+  const byId = Object.fromEntries(d.nodes.map((n) => [n.id, n]));
+  const kids = (id) => d.nodes.filter((n) => n.parent === id && n.id !== d.center);
+  const order = [];
+  if (d.center) order.push(...kids(d.center));
+  for (const n of d.nodes) {
+    if (n.id === d.center || (n.parent && byId[n.parent])) continue;
+    order.push(n, ...kids(n.id));
+  }
+  return order;
+}
+
+function mapGraph(d) {
+  const box = $("map-graph");
+  const width = box.clientWidth || 800;
+  const one = width < 640;
+  mapUi.narrow = one;
+  const center = d.nodes.find((n) => n.id === d.center);
+  const Q = mapOrder(d);
+  const n = Q.length, m = one ? n : Math.ceil(n / 2), RH = one ? 26 : 30;
+  const H = Math.max(m * RH, 150), W = one ? Math.max(120, H * 0.28) : Math.max(190, H * 0.5), LW = one ? 190 : 250, KO = 34;
+  const pos = {};
+  if (center) pos[center.id] = { x: 0, y: 0, side: 0 };
+  Q.forEach((v, i) => {
+    const right = one || i < m, cnt = right ? m : n - m, k = right ? i : cnt - 1 - (i - m);
+    const side = right ? 1 : -1, y = (k + 0.5 - cnt / 2) * RH, t = (2 * y) / H;
+    pos[v.id] = { x: side * (W * Math.sqrt(Math.max(0, 1 - 0.81 * t * t)) + (v.parent ? KO : 0)), y, side };
+  });
+  const vx = one ? -40 : -(W + KO + LW), vw = one ? 40 + W + KO + LW : 2 * (W + KO + LW);
+  const svg = svgEl("svg", { viewBox: `${vx} ${-H / 2 - 18} ${vw} ${H + 40}`, role: "img", "aria-label": "Mapa sieci Thread: urządzenia i łącza między nimi" });
+  svg.style.maxWidth = Math.round(vw * 1.25) + "px";
+  const linkLayer = svgEl("g"), nodeLayer = svgEl("g");
+  svg.append(linkLayer, nodeLayer);
+  const kinds = Object.fromEntries(d.nodes.map((v) => [v.id, v.kind]));
+  const isRouter = (id) => ["router", "border_router"].includes(kinds[id]);
+  const links = [...d.links].sort((a, b) => (linkQuality(b) ?? -1) - (linkQuality(a) ?? -1));
+  for (const l of links) {
+    const A = pos[l.a], B = pos[l.b];
+    if (!A || !B) continue;
+    const q = linkQuality(l), mesh = isRouter(l.a) && isRouter(l.b) && !l.child;
+    let path = `M${A.x.toFixed(1)} ${A.y.toFixed(1)}`;
+    // Łącza po tej samej stronie rysowane łukiem do środka, inaczej zlewałyby się wzdłuż obwodu.
+    if (mesh && A.side && A.side === B.side) path += `Q${((A.x + B.x) / 2 - A.side * Math.min(Math.abs(A.y - B.y) * 0.55 + 12, W * 0.85)).toFixed(1)} ${((A.y + B.y) / 2).toFixed(1)}`;
+    // Łącza na drugą stronę omijają środek, żeby nie wyglądały jak dwa łącza z border routerem.
+    else if (A.side && B.side && A.side !== B.side) {
+      const midY = (A.y + B.y) / 2, sign = midY >= 0 ? 1 : -1, bend = sign * Math.max(Math.abs(midY), 30);
+      if (Math.abs(midY) < 30) path += `Q${((A.x + B.x) / 2).toFixed(1)} ${(2 * bend - midY).toFixed(1)}`;
+    }
+    path += ` ${B.x.toFixed(1)} ${B.y.toFixed(1)}`;
+    const color = `var(--${qClass(q)})`;
+    const e = svgEl("path", {
+      d: path, fill: "none", stroke: color, "data-a": l.a, "data-b": l.b, class: mesh ? "mesh" : "",
+      "stroke-width": mesh ? (q === 3 ? 1.2 : 1.8) : 2.2, "stroke-opacity": mesh ? (q === 3 ? 0.4 : 0.8) : 1,
+      "stroke-dasharray": q == null ? "2 3" : q <= 1 ? "6 3" : null,
+    });
+    e.append(svgEl("title", {}, `${mapName(l.a)} - ${mapName(l.b)}: ${qText(q)} (${l.quality_ab ?? "?"}/${l.quality_ba ?? "?"})`));
+    linkLayer.append(e);
+  }
+  for (const v of d.nodes) {
+    const p = pos[v.id];
+    if (!p) continue;
+    const r = v.kind === "border_router" ? 13 : v.kind === "router" ? 8 : v.kind === "sleepy" ? 5 : 6;
+    let fill = v.kind === "border_router" ? "var(--ink)" : v.kind === "router" ? "var(--node-router)" : v.kind === "sleepy" ? "var(--muted)" : "var(--card)";
+    let stroke = v.kind === "end_device" || v.kind === "unknown" ? "var(--node-router)" : "var(--card)";
+    if (v.external && v.kind !== "border_router") { fill = "var(--card)"; stroke = v.kind === "router" ? "var(--node-router)" : "var(--muted)"; }
+    if (!v.available) { fill = "var(--card)"; stroke = "var(--bad)"; }
+    const g = svgEl("g", { class: "node", "data-id": v.id, tabindex: "0", role: "button", "aria-label": `${v.label}, ${KIND_LABEL[v.kind]}` });
+    g.append(svgEl("circle", { cx: p.x.toFixed(1), cy: p.y.toFixed(1), r: r + 8, fill: "transparent" }));  // większe pole dotyku
+    g.append(svgEl("circle", { cx: p.x.toFixed(1), cy: p.y.toFixed(1), r, fill, stroke, "stroke-width": 2, "stroke-dasharray": v.available ? null : "3 2" }));
+    let label = v.id === d.center ? (v.kind === "border_router" ? "border router" : v.label) : v.label;
+    if (label.length > 40) label = label.slice(0, 39) + "…";
+    const lx = p.side ? p.x + p.side * (r + 6) : p.x, ly = p.side ? p.y + 4 : p.y + r + 15;
+    g.append(svgEl("text", { x: lx.toFixed(1), y: ly.toFixed(1), "text-anchor": p.side > 0 ? "start" : p.side < 0 ? "end" : "middle", "font-weight": v.id === d.center ? 600 : null }, label));
+    g.append(svgEl("title", {}, `${v.label} · ${KIND_LABEL[v.kind]}${v.available ? "" : " · nie odpowiada"}`));
+    const select = () => { mapUi.selected = mapUi.selected === v.id ? null : v.id; mapHighlight(); mapDetail(); };
+    g.addEventListener("click", select);
+    g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(); } });
+    g.addEventListener("pointerenter", () => { mapUi.hover = v.id; mapHighlight(); });
+    g.addEventListener("pointerleave", () => { mapUi.hover = null; mapHighlight(); });
+    nodeLayer.append(g);
+  }
+  box.replaceChildren(svg);
+  mapHighlight();
+}
+
+function mapName(id) {
+  const v = mapUi.data.nodes.find((n) => n.id === id);
+  return v ? v.label : id;
+}
+
+function mapHighlight() {
+  const active = mapUi.selected ?? mapUi.hover;
+  const showMesh = !$("map-mesh") || $("map-mesh").checked;
+  const near = new Set(active ? [active] : []);
+  for (const path of $("map-graph").querySelectorAll("path")) {
+    const on = !active || path.dataset.a === active || path.dataset.b === active;
+    if (active && on) { near.add(path.dataset.a); near.add(path.dataset.b); }
+    path.style.opacity = on ? "" : "0.07";
+    path.style.display = path.classList.contains("mesh") && !showMesh && !(active && on) ? "none" : "";
+  }
+  for (const g of $("map-graph").querySelectorAll("g.node")) g.style.opacity = !active || near.has(g.dataset.id) ? "" : "0.3";
+}
+
+function mapLegend() {
+  const item = (svgContent, text) => {
+    const span = el("span");
+    const icon = svgEl("svg", { width: 22, height: 12, "aria-hidden": "true" });
+    icon.append(svgContent);
+    span.append(icon, " " + text);
+    return span;
+  };
+  const dotIcon = (fill, stroke, dash) => svgEl("circle", { cx: 11, cy: 6, r: 5, fill, stroke, "stroke-width": 2, "stroke-dasharray": dash });
+  const lineIcon = (q, dash) => svgEl("line", { x1: 1, x2: 21, y1: 6, y2: 6, stroke: `var(--${qClass(q)})`, "stroke-width": 2.2, "stroke-dasharray": dash });
+  const mesh = el("label", "check");
+  mesh.style.margin = "0";
+  const box = el("input");
+  box.type = "checkbox"; box.id = "map-mesh"; box.checked = $("map-mesh") ? $("map-mesh").checked : true;
+  box.onchange = mapHighlight;
+  mesh.append(box, el("span", null, "łącza między routerami"));
+  $("map-legend").replaceChildren(mesh,
+    item(dotIcon("var(--ink)", "var(--card)"), "border router"), item(dotIcon("var(--node-router)", "var(--card)"), "router"),
+    item(dotIcon("var(--card)", "var(--node-router)"), "urządzenie końcowe"), item(dotIcon("var(--muted)", "var(--card)"), "na baterii"),
+    item(dotIcon("var(--card)", "var(--bad)", "3 2"), "nie odpowiada"),
+    item(lineIcon(3), "dobre"), item(lineIcon(2), "średnie"), item(lineIcon(1, "6 3"), "słabe"), item(lineIcon(null, "2 3"), "jakość nieznana"),
+    el("span", null, "kliknięcie w urządzenie zostawia tylko jego łącza"));
+}
+
+function mapLinkLines(d, id) {
+  // Łącza urządzenia: jakość odbioru w nim / w drugim urządzeniu, sygnał i wiek wpisu.
+  return d.links.filter((l) => l.a === id || l.b === id).map((l) => {
+    const mine = l.a === id ? "ab" : "ba", theirs = mine === "ab" ? "ba" : "ab";
+    const other = l.a === id ? l.b : l.a, q = linkQuality(l);
+    const span = el("div");
+    span.append(el("b", null, mapName(other)), ": ", el("span", qClass(q), qText(q)),
+      el("small", null, ` (${l[`quality_${mine}`] ?? "?"}/${l[`quality_${theirs}`] ?? "?"})` +
+        (l[`rssi_${mine}`] != null ? ` · sygnał ${l[`rssi_${mine}`]} dBm` : "") + (l.child ? " · rodzic/dziecko" : "") +
+        (l.via === "route" ? " · z tablicy tras" : l.via === "address" ? " · z adresu" : "")));
+    return [linkQuality(l) ?? -1, span];
+  }).sort((x, y) => y[0] - x[0]).map(([, span]) => span);
+}
+
+function mapDescribe(v) {
+  const parts = [KIND_LABEL[v.kind]];
+  if (v.leader && v.kind !== "border_router") parts.push("lider sieci");
+  if (v.node_id) parts.push(`węzeł ${v.node_id}`);
+  if (v.short_address) parts.push(`RLOC16 ${v.short_address}`);
+  if (!v.available) parts.push("nie odpowiada");
+  return parts.join(" · ");
+}
+
+function mapTable(d) {
+  const table = el("table", "data");
+  const head = el("tr");
+  head.append(el("th", null, "Urządzenie"), el("th", null, "Łącza (jakość: odbiór tutaj / po drugiej stronie)"));
+  table.append(head);
+  const center = d.nodes.find((n) => n.id === d.center);
+  const rows = [...(center ? [center] : []), ...mapOrder(d)];
+  for (const v of rows) {
+    const tr = el("tr", v.parent ? "sub" : null);
+    const who = el("td");
+    who.append(el("div", "title", (v.parent ? "↳ " : "") + v.label), el("div", "meta", mapDescribe(v)));
+    const lines = el("td");
+    const items = mapLinkLines(d, v.id);
+    lines.append(...(items.length ? items : [el("span", "meta", "brak znanych łączy")]));
+    tr.append(who, lines);
+    table.append(tr);
+  }
+  $("map-table").replaceChildren(table);
+}
+
+function mapDetail() {
+  const box = $("map-detail");
+  const d = mapUi.data, v = d && d.nodes.find((n) => n.id === mapUi.selected);
+  if (!v) { box.replaceChildren(); return; }
+  const facts = [["Rodzaj", KIND_LABEL[v.kind]], ["Rola w sieci", ROLE_LABEL[v.role] || "nieznana"]];
+  if (v.detail) facts.push(["Opis", v.detail]);
+  if (v.node_id) facts.push(["Węzeł Matter", v.node_id]);
+  if (v.parent) facts.push(["Router-rodzic", mapName(v.parent)]);
+  if (v.address) facts.push(["Adres rozszerzony", v.address]);
+  if (v.short_address) facts.push(["RLOC16", v.short_address]);
+  if (v.channel != null) facts.push(["Kanał radiowy", String(v.channel)]);
+  facts.push(["Stan", v.available ? (v.has_tables || v.external || v.kind === "border_router" ? "dostępne" : "dostępne, bez tablicy sąsiadów") : "nie odpowiada"]);
+  const list = el("dl", "facts");
+  for (const [k, val] of facts) list.append(el("dt", null, k), el("dd", null, val));
+  const links = el("div");
+  links.append(el("div", "meta", "Łącza:"), ...mapLinkLines(d, v.id));
+  const section = el("div", "map-card");
+  section.append(el("div", "title", v.label), list, links);
+  box.replaceChildren(section);
+}
+
+let resizeTimer = null;
+window.addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (!$("tab-energia").hidden && energyUi.data) energyRender();
+    if (!$("tab-mapa").hidden && mapUi.data && mapUi.data.nodes.length) mapGraph(mapUi.data);
+  }, 150);
 });
 
 for (const button of document.querySelectorAll(".tabs button")) button.onclick = () => showTab(button.dataset.tab, true);
