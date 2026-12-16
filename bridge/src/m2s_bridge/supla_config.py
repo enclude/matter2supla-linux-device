@@ -17,7 +17,7 @@ from typing import Any
 import yaml
 
 from .config import Config, Device
-from .topics import set_topic, state_topic
+from .topics import command_topic, position_topic, set_topic, state_topic
 
 LOCK_FILE_NAME = "channels.lock.json"
 STATE_FILES_PATH = "/var/lib/supla-device"
@@ -39,6 +39,7 @@ SUPLA_TYPES = {
     "motion": "BinaryParsed",
     "contact": "BinaryParsed",
     "cover": "MatterCover",
+    "cover_relays": "MatterRelayCover",
 }
 LIGHT_TYPES = ("light_cct", "light_rgb", "light_group", "light_rgb_group")
 
@@ -65,7 +66,8 @@ class ChannelConflictError(ValueError):
 
 def _light_channel(config: Config, dev: Device) -> dict[str, Any]:
     """Kanał rozszerzenia z tematami stanu i komend: MatterLight, MatterRgbLight
-    (supla-device/extensions/matter_light) i MatterCover (extensions/matter_cover)."""
+    (supla-device/extensions/matter_light), MatterCover (extensions/matter_cover) i MatterRelayCover
+    (extensions/matter_relay_cover)."""
     prefix = config.mqtt.topic_prefix
     channel: dict[str, Any] = {
         "type": SUPLA_TYPES[dev.type],
@@ -76,6 +78,10 @@ def _light_channel(config: Config, dev: Device) -> dict[str, Any]:
         channel["initial_caption"] = dev.caption
     channel["state_topic"] = state_topic(prefix, dev)
     channel["set_topic"] = set_topic(prefix, dev)
+    if dev.type == "cover_relays":
+        # MatterRelayCover (extensions/matter_relay_cover): polecenia z panelu i raport pozycji.
+        channel["command_topic"] = command_topic(prefix, dev)
+        channel["position_topic"] = position_topic(prefix, dev)
     channel["expiration_time_sec"] = config.state_expiration_sec
     return channel
 
@@ -146,7 +152,7 @@ def _sensor_channel(config: Config, dev: Device) -> dict[str, Any]:
 def _channel(config: Config, dev: Device) -> dict[str, Any]:
     if dev.type in SENSOR_PARAMETERS:
         return _sensor_channel(config, dev)
-    if dev.type in LIGHT_TYPES or dev.type == "cover":
+    if dev.type in LIGHT_TYPES or dev.type in ("cover", "cover_relays"):
         # Roleta ma ten sam kształt kanału co światło. Nie wymaga protokołu 28 (wystarcza domyślny).
         return _light_channel(config, dev)
     if dev.type == "meter":

@@ -15,8 +15,13 @@ import yaml
 from .meter import MEASUREMENTS
 from .sensor import SENSOR_TYPES, slot_of
 
-# Typy urządzeń obsługiwane przez łącznik. Kolejne dojdą tutaj (`cover` - roleta, patrz cover.py).
-DEVICE_TYPES = ("onoff", "light_cct", "light_rgb", "meter", "light_group", "light_rgb_group", "cover", *SENSOR_TYPES)
+# Typy urządzeń obsługiwane przez łącznik (`cover` - roleta Matter, patrz cover.py; `cover_relays` -
+# roleta na dwóch przekaźnikach, patrz relay_cover.py).
+DEVICE_TYPES = (
+    "onoff", "light_cct", "light_rgb", "meter", "light_group", "light_rgb_group", "cover", "cover_relays", *SENSOR_TYPES
+)
+# Roleta na dwóch przekaźnikach: `endpoint` to przekaźnik "góra", `endpoint_down` - "dół" (ten sam węzeł).
+RELAY_COVER_TYPE = "cover_relays"
 
 # Grupa świateł: jeden kanał SUPLA sterujący kilkoma światłami naraz. Nie ma własnego węzła
 # (node_id i endpoint są zerowe), a jej skład (`members`) wolno zmieniać bez wpływu na kanał.
@@ -72,6 +77,8 @@ class Device:
     measurements: tuple[str, ...] = ()
     # Tylko typ `light_group`: światła należące do grupy jako pary (węzeł, endpoint).
     members: tuple[tuple[int, int], ...] = ()
+    # Tylko typ `cover_relays`: endpoint przekaźnika "dół" (przekaźnik "góra" to `endpoint`).
+    endpoint_down: int | None = None
     # Identyfikator kanału w SUPLA Cloud (z adresu .../channels/<id>) - tylko do odnośnika w panelu.
     # Urządzenie go nie zna, więc wpisuje się go w panelu; po zmianie konta jest kasowany.
     cloud_id: int | None = None
@@ -256,6 +263,15 @@ def parse_config(raw: Any) -> Config:
         caption = item.get("caption")
         if not is_group and item.get("members"):
             raise ConfigError(f"{where}.members: pole dotyczy tylko typów grup (`{GROUP_TYPE}`, `{RGB_GROUP_TYPE}`)")
+        endpoint_down = None
+        if dev_type == RELAY_COVER_TYPE:
+            if "endpoint_down" not in item:
+                raise ConfigError(f"{where}: roleta na dwóch przekaźnikach wymaga pola endpoint_down")
+            endpoint_down = _require_int(item["endpoint_down"], f"{where}.endpoint_down", 0, 65535)
+            if endpoint_down == item["endpoint"]:
+                raise ConfigError(f"{where}.endpoint_down: przekaźnik dół musi być innym endpointem niż góra")
+        elif item.get("endpoint_down") is not None:
+            raise ConfigError(f"{where}.endpoint_down: pole dotyczy tylko typu `{RELAY_COVER_TYPE}`")
         devices.append(
             Device(
                 name=name,
@@ -268,6 +284,7 @@ def parse_config(raw: Any) -> Config:
                 caption=None if caption is None else str(caption),
                 measurements=_measurements(item, dev_type, where),
                 members=_targets(item.get("members"), f"{where}.members") if is_group else (),
+                endpoint_down=endpoint_down,
                 cloud_id=None
                 if item.get("cloud_id") is None
                 else _require_int(item["cloud_id"], f"{where}.cloud_id", 1),
@@ -319,9 +336,10 @@ def config_to_raw(config: Config) -> dict[str, Any]:
                 item["supla_channel"] = dev.supla_channel
             item["members"] = _targets_to_raw(dev.members)
         else:
-            item.update(
-                node_id=dev.node_id, endpoint=dev.endpoint, type=dev.type, supla_channel=dev.supla_channel
-            )
+            item.update(node_id=dev.node_id, endpoint=dev.endpoint)
+            if dev.endpoint_down is not None:
+                item["endpoint_down"] = dev.endpoint_down
+            item.update(type=dev.type, supla_channel=dev.supla_channel)
         if dev.measurements:
             item["measurements"] = list(dev.measurements)
         if dev.cloud_id is not None:
@@ -381,13 +399,16 @@ def _check_unique(devices: list[Device]) -> None:
         if dev.type in GROUP_TYPES:
             continue  # grupa nie ma własnego węzła; jej światła mogą mieć też osobne kanały
         # Licznik i czujniki mogą dzielić endpoint z innymi urządzeniami — to osobne kanały z własnymi tematami.
-        target = (dev.node_id, dev.endpoint, slot_of(dev.type))
-        if target in seen_targets:
-            raise ConfigError(
-                f"węzeł {dev.node_id} endpoint {dev.endpoint} zmapowany dwukrotnie "
-                f"({seen_targets[target]} i {dev.name})"
-            )
-        seen_targets[target] = dev.name
+        # Roleta na dwóch przekaźnikach zajmuje oba endpointy (żaden nie może być osobnym przekaźnikiem).
+        endpoints = [dev.endpoint] if dev.endpoint_down is None else [dev.endpoint, dev.endpoint_down]
+        for endpoint in endpoints:
+            target = (dev.node_id, endpoint, slot_of(dev.type))
+            if target in seen_targets:
+                raise ConfigError(
+                    f"węzeł {dev.node_id} endpoint {endpoint} zmapowany dwukrotnie "
+                    f"({seen_targets[target]} i {dev.name})"
+                )
+            seen_targets[target] = dev.name
 
 
 def load_config(path: str | Path) -> Config:

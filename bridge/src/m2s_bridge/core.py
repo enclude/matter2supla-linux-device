@@ -31,6 +31,12 @@ Roleta (`cover`, klaster WindowCovering), format dla rozszerzenia MatterCover (s
   stan    `S P D C` — S: 1/-1, P: pozycja 0 (otwarta) – 100 (zamknięta) albo -1, D: 0 stoi,
           1 otwiera się, 2 zamyka się; C: 1 = kalibracja w toku
   komenda `OPEN` / `CLOSE` / `STOP` / `0`–`100` (pozycja; 0 = OPEN, 100 = CLOSE)
+Roleta na dwóch przekaźnikach (`cover_relays`), dla rozszerzenia MatterRelayCover (szczegóły
+w relay_cover.py; pozycję liczy silnik czasowy w supla-device):
+  stan    `S U D` — S: 1/-1, U i D: przekaźnik góra / dół 1/0/-1 (nieznany)
+  komenda `UP ON` / `UP OFF` / `DOWN ON` / `DOWN OFF`; łącznik nie włączy przekaźnika, dopóki
+          drugi nie jest zgłoszony jako wyłączony, a oba włączone naraz wyłącza
+  dodatkowo `cmd` (polecenia z panelu do supla-device) i `position` (pozycja z supla-device)
 Stany są publikowane z flagą retain.
 """
 
@@ -42,10 +48,10 @@ import logging
 import time
 from typing import Any, Awaitable, Callable, Protocol
 
-from . import cover, light, meter, sensor
+from . import cover, light, meter, relay_cover, sensor
 from .config import GROUP_MEMBER_TYPE, GROUP_TYPES, NO_CHANNEL, RGB_GROUP_TYPE, Config, Device
 from .matter_client import MatterConnectionError, MatterError
-from .topics import set_topic, state_topic
+from .topics import command_topic, position_topic, set_topic, state_topic
 
 log = logging.getLogger(__name__)
 
@@ -100,6 +106,12 @@ class BridgeCore:
         # Kiedy węzeł ostatnio dał znak życia (czas systemowy); przetrwa ponowne połączenie z kontrolerem.
         self._last_seen: dict[int, float] = {}
         self._lock = asyncio.Lock()
+        # Roleta na dwóch przekaźnikach: ostatni raport pozycji z supla-device (z czasem odbioru),
+        # kolejka komend przekaźników i rolety, przy których oba przekaźniki były włączone.
+        self._relay_positions: dict[str, tuple[dict[str, Any], float]] = {}
+        self._relay_locks: dict[str, asyncio.Lock] = {}
+        self._both_on: set[str] = set()
+        self._tasks: set[asyncio.Task[Any]] = set()
         self.set_devices(config.devices)
 
     def set_devices(self, devices: tuple[Device, ...] | list[Device]) -> None:
@@ -107,6 +119,9 @@ class BridgeCore:
         # Licznik i czujniki nie przyjmują komend, więc nie mają tematu `set`.
         self._by_set_topic = {
             set_topic(self._prefix, d): d for d in self._devices if d.type != "meter" and d.type not in sensor.SENSOR_TYPES
+        }
+        self._by_position_topic = {
+            position_topic(self._prefix, d): d for d in self._devices if d.type == relay_cover.RELAY_COVER_TYPE
         }
         self._by_node: dict[int, list[Device]] = {}
         for dev in self._devices:
@@ -145,7 +160,8 @@ class BridgeCore:
 
     @property
     def set_topics(self) -> list[str]:
-        return list(self._by_set_topic)
+        """Tematy subskrybowane przez łącznik: komendy (`set`) i raporty pozycji rolet na przekaźnikach."""
+        return list(self._by_set_topic) + list(self._by_position_topic)
 
     # --- stan ---------------------------------------------------------------
 
@@ -164,8 +180,8 @@ class BridgeCore:
         attributes = self._attributes(dev)
         if attributes is None:
             return STATE_INVALID
-        if dev.type == cover.COVER_TYPE:
-            return 1  # roleta nie ma OnOff: dostępna, gdy dostępny jest jej węzeł
+        if dev.type in (cover.COVER_TYPE, relay_cover.RELAY_COVER_TYPE):
+            return 1  # roleta: dostępna, gdy dostępny jest jej węzeł
         value = attributes.get(onoff_path(dev.endpoint))
         if isinstance(value, bool):
             return int(value)
@@ -240,9 +256,29 @@ class BridgeCore:
             return None
         return cover.state(attributes, dev.endpoint)
 
+    def relay_states(self, dev: Device) -> tuple[bool | None, bool | None] | None:
+        """Roleta na dwóch przekaźnikach: stan przekaźnika góra i dół (None = nieznany) albo None, gdy niedostępna."""
+        attributes = self._attributes(dev)
+        if attributes is None or dev.endpoint_down is None:
+            return None
+        values = (attributes.get(onoff_path(dev.endpoint)), attributes.get(onoff_path(dev.endpoint_down)))
+        return tuple(v if isinstance(v, bool) else None for v in values)  # type: ignore[return-value]
+
+    def relay_cover_state(self, dev: Device) -> dict[str, Any] | None:
+        """Pozycja z ostatniego raportu supla-device albo None, gdy raportu brak, jest stary lub urządzenie niedostępne."""
+        report = self._relay_positions.get(dev.name)
+        if report is None or self._attributes(dev) is None:
+            return None
+        values, received = report
+        if time.monotonic() - received > relay_cover.POSITION_FRESH_SEC:
+            return None
+        return dict(values)
+
     def state_payload(self, dev: Device) -> str:
         if dev.type == cover.COVER_TYPE:
             return cover.payload(self.cover_state(dev))
+        if dev.type == relay_cover.RELAY_COVER_TYPE:
+            return relay_cover.payload(self.relay_states(dev))
         if dev.type in sensor.SENSOR_TYPES:
             current = self.sensor_state(dev)
             return "" if current is None else json.dumps(current)
@@ -330,6 +366,15 @@ class BridgeCore:
                         dev.node_id,
                         dev.endpoint,
                     )
+            elif dev.type == relay_cover.RELAY_COVER_TYPE:
+                for endpoint in (dev.endpoint, dev.endpoint_down):
+                    if onoff_path(endpoint) not in node["attributes"]:  # type: ignore[arg-type]
+                        log.warning(
+                            "%s: węzeł %d nie ma klastra OnOff na endpoincie %s",
+                            dev.name,
+                            dev.node_id,
+                            endpoint,
+                        )
             elif dev.type == cover.COVER_TYPE:
                 if not cover.is_cover_endpoint(node["attributes"], dev.endpoint):
                     log.warning(
@@ -371,6 +416,28 @@ class BridgeCore:
                     self._last_seen[node_id] = time.time()
         if node_id is not None and node_id in self._by_node:
             await self._publish_devices(self._by_node[node_id], force=False)
+            for dev in self._by_node[node_id]:
+                if dev.type == relay_cover.RELAY_COVER_TYPE:
+                    self._guard_relays(dev)
+
+    def _guard_relays(self, dev: Device) -> None:
+        """Oba przekaźniki rolety włączone (np. przyciski na urządzeniu): wyłączamy oba.
+
+        Niezależnie od supla-device, więc działa też wtedy, gdy rozszerzenie nie pracuje.
+        Komendy idą w osobnym zadaniu, żeby nie wstrzymywać obsługi zdarzeń kontrolera.
+        """
+        relays = self.relay_states(dev)
+        if relays != (True, True):
+            self._both_on.discard(dev.name)
+            return
+        if dev.name in self._both_on:
+            return
+        self._both_on.add(dev.name)
+        log.warning("%s: oba przekaźniki rolety włączone - wyłączam oba", dev.name)
+        for relay in (relay_cover.UP, relay_cover.DOWN):
+            task = asyncio.create_task(self.set_relay(dev, relay, False))
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
 
     # --- MQTT -> Matter -----------------------------------------------------
 
@@ -411,15 +478,17 @@ class BridgeCore:
             return values.pop() if len(values) == 1 else "mixed"
         attributes = self._attributes(dev)
         path = f"{dev.endpoint}/{ONOFF_CLUSTER}/{STARTUP_ATTRIBUTE}"
-        if dev.type == cover.COVER_TYPE or attributes is None or path not in attributes:
-            return None  # roleta: ewentualny OnOff na jej endpoincie nie jest przez nas obsługiwany
+        if dev.type in (cover.COVER_TYPE, relay_cover.RELAY_COVER_TYPE) or attributes is None or path not in attributes:
+            # roleta: ewentualny OnOff na jej endpoincie nie jest przez nas obsługiwany, a przekaźnik
+            # silnika nie powinien się sam włączać po powrocie zasilania
+            return None
         return STARTUP_NAMES.get(attributes[path], "previous") if attributes[path] is not None else "previous"
 
     def can_set_startup(self, dev: Device) -> bool:
         if dev.type in GROUP_TYPES:
             return any(self.can_set_startup(m) for m in self.members_of(dev))
         return (
-            dev.type not in ("meter", cover.COVER_TYPE)
+            dev.type not in ("meter", cover.COVER_TYPE, relay_cover.RELAY_COVER_TYPE)
             and dev.type not in sensor.SENSOR_TYPES
             and self.startup_of(dev) is not None
         )
@@ -503,6 +572,58 @@ class BridgeCore:
         return await self._invoke(
             dev, cover.COVER_CLUSTER, cover.CMD_GO_TO, {"liftPercent100thsValue": command * 100}
         )
+
+    async def set_relay(self, dev: Device, relay: str, on: bool) -> bool:
+        """Roleta na dwóch przekaźnikach: włącza albo wyłącza przekaźnik "up" lub "down".
+
+        Blokada po stronie łącznika: przekaźnik włączamy tylko wtedy, gdy drugi jest zgłoszony
+        przez urządzenie jako wyłączony (nieznany stan też blokuje). Komendy jednej rolety idą po kolei.
+        """
+        if dev.endpoint_down is None or relay not in (relay_cover.UP, relay_cover.DOWN):
+            return False
+        endpoint, other = (
+            (dev.endpoint, dev.endpoint_down) if relay == relay_cover.UP else (dev.endpoint_down, dev.endpoint)
+        )
+        command = "On" if on else "Off"
+        lock = self._relay_locks.setdefault(dev.name, asyncio.Lock())
+        async with lock:
+            matter, attributes = self._matter, self._attributes(dev)
+            if matter is None or attributes is None:
+                log.warning("%s: komenda %s %s odrzucona — urządzenie niedostępne", dev.name, relay, command)
+                return False
+            if on and attributes.get(onoff_path(other)) is not False:
+                log.warning(
+                    "%s: blokada - przekaźnik %s nie włączony, bo drugi (endpoint %d) nie jest wyłączony",
+                    dev.name,
+                    relay,
+                    other,
+                )
+                await self._publish_devices([dev], force=True)
+                return False
+            try:
+                await matter.device_command(dev.node_id, endpoint, ONOFF_CLUSTER, command)
+            except (MatterError, MatterConnectionError) as err:
+                log.error("%s: komenda %s %s nie powiodła się: %s", dev.name, relay, command, err)
+                await self._publish_devices([dev], force=True)
+                return False
+            log.info("%s: przekaźnik %s (endpoint %d): %s", dev.name, relay, endpoint, command)
+            return True
+
+    async def set_relay_cover(self, dev: Device, command: str | int) -> bool:
+        """Polecenie z panelu dla rolety na dwóch przekaźnikach - do silnika czasowego w supla-device.
+
+        False, gdy urządzenie jest niedostępne albo supla-device nie raportuje pozycji (polecenie by przepadło).
+        """
+        text = relay_cover.command_payload(command)
+        if text is None:
+            log.warning("%s: nieznana komenda rolety %r", dev.name, command)
+            return False
+        if self.relay_cover_state(dev) is None:
+            log.warning("%s: komenda %s odrzucona — urządzenie niedostępne albo supla-device nie odpowiada", dev.name, text)
+            return False
+        await self._publish(command_topic(self._prefix, dev), text, False)
+        log.info("%s: polecenie dla supla-device: %s", dev.name, text)
+        return True
 
     async def set_light(self, dev: Device, brightness: int | None, temperature: int | None) -> bool:
         """Ustawia jasność (0 = zgaś, 1–100) i/lub biel (0–100). Pomija to, co już jest ustawione."""
@@ -614,6 +735,18 @@ class BridgeCore:
         return ok
 
     async def handle_mqtt(self, topic: str, payload: bytes | str | None, retain: bool = False) -> None:
+        if isinstance(payload, (bytes, bytearray)):
+            text = payload.decode("utf-8", errors="replace")
+        else:
+            text = "" if payload is None else str(payload)
+        reporter = self._by_position_topic.get(topic)
+        if reporter is not None:
+            values = None if retain else relay_cover.parse_position(text)
+            if values is None:
+                log.warning("%s: pominięto raport pozycji %r", reporter.name, text[:40])
+            else:
+                self._relay_positions[reporter.name] = (values, time.monotonic())
+            return
         dev = self._by_set_topic.get(topic)
         if dev is None:
             return
@@ -621,10 +754,13 @@ class BridgeCore:
             # Zachowana komenda to polecenie sprzed restartu — nie wykonujemy go ponownie.
             log.warning("%s: pominięto komendę z flagą retain", dev.name)
             return
-        if isinstance(payload, (bytes, bytearray)):
-            text = payload.decode("utf-8", errors="replace")
-        else:
-            text = "" if payload is None else str(payload)
+        if dev.type == relay_cover.RELAY_COVER_TYPE:
+            parsed = relay_cover.parse_relay_command(text)
+            if parsed is None:
+                log.warning("%s: nieznana komenda przekaźników rolety %r", dev.name, text[:40])
+                return
+            await self.set_relay(dev, *parsed)
+            return
         if dev.type == cover.COVER_TYPE:
             command = cover.parse_command(text)
             if command is None:

@@ -23,5 +23,15 @@ def set_topic(prefix: str, dev: Device) -> str:
     return f"{_base(prefix, dev)}/set"
 
 
+def command_topic(prefix: str, dev: Device) -> str:
+    """Roleta na dwóch przekaźnikach: polecenia z panelu dla silnika czasowego w supla-device."""
+    return f"{_base(prefix, dev)}/cmd"
+
+
+def position_topic(prefix: str, dev: Device) -> str:
+    """Roleta na dwóch przekaźnikach: pozycja raportowana przez supla-device (dla panelu)."""
+    return f"{_base(prefix, dev)}/position"
+
+
 def bridge_status_topic(prefix: str) -> str:
     return f"{prefix}/bridge/status"
