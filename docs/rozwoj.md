@@ -19,6 +19,7 @@ Własnym kodem projektu jest łącznik w `bridge/` (Python ≥ 3.11, asyncio) or
 | `diagnostics.py` | zrzut diagnostyczny węzła |
 | `light.py` | przeliczenia dla świateł: poziom i miredy Matter ↔ skala SUPLA 0–100 |
 | `meter.py` | licznik energii: wykrywanie pomiarów i przeliczenia jednostek |
+| `cover.py` | rolety (WindowCovering): rozpoznanie endpointu, pozycja, kierunek, kalibracja, format tematów |
 | `version.py` | wersja wbudowana w obraz i sprawdzanie najnowszego wydania na GitHubie |
 
 ## Testy jednostkowe
@@ -68,6 +69,8 @@ Budowa obu obrazów była sprawdzona na x86-64 i na arm64 (Raspberry Pi 4B).
 `supla-device/extensions/` zawiera własne typy kanałów dołączane przy budowie obrazu (`SUPLA_LINUX_EXTENSION_DIRS` w `supla-device/Dockerfile`). `matter_light` dodaje typ `MatterLight` - ściemniacz z regulacją bieli: przekazuje jasność i biel z SUPLA do łącznika i odbiera stan światła. Ten sam plik zawiera typ `MatterRgbLight` - żarówka kolorowa (ściemniacz CCT + RGB) z własnym formatem tematów (opis w [jak-to-dziala.md](jak-to-dziala.md)). Wersja `supla-device` dla Linuksa ma dla świateł tylko klasę testową bez sterowania, stąd własne rozszerzenie.
 
 `matter_meter` dodaje typ `MatterMeter` - standardowy `ElectricityMeterParsed` zgłaszany jako jednofazowy, który przy nieważnych danych (urządzenie niedostępne, stan wygasł) przełącza kanał w offline.
+
+`matter_cover` dodaje typ `MatterCover` - roletę (podklasa `RollerShutterInterface`), której pozycją, ruchem i kalibracją zarządza samo urządzenie Matter: kanał nie ma ustawień czasu przejazdu, kalibracja z SUPLA jest odrzucana, a do łącznika trafiają wyłącznie polecenia z serwera SUPLA (format tematów w [jak-to-dziala.md](jak-to-dziala.md)). Sprawdzone kompilacją i uruchomieniem z lokalnym brokerem, bez serwera SUPLA i bez prawdziwej rolety.
 
 ## Znane ograniczenia
 

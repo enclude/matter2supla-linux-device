@@ -60,6 +60,17 @@ Czujniki (`leak` i kolejne typy) działają tak samo jak licznik: kanał `...Par
 
 Funkcję kanału zalania ustawia się w SUPLA Cloud; kanały ruchu i otwarcia dostają funkcję domyślną przy pierwszej rejestracji (w Cloud można ją zmienić, np. drzwi na okno). Typy `thermo`, `motion` i `contact` są sprawdzone tylko testami jednostkowymi na spreparowanych atrybutach, bez prawdziwego urządzenia i bez rejestracji w SUPLA. Kanały `...Parsed` nie przechodzą w offline przy braku danych (pomiar jest wtedy niedostępny), podobnie jak licznik energii.
 
+Roleta (`cover`, klaster WindowCovering 0x0102) używa zwykłego tekstu. Pozycję, kierunek ruchu i kalibrację prowadzi samo urządzenie; łącznik tylko przekłada atrybuty. Pozycja ma w Matter i w SUPLA tę samą konwencję: 0 = otwarta, 100 = zamknięta.
+
+| Kierunek | Temat | Treść |
+| --- | --- | --- |
+| Matter → SUPLA | `m2s/<node>/<endpoint>/cover/state` (retained) | `S P D C` - `S`: 1 dostępna, -1 niedostępna; `P`: pozycja 0-100 albo -1 = nieznana; `D`: 0 stoi, 1 otwiera się, 2 zamyka się; `C`: 1 = kalibracja w toku. Niedostępna: `-1 -1 0 0` |
+| SUPLA → Matter | `m2s/<node>/<endpoint>/cover/set` | `OPEN`, `CLOSE`, `STOP` albo pozycja `1`-`99`; łącznik przyjmuje też `0` (= `OPEN`) i `100` (= `CLOSE`) |
+
+Skąd wartości: pozycja z atrybutu CurrentPositionLiftPercent100ths (0-10000, zaokrąglona do procentu), a gdy urządzenie go nie ma - z CurrentPositionLiftPercentage; `null` oznacza pozycję nieznaną (np. roleta nieskalibrowana). Kierunek z OperationalStatus (bity podnoszenia, a gdy są zerowe - bity całości). Kalibracja w toku: atrybut Mode z bitem CalibrationMode albo ConfigStatus bez bitu Operational. Komendy Matter: `UpOrOpen`, `DownOrClose`, `StopMotion` i `GoToLiftPercentage` (pole `liftPercent100thsValue`). Pozycję pośrednią łącznik wysyła tylko roletom z funkcją PA_LF (FeatureMap, bit 2) - inne znają wyłącznie otwórz, zamknij i stop; gdy FeatureMap brak, łącznik zakłada, że pozycjonowanie działa.
+
+Kanał SUPLA to `MatterCover` (własne rozszerzenie `supla-device`, klasa `RollerShutterInterface`): Cloud nie pyta o czasy przejazdu, a kalibracja z SUPLA jest odrzucana - kalibruje się w samym urządzeniu. Kanał przechodzi w offline po stanie `-1 -1 0 0` albo po wygaśnięciu stanu. Sprawdzone: testy jednostkowe na ręcznie zbudowanych atrybutach (nie ma zrzutu prawdziwej rolety), kompilacja rozszerzenia i uruchomienie `supla-device` z lokalnym brokerem (kanał przyjęty, online po stanie z pozycją, offline po `-1 -1 0 0`). Niesprawdzone: prawdziwa roleta Matter i rejestracja kanału na serwerze SUPLA. Roleta na dwóch przekaźnikach (silnik czasowy) to osobny, jeszcze nierozpoczęty temat.
+
 ## Dostępność (offline)
 
 Kanał SUPLA przechodzi w offline, gdy:
@@ -87,6 +98,7 @@ Gdy kontroler zgłosi nowy węzeł, łącznik szuka endpointów z klastrem OnOff
 - temperatura (0x0402) razem z wilgotnością (0x0405) na jednym lub różnych endpointach → typ `climate`, kanał SUPLA `ThermHygroMeterParsed`; sama temperatura → typ `thermo`, kanał `ThermometerParsed`, ale dopiero gdy z listy klastrów węzła (Descriptor) wynika, że wilgotności nie ma - inaczej łącznik czeka, żeby nie zająć kanału złym typem;
 - czujnik otwarcia (BooleanState na endpoincie typu 0x0015) → typ `contact`; czujnik ruchu (OccupancySensing 0x0406) → typ `motion`; oba jako kanał `BinaryParsed`;
 - stężenie CO2 (0x040D) i pył PM2.5 (0x042A) → typy `co2` i `pm25`, kanały `GeneralPurposeMeasurementParsed` z domyślną jednostką ppm i µg/m³ (w SUPLA Cloud można ją zmienić). ALPSTUGA daje więc trzy kanały: `climate`, `co2`, `pm25`, a ich nazwy dostają przyrostek („ — CO2” itd.). Endpoint czujnika z klastrem OnOff (ALPSTUGA ma go na endpoincie czujnika) nie jest traktowany jak gniazdko. Indeks jakości powietrza (AirQuality 0x005B) nie ma jeszcze kanału;
+- endpoint z klastrem WindowCovering (0x0102, z listy klastrów Descriptor albo z atrybutów klastra) → typ `cover`, kanał SUPLA `MatterCover`; dopisywany od razu jak gniazdko. Taki endpoint nigdy nie jest traktowany jak gniazdko, nawet gdy ma też klaster OnOff (kanał SUPLA jest trwały, więc nie może powstać z błędnym typem). Roleta tylko z nachylaniem lameli (FeatureMap bez funkcji Lift) czeka bez kanału jako nieobsługiwana;
 - pozostałe czujniki i węzły bez obsługiwanego klastra → lista „bez kanału”, tylko diagnostyka.
 
 Wyjątki od automatu: endpointy z listy `no_channel` w `devices.yaml` (parowanie z wyborem „Bez kanału SUPLA”, światło wyjęte z grupy) oraz światła sparowane od razu do grupy.

@@ -181,4 +181,5 @@ Dokumentacja z `docs/` ma być publikowana jako strona GitHub Pages. Robione na 
 | --- | --- |
 | Dokumentacja przez GitHub Pages | `mkdocs.yml` i workflow napisane, budowa lokalna `--strict` przechodzi; workflow jeszcze nie był uruchomiony na GitHubie |
 | 1.1 Brakujące rodzaje czujników | napisane, testy jednostkowe przechodzą; na sprzęcie i w SUPLA niesprawdzone |
+| 1.2 Rolety Matter | roleta Matter (WindowCovering): napisane, testy jednostkowe przechodzą, rozszerzenie `matter_cover` się kompiluje i `supla-device` przyjmuje kanał `MatterCover` (uruchomienie z lokalnym brokerem, bez serwera SUPLA); na prawdziwej rolecie i w SUPLA niesprawdzone. Roleta na dwóch przekaźnikach nierozpoczęta |
 | Pozostałe punkty | nierozpoczęte |
