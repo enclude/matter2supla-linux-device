@@ -8,35 +8,35 @@ Wszystkie kanały należą do jednego urządzenia SUPLA „Matter2Supla” (kole
 
 W SUPLA Cloud (przeglądarka) - urządzenie „Matter2Supla” ze wszystkimi kanałami: gniazdka, liczniki energii, żarówki (WS i CWS), czujnik zalania, temperatura i wilgotność oraz trzy kanały monitora jakości powietrza:
 
-![SUPLA Cloud - kanały urządzenia Matter2Supla](img/supla-www-kanaly.png)
+![SUPLA Cloud - kanały urządzenia Matter2Supla](../img/supla-www-kanaly.png)
 
 W aplikacji mobilnej (lokalizacja z czujnikami i żarówką):
 
-![Aplikacja SUPLA - lista kanałów](img/supla-app-kanaly.png)
+![Aplikacja SUPLA - lista kanałów](../img/supla-app-kanaly.png)
 
 ## Żarówka z regulacją bieli (KAJPLATS WS)
 
 Kanał typu „ściemniacz CCT”: suwak jasności i suwak temperatury bieli (od zimnej do ciepłej).
 
-![Aplikacja SUPLA - żarówka WS](img/supla-app-zarowka-ws.png)
+![Aplikacja SUPLA - żarówka WS](../img/supla-app-zarowka-ws.png)
 
 ## Żarówka kolorowa (KAJPLATS CWS)
 
 Kanał typu „ściemniacz CCT i RGB” (`MatterRgbLight`). Żarówka świeci naraz tylko jednym trybem, bielą albo kolorem, więc w Cloud biel i kolor mają osobne wartości, ale tylko jedna z nich jest niezerowa.
 
-![SUPLA Cloud - kanał żarówki CWS](img/supla-www-kanal-cws.png)
+![SUPLA Cloud - kanał żarówki CWS](../img/supla-www-kanal-cws.png)
 
 W aplikacji są dwa widoki: „Ściemniacz” (jasność i biel) oraz „RGB” (koło kolorów i jasność koloru):
 
-![Aplikacja SUPLA - żarówka CWS, biel](img/supla-app-zarowka-cws.png)
+![Aplikacja SUPLA - żarówka CWS, biel](../img/supla-app-zarowka-cws.png)
 
-![Aplikacja SUPLA - żarówka CWS, wybór koloru](img/supla-app-zarowka-cws-kolor.png)
+![Aplikacja SUPLA - żarówka CWS, wybór koloru](../img/supla-app-zarowka-cws-kolor.png)
 
 ## Czujnik zalania (KLIPPBOK)
 
 Kanał typu „czujnik binarny” z funkcją „czujnik zalania”; poziom baterii jest widoczny w stanie kanału. Przełącznik „Odwrócona logika” w Cloud zamienia znaczenie stanu, gdyby czujnik pokazywał zalanie odwrotnie.
 
-![SUPLA Cloud - kanał czujnika zalania](img/supla-www-kanal-zalanie.png)
+![SUPLA Cloud - kanał czujnika zalania](../img/supla-www-kanal-zalanie.png)
 
 ## Czujniki środowiskowe
 

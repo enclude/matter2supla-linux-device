@@ -4,11 +4,11 @@ Panel jest częścią łącznika (`bridge`). Służy do wpisania konta SUPLA, pa
 
 Sprawdzone na Raspberry Pi: dostęp z LAN z logowaniem, zapis konta SUPLA, parowanie kodem i zdjęciem QR z telefonu, sterowanie gniazdkiem, pobieranie kopii.
 
-![Panel Matter2Supla - widok całości](img/panel.png)
+![Panel Matter2Supla - widok całości](../img/panel.png)
 
 *Zrzuty ekranu w tym dokumencie pokazują panel na przykładowych danych (skrypt `docs/img/make_screenshots.py`), nie prawdziwą instalację.* Na telefonie panel układa się w jedną kolumnę (zrzut niżej).
 
-![Panel WWW na telefonie](img/panel-telefon.png)
+![Panel WWW na telefonie](../img/panel-telefon.png)
 
 ## Dostęp
 
@@ -55,7 +55,7 @@ Plik `config/devices.yaml` jest także zapisywany przez łącznik (przy dopisywa
 
 ### Logowanie
 
-![Formularz logowania](img/panel-logowanie.png)
+![Formularz logowania](../img/panel-logowanie.png)
 
 - Formularz z samym hasłem; sesja trzymana w ciasteczku przez 180 dni i przedłużana przy każdym wejściu do panelu. Restart łącznika ani hosta nie wylogowuje: sesje są zapisane w `config/web-sessions.json` (same skróty, bez tokenów). Zmiana hasła panelu unieważnia wszystkie sesje. Sprawdzone na Raspberry Pi: po restarcie łącznika zalogowana przeglądarka nie musi podawać hasła ponownie. Przycisk „Wyloguj” jest w nagłówku.
 - Dla skryptów działa też nagłówek HTTP Basic (nazwa użytkownika dowolna):
@@ -72,11 +72,11 @@ Pod nagłówkiem są zakładki: **Kanały** (kanały SUPLA i urządzenia bez kan
 
 Znaczniki „MQTT” i „Matter · wersja” pokazują połączenie łącznika z brokerem i kontrolerem. Żółty komunikat u góry informuje o problemie z konfiguracją SUPLA (np. brak konta albo konflikt kanałów).
 
-W stopce widać wersję łącznika - nazwa z wersją jest odnośnikiem do repozytorium na GitHubie, a skrót rewizji w nawiasie do konkretnego commita. Gdy na GitHubie jest nowsze wydanie, u góry pojawia się komunikat „Dostępna wersja X” z odnośnikiem do opisu wydania; panel niczego sam nie aktualizuje - robi się to poleceniem `sudo ./host/update.sh` na hoście. Sprawdzanie można wyłączyć (`update_check: false`); szczegóły: [aktualizacja.md](aktualizacja.md).
+W stopce widać wersję łącznika - nazwa z wersją jest odnośnikiem do repozytorium na GitHubie, a skrót rewizji w nawiasie do konkretnego commita. Gdy na GitHubie jest nowsze wydanie, u góry pojawia się komunikat „Dostępna wersja X” z odnośnikiem do opisu wydania; panel niczego sam nie aktualizuje - robi się to poleceniem `sudo ./host/update.sh` na hoście. Sprawdzanie można wyłączyć (`update_check: false`); szczegóły: [aktualizacja.md](aktualizacje.md).
 
 ## Konto SUPLA
 
-![Sekcja „Konto SUPLA”](img/panel-konto-supla.png)
+![Sekcja „Konto SUPLA”](../img/panel-konto-supla.png)
 
 Wpisz **serwer** (np. `svrXX.supla.org`, bez `https://` i portu - adres widać w SUPLA Cloud i w aplikacji, w ustawieniach konta) oraz **e-mail konta**, potem „Zapisz konto”.
 
@@ -87,11 +87,11 @@ Wpisz **serwer** (np. `svrXX.supla.org`, bez `https://` i portu - adres widać w
 
 ## Parowanie urządzenia
 
-![Sekcja „Parowanie urządzenia”](img/panel-parowanie.png)
+![Sekcja „Parowanie urządzenia”](../img/panel-parowanie.png)
 
 Formularz przyjmuje kod `MT:…` albo kod numeryczny. Kod jest widoczny w polu (żeby dało się go sprawdzić przed parowaniem), nie trafia do dziennika ani do zapisanych plików. Kod można wpisać, albo odczytać ze zdjęcia: „Zrób zdjęcie kodu QR” (aparat telefonu) / „Wybierz zdjęcie z galerii”. Zdjęcie jest dekodowane lokalnie w łączniku i nigdzie nie jest zapisywane; limit rozmiaru to 12 MB (przeglądarka zmniejsza zdjęcie przed wysłaniem).
 
-Pole „Nazwa” (opcjonalne, do 100 znaków) nadaje nowym kanałom nazwę lokalną, która jest też ich nazwą początkową w SUPLA: gniazdko dostaje samą nazwę, licznik tę nazwę z dopiskiem „licznik”, kolejne przekaźniki numer, czujniki kilku rodzajów dopisek rodzaju; światło dodawane do grupy albo urządzenie bez kanału dostaje ją jako nazwę w panelu. Puste pole - nazwa z modelu urządzenia. Szczegóły: [parowanie.md](parowanie.md#pole-nazwa).
+Pole „Nazwa” (opcjonalne, do 100 znaków) nadaje nowym kanałom nazwę lokalną, która jest też ich nazwą początkową w SUPLA: gniazdko dostaje samą nazwę, licznik tę nazwę z dopiskiem „licznik”, kolejne przekaźniki numer, czujniki kilku rodzajów dopisek rodzaju; światło dodawane do grupy albo urządzenie bez kanału dostaje ją jako nazwę w panelu. Puste pole - nazwa z modelu urządzenia. Szczegóły: [parowanie.md](../pierwsze-kroki/parowanie.md#pole-nazwa).
 
 Pole wyboru „Urządzenie jest już w sieci…” przełącza na parowanie bez Bluetootha. Jeśli kontroler nie ma Bluetootha, panel zaznacza je sam i wyświetla o tym informację.
 
@@ -99,20 +99,20 @@ Lista „Po sparowaniu” decyduje, co stanie się z nowym urządzeniem:
 
 - **Osobny kanał SUPLA** (domyślnie) - urządzenie dostaje własny kanał, jak dotąd;
 - **Do grupy: …** - światło trafia do wybranej [grupy świateł](#grupy-świateł) i nie dostaje własnego kanału;
-- **Roleta na dwóch przekaźnikach (góra/dół)** - dwa przekaźniki urządzenia (np. podwójny przekaźnik sterujący silnikiem rolety) dostają jeden kanał rolety zamiast dwóch kanałów przekaźników: niższy endpoint = góra, następny = dół; kolejne przekaźniki i licznik dostają kanały jak zwykle. Urządzenie bez dwóch przekaźników zostaje bez kanału, a panel pokazuje błąd ([opis rolety](jak-to-dziala.md#roleta-na-dwóch-przekaźnikach));
+- **Roleta na dwóch przekaźnikach (góra/dół)** - dwa przekaźniki urządzenia (np. podwójny przekaźnik sterujący silnikiem rolety) dostają jeden kanał rolety zamiast dwóch kanałów przekaźników: niższy endpoint = góra, następny = dół; kolejne przekaźniki i licznik dostają kanały jak zwykle. Urządzenie bez dwóch przekaźników zostaje bez kanału, a panel pokazuje błąd ([opis rolety](../informacje/jak-to-dziala.md#roleta-na-dwóch-przekaźnikach));
 - **Bez kanału SUPLA** - urządzenie jest tylko sparowane; kanał można dodać później przyciskiem „Dodaj kanał”.
 
 Wybór ma znaczenie, bo kanał SUPLA jest trwały: światło sparowane z domyślnym ustawieniem dostaje własny kanał od razu. Do grupy można je dodać także później, ale kanał już zostanie.
 
-W rozwijanej części „Sieć Wi-Fi dla urządzeń Matter over Wi-Fi” zapisuje się nazwę (SSID) i hasło sieci, którą kontroler przekaże przez Bluetooth urządzeniom Matter na Wi-Fi (np. Sonoff MINI-RBS). Panel pokazuje zapisaną nazwę sieci i to, czy kontroler ją ma, ale **hasła nigdy nie pokazuje ani nie odsyła** - pole hasła zostawione puste przy tej samej nazwie sieci zachowuje zapisane hasło. „Usuń zapisaną sieć” usuwa ją z łącznika i z kontrolera (wymaga połączenia z kontrolerem). Gdy kontroler jest niedostępny w chwili zapisu, łącznik zapamiętuje sieć i przekazuje ją po połączeniu. Wymagania (2,4 GHz, ta sama podsieć co serwer, Bluetooth w serwerze, radio Thread niepotrzebne): [parowanie.md](parowanie.md#urządzenia-matter-na-wi-fi).
+W rozwijanej części „Sieć Wi-Fi dla urządzeń Matter over Wi-Fi” zapisuje się nazwę (SSID) i hasło sieci, którą kontroler przekaże przez Bluetooth urządzeniom Matter na Wi-Fi (np. Sonoff MINI-RBS). Panel pokazuje zapisaną nazwę sieci i to, czy kontroler ją ma, ale **hasła nigdy nie pokazuje ani nie odsyła** - pole hasła zostawione puste przy tej samej nazwie sieci zachowuje zapisane hasło. „Usuń zapisaną sieć” usuwa ją z łącznika i z kontrolera (wymaga połączenia z kontrolerem). Gdy kontroler jest niedostępny w chwili zapisu, łącznik zapamiętuje sieć i przekazuje ją po połączeniu. Wymagania (2,4 GHz, ta sama podsieć co serwer, Bluetooth w serwerze, radio Thread niepotrzebne): [parowanie.md](../pierwsze-kroki/parowanie.md#urządzenia-matter-na-wi-fi).
 
 W rozwijanej części „Dataset sieci Thread” widać, czy kontroler ma zapisany dataset, i można go wkleić (wynik `docker exec otbr ot-ctl dataset active -x`).
 
-Przebieg parowania, tryb parowania urządzeń i typowe niepowodzenia: [parowanie.md](parowanie.md).
+Przebieg parowania, tryb parowania urządzeń i typowe niepowodzenia: [parowanie.md](../pierwsze-kroki/parowanie.md).
 
 ## Kanały SUPLA
 
-![Sekcja „Kanały SUPLA”: gniazdko z licznikiem, rozwinięte światło i grupa ze swoimi światłami](img/panel-kanaly.png)
+![Sekcja „Kanały SUPLA”: gniazdko z licznikiem, rozwinięte światło i grupa ze swoimi światłami](../img/panel-kanaly.png)
 
 Na komputerze lista ma układ kolumn (kanał, nazwa i stan, informacje, przyciski) i zajmuje szerszą część okna; na telefonie te same dane układają się jedno pod drugim. Kliknięcie nazwy rozwija szczegóły. Lista urządzeń w zwartych wierszach: numer kanału, nazwa, stan (włączone / wyłączone / pomiar / niedostępne) i najważniejsza wartość - jasność światła, pomiary licznika, liczba świateł grupy. Przy urządzeniu niedostępnym widać, kiedy ostatnio dało znak życia.
 
@@ -130,15 +130,15 @@ Gdy kanałów jest więcej, nad listą pojawia się pole „Szukaj”: zawęża 
 
 Nowo sparowane urządzenie obsługiwanego typu pojawia się tu **samo** jako kolejny kanał, a `supla-device` restartuje się z nową konfiguracją. Automat można wyłączyć (`auto_add: false` w `config/devices.yaml`) - wtedy kanał dodaje się przyciskiem „Dodaj kanał” na liście urządzeń bez kanału.
 
-> **Kanału nie da się usunąć ani zmienić jego typu** bez usunięcia całego urządzenia z SUPLA Cloud razem z historią. Wyjaśnienie: [jak-to-dziala.md](jak-to-dziala.md#trwałość-kanałów-supla).
+> **Kanału nie da się usunąć ani zmienić jego typu** bez usunięcia całego urządzenia z SUPLA Cloud razem z historią. Wyjaśnienie: [jak-to-dziala.md](../informacje/jak-to-dziala.md#trwałość-kanałów-supla).
 
 ### Zamiana i odłączanie urządzeń
 
-Urządzenie za kanałem można wymienić (np. gniazdko po awarii) albo odłączyć, a kanał w SUPLA zostaje z numerem, nazwą, historią i harmonogramami. Przyciski są w szczegółach kanału urządzenia Matter; każda zmiana pyta o potwierdzenie i kończy się komunikatem z wynikiem. Zasady dopasowania i rozpoznawania: [jak-to-dziala.md](jak-to-dziala.md#zamiana-i-odłączanie-urządzeń).
+Urządzenie za kanałem można wymienić (np. gniazdko po awarii) albo odłączyć, a kanał w SUPLA zostaje z numerem, nazwą, historią i harmonogramami. Przyciski są w szczegółach kanału urządzenia Matter; każda zmiana pyta o potwierdzenie i kończy się komunikatem z wynikiem. Zasady dopasowania i rozpoznawania: [jak-to-dziala.md](../informacje/jak-to-dziala.md#zamiana-i-odłączanie-urządzeń).
 
 - **Odłącz urządzenie** - wszystkie kanały urządzenia (gniazdko razem z licznikiem) zostają w SUPLA jako offline, a światło wychodzi z grup. Drugie pytanie: „Usunąć też to urządzenie z kontrolera Matter?” - „Anuluj” zostawia je sparowane na liście urządzeń bez kanału (gotowe do ponownego podłączenia), „OK” je rozparowuje.
 - **Odłączony kanał** ma na liście znacznik „odłączony”, stan „odłączony - offline w SUPLA”, zachowaną nazwę (można ją zmienić) i numer węzła, który go obsługiwał („był: węzeł N”). Nie ma przełącznika.
-- **Zamień urządzenie / Podłącz urządzenie** - lista sparowanych urządzeń bez kanału, które pasują rodzajem (przekaźnik za przekaźnik, światło za takie samo światło, czujnik za taki sam czujnik); pozostałe są wymienione pod listą jako „nie pasują rodzajem”. Przy odłączonym kanale na liście jest też „to samo urządzenie”, jeśli nadal jest sparowane - to ponowne podłączenie. Wybrane urządzenie przejmuje wszystkie kanały i miejsca w grupach dotychczasowego; licznik energii przechodzi, gdy nowe urządzenie go ma, a inaczej zostaje odłączony. Dotychczasowe urządzenie trafia na listę bez kanału. Nowe urządzenie można też sparować od razu na miejsce starego: w zakładce Parowanie „Po sparowaniu: zastąp urządzenie w kanale N” ([parowanie.md](parowanie.md#zamiana-urządzenia-i-ponowne-parowanie)).
+- **Zamień urządzenie / Podłącz urządzenie** - lista sparowanych urządzeń bez kanału, które pasują rodzajem (przekaźnik za przekaźnik, światło za takie samo światło, czujnik za taki sam czujnik); pozostałe są wymienione pod listą jako „nie pasują rodzajem”. Przy odłączonym kanale na liście jest też „to samo urządzenie”, jeśli nadal jest sparowane - to ponowne podłączenie. Wybrane urządzenie przejmuje wszystkie kanały i miejsca w grupach dotychczasowego; licznik energii przechodzi, gdy nowe urządzenie go ma, a inaczej zostaje odłączony. Dotychczasowe urządzenie trafia na listę bez kanału. Nowe urządzenie można też sparować od razu na miejsce starego: w zakładce Parowanie „Po sparowaniu: zastąp urządzenie w kanale N” ([parowanie.md](../pierwsze-kroki/parowanie.md#zamiana-urządzenia-i-ponowne-parowanie)).
 - **Zamień w grupę** (kanał pojedynczego światła) - kanał staje się grupą świateł z tym światłem; numer, typ, nazwa i historia w SUPLA zostają, a do grupy można potem dołączać kolejne światła. Zmiana jest jednokierunkowa.
 - **Po resecie i ponownym parowaniu** (informacja w szczegółach) - czy łącznik zna już certyfikat urządzenia. Jeśli tak, urządzenie zresetowane i sparowane ponownie samo wraca do swoich kanałów, nazw i grup.
 
@@ -159,11 +159,11 @@ Obsługa:
 - Na liście kanałów kanał wirtualny ma etykietę **wirtualny**, a w kolumnie informacji swój rodzaj zamiast modelu i węzła. Steruje się nim jak prawdziwym urządzeniem: przełącznikiem w wierszu, a w szczegółach suwakami jasności i bieli oraz kołem kolorów (te same elementy co dla świateł Matter). „Zmień nazwę” działa jak dla innych kanałów.
 - **Usuń kanał wirtualny** (w szczegółach) - kanał SUPLA zostaje jako **wolny kanał (offline)**, bo kanału nie da się usunąć. Następny kanał wirtualny tego samego rodzaju przejmie jego numer; przed utworzeniem panel mówi, czy powstanie nowy kanał, czy zostanie przejęty wolny. Przejęty kanał zaczyna jako wyłączony, a SUPLA zachowuje nazwę nadaną mu wcześniej w Cloud.
 
-Szczegóły (tematy MQTT, typy kanałów, plik stanu): [jak-to-dziala.md](jak-to-dziala.md#kanały-wirtualne). Panel sprawdzony wyrenderowaniem na przykładowych danych; sterowanie z aplikacji SUPLA niesprawdzone.
+Szczegóły (tematy MQTT, typy kanałów, plik stanu): [jak-to-dziala.md](../informacje/jak-to-dziala.md#kanały-wirtualne). Panel sprawdzony wyrenderowaniem na przykładowych danych; sterowanie z aplikacji SUPLA niesprawdzone.
 
 ## Grupy świateł
 
-![Sekcja „Grupy świateł”](img/panel-grupy.png)
+![Sekcja „Grupy świateł”](../img/panel-grupy.png)
 
 Grupa to **jeden kanał SUPLA** (ściemniacz z regulacją bieli) sterujący kilkoma światłami naraz. Pojedyncze światła nadal działają jako osobne kanały - oba sposoby można mieszać, a jedno światło może mieć własny kanał i jednocześnie należeć do grupy.
 
@@ -183,7 +183,7 @@ Grupa z jednym światłem też ma sens: po wymianie żarówki podmienia się sk�
 
 ## Urządzenia Matter bez kanału
 
-![Sekcja „Urządzenia Matter bez kanału”](img/panel-bez-kanalu.png)
+![Sekcja „Urządzenia Matter bez kanału”](../img/panel-bez-kanalu.png)
 
 Sekcja pojawia się, gdy sparowane są urządzenia, które nie mają kanału SUPLA:
 
@@ -191,7 +191,7 @@ Sekcja pojawia się, gdy sparowane są urządzenia, które nie mają kanału SUP
 - typy jeszcze nieobsługiwane (np. zamki, termostaty) - można je sparować i pobrać diagnostykę, na podstawie której dopisuje się obsługę;
 - światła z regulacją bieli przy `lights_as_channels: false` - bez kanału SUPLA, ale z przyciskami włącz/wyłącz oraz suwakami jasności i bieli. Domyślnie takie światło dostaje kanał „ściemniacz CCT” i te same suwaki są w sekcji kanałów. Światło kolorowe (KAJPLATS CWS) dostaje kanał „ściemniacz CCT + RGB”, a w szczegółach ma dodatkowo selektor koloru: koło barwy i nasycenia (kąt to barwa, odległość od środka to nasycenie, środek jest biały), osiem gotowych kolorów i pole `#rrggbb` z podglądem. Kolor trafia do żarówki po puszczeniu myszy lub palca (w trakcie przeciągania widać tylko podgląd, a odświeżanie listy jest wstrzymane), a jasność reguluje suwak obok. Wybór koloru przełącza żarówkę na tryb koloru, suwak bieli z powrotem na biel. Światła kolorowe mogą należeć tylko do grup świateł kolorowych. Żarówka kolorowa sparowana przed tą funkcją jest rozpoznawana jako światło z regulacją bieli bez kanału; po aktualizacji łącznika zmienia rodzaj na „światło kolorowe” i kanał można jej dodać przyciskiem „Dodaj kanał”.
 
-  ![Panel WWW - kanały SUPLA](img/panel-kanaly.png)
+  ![Panel WWW - kanały SUPLA](../img/panel-kanaly.png)
 
 - urządzenia sparowane z wyborem „Bez kanału SUPLA” - mają przycisk „Dodaj kanał”, a światła także suwaki w szczegółach;
 - dwa przekaźniki jednego urządzenia, z których żaden nie ma kanału - oprócz wierszy obu przekaźników jest wiersz „dwa przekaźniki jako roleta” z przyciskiem „Dodaj jako roletę” (jeden kanał rolety zamiast dwóch kanałów przekaźników). Ten wiersz nie liczy się do `+N` przy zakładce.
@@ -212,11 +212,11 @@ docker compose run --rm bridge diagnostics <node_id> > node.json
 
 Domyślnie ze zrzutu usuwane są: numer seryjny, identyfikator egzemplarza, etykieta i lokalizacja oraz klastry z danymi sieci i poświadczeniami. Pełny zrzut (`--full` w CLI albo `?full=1` w adresie `/api/nodes/<id>/diagnostics`) zawiera te dane - **nie publikuj go**.
 
-Format pasuje do komendy `import_test_node` kontrolera, więc zrzut można wczytać jako węzeł testowy ([rozwoj.md](rozwoj.md)).
+Format pasuje do komendy `import_test_node` kontrolera, więc zrzut można wczytać jako węzeł testowy ([rozwoj.md](../dla-rozwijajacych/rozwoj.md)).
 
 ## Logi
 
-![Zakładka „Logi”: dziennik kontrolera Matter w czasie parowania (przykładowe dane)](img/panel-logi.png)
+![Zakładka „Logi”: dziennik kontrolera Matter w czasie parowania (przykładowe dane)](../img/panel-logi.png)
 
 Zakładka pokazuje koniec dziennika, odświeżany co 2 s, gdy jest otwarta:
 
@@ -229,8 +229,8 @@ Dziennik kontrolera jest zapisywany do `data/matter/logs/` (rotacja dobowa, 7 pl
 
 ## Kopie zapasowe
 
-![Sekcja „Kopie zapasowe”](img/panel-kopie.png)
+![Sekcja „Kopie zapasowe”](../img/panel-kopie.png)
 
-Przycisk „Zrób kopię teraz” zleca kopię ręczną: na kilkanaście sekund zatrzymuje się kontroler Matter i połączenie z SUPLA, potem kopia pojawia się na liście. Kopie ręczne są tymczasowe - zostają najwyżej trzy i każda usuwa się sama po 3 dniach; przy każdej widać, kiedy zniknie. Wymaga jednostek systemd na hoście ([kopie-zapasowe.md](kopie-zapasowe.md#kopia-ręczna-z-panelu)).
+Przycisk „Zrób kopię teraz” zleca kopię ręczną: na kilkanaście sekund zatrzymuje się kontroler Matter i połączenie z SUPLA, potem kopia pojawia się na liście. Kopie ręczne są tymczasowe - zostają najwyżej trzy i każda usuwa się sama po 3 dniach; przy każdej widać, kiedy zniknie. Wymaga jednostek systemd na hoście ([kopie-zapasowe.md](kopia-zapasowa.md#kopia-ręczna-z-panelu)).
 
-Niżej lista kopii (ręcznych i z harmonogramu) z przyciskiem „Pobierz”. Kopie **zawierają sekrety**, a panel nie szyfruje połączenia - pobieraj je tylko w zaufanej sieci. Szczegóły: [kopie-zapasowe.md](kopie-zapasowe.md).
+Niżej lista kopii (ręcznych i z harmonogramu) z przyciskiem „Pobierz”. Kopie **zawierają sekrety**, a panel nie szyfruje połączenia - pobieraj je tylko w zaufanej sieci. Szczegóły: [kopie-zapasowe.md](kopia-zapasowa.md).

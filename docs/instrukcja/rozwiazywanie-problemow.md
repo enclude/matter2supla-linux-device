@@ -13,7 +13,7 @@ docker compose run --rm bridge nodes            # kontroler: dataset, Bluetooth,
 
 W panelu znaczniki „MQTT” i „Matter” w nagłówku pokazują, czy łącznik ma połączenie z brokerem i kontrolerem.
 
-![Panel WWW - widok całości](img/panel.png)
+![Panel WWW - widok całości](../img/panel.png)
 
 ## Border router nie widzi dongla: `spinel_driver … Init() Failure`
 
@@ -29,7 +29,7 @@ spinel+hdlc+uart:///dev/ttyRCP?uart-baudrate=460800&uart-init-deassert
 
 Jeśli zmieniałeś `OT_RCP_DEVICE`, przywróć tę opcję. Sprawdzone na mostku CH340.
 
-Inne rzeczy do sprawdzenia przy tym objawie: czy istnieje `/dev/thread-rcp` (reguła udev, właściwe `idVendor`/`idProduct`), czy `RCP_BAUDRATE` to 460800, czy na płytkę faktycznie wgrano `ot_rcp` ([dongle-esp32-c5.md](dongle-esp32-c5.md)).
+Inne rzeczy do sprawdzenia przy tym objawie: czy istnieje `/dev/thread-rcp` (reguła udev, właściwe `idVendor`/`idProduct`), czy `RCP_BAUDRATE` to 460800, czy na płytkę faktycznie wgrano `ot_rcp` ([dongle-esp32-c5.md](../pierwsze-kroki/radio.md)).
 
 ## `matter-server` restartuje się z błędem `Unknown interface`
 
@@ -39,7 +39,7 @@ Inne rzeczy do sprawdzenia przy tym objawie: czy istnieje `/dev/thread-rcp` (reg
 
 ## `docker compose` zgłasza „ustaw INFRA_IF w pliku .env”
 
-Brakuje pliku `.env` albo zmiennej `INFRA_IF` - patrz [instalacja, krok 7](instalacja-raspberry-pi.md#7-plik-env-i-katalogi).
+Brakuje pliku `.env` albo zmiennej `INFRA_IF` - patrz [instalacja, krok 7](../pierwsze-kroki/instalacja.md#7-plik-env-i-katalogi).
 
 ## Kontroler nie ma Bluetootha
 
@@ -75,7 +75,7 @@ Po odblokowaniu skan z Raspberry Pi widział urządzenia w otoczeniu.
 
 Kontroler nie znalazł urządzenia przez Bluetooth.
 
-- Urządzenie nie jest w trybie parowania albo jest już sparowane z innym systemem - [parowanie.md](parowanie.md#tryb-parowania-urządzenia).
+- Urządzenie nie jest w trybie parowania albo jest już sparowane z innym systemem - [parowanie.md](../pierwsze-kroki/parowanie.md#tryb-parowania-urządzenia).
 - Urządzenie jest za daleko od hosta.
 - **Adapter Bluetooth nie odbiera pakietów.** Tak było w wariancie z VM: adapter hosta Proxmox przekazany do VM działał programowo (kontroler zgłaszał włączony Bluetooth), ale trzy skany nie wykryły żadnego urządzenia - prawdopodobnie brak podłączonych anten. Sprawdź, czy skan Bluetooth na hoście widzi cokolwiek w otoczeniu (np. narzędziem `bluetoothctl` z pakietu BlueZ); jeśli nie, problem leży w adapterze, a nie w konfiguracji. Rozwiązaniem był host z działającym Bluetooth (Raspberry Pi).
 
@@ -100,7 +100,7 @@ To stan normalny do czasu, aż istnieje konto SUPLA **i** pierwszy kanał. Wpisz
 ## Żółty komunikat w panelu o koncie lub konflikcie kanałów
 
 - „Nie podano konta SUPLA…” - wpisz serwer i e-mail w sekcji „Konto SUPLA”.
-- „zmiana złamałaby trwałość kanałów SUPLA…” - w `config/devices.yaml` usunięto urządzenie albo zmieniono jego typ. Przywróć poprzednią treść pliku (np. z kopii zapasowej). Wyjaśnienie i procedura resetu: [jak-to-dziala.md](jak-to-dziala.md#trwałość-kanałów-supla).
+- „zmiana złamałaby trwałość kanałów SUPLA…” - w `config/devices.yaml` usunięto urządzenie albo zmieniono jego typ. Przywróć poprzednią treść pliku (np. z kopii zapasowej). Wyjaśnienie i procedura resetu: [jak-to-dziala.md](../informacje/jak-to-dziala.md#trwałość-kanałów-supla).
 
 ## Urządzenie nie pojawia się w SUPLA Cloud
 
@@ -123,4 +123,4 @@ sudo chown -R 1000:1000 data/matter data/supla config
 
 ## Niesprawdzone wskazówki dla VM
 
-Zapora Proxmox (conntrack) i `multicast_snooping` mostu - patrz [proxmox-vm.md](proxmox-vm.md#zapora-i-multicast).
+Zapora Proxmox (conntrack) i `multicast_snooping` mostu - patrz [proxmox-vm.md](../pierwsze-kroki/proxmox-vm.md#zapora-i-multicast).

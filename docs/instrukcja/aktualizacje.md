@@ -33,10 +33,10 @@ Obrazy `ghcr.io/enclude/matter2supla-bridge` i `ghcr.io/enclude/matter2supla-sup
 - W stopce panelu widać zainstalowaną wersję i skrót commita.
 - Gdy istnieje wydanie o wyższym numerze, u góry pojawia się komunikat „Dostępna wersja X” z odnośnikiem do opisu wydania i poleceniem aktualizacji. W panelu **nie ma** przycisku aktualizacji.
 
-  ![Panel WWW - widok całości](img/panel.png)
+  ![Panel WWW - widok całości](../img/panel.png)
 - Wersje `dev` i `edge` nie są porównywane z wydaniami - komunikat się wtedy nie pojawia.
 
-Wyłączenie sprawdzania - w `config/devices.yaml` (edytuj przy zatrzymanym łączniku, patrz [panel-www.md](panel-www.md)):
+Wyłączenie sprawdzania - w `config/devices.yaml` (edytuj przy zatrzymanym łączniku, patrz [panel-www.md](panel.md)):
 
 ```yaml
 update_check: false
@@ -58,7 +58,7 @@ Skrypt uruchamia wyłącznie użytkownik - nie ma timera ani wywołania z panelu
 
 > **Instalacje sprzed wersji 0.2.0** nie mają jeszcze tego skryptu. Jednorazowo trzeba go dograć ręcznie: skopiować `host/update.sh` z repozytorium do katalogu `host/` na urządzeniu i nadać prawo wykonywania (`chmod +x host/update.sh`); w repozytorium git wystarczy `git pull`.
 
-> **Po aktualizacji z wersji 0.4.0 lub starszej** uruchom raz `sudo ./host/install-backup-timer.sh` - instaluje jednostki systemd potrzebne przyciskowi „Zrób kopię teraz” w panelu ([kopie-zapasowe.md](kopie-zapasowe.md#kopia-ręczna-z-panelu)). Harmonogram codziennych kopii zostaje bez zmian.
+> **Po aktualizacji z wersji 0.4.0 lub starszej** uruchom raz `sudo ./host/install-backup-timer.sh` - instaluje jednostki systemd potrzebne przyciskowi „Zrób kopię teraz” w panelu ([kopie-zapasowe.md](kopia-zapasowa.md#kopia-ręczna-z-panelu)). Harmonogram codziennych kopii zostaje bez zmian.
 
 ### Co robi, krok po kroku
 
@@ -91,7 +91,7 @@ Uwaga: jeśli nowa wersja projektu zmienia w `docker-compose.yml` ustawienia kt�
 | `M2S_UPDATE_KEEP` | `5` | ile kopii sprzed aktualizacji zostawić |
 | `M2S_UPDATE_WAIT` | `45` | ile sekund obserwować usługi po starcie (po 10 s rozruchu) |
 
-Kopie w `backups-update/` zawierają te same sekrety co kopie codzienne ([kopie-zapasowe.md](kopie-zapasowe.md)); nie są widoczne w panelu.
+Kopie w `backups-update/` zawierają te same sekrety co kopie codzienne ([kopie-zapasowe.md](kopia-zapasowa.md)); nie są widoczne w panelu.
 
 ## Cofanie
 
@@ -118,7 +118,7 @@ sudo docker compose up -d
 
 Tag `przed-aktualizacja` wskazuje zawsze obrazy sprzed **ostatniej** aktualizacji.
 
-Stan instalacji (parowania, sieć Thread, tożsamość SUPLA) odtwarza się tylko wtedy, gdy rzeczywiście został uszkodzony - z kopii `backups-update/m2s-backup-….tar.gz` skryptem `host/restore.sh` ([kopie-zapasowe.md](kopie-zapasowe.md)).
+Stan instalacji (parowania, sieć Thread, tożsamość SUPLA) odtwarza się tylko wtedy, gdy rzeczywiście został uszkodzony - z kopii `backups-update/m2s-backup-….tar.gz` skryptem `host/restore.sh` ([kopie-zapasowe.md](kopia-zapasowa.md)).
 
 ## Wydawanie nowej wersji (dla rozwijających projekt)
 

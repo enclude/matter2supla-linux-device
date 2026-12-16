@@ -94,7 +94,7 @@ Sprawdzone: testy jednostkowe łącznika na ręcznie zbudowanych atrybutach (nie
 
 ## Kanały wirtualne
 
-Kanał wirtualny to kanał SUPLA bez urządzenia: jego stan trzyma łącznik, a zmienia się go z aplikacji SUPLA (także harmonogramem i sceną) albo z panelu ([panel-www.md](panel-www.md#kanały-wirtualne)). Później posłuży też regułom lokalnym jako źródło, warunek i cel. Rodzaje, typy kanałów SUPLA i tematy (`m2s` to domyślny prefiks):
+Kanał wirtualny to kanał SUPLA bez urządzenia: jego stan trzyma łącznik, a zmienia się go z aplikacji SUPLA (także harmonogramem i sceną) albo z panelu ([panel-www.md](../instrukcja/panel.md#kanały-wirtualne)). Później posłuży też regułom lokalnym jako źródło, warunek i cel. Rodzaje, typy kanałów SUPLA i tematy (`m2s` to domyślny prefiks):
 
 | Rodzaj (`type`) | Kanał w `supla-device` | Stan (`m2s/virtual/<nazwa>/state`, retained) | Polecenie (`m2s/virtual/<nazwa>/set`) |
 | --- | --- | --- | --- |
@@ -142,7 +142,7 @@ Gdy kontroler zgłosi nowy węzeł, łącznik szuka endpointów z klastrem OnOff
 - inne światła (np. sam ściemniacz bez regulacji bieli) → bez kanału, jeszcze nieobsługiwane;
 - endpoint z pomiarem mocy lub energii → typ `meter`, kanał SUPLA `MatterMeter` (jednofazowy licznik energii, własne rozszerzenie `supla-device`); w panelu stoi pod swoim gniazdkiem, a jego nazwa wynika z nazwy gniazdka;
 
-  ![Panel WWW - kanały SUPLA](img/panel-kanaly.png)
+  ![Panel WWW - kanały SUPLA](../img/panel-kanaly.png)
 - czujnik zalania (BooleanState na endpoincie typu 0x0043) → typ `leak`, kanał SUPLA `BinaryParsed`; dopisywany od razu jak gniazdko (przy `auto_add: true`);
 - temperatura (0x0402) razem z wilgotnością (0x0405) na jednym lub różnych endpointach → typ `climate`, kanał SUPLA `ThermHygroMeterParsed`; sama temperatura → typ `thermo`, kanał `ThermometerParsed`, ale dopiero gdy z listy klastrów węzła (Descriptor) wynika, że wilgotności nie ma - inaczej łącznik czeka, żeby nie zająć kanału złym typem;
 - czujnik otwarcia (BooleanState na endpoincie typu 0x0015) → typ `contact`; czujnik ruchu (OccupancySensing 0x0406) → typ `motion`; oba jako kanał `BinaryParsed`;
@@ -153,7 +153,7 @@ Gdy kontroler zgłosi nowy węzeł, łącznik szuka endpointów z klastrem OnOff
 
 Wyjątki od automatu: endpointy z listy `no_channel` w `devices.yaml` (parowanie z wyborem „Bez kanału SUPLA”, światło wyjęte z grupy) oraz światła sparowane od razu do grupy.
 
-Grupa świateł to wpis typu `light_group` (światła `light_cct`, kanał SUPLA `MatterLight`) albo `light_rgb_group` (światła `light_rgb`, kanał `MatterRgbLight`, format tematów jak dla pojedynczej żarówki kolorowej) z listą `members` (pary węzeł/endpoint) zamiast własnego węzła. Dla SUPLA jest zwykłym kanałem światła; tematy MQTT: `<prefix>/group/<nazwa>/state|set`. Łącznik rozsyła polecenie do wszystkich świateł grupy i składa z nich jeden stan. Opis w panelu: [panel-www.md](panel-www.md#grupy-świateł).
+Grupa świateł to wpis typu `light_group` (światła `light_cct`, kanał SUPLA `MatterLight`) albo `light_rgb_group` (światła `light_rgb`, kanał `MatterRgbLight`, format tematów jak dla pojedynczej żarówki kolorowej) z listą `members` (pary węzeł/endpoint) zamiast własnego węzła. Dla SUPLA jest zwykłym kanałem światła; tematy MQTT: `<prefix>/group/<nazwa>/state|set`. Łącznik rozsyła polecenie do wszystkich świateł grupy i składa z nich jeden stan. Opis w panelu: [panel-www.md](../instrukcja/panel.md#grupy-świateł).
 
 Po dopisaniu łącznik zapisuje `config/devices.yaml` i generuje `config/supla/supla-device.yaml`. Kontener `supla` wykrywa zmianę pliku (sprawdza co 2 s) i restartuje `supla-device`.
 
@@ -180,7 +180,7 @@ docker compose run --rm bridge gen-supla-config --force --server svrXX.supla.org
 
 ## Zamiana i odłączanie urządzeń
 
-Kanału nie wolno usunąć ani zmienić jego typu, ale **urządzenie za kanałem można wymienić**: numer kanału, typ, nazwa, historia i ustawienia w SUPLA zostają, zmienia się tylko węzeł Matter, z którego kanał bierze stan. Zasady są przeniesione z wersji ESP. Obsługa w panelu: [panel-www.md](panel-www.md#zamiana-i-odłączanie-urządzeń).
+Kanału nie wolno usunąć ani zmienić jego typu, ale **urządzenie za kanałem można wymienić**: numer kanału, typ, nazwa, historia i ustawienia w SUPLA zostają, zmienia się tylko węzeł Matter, z którego kanał bierze stan. Zasady są przeniesione z wersji ESP. Obsługa w panelu: [panel-www.md](../instrukcja/panel.md#zamiana-i-odłączanie-urządzeń).
 
 **Odłączenie** dotyczy całego urządzenia (węzła), nie pojedynczego kanału: wszystkie jego kanały (np. gniazdko i licznik) dostają `detached: true` i zapamiętany węzeł (`former_node_id`, `former_endpoint`), są offline w SUPLA, nie przyjmują poleceń i zachowują nazwę. Światło wychodzi ze wszystkich grup. Węzeł domyślnie zostaje w kontrolerze jako urządzenie bez kanału (endpointy trafiają na listę `no_channel`, żeby automat nie założył mu nowych kanałów) - jak w wersji ESP, która urządzeń nie rozparowuje. Na życzenie kontroler usuwa go też ze swojej sieci (`remove_node`: polecenie RemoveFabric do urządzenia, a gdy nie odpowiada - usunięcie tylko po stronie kontrolera).
 
@@ -220,8 +220,8 @@ Wzór: `config/devices.example.yaml`. Jeśli pliku nie ma, łącznik startuje z 
 | `state_expiration_sec` | `120` | po jakim czasie bez wiadomości `supla-device` uznaje stan za nieważny; co najmniej 2× `heartbeat_sec`, `0` = bez wygasania |
 | `auto_add` | `true` | automatyczne dopisywanie kanałów |
 | `lights_as_channels` | `true` | światła z regulacją bieli jako kanał SUPLA „ściemniacz CCT”; `false` = sterowanie tylko z panelu |
-| `update_check` | `true` | raz na dobę pytanie do API GitHuba o najnowsze wydanie (tylko informacja w panelu, patrz [aktualizacja.md](aktualizacja.md)) |
-| `web.enabled`, `web.host`, `web.port` | `true`, `127.0.0.1`, `8099` | panel WWW ([panel-www.md](panel-www.md)) |
+| `update_check` | `true` | raz na dobę pytanie do API GitHuba o najnowsze wydanie (tylko informacja w panelu, patrz [aktualizacja.md](../instrukcja/aktualizacje.md)) |
+| `web.enabled`, `web.host`, `web.port` | `true`, `127.0.0.1`, `8099` | panel WWW ([panel-www.md](../instrukcja/panel.md)) |
 | `devices` | `[]` | lista urządzeń; wypełnia ją łącznik |
 
 Wpis na liście `devices`: `name` (litery, cyfry, `_`, `-`), opcjonalny `caption`, `node_id`, `endpoint`, `type`, `supla_channel`. Kanał wirtualny (`virtual_switch`, `virtual_dimmer`, `virtual_cct`, `virtual_rgb`) i kanał bez źródła (`detached: true`) nie mają `node_id` ani `endpoint`; kanał odłączonego urządzenia ma zamiast nich `former_node_id` i `former_endpoint` (węzeł, który go obsługiwał - nie jest celem poleceń). Ręcznie wolno tylko dopisywać na końcu. Plik jest nadpisywany przez łącznik - komentarze dodane ręcznie nie przetrwają.

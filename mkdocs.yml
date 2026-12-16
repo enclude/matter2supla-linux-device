@@ -3,7 +3,7 @@
 #
 # Strona dokumentacji (Material for MkDocs), publikowana na GitHub Pages przez .github/workflows/docs.yml.
 # Wygląd taki jak na stronie dokumentacji Matter2Supla ESP: docs/css/m2s.css, kroje i ikona w docs/wspolne/.
-# Budowa lokalna: pip install "mkdocs-material>=9.7.5,<10" && mkdocs build --strict (opis w docs/rozwoj.md).
+# Budowa lokalna: pip install "mkdocs-material>=9.7.5,<10" && mkdocs build --strict (opis w docs/dla-rozwijajacych/dokumentacja.md).
 site_name: Matter2Supla Linux
 site_description: Bramka Matter over Thread do SUPLA na Linuksie
 site_url: https://enclude.github.io/matter2supla-linux-device/
@@ -75,22 +75,23 @@ validation:
     unrecognized_links: warn
 
 nav:
-  - Start: README.md
-  - Wdrożenie:
-      - Dongle ESP32-C5: dongle-esp32-c5.md
-      - Instalacja na Raspberry Pi: instalacja-raspberry-pi.md
-      - Maszyna wirtualna na Proxmox: proxmox-vm.md
-      - Panel WWW: panel-www.md
-      - Parowanie urządzeń: parowanie.md
-      - Kopie zapasowe: kopie-zapasowe.md
-  - Eksploatacja:
-      - Aktualizacja: aktualizacja.md
-      - Rozwiązywanie problemów: rozwiazywanie-problemow.md
-      - Widok w SUPLA: widok-w-supla.md
-      - Jak to działa: jak-to-dziala.md
-      - Polecenia CLI: cli.md
-  - Dla rozwijających projekt:
-      - Rozwój i testy: rozwoj.md
-      - "Plan: funkcje z ESP, import kopii, Zigbee": plan-esp-import-zigbee.md
-      - "Zigbee: ustalenia": zigbee-ustalenia.md
+  - Start: index.md
+  - Pierwsze kroki:
+      - Radio Thread: pierwsze-kroki/radio.md
+      - Instalacja na Raspberry Pi: pierwsze-kroki/instalacja.md
+      - Maszyna wirtualna na Proxmox: pierwsze-kroki/proxmox-vm.md
+      - Parowanie: pierwsze-kroki/parowanie.md
+  - Instrukcja:
+      - Panel WWW: instrukcja/panel.md
+      - Kopia zapasowa: instrukcja/kopia-zapasowa.md
+      - Aktualizacje: instrukcja/aktualizacje.md
+      - Rozwiązywanie problemów: instrukcja/rozwiazywanie-problemow.md
+  - Informacje:
+      - Widok w SUPLA: informacje/widok-w-supla.md
+      - Jak to działa: informacje/jak-to-dziala.md
+      - Polecenia CLI: informacje/cli.md
+  - Dla rozwijających:
+      - Rozwój i testy: dla-rozwijajacych/rozwoj.md
+      - "Plan: funkcje z ESP, import kopii, Zigbee": dla-rozwijajacych/plan-esp-import-zigbee.md
+      - "Zigbee: ustalenia": dla-rozwijajacych/zigbee-ustalenia.md
   - Wgrywanie firmware z przeglądarki: https://matter2supla.zjawa.tech

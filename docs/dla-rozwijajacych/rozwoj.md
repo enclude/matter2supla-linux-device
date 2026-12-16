@@ -6,7 +6,7 @@ Własnym kodem projektu jest łącznik w `bridge/` (Python ≥ 3.11, asyncio) or
 
 | Plik | Rola |
 | --- | --- |
-| `cli.py` | wiersz poleceń ([cli.md](cli.md)) |
+| `cli.py` | wiersz poleceń ([cli.md](../informacje/cli.md)) |
 | `config.py` | wczytywanie, walidacja i zapis `devices.yaml` |
 | `core.py` | logika Matter ⇄ MQTT, niezależna od transportu |
 | `matter_client.py` | cienki klient WebSocket kontrolera |
@@ -52,7 +52,7 @@ Bez zmiennej `M2S_TEST_MQTT` ten test jest pomijany.
 1. Sparuj urządzenie - trafi na listę „bez kanału” i nie zajmie numeru kanału SUPLA.
 2. Pobierz zrzut diagnostyczny (panel → „Diagnostyka”, albo `docker compose run --rm bridge diagnostics <node_id> > node.json`). Domyślny zrzut nie zawiera numeru seryjnego ani danych sieci.
 
-   ![Panel WWW - urządzenia bez kanału](img/panel-bez-kanalu.png)
+   ![Panel WWW - urządzenia bez kanału](../img/panel-bez-kanalu.png)
 3. Zrzut ma format komendy `import_test_node` kontrolera - można go wczytać do `matter-server` jako węzeł testowy i rozwijać obsługę bez urządzenia. Ograniczenie: kontroler nie wykonuje komend na węzłach testowych.
 4. Przykładowe zrzuty leżą w `bridge/tests/fixtures/` (gniazdko GRILLPLATS, żarówka KAJPLATS E27 WS).
 5. Nowy typ dopisuje się w `config.py` (`DEVICE_TYPES`), `manager.py` (rozpoznanie endpointu), `core.py` (stan i komendy) oraz `supla_config.py` (typ kanału `supla-device`).
@@ -63,20 +63,20 @@ Pamiętaj o trwałości kanałów: typ kanału SUPLA przypisany urządzeniu jest
 
 - `bridge/Dockerfile` - `python:3.12-slim`, proces jako uid 1000.
 - `supla-device/Dockerfile` - buduje `supla-device` z **przypiętego commita** gałęzi `main` repozytorium SUPLA/supla-device (argument `SUPLA_DEVICE_REF`), bo wydanie v26.9.2 nie ma `expiration_time_sec` dla źródła MQTT. Do budowy dołączane są rozszerzenia z `supla-device/extensions/`.
-- Oba obrazy przyjmują argumenty budowy `M2S_BUILD_VERSION` (domyślnie `dev`) i `M2S_BUILD_REVISION`; ustawia je pipeline. Wydawanie wersji: [aktualizacja.md](aktualizacja.md).
+- Oba obrazy przyjmują argumenty budowy `M2S_BUILD_VERSION` (domyślnie `dev`) i `M2S_BUILD_REVISION`; ustawia je pipeline. Wydawanie wersji: [aktualizacja.md](../instrukcja/aktualizacje.md).
 - `supla-device/entrypoint.sh` - czeka na konfigurację i restartuje `supla-device` po każdej zmianie pliku.
 
 Budowa obu obrazów była sprawdzona na x86-64 i na arm64 (Raspberry Pi 4B).
 
 ## Rozszerzenia supla-device
 
-`supla-device/extensions/` zawiera własne typy kanałów dołączane przy budowie obrazu (`SUPLA_LINUX_EXTENSION_DIRS` w `supla-device/Dockerfile`). `matter_light` dodaje typ `MatterLight` - ściemniacz z regulacją bieli: przekazuje jasność i biel z SUPLA do łącznika i odbiera stan światła. Ten sam plik zawiera typ `MatterRgbLight` - żarówka kolorowa (ściemniacz CCT + RGB) z własnym formatem tematów (opis w [jak-to-dziala.md](jak-to-dziala.md)). Wersja `supla-device` dla Linuksa ma dla świateł tylko klasę testową bez sterowania, stąd własne rozszerzenie.
+`supla-device/extensions/` zawiera własne typy kanałów dołączane przy budowie obrazu (`SUPLA_LINUX_EXTENSION_DIRS` w `supla-device/Dockerfile`). `matter_light` dodaje typ `MatterLight` - ściemniacz z regulacją bieli: przekazuje jasność i biel z SUPLA do łącznika i odbiera stan światła. Ten sam plik zawiera typ `MatterRgbLight` - żarówka kolorowa (ściemniacz CCT + RGB) z własnym formatem tematów (opis w [jak-to-dziala.md](../informacje/jak-to-dziala.md)). Wersja `supla-device` dla Linuksa ma dla świateł tylko klasę testową bez sterowania, stąd własne rozszerzenie.
 
 `matter_meter` dodaje typ `MatterMeter` - standardowy `ElectricityMeterParsed` zgłaszany jako jednofazowy, który przy nieważnych danych (urządzenie niedostępne, stan wygasł) przełącza kanał w offline.
 
-`matter_cover` dodaje typ `MatterCover` - roletę (podklasa `RollerShutterInterface`), której pozycją, ruchem i kalibracją zarządza samo urządzenie Matter: kanał nie ma ustawień czasu przejazdu, kalibracja z SUPLA jest odrzucana, a do łącznika trafiają wyłącznie polecenia z serwera SUPLA (format tematów w [jak-to-dziala.md](jak-to-dziala.md)). Sprawdzone kompilacją i uruchomieniem z lokalnym brokerem, bez serwera SUPLA i bez prawdziwej rolety.
+`matter_cover` dodaje typ `MatterCover` - roletę (podklasa `RollerShutterInterface`), której pozycją, ruchem i kalibracją zarządza samo urządzenie Matter: kanał nie ma ustawień czasu przejazdu, kalibracja z SUPLA jest odrzucana, a do łącznika trafiają wyłącznie polecenia z serwera SUPLA (format tematów w [jak-to-dziala.md](../informacje/jak-to-dziala.md)). Sprawdzone kompilacją i uruchomieniem z lokalnym brokerem, bez serwera SUPLA i bez prawdziwej rolety.
 
-`matter_relay_cover` dodaje typ `MatterRelayCover` - roletę na dwóch przekaźnikach Matter (podklasa `RollerShutter`): pozycję liczy silnik czasowy `supla-device` z czasów ustawionych w SUPLA Cloud, a zamiast GPIO idą do łącznika polecenia `UP ON` / `DOWN OFF` itd. z blokadą wzajemną. Logika silnika działa w głównym wątku (`iterateAlways`), nie w wątku zegara; pozycja i czasy są zapisywane we własnym pliku w katalogu stanu. Opis tematów: [jak-to-dziala.md](jak-to-dziala.md#roleta-na-dwóch-przekaźnikach). Sprawdzone kompilacją i uruchomieniem z lokalnym brokerem (bez serwera SUPLA, czasy wczytane z pliku stanu), bez prawdziwego urządzenia.
+`matter_relay_cover` dodaje typ `MatterRelayCover` - roletę na dwóch przekaźnikach Matter (podklasa `RollerShutter`): pozycję liczy silnik czasowy `supla-device` z czasów ustawionych w SUPLA Cloud, a zamiast GPIO idą do łącznika polecenia `UP ON` / `DOWN OFF` itd. z blokadą wzajemną. Logika silnika działa w głównym wątku (`iterateAlways`), nie w wątku zegara; pozycja i czasy są zapisywane we własnym pliku w katalogu stanu. Opis tematów: [jak-to-dziala.md](../informacje/jak-to-dziala.md#roleta-na-dwóch-przekaźnikach). Sprawdzone kompilacją i uruchomieniem z lokalnym brokerem (bez serwera SUPLA, czasy wczytane z pliku stanu), bez prawdziwego urządzenia.
 
 ## Znane ograniczenia
 

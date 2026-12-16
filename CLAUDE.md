@@ -270,7 +270,7 @@ Utworzenie sieci Thread: `docker exec otbr ot-ctl dataset init new` → `dataset
 
 ## 13. Zigbee (stan na 2026-12-16)
 
-Ustalenia z rozmowy o dołożeniu Zigbee są w [docs/zigbee-ustalenia.md](docs/zigbee-ustalenia.md); przeczytaj je przed pracą nad Zigbee.
+Ustalenia z rozmowy o dołożeniu Zigbee są w [docs/dla-rozwijajacych/zigbee-ustalenia.md](docs/dla-rozwijajacych/zigbee-ustalenia.md); przeczytaj je przed pracą nad Zigbee.
 
 - **Decyzja użytkownika:** Zigbee w tej wersji (Linux), bez dodatkowej usługi w rodzaju Zigbee2MQTT. Parowanie, sterowanie i grupy urządzeń Zigbee w całości w naszej bramce: `bridge` sam jest kontrolerem Zigbee i rozmawia z donglem. Użytkownik ma dziś Zigbee2MQTT z donglem.
 - **Decyzja użytkownika:** MQTT między `bridge` a `supla-device` zostaje.
@@ -279,7 +279,7 @@ Ustalenia z rozmowy o dołożeniu Zigbee są w [docs/zigbee-ustalenia.md](docs/z
 
 ## 14. Plan prac od 2026-12-16 - ma pierwszeństwo przed pkt 13
 
-Uzgodniony plan i stan realizacji: [docs/plan-esp-import-zigbee.md](docs/plan-esp-import-zigbee.md). Czytaj go przed pracą nad nowymi funkcjami; po każdym skończonym punkcie popraw w nim tabelę „Stan realizacji”.
+Uzgodniony plan i stan realizacji: [docs/dla-rozwijajacych/plan-esp-import-zigbee.md](docs/dla-rozwijajacych/plan-esp-import-zigbee.md). Czytaj go przed pracą nad nowymi funkcjami; po każdym skończonym punkcie popraw w nim tabelę „Stan realizacji”.
 
 - **Decyzje użytkownika:** kolejność funkcje z ESP → import kopii `.m2s` → Zigbee; po imporcie to samo urządzenie w SUPLA (ten sam GUID); sieć Zigbee domyślnie przejmowana z Zigbee2MQTT, z opcją nowej; docelowo żadnych urządzeń USB przy serwerze (radia Thread i Zigbee jako pudełka ESP w sieci, znajdowane przez mDNS), dongle Sonoff po USB zostaje jako wspierana opcja; dokumentacja publikowana przez GitHub Pages (`mkdocs.yml`, `.github/workflows/docs.yml`).
 - Dongle Zigbee użytkownika: Sonoff ZBDongle-P (CC2652P), radio `znp`.

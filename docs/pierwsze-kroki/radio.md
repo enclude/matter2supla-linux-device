@@ -67,10 +67,10 @@ Skrypt wykonuje `idf.py set-target esp32c5`, `idf.py build` i `idf.py -p <port> 
 
 ## Sprawdzenie po podłączeniu do hosta
 
-Po wpięciu dongla do hosta i uruchomieniu border routera (patrz [instalacja](instalacja-raspberry-pi.md)):
+Po wpięciu dongla do hosta i uruchomieniu border routera (patrz [instalacja](instalacja.md)):
 
 ```bash
 docker exec otbr ot-ctl rcp version
 ```
 
-Polecenie powinno zwrócić wersję firmware RCP. Jeśli `otbr` nie widzi radia - patrz [rozwiązywanie problemów](rozwiazywanie-problemow.md#border-router-nie-widzi-dongla-spinel_driver--init-failure).
+Polecenie powinno zwrócić wersję firmware RCP. Jeśli `otbr` nie widzi radia - patrz [rozwiązywanie problemów](../instrukcja/rozwiazywanie-problemow.md#border-router-nie-widzi-dongla-spinel_driver--init-failure).

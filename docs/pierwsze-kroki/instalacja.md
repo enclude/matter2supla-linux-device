@@ -2,7 +2,7 @@
 
 Instrukcja odpowiada wdrożeniu uruchomionemu na **Raspberry Pi 4B z Raspberry Pi OS (Debian 13, arm64)**, z siecią przewodową zarządzaną przez NetworkManager. Na innych modelach i dystrybucjach kroki powinny być takie same, ale nie były sprawdzane. Różnice dla maszyny wirtualnej: [proxmox-vm.md](proxmox-vm.md).
 
-Zanim zaczniesz, przygotuj dongle: [dongle-esp32-c5.md](dongle-esp32-c5.md).
+Zanim zaczniesz, przygotuj dongle: [dongle-esp32-c5.md](radio.md).
 
 ## Instalacja jednym poleceniem
 
@@ -23,7 +23,7 @@ Sam krok tworzenia sieci Thread i startu usług można powtórzyć osobno: `sudo
 
 ### Gotowe obrazy
 
-`bridge` i `supla-device` są publikowane w GitHub Container Registry przez pipeline `.github/workflows/docker.yml` (amd64 i arm64; numer wersji i `latest` dla tagów `vX.Y.Z`, `edge` dla gałęzi `main` - patrz [aktualizacja.md](aktualizacja.md)). `docker compose pull bridge supla` pobiera je zamiast budować; wersję wybiera zmienna `M2S_VERSION` w `.env`. Budowa lokalna: `docker compose build bridge supla` albo `M2S_BUILD=1 sudo ./host/init-thread.sh`.
+`bridge` i `supla-device` są publikowane w GitHub Container Registry przez pipeline `.github/workflows/docker.yml` (amd64 i arm64; numer wersji i `latest` dla tagów `vX.Y.Z`, `edge` dla gałęzi `main` - patrz [aktualizacja.md](../instrukcja/aktualizacje.md)). `docker compose pull bridge supla` pobiera je zamiast budować; wersję wybiera zmienna `M2S_VERSION` w `.env`. Budowa lokalna: `docker compose build bridge supla` albo `M2S_BUILD=1 sudo ./host/init-thread.sh`.
 
 ## 1. System
 
@@ -127,7 +127,7 @@ Uzupełnij `.env`:
 | `RCP_DEVICE` | port dongla, domyślnie `/dev/thread-rcp` |
 | `RCP_BAUDRATE` | prędkość portu, domyślnie `460800` |
 | `SUPLA_SERVER`, `SUPLA_MAIL` | opcjonalne; wygodniej wpisać konto w panelu (dane z panelu mają pierwszeństwo) |
-| `M2S_WEB_PASSWORD` | hasło panelu; wymagane, gdy panel ma być dostępny z LAN ([panel-www.md](panel-www.md)) |
+| `M2S_WEB_PASSWORD` | hasło panelu; wymagane, gdy panel ma być dostępny z LAN ([panel-www.md](../instrukcja/panel.md)) |
 | `TZ` | strefa czasowa, domyślnie `Europe/Warsaw` |
 
 Dla parowania przez Bluetooth dopisz do `.env` wiersz, który na stałe dołącza dodatek `docker-compose.bluetooth.yml`:
@@ -156,7 +156,7 @@ docker exec otbr ot-ctl state                # po chwili: leader
 
 To robi się raz. Ustawienia sieci zapisują się w `data/otbr` i po restarcie border router sam wraca jako lider tej samej sieci (sprawdzone restartem RPi).
 
-Jeśli `otbr` restartuje się w kółko - patrz [rozwiązywanie problemów](rozwiazywanie-problemow.md).
+Jeśli `otbr` restartuje się w kółko - patrz [rozwiązywanie problemów](../instrukcja/rozwiazywanie-problemow.md).
 
 ## 9. Start całego stosu
 
@@ -185,21 +185,21 @@ docker compose run --rm bridge nodes
 
 Drugie polecenie powinno pokazać `dataset Thread ustawiony: True` oraz `Bluetooth: True`. Dataset można też wkleić w panelu (rozwijana sekcja „Dataset sieci Thread” na dole „Parowania urządzenia”).
 
-![Panel WWW - parowanie](img/panel-parowanie.png)
+![Panel WWW - parowanie](../img/panel-parowanie.png)
 
 **Dataset to klucz do sieci Thread** - nie zapisuj go w repozytorium ani w notatkach dostępnych dla innych.
 
 ## 11. Dalej
 
-1. [Panel WWW](panel-www.md) - dostęp, hasło, konto SUPLA.
+1. [Panel WWW](../instrukcja/panel.md) - dostęp, hasło, konto SUPLA.
 
-   ![Panel WWW - widok całości](img/panel.png)
+   ![Panel WWW - widok całości](../img/panel.png)
 
-   ![Panel WWW - logowanie](img/panel-logowanie.png)
+   ![Panel WWW - logowanie](../img/panel-logowanie.png)
 
-   ![Panel WWW - konto SUPLA](img/panel-konto-supla.png)
+   ![Panel WWW - konto SUPLA](../img/panel-konto-supla.png)
 2. [Parowanie urządzeń](parowanie.md).
-3. [Kopie zapasowe](kopie-zapasowe.md) - włącz harmonogram od razu po pierwszym parowaniu.
+3. [Kopie zapasowe](../instrukcja/kopia-zapasowa.md) - włącz harmonogram od razu po pierwszym parowaniu.
 
 ## Aktualizacja
 
@@ -210,7 +210,7 @@ sudo ./host/update.sh --check     # czy jest nowsze wydanie
 sudo ./host/update.sh
 ```
 
-Szczegóły, cofanie i lista rzeczy, których skrypt nie zmienia: [aktualizacja.md](aktualizacja.md). (Skrypt nie był jeszcze uruchamiany na sprzęcie.)
+Szczegóły, cofanie i lista rzeczy, których skrypt nie zmienia: [aktualizacja.md](../instrukcja/aktualizacje.md). (Skrypt nie był jeszcze uruchamiany na sprzęcie.)
 
 Wersja rozwojowa z repozytorium, budowana na miejscu: `git pull`, potem `docker compose up -d --build`. Dane w `data/` i `config/` zostają; przed taką aktualizacją zrób kopię: `sudo ./host/backup.sh`.
 

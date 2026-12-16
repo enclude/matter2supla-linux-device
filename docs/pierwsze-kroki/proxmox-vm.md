@@ -4,7 +4,7 @@ Stos był uruchomiony w VM z Ubuntu 26.04 na Proxmox VE (2026-11-25), po czym te
 
 Co działało w VM: dongle przez USB passthrough, border router jako lider sieci Thread, cały stos po restarcie VM, panel z LAN. Co nie zostało osiągnięte: parowanie, a więc także rejestracja w SUPLA Cloud i sterowanie urządzeniem.
 
-Instalacja przebiega jak w [instalacja-raspberry-pi.md](instalacja-raspberry-pi.md); poniżej tylko różnice.
+Instalacja przebiega jak w [instalacja-raspberry-pi.md](instalacja.md); poniżej tylko różnice.
 
 ## Wymagania wobec VM
 

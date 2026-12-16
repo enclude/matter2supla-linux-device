@@ -46,7 +46,7 @@ Każdy punkt to osobny commit z testami (`bridge/tests`), w tej kolejności. Pun
 **1.2a Matter over Wi-Fi** (np. Sonoff MINI-RBS, sprawdzony na bramce ESP) - `matter_client.py`, `manager.py`, `web.py`, `web_ui.html`:
 - nazwa i hasło sieci Wi-Fi wpisywane w panelu, przekazywane kontrolerowi przed parowaniem (polecenie `set_wifi_credentials` - z pamięci, sprawdzić w `docs/websockets_api.md` serwera); hasło trzymane jak inne sekrety (`config/`, poza repozytorium, w kopii zapasowej, nie w logach),
 - parowanie przez Bluetooth jak dla Thread (lokalny adapter albo pośrednik z etapu 4); istniejące „urządzenie już w sieci” zostaje,
-- urządzenia Wi-Fi nie zależą od radia Thread: wymagają tej samej podsieci co serwer; opis w `docs/parowanie.md`.
+- urządzenia Wi-Fi nie zależą od radia Thread: wymagają tej samej podsieci co serwer; opis w `docs/pierwsze-kroki/parowanie.md`.
 
 **1.3 Kanały wirtualne** - nowy `virtual.py`: przełącznik, ściemniacz, żarówka CCT i RGB; stan trzyma łącznik (plik w `config/`), kanały `CustomRelay` / `MatterLight` / `MatterRgbLight` (ściemniacz: tryb DIMMER w `MatterLight`).
 
@@ -87,7 +87,7 @@ Nowy moduł `bridge/src/m2s_bridge/esp_import.py` (czyste funkcje, testy na spre
 | `cn<nr>`, `groups`, `remotes`, `rules`, `lrules`, `rwin`, `lwin`, `pushr`, `push`, `vl<nr>`, `rc<nr>`, `vstate` | nazwy, grupy, piloty, reguły, okna, powiadomienia, stan kanałów wirtualnych i rolet |
 | `nvs.net80211`, hasło panelu, `phy`, liczniki | pomijane |
 
-Zasady: import jest jednokierunkowy (ESP → Linux); kopia z rodzajem kanału, którego Linux nie zna, jest odrzucana z listą powodów, bez zmian na dysku; sekrety z pliku nie trafiają do logów. Opis w `docs/kopie-zapasowe.md` (bez długich łączników).
+Zasady: import jest jednokierunkowy (ESP → Linux); kopia z rodzajem kanału, którego Linux nie zna, jest odrzucana z listą powodów, bez zmian na dysku; sekrety z pliku nie trafiają do logów. Opis w `docs/instrukcja/kopia-zapasowa.md` (bez długich łączników).
 
 ## Etap 3: Zigbee
 

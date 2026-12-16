@@ -24,9 +24,9 @@ Wszystkie usługi działają w kontenerach (`docker compose`) w sieci hosta - Ma
 
 ## Szybki start
 
-Skrót dla Raspberry Pi; wersja krok po kroku, z wyjaśnieniami: [docs/instalacja-raspberry-pi.md](docs/instalacja-raspberry-pi.md).
+Skrót dla Raspberry Pi; wersja krok po kroku, z wyjaśnieniami: [docs/pierwsze-kroki/instalacja.md](docs/pierwsze-kroki/instalacja.md).
 
-1. **Dongle.** Wgraj firmware radia Thread (`ot_rcp`) na płytkę ESP32-C5 prosto z przeglądarki: **<https://matter2supla.zjawa.tech>** - podłącz płytkę kablem USB, kliknij „Wgraj firmware” i wybierz port (Chrome lub Edge na komputerze). Uwaga: wgranie kasuje dotychczasowy firmware płytki. Samodzielna budowa i wgranie przez esptool: [docs/dongle-esp32-c5.md](docs/dongle-esp32-c5.md).
+1. **Dongle.** Wgraj firmware radia Thread (`ot_rcp`) na płytkę ESP32-C5 prosto z przeglądarki: **<https://matter2supla.zjawa.tech>** - podłącz płytkę kablem USB, kliknij „Wgraj firmware” i wybierz port (Chrome lub Edge na komputerze). Uwaga: wgranie kasuje dotychczasowy firmware płytki. Samodzielna budowa i wgranie przez esptool: [docs/pierwsze-kroki/radio.md](docs/pierwsze-kroki/radio.md).
 
 2. **Instalacja.** Podłącz dongle do Raspberry Pi i w katalogu projektu uruchom jedno polecenie:
 
@@ -36,19 +36,19 @@ Skrót dla Raspberry Pi; wersja krok po kroku, z wyjaśnieniami: [docs/instalacj
 
    Skrypt instaluje Dockera, ustawia system, rozpoznaje dongle, tworzy sieć Thread, uruchamia usługi i włącza codzienną kopię zapasową. Można go uruchamiać ponownie - niczego istniejącego nie nadpisuje. Na końcu wypisuje adres panelu.
 
-3. **Panel WWW** - wpisz konto SUPLA i sparuj urządzenie kodem lub zdjęciem kodu QR: [docs/panel-www.md](docs/panel-www.md), [docs/parowanie.md](docs/parowanie.md).
+3. **Panel WWW** - wpisz konto SUPLA i sparuj urządzenie kodem lub zdjęciem kodu QR: [docs/instrukcja/panel.md](docs/instrukcja/panel.md), [docs/pierwsze-kroki/parowanie.md](docs/pierwsze-kroki/parowanie.md).
 
    ![Panel WWW - kanały SUPLA (przykładowe dane)](docs/img/panel-kanaly.png)
 
-   Jak te urządzenia wyglądają w SUPLA (Cloud i aplikacja mobilna): [docs/widok-w-supla.md](docs/widok-w-supla.md).
+   Jak te urządzenia wyglądają w SUPLA (Cloud i aplikacja mobilna): [docs/informacje/widok-w-supla.md](docs/informacje/widok-w-supla.md).
 
-4. **Kopia zapasowa** powstaje codziennie o 03:30; pobierz jedną od razu po pierwszym parowaniu i trzymaj poza urządzeniem: [docs/kopie-zapasowe.md](docs/kopie-zapasowe.md).
+4. **Kopia zapasowa** powstaje codziennie o 03:30; pobierz jedną od razu po pierwszym parowaniu i trzymaj poza urządzeniem: [docs/instrukcja/kopia-zapasowa.md](docs/instrukcja/kopia-zapasowa.md).
 
-5. **Aktualizacja** - panel informuje o nowym wydaniu; aktualizuje się ręcznie: `sudo ./host/update.sh` ([docs/aktualizacja.md](docs/aktualizacja.md)).
+5. **Aktualizacja** - panel informuje o nowym wydaniu; aktualizuje się ręcznie: `sudo ./host/update.sh` ([docs/instrukcja/aktualizacje.md](docs/instrukcja/aktualizacje.md)).
 
 ## Najważniejsze ostrzeżenia
 
-- **Kanały SUPLA są trwałe.** Wolno je tylko dopisywać; usunięcie kanału lub zmiana typu kończy się „Channel conflict” i usunięciem urządzenia z SUPLA Cloud razem z historią. Szczegóły: [docs/jak-to-dziala.md](docs/jak-to-dziala.md).
+- **Kanały SUPLA są trwałe.** Wolno je tylko dopisywać; usunięcie kanału lub zmiana typu kończy się „Channel conflict” i usunięciem urządzenia z SUPLA Cloud razem z historią. Szczegóły: [docs/informacje/jak-to-dziala.md](docs/informacje/jak-to-dziala.md).
 - **Kopie zapasowe zawierają sekrety** (klucze sieci Thread, parowania Matter, tożsamość urządzenia SUPLA) - trzymaj je w bezpiecznym miejscu.
 - **Panel nie szyfruje połączenia** (HTTP). Udostępniaj go tylko w zaufanej sieci LAN i nigdy do Internetu; to samo dotyczy REST OTBR, WebSocket `matter-server` i brokera MQTT (domyślnie nasłuchują tylko na `127.0.0.1`).
 
@@ -62,43 +62,43 @@ Co obsługuje łącznik:
 | Panel WWW: konto SUPLA, parowanie kodem i zdjęciem QR, kanały ze szczegółami i identyfikacją urządzenia („Znajdź”), lokalne nazwy, logi, diagnostyka, kopie | działa na sprzęcie |
 | Wersjonowane wydania i ręczna aktualizacja `host/update.sh` z kopią i wycofaniem | działa na sprzęcie; wycofanie sprawdzone tylko na atrapach |
 | Światła z regulacją bieli (KAJPLATS) jako kanał SUPLA „ściemniacz CCT”: jasność i temperatura bieli | działa na sprzęcie (GU10 i E27, w tym E27 G60 clear 470 lm jako osobny kanał - reaguje na polecenia, potwierdzone przez użytkownika); wymaga protokołu SUPLA 28 na serwerze |
-| Światła kolorowe (KAJPLATS CWS) jako kanał SUPLA „ściemniacz CCT + RGB”: jasność, biel i kolor | kanał rejestruje się w SUPLA i działa jako „ściemniacz CCT i RGB”, kolory z panelu docierają do żarówki, stan wraca do Cloud ([zrzuty](docs/widok-w-supla.md)); sterowanie bielą i kolorem z aplikacji SUPLA działa (potwierdzone przez użytkownika) |
-| Grupy świateł (z regulacją bieli oraz kolorowych - osobne rodzaje grup, kanały „ściemniacz CCT” i „CCT + RGB”): jeden kanał SUPLA dla kilku świateł tego samego rodzaju, obok zwykłych kanałów pojedynczych ([opis](docs/panel-www.md#grupy-świateł)) | działa na sprzęcie (cztery KAJPLATS GU10 w jednej grupie): parowanie prosto do grupy, stan w SUPLA, sterowanie z panelu; sterowanie grupą z aplikacji SUPLA do potwierdzenia |
+| Światła kolorowe (KAJPLATS CWS) jako kanał SUPLA „ściemniacz CCT + RGB”: jasność, biel i kolor | kanał rejestruje się w SUPLA i działa jako „ściemniacz CCT i RGB”, kolory z panelu docierają do żarówki, stan wraca do Cloud ([zrzuty](docs/informacje/widok-w-supla.md)); sterowanie bielą i kolorem z aplikacji SUPLA działa (potwierdzone przez użytkownika) |
+| Grupy świateł (z regulacją bieli oraz kolorowych - osobne rodzaje grup, kanały „ściemniacz CCT” i „CCT + RGB”): jeden kanał SUPLA dla kilku świateł tego samego rodzaju, obok zwykłych kanałów pojedynczych ([opis](docs/instrukcja/panel.md#grupy-świateł)) | działa na sprzęcie (cztery KAJPLATS GU10 w jednej grupie): parowanie prosto do grupy, stan w SUPLA, sterowanie z panelu; sterowanie grupą z aplikacji SUPLA do potwierdzenia |
 | Licznik energii gniazdka (napięcie, prąd, moc, energia) - kanał jednofazowy | działa na sprzęcie (GRILLPLATS) |
-| Czujnik zalania (KLIPPBOK) jako kanał SUPLA `BinaryParsed`, z poziomem baterii | działa na sprzęcie: kanał i poziom baterii widoczne w SUPLA Cloud ([zrzut](docs/widok-w-supla.md)); po zamoczeniu czujnik piszczy, a stan zmienia się w SUPLA (potwierdzone przez użytkownika) |
-| Czujnik temperatury i wilgotności (TIMMERFLOTTE) jako kanał SUPLA `ThermHygroMeterParsed`, z poziomem baterii | działa na sprzęcie: odczyty widoczne w aplikacji SUPLA, z baterią (zrzuty: [widok-w-supla.md](docs/widok-w-supla.md)) |
-| Monitor jakości powietrza (ALPSTUGA): trzy kanały - temperatura i wilgotność, CO2, PM2.5 | działa na sprzęcie: temperatura, wilgotność, CO2 i PM2.5 widoczne w aplikacji SUPLA (zrzuty: [widok-w-supla.md](docs/widok-w-supla.md)); bez indeksu jakości powietrza |
+| Czujnik zalania (KLIPPBOK) jako kanał SUPLA `BinaryParsed`, z poziomem baterii | działa na sprzęcie: kanał i poziom baterii widoczne w SUPLA Cloud ([zrzut](docs/informacje/widok-w-supla.md)); po zamoczeniu czujnik piszczy, a stan zmienia się w SUPLA (potwierdzone przez użytkownika) |
+| Czujnik temperatury i wilgotności (TIMMERFLOTTE) jako kanał SUPLA `ThermHygroMeterParsed`, z poziomem baterii | działa na sprzęcie: odczyty widoczne w aplikacji SUPLA, z baterią (zrzuty: [widok-w-supla.md](docs/informacje/widok-w-supla.md)) |
+| Monitor jakości powietrza (ALPSTUGA): trzy kanały - temperatura i wilgotność, CO2, PM2.5 | działa na sprzęcie: temperatura, wilgotność, CO2 i PM2.5 widoczne w aplikacji SUPLA (zrzuty: [widok-w-supla.md](docs/informacje/widok-w-supla.md)); bez indeksu jakości powietrza |
 | Czujnik ruchu, czujnik otwarcia, sam termometr (kanały `BinaryParsed` i `ThermometerParsed`) | napisane i sprawdzone testami jednostkowymi; na sprzęcie i w SUPLA niesprawdzone |
 | Licznik energii z gniazdek podających zużycie tylko jako energię oddaną (`CumulativeEnergyExported`, np. Sonoff S61) | napisane i sprawdzone testami jednostkowymi; na sprzęcie niesprawdzone |
 | Rolety Matter (klaster WindowCovering) jako kanał SUPLA „roleta” (`MatterCover`): otwórz, zamknij, stop, pozycja, stan ruchu i kalibracji; przyciski i suwak w panelu | napisane i sprawdzone testami jednostkowymi oraz uruchomieniem `supla-device` z lokalnym brokerem; na prawdziwej rolecie i na serwerze SUPLA niesprawdzone |
 | Roleta na dwóch przekaźnikach Matter (kanał `MatterRelayCover`, silnik czasowy `supla-device`, czasy przejazdu z SUPLA Cloud, blokada wzajemna przekaźników), tylko na wyraźny wybór przy parowaniu lub z listy bez kanału | napisane i sprawdzone testami jednostkowymi oraz uruchomieniem `supla-device` z lokalnym brokerem (czasy z pliku stanu); na prawdziwym urządzeniu i na serwerze SUPLA niesprawdzone |
-| Urządzenia Matter na Wi-Fi (np. Sonoff MINI-RBS): sieć Wi-Fi zapisana w panelu lub poleceniem `set-wifi-credentials` i przekazywana kontrolerowi przed parowaniem przez Bluetooth; hasło tylko w `config/wifi.json` i w kontrolerze ([opis](docs/parowanie.md#urządzenia-matter-na-wi-fi)) | napisane i sprawdzone testami jednostkowymi; polecenia kontrolera sprawdzone na `matterjs-server` uruchomionym lokalnie bez radia; parowanie prawdziwego urządzenia Wi-Fi niesprawdzone |
-| Pole „Nazwa” przy parowaniu: nazwa lokalna nowych kanałów i ich nazwa początkowa w SUPLA ([opis](docs/parowanie.md#pole-nazwa)) | napisane i sprawdzone testami jednostkowymi; na prawdziwym parowaniu i w SUPLA niesprawdzone |
-| Kanały wirtualne (przełącznik, ściemniacz, żarówka z regulacją bieli i RGB): kanały SUPLA bez urządzenia, stan w bramce, sterowanie z SUPLA i z panelu, usunięty kanał zostaje wolny dla następnego tego samego rodzaju ([opis](docs/panel-www.md#kanały-wirtualne)) | napisane i sprawdzone testami jednostkowymi oraz uruchomieniem łącznika i `supla-device` z lokalnym brokerem (bez kontrolera Matter i bez serwera SUPLA); rejestracja na serwerze SUPLA i sterowanie z aplikacji niesprawdzone |
-| Zamiana i odłączanie urządzeń: odłączenie (kanały offline, opcjonalnie usunięcie z kontrolera), zamiana i ponowne podłączenie z kontrolą rodzaju, światło w grupę na tym samym kanale, rozpoznanie urządzenia sparowanego ponownie po certyfikacie DAC ([opis](docs/jak-to-dziala.md#zamiana-i-odłączanie-urządzeń)) | napisane i sprawdzone testami jednostkowymi oraz wyrenderowaniem panelu; na prawdziwych urządzeniach i w SUPLA niesprawdzone |
+| Urządzenia Matter na Wi-Fi (np. Sonoff MINI-RBS): sieć Wi-Fi zapisana w panelu lub poleceniem `set-wifi-credentials` i przekazywana kontrolerowi przed parowaniem przez Bluetooth; hasło tylko w `config/wifi.json` i w kontrolerze ([opis](docs/pierwsze-kroki/parowanie.md#urządzenia-matter-na-wi-fi)) | napisane i sprawdzone testami jednostkowymi; polecenia kontrolera sprawdzone na `matterjs-server` uruchomionym lokalnie bez radia; parowanie prawdziwego urządzenia Wi-Fi niesprawdzone |
+| Pole „Nazwa” przy parowaniu: nazwa lokalna nowych kanałów i ich nazwa początkowa w SUPLA ([opis](docs/pierwsze-kroki/parowanie.md#pole-nazwa)) | napisane i sprawdzone testami jednostkowymi; na prawdziwym parowaniu i w SUPLA niesprawdzone |
+| Kanały wirtualne (przełącznik, ściemniacz, żarówka z regulacją bieli i RGB): kanały SUPLA bez urządzenia, stan w bramce, sterowanie z SUPLA i z panelu, usunięty kanał zostaje wolny dla następnego tego samego rodzaju ([opis](docs/instrukcja/panel.md#kanały-wirtualne)) | napisane i sprawdzone testami jednostkowymi oraz uruchomieniem łącznika i `supla-device` z lokalnym brokerem (bez kontrolera Matter i bez serwera SUPLA); rejestracja na serwerze SUPLA i sterowanie z aplikacji niesprawdzone |
+| Zamiana i odłączanie urządzeń: odłączenie (kanały offline, opcjonalnie usunięcie z kontrolera), zamiana i ponowne podłączenie z kontrolą rodzaju, światło w grupę na tym samym kanale, rozpoznanie urządzenia sparowanego ponownie po certyfikacie DAC ([opis](docs/informacje/jak-to-dziala.md#zamiana-i-odłączanie-urządzeń)) | napisane i sprawdzone testami jednostkowymi oraz wyrenderowaniem panelu; na prawdziwych urządzeniach i w SUPLA niesprawdzone |
 | Inne czujniki i typy urządzeń | nieobsługiwane - można sparować i pobrać zrzut diagnostyczny |
 
 Jeszcze niesprawdzone na sprzęcie: instalacja `host/install.sh` na czystym systemie, odtworzenie kopii zapasowej na drugim urządzeniu, płytki ESP32-C6 i ESP32-H2 jako dongle.
 
 ## Dokumentacja
 
-Spis treści: [docs/README.md](docs/README.md).
+Spis treści: [docs/index.md](docs/index.md).
 
 Ta sama dokumentacja jako strona: <https://enclude.github.io/matter2supla-linux-device/> (budowana z `docs/` przez GitHub Pages).
 
 | Dokument | Zawartość |
 | --- | --- |
-| [docs/dongle-esp32-c5.md](docs/dongle-esp32-c5.md) | sprzęt, budowa i wgranie firmware `ot_rcp` |
-| [docs/instalacja-raspberry-pi.md](docs/instalacja-raspberry-pi.md) | instalacja krok po kroku: system, Docker, sysctl, udev, `.env`, sieć Thread, Bluetooth, start |
-| [docs/proxmox-vm.md](docs/proxmox-vm.md) | wariant z maszyną wirtualną na Proxmox i jego ograniczenia |
-| [docs/panel-www.md](docs/panel-www.md) | panel: dostęp i hasło, konto SUPLA, kanały, diagnostyka urządzeń nieobsługiwanych |
-| [docs/parowanie.md](docs/parowanie.md) | parowanie urządzeń: tryb parowania, reset, ponawianie |
-| [docs/kopie-zapasowe.md](docs/kopie-zapasowe.md) | kopie zapasowe i odtwarzanie na innym urządzeniu |
-| [docs/aktualizacja.md](docs/aktualizacja.md) | wersje, powiadomienie o nowym wydaniu w panelu, ręczna aktualizacja `host/update.sh` i cofanie |
-| [docs/rozwiazywanie-problemow.md](docs/rozwiazywanie-problemow.md) | znane problemy i ich rozwiązania |
-| [docs/jak-to-dziala.md](docs/jak-to-dziala.md) | tematy MQTT, dostępność, trwałość kanałów SUPLA, pliki i porty |
-| [docs/cli.md](docs/cli.md) | polecenia `m2s-bridge` |
-| [docs/rozwoj.md](docs/rozwoj.md) | testy i dopisywanie obsługi nowych urządzeń |
+| [docs/pierwsze-kroki/radio.md](docs/pierwsze-kroki/radio.md) | sprzęt, budowa i wgranie firmware `ot_rcp` |
+| [docs/pierwsze-kroki/instalacja.md](docs/pierwsze-kroki/instalacja.md) | instalacja krok po kroku: system, Docker, sysctl, udev, `.env`, sieć Thread, Bluetooth, start |
+| [docs/pierwsze-kroki/proxmox-vm.md](docs/pierwsze-kroki/proxmox-vm.md) | wariant z maszyną wirtualną na Proxmox i jego ograniczenia |
+| [docs/instrukcja/panel.md](docs/instrukcja/panel.md) | panel: dostęp i hasło, konto SUPLA, kanały, diagnostyka urządzeń nieobsługiwanych |
+| [docs/pierwsze-kroki/parowanie.md](docs/pierwsze-kroki/parowanie.md) | parowanie urządzeń: tryb parowania, reset, ponawianie |
+| [docs/instrukcja/kopia-zapasowa.md](docs/instrukcja/kopia-zapasowa.md) | kopie zapasowe i odtwarzanie na innym urządzeniu |
+| [docs/instrukcja/aktualizacje.md](docs/instrukcja/aktualizacje.md) | wersje, powiadomienie o nowym wydaniu w panelu, ręczna aktualizacja `host/update.sh` i cofanie |
+| [docs/instrukcja/rozwiazywanie-problemow.md](docs/instrukcja/rozwiazywanie-problemow.md) | znane problemy i ich rozwiązania |
+| [docs/informacje/jak-to-dziala.md](docs/informacje/jak-to-dziala.md) | tematy MQTT, dostępność, trwałość kanałów SUPLA, pliki i porty |
+| [docs/informacje/cli.md](docs/informacje/cli.md) | polecenia `m2s-bridge` |
+| [docs/dla-rozwijajacych/rozwoj.md](docs/dla-rozwijajacych/rozwoj.md) | testy i dopisywanie obsługi nowych urządzeń |
 
 ## Komponenty zewnętrzne
 
