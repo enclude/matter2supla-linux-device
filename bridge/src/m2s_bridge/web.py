@@ -468,6 +468,19 @@ def create_app(
         data = await asyncio.to_thread(logs.read, source, count)
         return web.json_response(data, headers={"Cache-Control": "no-store"})
 
+    async def energy_list(request: web.Request) -> web.Response:
+        data = await asyncio.to_thread(manager.energy_meters)
+        return web.json_response(data, headers={"Cache-Control": "no-store"})
+
+    async def energy_view(request: web.Request) -> web.Response:
+        channel = int(request.match_info["channel"])
+        view = request.query.get("view", "24h")
+        anchor = request.query.get("at") or None
+        if anchor is not None and not re.fullmatch(r"\d{4}(-\d{2}(-\d{2})?)?", anchor):
+            raise ValueError("at: RRRR, RRRR-MM albo RRRR-MM-DD")
+        data = await asyncio.to_thread(manager.energy_view, channel, view, anchor)
+        return web.json_response(data, headers={"Cache-Control": "no-store"})
+
     async def diagnostics(request: web.Request) -> web.Response:
         node_id = int(request.match_info["node_id"])
         dump = manager.diagnostics(node_id, full=request.query.get("full") == "1")
@@ -488,6 +501,8 @@ def create_app(
             web.post("/api/logout", logout),
             web.get("/api/state", state),
             web.get("/api/logs", log_view),
+            web.get("/api/energy", energy_list),
+            web.get("/api/energy/{channel}", energy_view),
             web.get("/api/nodes/{node_id}/diagnostics", diagnostics),
             web.get("/api/backups/{name}", backup_download),
             web.post("/api/commission", commission),

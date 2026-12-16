@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Kopia zapasowa stanu instalacji: data/ (tożsamość kontrolera Matter, sieć Thread, GUID/AUTHKEY
-# SUPLA), config/ (mapowanie kanałów, konto SUPLA) i .env. Kod projektu nie jest kopiowany —
+# SUPLA, historia energii), config/ (mapowanie kanałów, konto SUPLA) i .env. Kod projektu nie jest kopiowany —
 # pochodzi z repozytorium.
 #
 # Na czas pakowania (kilkanaście sekund) zatrzymywane są matter-server i supla, żeby pliki były
@@ -54,11 +54,25 @@ for service in matter-server supla; do
 done
 [ -z "$STOPPED" ] || docker compose stop $STOPPED >/dev/null 2>&1
 
+# Historia energii (SQLite łącznika, data/bridge/energy.db): łącznik działa dalej, więc zamiast
+# pliku w trakcie zapisu do archiwum trafia jego spójna kopia, pod tą samą nazwą.
+ENERGY_TAR=()
+SNAP=data/bridge/energy-backup.db
+if [ -f data/bridge/energy.db ] && [ -n "$(docker compose ps -q --status running bridge 2>/dev/null)" ]; then
+  if docker compose exec -T bridge m2s-bridge energy-backup /data/energy-backup.db >/dev/null 2>&1 && [ -f "$SNAP" ]; then
+    ENERGY_TAR=(--exclude=data/bridge/energy.db --exclude=data/bridge/energy.db-wal --exclude=data/bridge/energy.db-shm
+                "--transform=s,^data/bridge/energy-backup\.db\$,data/bridge/energy.db,")
+  else
+    echo "UWAGA: nie udało się zrobić kopii historii energii - w archiwum będzie plik bazy w trakcie pracy" >&2
+  fi
+fi
+
 INCLUDE="data config"
 [ -f .env ] && INCLUDE="$INCLUDE .env"
 # Bez dziennika kontrolera Matter (data/matter/logs): duży, a do odtworzenia niepotrzebny.
-( umask 077; tar --numeric-owner --exclude=data/matter/logs \
+( umask 077; tar --numeric-owner --exclude=data/matter/logs "${ENERGY_TAR[@]}" \
     --exclude=config/backup-request --exclude=config/backup-result -czpf "$OUT.tmp" $INCLUDE )
+rm -f "$SNAP"
 restart; STOPPED=""; trap - EXIT
 
 tar -tzf "$OUT.tmp" >/dev/null   # kontrola, że archiwum da się odczytać

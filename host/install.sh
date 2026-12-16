@@ -104,8 +104,8 @@ if [ ! -f config/devices.yaml ]; then
 else
   echo "config/devices.yaml już istnieje — bez zmian."
 fi
-mkdir -p data/otbr data/matter data/supla config/supla backups
-chown -R 1000:1000 data/matter data/supla config backups
+mkdir -p data/otbr data/matter data/supla data/bridge config/supla backups
+chown -R 1000:1000 data/matter data/supla data/bridge config backups
 chmod 700 config/supla backups
 
 step "7/7 Sieć Thread i start usług (pierwsza budowa obrazów trwa kilka–kilkanaście minut)"

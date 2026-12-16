@@ -14,6 +14,7 @@ dependencies = [
     "aiomqtt>=2.3,<3",
     "Pillow>=10",
     "PyYAML>=6,<7",
+    "tzdata",  # strefy czasowe dla wykresów energii także w obrazie bez systemowej bazy stref
     "websockets>=13,<17",
     "zxing-cpp>=2.2",
 ]

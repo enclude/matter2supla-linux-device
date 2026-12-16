@@ -18,7 +18,7 @@ from typing import Any
 
 import aiomqtt
 
-from . import cover, identity, light, logs, meter, relay_cover, sensor, virtual, wifi
+from . import cover, energy, identity, light, logs, meter, relay_cover, sensor, virtual, wifi
 from . import replace as replacing
 from .config import (
     GROUP_MEMBER_TYPE,
@@ -162,6 +162,7 @@ class Manager:
         supla_output: Path | None = None,
         supla_server: str = "",
         supla_mail: str = "",
+        data_dir: Path | None = None,
     ):
         self.config = config
         self.config_path = config_path
@@ -202,6 +203,8 @@ class Manager:
         self._fingerprint_retry: dict[int, float] = {}  # węzeł -> najbliższa próba odczytu (time.monotonic)
         self._tasks: set[asyncio.Task[Any]] = set()
         self.identity_message: str | None = None  # ostatnie przejęcie kanałów poza parowaniem z panelu
+        # Historia liczników energii (energy.py): baza w katalogu danych łącznika, bez niego tylko w pamięci.
+        self.energy = energy.EnergyStore(data_dir / energy.DB_NAME if data_dir else None)
 
     # --- MQTT ---------------------------------------------------------------
 
@@ -1613,6 +1616,49 @@ class Manager:
             raise ManagerError(f"matter-server nie zna węzła {node_id}")
         return build_diagnostics(node_id, node, full)
 
+    # --- historia energii --------------------------------------------------
+
+    def meter_devices(self) -> list[Device]:
+        """Kanały liczników energii (także odłączone - ich historia zostaje pod kanałem)."""
+        return [d for d in self.config.devices if d.type == "meter" and d.supla_channel != NO_CHANNEL]
+
+    def record_energy(self, now: float | None = None) -> None:
+        """Bieżące pomiary wszystkich liczników do historii (wołane co energy.SAMPLE_SEC)."""
+        for dev in self.meter_devices():
+            if dev.detached or not dev.has_node:
+                continue
+            self.energy.sample(dev.supla_channel, f"{dev.node_id}/{dev.endpoint}", self.core.meter_state(dev), now)
+
+    def energy_meters(self) -> dict[str, Any]:
+        """Lista liczników dla zakładki „Energia”: bieżące pomiary i sumy."""
+        meters = []
+        for dev in self.meter_devices():
+            values = None if dev.detached else self.core.meter_state(dev)
+            meters.append({
+                "channel": dev.supla_channel,
+                "name": dev.name,
+                "caption": dev.caption or dev.name,
+                "detached": dev.detached,
+                "available": values is not None,
+                "values": values,
+                **self.energy.summary(dev.supla_channel),
+            })
+        return {
+            "meters": meters,
+            "persistent": self.energy.persistent,
+            "storage_error": self.energy.error,
+            "raw_keep_days": energy.RAW_KEEP_DAYS,
+            "hourly_keep_days": energy.HOURLY_KEEP_DAYS,
+        }
+
+    def energy_view(self, channel: int, view: str, anchor: str | None) -> dict[str, Any]:
+        dev = next((d for d in self.meter_devices() if d.supla_channel == channel), None)
+        if dev is None:
+            raise ManagerError(f"kanał {channel} nie jest licznikiem energii")
+        data = self.energy.view(channel, view, anchor or None)
+        data["caption"] = dev.caption or dev.name
+        return data
+
     # --- dane dla panelu ----------------------------------------------------
 
     def _device_view(self, dev: Device) -> dict[str, Any]:
@@ -1712,6 +1758,7 @@ class Manager:
             values = self.core.meter_state(dev)
             view["state"] = "measuring" if values else "unavailable"
             view["meter"] = values
+            view["energy"] = self.energy.summary(dev.supla_channel)  # dziś i w tym miesiącu, z historii
         return view
 
     def snapshot(self) -> dict[str, Any]:

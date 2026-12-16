@@ -11,6 +11,7 @@ import logging
 
 import aiomqtt
 
+from . import energy
 from .manager import Manager
 from .matter_client import MatterClient, MatterConnectionError, MatterError
 from .topics import bridge_status_topic
@@ -75,6 +76,19 @@ async def _heartbeat_loop(manager: Manager) -> None:
         await manager.core.publish_all()
 
 
+async def _energy_loop(manager: Manager) -> None:
+    """Historia liczników energii: odczyt co kilka sekund, zapis na dysk rzadko (energy.FLUSH_SEC)."""
+    store = manager.energy
+    while True:
+        await asyncio.sleep(energy.SAMPLE_SEC)
+        try:
+            manager.record_energy()
+            if store.due():
+                await asyncio.to_thread(store.flush)
+        except Exception:  # historia nie może zatrzymać łącznika
+            log.exception("energia: błąd zapisu historii")
+
+
 async def _session(manager: Manager) -> None:
     config = manager.config
     status_topic = bridge_status_topic(config.mqtt.topic_prefix)
@@ -114,6 +128,7 @@ async def run(manager: Manager, web_password: str | None = None) -> None:
     update_task = asyncio.create_task(manager.updates.run()) if manager.config.update_check else None
     # Odciski certyfikatów urządzeń sparowanych wcześniej - do rozpoznania ich po ponownym parowaniu.
     fingerprint_task = asyncio.create_task(manager.collect_fingerprints())
+    energy_task = asyncio.create_task(_energy_loop(manager))
     backoff = 1.0
     try:
         while True:
@@ -127,5 +142,10 @@ async def run(manager: Manager, web_password: str | None = None) -> None:
         if update_task is not None:
             update_task.cancel()
         fingerprint_task.cancel()
+        energy_task.cancel()
+        try:
+            manager.energy.close()  # niezapisane kubełki trafiają na dysk przy zatrzymaniu
+        except Exception as err:
+            log.warning("energia: zapis przy zatrzymaniu nie powiódł się: %s", err)
         if web_runner is not None:
             await web_runner.cleanup()

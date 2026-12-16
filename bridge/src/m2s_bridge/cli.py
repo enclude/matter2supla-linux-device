@@ -12,12 +12,13 @@ import logging
 import os
 import re
 import signal
+import sqlite3
 import sys
 from typing import Any
 
 from pathlib import Path
 
-from . import logs, wifi
+from . import energy, logs, wifi
 from .config import Config, ConfigError, MatterConfig, load_config
 from .matter_client import MatterClient, MatterConnectionError, MatterError
 from .supla_config import ChannelConflictError, write_supla_config
@@ -60,6 +61,7 @@ async def _run(config: Config, config_path: str) -> None:
         supla_output=Path(os.environ.get("M2S_SUPLA_OUTPUT", DEFAULT_SUPLA_OUTPUT)),
         supla_server=os.environ.get("SUPLA_SERVER", ""),
         supla_mail=os.environ.get("SUPLA_MAIL", ""),
+        data_dir=energy.data_dir_from_env(),
     )
     task = asyncio.ensure_future(run(manager, password))
     loop = asyncio.get_running_loop()
@@ -185,6 +187,11 @@ def build_parser() -> argparse.ArgumentParser:
     wifi_cmd.add_argument("ssid", nargs="?", help="nazwa sieci; bez argumentu - pytanie. Hasło zawsze z pytania")
     wifi_cmd.add_argument("--remove", action="store_true", help="usuń zapisaną sieć z łącznika i z matter-server")
 
+    backup = sub.add_parser(
+        "energy-backup", help="spójna kopia bazy historii energii (dla host/backup.sh, także przy działającym łączniku)"
+    )
+    backup.add_argument("target", help="plik kopii, np. /data/energy-backup.db")
+
     commission = sub.add_parser("commission", help="sparuj urządzenie kodem (MT:… albo numerycznym)")
     commission.add_argument("code", nargs="?", help="bez argumentu — pytanie (kod nie trafi do historii powłoki)")
     commission.add_argument(
@@ -228,6 +235,16 @@ def main(argv: list[str] | None = None) -> int:
                 asyncio.run(_set_wifi(_matter_url(args), path, args.ssid, args.remove))
             except OSError as err:
                 raise wifi.WifiError(f"nie można zapisać {path}: {err.strerror or err}") from None
+        elif command == "energy-backup":
+            data_dir = energy.data_dir_from_env()
+            if data_dir is None:
+                raise ValueError("brak katalogu danych (M2S_DATA_DIR)")
+            try:
+                energy.backup_file(data_dir / energy.DB_NAME, Path(args.target))
+            except (OSError, sqlite3.Error) as err:
+                print(f"Błąd: kopia historii energii: {err}", file=sys.stderr)
+                return 1
+            print(f"Zapisano {args.target}")
         elif command == "commission":
             code = args.code or getpass.getpass("Kod parowania: ")
             asyncio.run(_commission(_matter_url(args), code.strip(), args.network_only))
