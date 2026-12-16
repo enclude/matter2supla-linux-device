@@ -58,7 +58,8 @@ _SLUG = re.compile(r"[^a-z0-9]+")
 
 
 METER_SUFFIX = " — licznik"
-SENSOR_CAPTION_SUFFIX = {"leak": "", "climate": " — temperatura i wilgotność", "co2": " — CO2", "pm25": " — PM2.5"}
+SENSOR_CAPTION_SUFFIX = {"leak": "", "climate": " — temperatura i wilgotność", "co2": " — CO2", "pm25": " — PM2.5",
+                         "thermo": " — temperatura", "motion": " — ruch", "contact": " — otwarcie"}
 
 
 def link_meter_captions(devices: list[Device]) -> list[Device]:

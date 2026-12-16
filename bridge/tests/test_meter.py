@@ -311,3 +311,13 @@ async def test_meter_caption_follows_plug_and_cannot_be_edited(tmp_path):
         await manager.set_caption(licznik.name, "Własna nazwa")
     view = {d["name"]: d for d in manager.snapshot()["devices"]}
     assert view[licznik.name]["caption_linked"] is True and view[plug.name]["caption_linked"] is False
+
+
+def test_exported_energy_is_used_only_without_imported():
+    # Część gniazdek (np. Sonoff S61) podaje zużycie w CumulativeEnergyExported (atrybut 2).
+    exported = {"1/144/8": 15000, "1/145/2": {"0": 2_500_000}}
+    assert meter.endpoints({"1/145/2": {"0": 1}}) == [1]
+    assert meter.detect(exported, 1) == ("power", "energy")
+    assert meter.read(exported, 1, "energy") == 2.5
+    both = {**exported, "1/145/1": {"0": 4_000_000}}
+    assert meter.read(both, 1, "energy") == 4.0

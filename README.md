@@ -68,6 +68,8 @@ Co obsługuje łącznik:
 | Czujnik zalania (KLIPPBOK) jako kanał SUPLA `BinaryParsed`, z poziomem baterii | działa na sprzęcie: kanał i poziom baterii widoczne w SUPLA Cloud ([zrzut](docs/widok-w-supla.md)); po zamoczeniu czujnik piszczy, a stan zmienia się w SUPLA (potwierdzone przez użytkownika) |
 | Czujnik temperatury i wilgotności (TIMMERFLOTTE) jako kanał SUPLA `ThermHygroMeterParsed`, z poziomem baterii | działa na sprzęcie: odczyty widoczne w aplikacji SUPLA, z baterią (zrzuty: [widok-w-supla.md](docs/widok-w-supla.md)) |
 | Monitor jakości powietrza (ALPSTUGA): trzy kanały - temperatura i wilgotność, CO2, PM2.5 | działa na sprzęcie: temperatura, wilgotność, CO2 i PM2.5 widoczne w aplikacji SUPLA (zrzuty: [widok-w-supla.md](docs/widok-w-supla.md)); bez indeksu jakości powietrza |
+| Czujnik ruchu, czujnik otwarcia, sam termometr (kanały `BinaryParsed` i `ThermometerParsed`) | napisane i sprawdzone testami jednostkowymi; na sprzęcie i w SUPLA niesprawdzone |
+| Licznik energii z gniazdek podających zużycie tylko jako energię oddaną (`CumulativeEnergyExported`, np. Sonoff S61) | napisane i sprawdzone testami jednostkowymi; na sprzęcie niesprawdzone |
 | Inne czujniki i typy urządzeń | nieobsługiwane - można sparować i pobrać zrzut diagnostyczny |
 
 Jeszcze niesprawdzone na sprzęcie: instalacja `host/install.sh` na czystym systemie, odtworzenie kopii zapasowej na drugim urządzeniu, płytki ESP32-C6 i ESP32-H2 jako dongle.
@@ -75,6 +77,8 @@ Jeszcze niesprawdzone na sprzęcie: instalacja `host/install.sh` na czystym syst
 ## Dokumentacja
 
 Spis treści: [docs/README.md](docs/README.md).
+
+Ta sama dokumentacja jako strona: <https://enclude.github.io/matter2supla-linux-device/> (budowana z `docs/` przez GitHub Pages).
 
 | Dokument | Zawartość |
 | --- | --- |

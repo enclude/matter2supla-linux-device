@@ -35,6 +35,9 @@ SUPLA_TYPES = {
     "climate": "ThermHygroMeterParsed",
     "co2": "GeneralPurposeMeasurementParsed",
     "pm25": "GeneralPurposeMeasurementParsed",
+    "thermo": "ThermometerParsed",
+    "motion": "BinaryParsed",
+    "contact": "BinaryParsed",
 }
 LIGHT_TYPES = ("light_cct", "light_rgb", "light_group", "light_rgb_group")
 
@@ -110,6 +113,10 @@ SENSOR_PARAMETERS = {
     # Jednostka i dokładność to wartości domyślne dla nowego kanału (w SUPLA Cloud można je zmienić).
     "co2": {"value": "value", "default_unit_after_value": "ppm", "default_value_precision": 0},
     "pm25": {"value": "value", "default_unit_after_value": "µg/m³", "default_value_precision": 1},
+    "thermo": {"temperature": "temperature", "multiplier": 1},
+    # Funkcja domyślna nowego kanału (w SUPLA Cloud można ją zmienić, np. drzwi na okno).
+    "motion": {"state": "state", "default_function": "motion"},
+    "contact": {"state": "state", "default_function": "opening_door"},
 }
 
 

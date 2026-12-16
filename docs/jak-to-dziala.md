@@ -53,9 +53,12 @@ Czujniki (`leak` i kolejne typy) działają tak samo jak licznik: kanał `...Par
 | `leak` | czujnik zalania (KLIPPBOK, BooleanState, typ urządzenia 0x0043) | `BinaryParsed` | `{"state": 1, "battery": 100}` - `state` 1 = wykryto wodę |
 | `co2` | stężenie CO2 (ALPSTUGA, klaster 0x040D) | `GeneralPurposeMeasurementParsed` | `{"value": 393.0}` - ppm; jednostka z urządzenia jest przeliczana (ppb, ppt), inna = niedostępne |
 | `pm25` | pył PM2.5 (ALPSTUGA, klaster 0x042A) | `GeneralPurposeMeasurementParsed` | `{"value": 6.0}` - µg/m³ (przeliczane z mg/m³ i ng/m³) |
+| `thermo` | sama temperatura (klaster 0x0402 na węźle bez klastra wilgotności 0x0405) | `ThermometerParsed` | `{"temperature": 21.5}` - °C |
+| `motion` | czujnik ruchu (OccupancySensing 0x0406, bit 0 atrybutu Occupancy) | `BinaryParsed`, funkcja domyślna „ruch” | `{"state": 1}` - 1 = wykryto ruch |
+| `contact` | czujnik otwarcia (BooleanState, typ urządzenia 0x0015) | `BinaryParsed`, funkcja domyślna „drzwi” | `{"state": 1}` - 1 = zamknięte |
 | `climate` | temperatura i wilgotność (TIMMERFLOTTE, ALPSTUGA; klastry 0x0402 i 0x0405, mogą leżeć na różnych endpointach) | `ThermHygroMeterParsed` | `{"temperature": 22.99, "humidity": 35.93, "battery": 100}` - °C i % |
 
-Funkcję kanału (np. „czujnik zalania”) ustawia się w SUPLA Cloud. Kanały `...Parsed` nie przechodzą w offline przy braku danych (pomiar jest wtedy niedostępny), podobnie jak licznik energii.
+Funkcję kanału zalania ustawia się w SUPLA Cloud; kanały ruchu i otwarcia dostają funkcję domyślną przy pierwszej rejestracji (w Cloud można ją zmienić, np. drzwi na okno). Typy `thermo`, `motion` i `contact` są sprawdzone tylko testami jednostkowymi na spreparowanych atrybutach, bez prawdziwego urządzenia i bez rejestracji w SUPLA. Kanały `...Parsed` nie przechodzą w offline przy braku danych (pomiar jest wtedy niedostępny), podobnie jak licznik energii.
 
 ## Dostępność (offline)
 
@@ -81,7 +84,8 @@ Gdy kontroler zgłosi nowy węzeł, łącznik szuka endpointów z klastrem OnOff
 
   ![Panel WWW - kanały SUPLA](img/panel-kanaly.png)
 - czujnik zalania (BooleanState na endpoincie typu 0x0043) → typ `leak`, kanał SUPLA `BinaryParsed`; dopisywany od razu jak gniazdko (przy `auto_add: true`);
-- temperatura (0x0402) razem z wilgotnością (0x0405) na jednym lub różnych endpointach → typ `climate`, kanał SUPLA `ThermHygroMeterParsed`; sama temperatura bez wilgotności jeszcze nieobsługiwana;
+- temperatura (0x0402) razem z wilgotnością (0x0405) na jednym lub różnych endpointach → typ `climate`, kanał SUPLA `ThermHygroMeterParsed`; sama temperatura → typ `thermo`, kanał `ThermometerParsed`, ale dopiero gdy z listy klastrów węzła (Descriptor) wynika, że wilgotności nie ma - inaczej łącznik czeka, żeby nie zająć kanału złym typem;
+- czujnik otwarcia (BooleanState na endpoincie typu 0x0015) → typ `contact`; czujnik ruchu (OccupancySensing 0x0406) → typ `motion`; oba jako kanał `BinaryParsed`;
 - stężenie CO2 (0x040D) i pył PM2.5 (0x042A) → typy `co2` i `pm25`, kanały `GeneralPurposeMeasurementParsed` z domyślną jednostką ppm i µg/m³ (w SUPLA Cloud można ją zmienić). ALPSTUGA daje więc trzy kanały: `climate`, `co2`, `pm25`, a ich nazwy dostają przyrostek („ — CO2” itd.). Endpoint czujnika z klastrem OnOff (ALPSTUGA ma go na endpoincie czujnika) nie jest traktowany jak gniazdko. Indeks jakości powietrza (AirQuality 0x005B) nie ma jeszcze kanału;
 - pozostałe czujniki i węzły bez obsługiwanego klastra → lista „bez kanału”, tylko diagnostyka.
 

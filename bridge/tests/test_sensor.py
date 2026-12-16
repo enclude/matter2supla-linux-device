@@ -64,8 +64,9 @@ def test_leak_sensor_is_detected_on_real_dump():
     assert sensor.detect(attrs, "leak", 1) == ("battery",)
     assert sensor.battery_percent(attrs) == 100  # PowerSource 0/47/12 = 200 (jednostka 0,5 %)
     assert sensor.battery_percent({"0/47/12": 87}) == 44 and sensor.battery_percent({}) is None
-    # BooleanState bez typu urządzenia "czujnik zalania" (np. czujnik drzwi) nie jest czujnikiem zalania
-    assert sensor.slots({**attrs, "1/29/0": [{"0": 21, "1": 1}]}) == []
+    # BooleanState z typem "czujnik otwarcia" (0x0015) to czujnik otwarcia, a bez znanego typu - nic
+    assert sensor.slots({**attrs, "1/29/0": [{"0": 21, "1": 1}]}) == [("contact", 1)]
+    assert sensor.slots({**attrs, "1/29/0": [{"0": 999, "1": 1}]}) == []
 
 
 async def test_leak_state_and_battery():
@@ -138,8 +139,10 @@ def test_climate_sensor_is_detected_on_real_dump():
     assert sensor.slots(attrs) == [("climate", 1)]  # temperatura na endpoincie 1, wilgotność na 2
     assert sensor.humidity_endpoint(attrs, 1) == 2
     assert sensor.detect(attrs, "climate", 1) == ("battery",)
-    # sam czujnik temperatury (bez wilgotności) nie jest jeszcze obsługiwany
-    assert sensor.slots({k: v for k, v in attrs.items() if not k.startswith("2/")}) == []
+    # sam czujnik temperatury (węzeł bez klastra wilgotności) to termometr
+    assert sensor.slots({k: v for k, v in attrs.items() if not k.startswith("2/")}) == [("thermo", 1)]
+    # wilgotność jest w opisie węzła, ale jej pomiar jeszcze nie dotarł: czekamy, bez termometru
+    assert sensor.slots({k: v for k, v in attrs.items() if k != "2/1029/0"}) == []
 
 
 async def test_climate_state_in_celsius_and_percent():
@@ -257,3 +260,75 @@ async def test_devices_without_commands_have_no_toggle_or_identify(paths):  # no
     await manager.auto_add()
     view = manager.snapshot()["devices"][0]
     assert view["can_command"] is False and view["can_identify"] is False
+
+
+# --- czujniki bez zrzutu z prawdziwego urządzenia: otwarcie, ruch, sama temperatura -------------
+
+CONTACT_ATTRS = {"0/40/2": 4476, "1/29/0": [{"0": 0x0015, "1": 1}], "1/69/0": True, "0/47/12": 180}
+MOTION_ATTRS = {"0/40/2": 4476, "1/29/0": [{"0": 0x0107, "1": 1}], "1/1030/0": 1}
+THERMO_ATTRS = {"0/40/2": 4476, "1/29/0": [{"0": 0x0302, "1": 1}], "1/29/1": [3, 29, 1026], "1/1026/0": 2150}
+
+
+def plain_node(node_id, attributes):
+    return {"node_id": node_id, "available": True, "attributes": dict(attributes)}
+
+
+def test_new_sensor_kinds_are_detected():
+    assert sensor.slots(CONTACT_ATTRS) == [("contact", 1)]
+    assert sensor.slots(MOTION_ATTRS) == [("motion", 1)]
+    assert sensor.slots(THERMO_ATTRS) == [("thermo", 1)]
+    # temperatura razem z wilgotnością zostaje jednym kanałem `climate`, bez osobnego termometru
+    assert sensor.slots({**THERMO_ATTRS, "2/1029/0": 4000}) == [("climate", 1)]
+    # bez opisu węzła (Descriptor) nie wiadomo, czy wilgotność dojdzie - termometr nie powstaje
+    assert sensor.slots({"1/1026/0": 2150}) == []
+    # Occupancy musi być liczbą (mapa bitowa); wartość logiczna albo null nie tworzą czujnika
+    assert sensor.slots({"1/1030/0": None}) == [] and sensor.slots({"1/1030/0": True}) == []
+
+
+async def test_contact_state_follows_boolean_state():
+    dev = Device(name="drzwi", node_id=20, endpoint=1, type="contact", supla_channel=0, measurements=("battery",))
+    core = await make_core([dev], plain_node(20, CONTACT_ATTRS))
+    assert last(core) == {"state": 1, "battery": 90}  # true = zamknięte
+    await core.handle_event("attribute_updated", [20, "1/69/0", False])
+    assert last(core) == {"state": 0, "battery": 90}
+
+
+async def test_motion_state_is_bit_zero_of_occupancy():
+    dev = Device(name="ruch", node_id=21, endpoint=1, type="motion", supla_channel=0)
+    core = await make_core([dev], plain_node(21, MOTION_ATTRS))
+    assert last(core) == {"state": 1}
+    await core.handle_event("attribute_updated", [21, "1/1030/0", 0])
+    assert last(core) == {"state": 0}
+    await core.handle_event("attribute_updated", [21, "1/1030/0", 3])
+    assert last(core) == {"state": 1}
+
+
+async def test_thermo_state_in_celsius():
+    dev = Device(name="temp", node_id=22, endpoint=1, type="thermo", supla_channel=0)
+    core = await make_core([dev], plain_node(22, THERMO_ATTRS))
+    assert last(core) == {"temperature": 21.5}
+    await core.handle_event("attribute_updated", [22, "1/1026/0", None])
+    assert core.recorder.published[-1][1] == ""  # brak pomiaru: pusty stan
+
+
+def test_new_sensor_channels():
+    config = parse_config(
+        {
+            "devices": [
+                {"name": "drzwi", "node_id": 20, "endpoint": 1, "type": "contact", "supla_channel": 0},
+                {"name": "ruch", "node_id": 21, "endpoint": 1, "type": "motion", "supla_channel": 1},
+                {"name": "temp", "node_id": 22, "endpoint": 1, "type": "thermo", "supla_channel": 2},
+            ]
+        }
+    )
+    contact, motion, thermo = build_supla_config(config, "svr.example.org", "a@example.org")["channels"]
+    assert contact["type"] == "BinaryParsed" and contact["default_function"] == "opening_door"
+    assert motion["type"] == "BinaryParsed" and motion["default_function"] == "motion"
+    assert thermo["type"] == "ThermometerParsed" and thermo["temperature"] == "temperature"
+    assert thermo["source"]["state_topic"] == "m2s/22/1/thermo/state"
+
+
+def test_existing_leak_channel_is_generated_as_before():
+    # Kanał zalania nie dostaje funkcji domyślnej: plik istniejących instalacji ma się nie zmienić.
+    config = parse_config({"devices": [{"name": "woda", "node_id": 15, "endpoint": 1, "type": "leak", "supla_channel": 0}]})
+    assert "default_function" not in build_supla_config(config, "svr.example.org", "a@example.org")["channels"][0]

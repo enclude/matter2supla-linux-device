@@ -41,6 +41,9 @@ _POWER_ATTRIBUTES = {
     "frequency": (0x000E,),
 }
 _ENERGY_ATTRIBUTE = 0x0001  # CumulativeEnergyImported
+# CumulativeEnergyExported: część gniazdek (np. Sonoff S61) podaje zużycie tylko tutaj.
+# Używane wyłącznie wtedy, gdy urządzenie nie ma atrybutu Imported.
+_ENERGY_EXPORTED_ATTRIBUTE = 0x0002
 _ENERGY_FIELD = "0"  # EnergyMeasurementStruct.Energy
 
 # Częstotliwość sieci poza tym zakresem oznacza, że urządzenie nie trzyma się jednostki
@@ -48,7 +51,17 @@ _ENERGY_FIELD = "0"  # EnergyMeasurementStruct.Energy
 # pomiaru nie dodajemy do kanału, zamiast zgadywać jednostkę.
 _FREQUENCY_RANGE_HZ = (40.0, 70.0)
 
-_METER_PATH = re.compile(rf"^(\d+)/(?:{POWER_CLUSTER}/8|{ENERGY_CLUSTER}/{_ENERGY_ATTRIBUTE})$")
+_METER_PATH = re.compile(
+    rf"^(\d+)/(?:{POWER_CLUSTER}/8|{ENERGY_CLUSTER}/(?:{_ENERGY_ATTRIBUTE}|{_ENERGY_EXPORTED_ATTRIBUTE}))$"
+)
+
+
+def _energy_path(attributes: dict[str, Any], endpoint: int) -> str | None:
+    for attribute in (_ENERGY_ATTRIBUTE, _ENERGY_EXPORTED_ATTRIBUTE):
+        path = f"{endpoint}/{ENERGY_CLUSTER}/{attribute}"
+        if path in attributes:
+            return path
+    return None
 
 
 def endpoints(attributes: dict[str, Any]) -> list[int]:
@@ -73,7 +86,8 @@ def _power_path(attributes: dict[str, Any], endpoint: int, measurement: str) -> 
 def read(attributes: dict[str, Any], endpoint: int, measurement: str) -> float | None:
     """Wartość pomiaru w jednostkach SUPLA albo None, gdy urządzenie jej nie podaje."""
     if measurement == "energy":
-        struct = attributes.get(f"{endpoint}/{ENERGY_CLUSTER}/{_ENERGY_ATTRIBUTE}")
+        energy_path = _energy_path(attributes, endpoint)
+        struct = attributes.get(energy_path) if energy_path else None
         raw = _number(struct.get(_ENERGY_FIELD)) if isinstance(struct, dict) else None
         if raw is None or raw < 0:
             return None
@@ -92,7 +106,7 @@ def detect(attributes: dict[str, Any], endpoint: int) -> tuple[str, ...]:
     found: list[str] = []
     for measurement in MEASUREMENTS:
         if measurement == "energy":
-            present = f"{endpoint}/{ENERGY_CLUSTER}/{_ENERGY_ATTRIBUTE}" in attributes
+            present = _energy_path(attributes, endpoint) is not None
         else:
             present = _power_path(attributes, endpoint, measurement) is not None
         if measurement == "frequency" and present:
