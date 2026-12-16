@@ -77,13 +77,16 @@ Skrypt uruchamia wyłącznie użytkownik - nie ma timera ani wywołania z panelu
    - katalog jest repozytorium git bez lokalnych zmian → `git fetch --tags` i przejście na tag `vX.Y.Z` (stan „detached HEAD”);
    - repozytorium git z lokalnymi zmianami → skrypt przerywa już w kroku 2 i wypisuje listę zmienionych plików;
    - katalog bez `.git` (projekt skopiowany archiwum) → pobranie `https://github.com/enclude/matter2supla-linux-device/archive/refs/tags/vX.Y.Z.tar.gz` i nałożenie plików na katalog projektu. Pliki, których w nowej wersji już nie ma, zostają na dysku (nie przeszkadzają - obrazy są pobierane gotowe).
-5. **Obrazy i start:** wpisuje `M2S_VERSION=X.Y.Z` do `.env` (dopisuje albo podmienia tę jedną linię), potem `docker compose pull bridge supla` i `docker compose up -d`.
+5. **Obrazy i start:** wpisuje `M2S_VERSION=X.Y.Z` do `.env` (dopisuje albo podmienia tę jedną linię), potem `docker compose pull bridge supla` i `docker compose up -d`. Przed startem zakłada katalog `data/bridge` (historia energii) z właścicielem uid 1000, jeśli go nie ma.
 6. **Sprawdzenie:** przez ok. minutę obserwuje, czy wszystkie usługi, które działały przed aktualizacją, działają bez restartów, i czy `bridge` oraz `supla` zgłaszają wersję docelową. Na końcu wypisuje wersję przed i po oraz ścieżki kopii.
 
 ### Czego skrypt nie rusza
 
-- `.env` poza linią `M2S_VERSION`, `data/`, `config/devices.yaml`, `config/supla/`, katalogów `backups/` i `backups-update/`;
+- `.env` poza linią `M2S_VERSION`, `data/` (poza założeniem brakującego `data/bridge`), `config/devices.yaml`, `config/supla/`, katalogów `backups/` i `backups-update/`;
 - **obrazów obcych usług** - `otbr` (`openthread/border-router`), `matter-server` (`ghcr.io/matter-js/matterjs-server`) i `mqtt` (`eclipse-mosquitto`) zostają w wersjach już pobranych. Ich aktualizacja to osobna, świadoma decyzja (`docker compose pull <usługa>` i `docker compose up -d`), najlepiej po zrobieniu kopii.
+
+!!! note "Aktualizacja do wersji z wykresami energii"
+    Skrypt wykonuje się w wersji sprzed aktualizacji, a starsze wersje nie zakładały `data/bridge`. Wtedy katalog zakłada Docker jako `root` i zakładka „Energia” pokazuje, że historia nie jest zapisywana na dysku. Wystarczy raz: `sudo mkdir -p data/bridge && sudo chown 1000:1000 data/bridge && docker compose restart bridge` ([Wykresy energii](energia.md#historia-nie-jest-zapisywana-na-dysku)).
 
 Uwaga: jeśli nowa wersja projektu zmienia w `docker-compose.yml` ustawienia którejś z obcych usług, `docker compose up -d` utworzy jej kontener ponownie (z tym samym obrazem).
 

@@ -86,6 +86,7 @@ Wpis na liście `devices`: `name` (litery, cyfry, `_`, `-`), opcjonalny `caption
 | `data/otbr` | sieć Thread | nie |
 | `data/matter` | tożsamość kontrolera Matter i parowania | nie |
 | `data/supla` | GUID / AUTHKEY urządzenia SUPLA | nie |
+| `data/bridge` | historia liczników energii `energy.db` ([Wykresy energii](../instrukcja/energia.md)) | nie |
 | `backups/` | kopie zapasowe | nie |
 
 ## Porty
@@ -96,7 +97,7 @@ Wszystkie usługi pracują w sieci hosta i domyślnie nasłuchują **tylko na `1
 | --- | --- |
 | 5580 | WebSocket i dashboard `matter-server` |
 | 1883 | Mosquitto (bez uwierzytelniania) |
-| 8081, 8080 | REST i WWW border routera |
+| 8081, 8080 | REST i WWW border routera (z REST korzysta mapa sieci w panelu) |
 | 8099 | panel łącznika (z LAN dopiero po ustawieniu `web.host` i hasła) |
 
 Żadnego z nich nie wystawiaj do Internetu. Dostęp zdalny do usług lokalnych: tunel SSH, np. `ssh -L 5580:127.0.0.1:5580 <użytkownik>@<adres-rpi>`.

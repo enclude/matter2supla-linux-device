@@ -13,6 +13,7 @@ Plik `backups/m2s-backup-RRRRMMDD-GGMMSS.tar.gz`:
 | `data/matter` | tożsamość kontrolera Matter i parowania |
 | `data/otbr` | ustawienia sieci Thread oraz `dataset-active.txt` - dataset zapisany czytelnie, żeby sieć dało się odtworzyć także na innym donglu |
 | `data/supla` | GUID / AUTHKEY urządzenia SUPLA |
+| `data/bridge` | historia liczników energii (`energy.db`, [Wykresy energii](energia.md)); gdy łącznik działa, kopia bazy powstaje przez niego (`energy-backup`), bez zatrzymywania |
 | `config/` | `devices.yaml` (mapowanie kanałów), `supla/` (konto, wygenerowana konfiguracja, `channels.lock.json`), `wifi.json` (nazwa i hasło sieci Wi-Fi dla urządzeń Matter na Wi-Fi, jeśli zapisane), `virtual-state.json` (stan kanałów wirtualnych), `fingerprints.json` (odciski certyfikatów urządzeń do rozpoznania po ponownym parowaniu), konfiguracja Mosquitto |
 | `.env` | ustawienia, w tym hasło panelu |
 
@@ -48,7 +49,7 @@ W panelu, w zakładce „System”, przycisk „Zrób kopię teraz” zleca kopi
 - zostają najwyżej trzy - czwarta zastępuje najstarszą (`M2S_MANUAL_KEEP`);
 - każda usuwa się sama po 3 dniach od utworzenia (`M2S_MANUAL_DAYS`; sprawdza to co godzinę timer `m2s-backup-prune.timer`).
 
-Jak to działa: panel zapisuje plik `config/backup-request`, a jednostka systemd `m2s-backup-manual.path` na hoście uruchamia wtedy `host/backup.sh`. Kontener panelu nie dostaje dostępu do Dockera ani do katalogu `data/`. Jednostki instaluje `host/install-backup-timer.sh` (robi to też `host/install.sh`); **po aktualizacji ze starszej wersji trzeba uruchomić go raz ręcznie** - bez tego panel po 2 minutach pokaże, że host nie podjął zlecenia. Kopię ręczną można też zrobić z konsoli: `sudo M2S_BACKUP_KIND=manual ./host/backup.sh`.
+Jak to działa: panel zapisuje plik `config/backup-request`, a jednostka systemd `m2s-backup-manual.path` na hoście uruchamia wtedy `host/backup.sh`. Kontener panelu nie dostaje dostępu do Dockera; w katalogu `data/` zapisuje tylko własny `data/bridge` (historia energii), a `data/matter` ma do odczytu (dziennik kontrolera). Jednostki instaluje `host/install-backup-timer.sh` (robi to też `host/install.sh`); **po aktualizacji ze starszej wersji trzeba uruchomić go raz ręcznie** - bez tego panel po 2 minutach pokaże, że host nie podjął zlecenia. Kopię ręczną można też zrobić z konsoli: `sudo M2S_BACKUP_KIND=manual ./host/backup.sh`.
 
 ## Harmonogram
 

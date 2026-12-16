@@ -14,6 +14,8 @@ Zrzuty ekranu pokazują panel na przykładowych danych (skrypt [`docs/img/make_s
 | --- | --- |
 | **Kanały** | lista kanałów SUPLA ze sterowaniem i szczegółami, kanały wirtualne, urządzenia Matter bez kanału, zamiana i odłączanie urządzeń; opis: [Kanały i grupy świateł](kanaly.md). Liczba przy zakładce to liczba kanałów, a dopisek `+N` oznacza urządzenia czekające bez kanału |
 | **Grupy świateł** | tworzenie grup i zmiana ich składu: [Grupy świateł](kanaly.md#grupy-świateł) |
+| **Energia** | moc i zużycie energii liczników na wykresach (24 h, dzień, miesiąc, rok): [Wykresy energii](energia.md) |
+| **Mapa sieci** | urządzenia Thread, ich role i jakość łączy między nimi: [Mapa sieci Thread](mapa-sieci.md) |
 | **Parowanie** | formularz parowania (kod albo zdjęcie kodu QR, nazwa, cel parowania), sieć Wi-Fi dla urządzeń Matter na Wi-Fi, dataset sieci Thread: [niżej](#parowanie-urządzenia) |
 | **System** | konto SUPLA ([Pierwsze uruchomienie](../pierwsze-kroki/pierwsze-uruchomienie.md#3-wpisz-konto-supla)) i kopie zapasowe ([niżej](#kopie-zapasowe)) |
 | **Logi** | dziennik kontrolera Matter i łącznika: [niżej](#logi) |

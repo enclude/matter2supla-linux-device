@@ -118,7 +118,7 @@ W logach `bridge`: „panel dostępny z sieci wymaga hasła” z poleceniem: „
 `matter-server`, `bridge` i `supla` pracują jako uid 1000:
 
 ```bash
-sudo chown -R 1000:1000 data/matter data/supla config
+sudo chown -R 1000:1000 data/matter data/supla data/bridge config
 ```
 
 ## Niesprawdzone wskazówki dla VM

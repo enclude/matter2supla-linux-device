@@ -19,6 +19,7 @@ Bez polecenia (tak działa usługa `bridge`) wykonywane jest `run`.
 | `set-wifi-credentials [ssid] [--remove]` | zapisuje sieć Wi-Fi dla urządzeń Matter na Wi-Fi w łączniku (`wifi.json` obok `devices.yaml`, uprawnienia 0600) i przekazuje ją kontrolerowi; hasło **zawsze z pytania** (nie trafia do historii powłoki ani na listę procesów); bez `ssid` pyta też o nazwę; `--remove` usuwa sieć z łącznika i kontrolera |
 | `diagnostics <node_id> [--full]` | wypisuje zrzut diagnostyczny węzła (JSON); `--full` - bez usuwania numeru seryjnego i danych sieci |
 | `gen-supla-config [--output plik] [--server adres] [--mail e-mail] [--force]` | generuje `supla-device.yaml` z `devices.yaml`; `--force` pomija kontrolę trwałości kanałów |
+| `energy-backup <plik>` | zapisuje spójną kopię historii energii (`energy.db` z katalogu `M2S_DATA_DIR`) do podanego pliku, także gdy łącznik działa; używa go `host/backup.sh` |
 
 Przykłady:
 
@@ -57,8 +58,11 @@ Podaje się je przed nazwą polecenia.
 | `M2S_WEB_PASSWORD` | hasło panelu WWW |
 | `M2S_SUPLA_OUTPUT` | ścieżka wygenerowanej konfiguracji, domyślnie `/config/supla/supla-device.yaml` |
 | `M2S_BACKUP_DIR` | katalog kopii udostępnianych w panelu, domyślnie `/backups` |
+| `M2S_DATA_DIR` | katalog historii energii `energy.db`, domyślnie `/data` (na hoście `data/bridge`) |
+| `M2S_OTBR_REST` | adres REST border routera dla mapy sieci, domyślnie `http://127.0.0.1:8081`; pusta wartość wyłącza zapytania |
+| `TZ` | strefa czasowa granic godzin i dni na wykresach energii; `docker-compose.yml` bierze ją z `.env` (domyślnie `Europe/Warsaw`) |
 
-`docker-compose.yml` przekazuje do kontenera z pliku `.env` tylko `SUPLA_SERVER`, `SUPLA_MAIL` i `M2S_WEB_PASSWORD`; pozostałe mają wartości domyślne dopasowane do wolumenów kontenera i zwykle nie trzeba ich zmieniać.
+`docker-compose.yml` przekazuje do kontenera z pliku `.env` tylko `SUPLA_SERVER`, `SUPLA_MAIL`, `M2S_WEB_PASSWORD` i `TZ`; pozostałe mają wartości domyślne dopasowane do wolumenów kontenera i zwykle nie trzeba ich zmieniać.
 
 ## Kody wyjścia
 

@@ -43,6 +43,8 @@ Wszystkie usługi pracują w sieci hosta. Rola każdej usługi, porty i pliki: [
 | `replace.py` | dopasowanie funkcji nowego urządzenia do kanałów starego (zamiana urządzenia pod kanałem) |
 | `identity.py` | odcisk certyfikatu urządzenia (DAC) i jego zapis w `config/fingerprints.json` - rozpoznanie po ponownym parowaniu |
 | `version.py` | wersja wbudowana w obraz i sprawdzanie najnowszego wydania na GitHubie |
+| `energy.py` | historia liczników energii w SQLite (`data/bridge/energy.db`): próbki co 10 s zbierane w pamięci, zapis paczką co 15 minut, kubełki minutowe (10 dni), godzinowe (2 lata) i dzienne (bez limitu), obsługa resetu licznika i przerw, dane wykresów dla panelu, kopia bazy (`energy-backup`) |
+| `thread_map.py` | mapa sieci Thread: model węzłów i łączy (niezależny od rodzaju sieci, z myślą o Zigbee) z atrybutów ThreadNetworkDiagnostics (`0/53/1` rola, `0/53/7` sąsiedzi, `0/53/8` trasy, `0/53/13` lider, `0/53/64` RLOC16) i GeneralDiagnostics (`0/51/0` - własny adres rozszerzony); odczyt na żądanie przez `read_attribute`; opcjonalnie border router z REST OTBR (`GET /node`) |
 
 ## Rozszerzenia supla-device
 

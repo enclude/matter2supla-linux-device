@@ -1,0 +1,37 @@
+# Mapa sieci Thread
+
+Zakładka „Mapa sieci” w panelu pokazuje, jak urządzenia Matter over Thread łączą się ze sobą i z border routerem oraz jak dobre są te łącza. Pomaga znaleźć urządzenie ze słabym zasięgiem albo miejsce, w którym przyda się kolejne urządzenie zasilane z sieci.
+
+![Zakładka „Mapa sieci” (przykładowe dane)](../img/panel-mapa.png)
+
+**Stan sprawdzenia:** budowa mapy z atrybutów urządzeń i API sprawdzone testami jednostkowymi na ręcznie złożonej sieci, a zakładka - wyrenderowaniem panelu na przykładowych danych. Zrzuty diagnostyczne urządzeń IKEA potwierdzają, że gniazdka, żarówki i czujniki mają potrzebne atrybuty, ale ich wartości (tablice sąsiadów) nie były jeszcze odczytane na prawdziwej sieci.
+
+## Co widać
+
+- **Border router** (ten serwer z radiem Thread) - w środku.
+- **Routery** - urządzenia zasilane z sieci (gniazdka, żarówki). Przekazują dane innych urządzeń, więc łączą się z wieloma sąsiadami.
+- **Urządzenia końcowe i na baterii** (czujniki) - stoją zaraz za swoim routerem-rodzicem, połączone z nim jedną linią.
+- **Linie** - kolor to jakość łącza: zielona dobra, pomarańczowa średnia, czerwona przerywana słaba, szara kropkowana nieznana. Grubsze linie łączą rodzica z dzieckiem, cieńsze routery między sobą. Przełącznik „łącza między routerami” ukrywa te drugie, gdy mapa jest gęsta.
+- **Czerwony przerywany okrąg** - urządzenie nie odpowiada; jego łącza nie są pokazywane, bo byłyby nieaktualne.
+
+Kliknięcie urządzenia zostawia na mapie tylko jego łącza i pokazuje pod mapą szczegóły: rolę w sieci, router-rodzica, adresy Thread (adres rozszerzony i RLOC16) oraz listę łączy z jakością i siłą sygnału. Niżej jest tabela „Łącza” z tymi samymi danymi dla wszystkich urządzeń - wygodniejsza na telefonie.
+
+### Jakość łącza
+
+Jakość jest w skali 0-3, jak w Thread (3 = najlepsza), osobno dla obu kierunków: „3/2” znaczy, że to urządzenie odbiera drugie z jakością 3, a drugie odbiera je z jakością 2. Kolor linii odpowiada słabszemu kierunkowi. Sygnał podawany jest w dBm (np. -60 dBm jest lepsze niż -85 dBm).
+
+Łącza z border routerem mają po jego stronie „?”: łącznik zna tylko to, co podają urządzenia Matter, a border router nie jest urządzeniem Matter.
+
+## Odświeżanie
+
+Kontroler Matter sam odczytuje tablice sąsiadów raz na dobę. Przy pierwszym otwarciu zakładki po starcie łącznika i po naciśnięciu „Odśwież (odczyt z urządzeń)” łącznik odczytuje je od razu z urządzeń zasilanych z sieci. Trwa to kilka sekund, najwyżej 45. Obok przycisku widać godzinę odczytu i ile urządzeń odpowiedziało.
+
+Urządzeń na baterii łącznik nie budzi: ich łącze z rodzicem wynika z tablicy rodzica. Kolejne odświeżenie wcześniej niż po 20 sekundach pokazuje poprzedni wynik.
+
+Sieć Thread sama zmienia trasy, więc mapa to obraz z chwili odczytu, nie stały plan.
+
+## Border router
+
+Łącznik pyta border router (OTBR) o jego adres przez REST, domyślnie `http://127.0.0.1:8081`. Gdy REST nie odpowiada, border router jest na mapie jako „Lider sieci spoza kontrolera” albo „Router spoza kontrolera” - z adresu, który podają urządzenia. Adres REST zmienia zmienna `M2S_OTBR_REST` w kontenerze `bridge`; pusta wartość wyłącza zapytania.
+
+Inne border routery w domu (np. DIRIGERA, Apple TV) i urządzenia sparowane z innym kontrolerem też mogą być widoczne jako urządzenia „spoza kontrolera”, jeśli są w tej samej sieci Thread.
