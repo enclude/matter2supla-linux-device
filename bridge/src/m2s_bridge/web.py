@@ -365,6 +365,26 @@ def create_app(
         await manager.device_command(request.match_info["name"], str(data.get("command", "")))
         return web.json_response({"ok": True})
 
+    async def device_replace(request: web.Request) -> web.Response:
+        data = await body(request)
+        message = await manager.replace_device(request.match_info["name"], int(data["node_id"]))
+        return web.json_response({"ok": True, "message": message})
+
+    async def device_detach(request: web.Request) -> web.Response:
+        data = await body(request)
+        message = await manager.detach(request.match_info["name"], bool(data.get("remove")))
+        return web.json_response({"ok": True, "message": message})
+
+    async def device_to_group(request: web.Request) -> web.Response:
+        await body(request)
+        group = await manager.convert_to_group(request.match_info["name"])
+        return web.json_response({"ok": True, "name": group.name, "supla_channel": group.supla_channel})
+
+    async def node_remove(request: web.Request) -> web.Response:
+        await body(request)
+        await manager.remove_node(int(request.match_info["node_id"]))
+        return web.json_response({"ok": True})
+
     async def node_name(request: web.Request) -> web.Response:
         data = await body(request)
         await manager.set_name(int(data["node_id"]), int(data.get("endpoint") or 0), str(data.get("caption", "")))
@@ -489,6 +509,10 @@ def create_app(
             web.post("/api/devices/{name}/startup", device_startup),
             web.post("/api/devices/{name}/light", device_light),
             web.post("/api/devices/{name}/cover", device_cover),
+            web.post("/api/devices/{name}/replace", device_replace),
+            web.post("/api/devices/{name}/detach", device_detach),
+            web.post("/api/devices/{name}/to-group", device_to_group),
+            web.post("/api/nodes/{node_id}/remove", node_remove),
         ]
     )
     return app

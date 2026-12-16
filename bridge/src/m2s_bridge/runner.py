@@ -112,6 +112,8 @@ async def run(manager: Manager, web_password: str | None = None) -> None:
     web_runner = await start_web(manager, web_password) if manager.config.web.enabled else None
     # Informacja o nowszym wydaniu dla panelu; do wyłączenia przez `update_check: false`.
     update_task = asyncio.create_task(manager.updates.run()) if manager.config.update_check else None
+    # Odciski certyfikatów urządzeń sparowanych wcześniej - do rozpoznania ich po ponownym parowaniu.
+    fingerprint_task = asyncio.create_task(manager.collect_fingerprints())
     backoff = 1.0
     try:
         while True:
@@ -124,5 +126,6 @@ async def run(manager: Manager, web_password: str | None = None) -> None:
     finally:
         if update_task is not None:
             update_task.cancel()
+        fingerprint_task.cancel()
         if web_runner is not None:
             await web_runner.cleanup()

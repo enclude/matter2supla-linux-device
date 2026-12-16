@@ -84,6 +84,11 @@ class Device:
     # Kanał bez źródła: trwały kanał SUPLA zostaje (offline), ale nic za nim nie stoi - wolne miejsce po
     # usuniętym kanale wirtualnym albo kanał odłączonego urządzenia. Wpis nie ma węzła (node_id = 0).
     detached: bool = False
+    # Tylko kanał odłączonego urządzenia (`detached`): węzeł i endpoint, które go obsługiwały. Służą do
+    # ponownego podłączenia, do rozpoznania tego samego urządzenia po ponownym parowaniu (odcisk certyfikatu,
+    # patrz identity.py) i do łączenia licznika z jego gniazdkiem przy zamianie. Nie są celem komend.
+    former_node_id: int | None = None
+    former_endpoint: int | None = None
 
     @property
     def has_node(self) -> bool:
@@ -293,6 +298,12 @@ def parse_config(raw: Any) -> Config:
                 raise ConfigError(f"{where}.endpoint_down: przekaźnik dół musi być innym endpointem niż góra")
         elif item.get("endpoint_down") is not None:
             raise ConfigError(f"{where}.endpoint_down: pole dotyczy tylko typu `{RELAY_COVER_TYPE}`")
+        former_node_id = former_endpoint = None
+        if item.get("former_node_id") is not None or item.get("former_endpoint") is not None:
+            if not detached or dev_type in VIRTUAL_TYPES:
+                raise ConfigError(f"{where}: former_node_id i former_endpoint dotyczą tylko odłączonego urządzenia (detached)")
+            former_node_id = _require_int(item.get("former_node_id"), f"{where}.former_node_id", 1)
+            former_endpoint = _require_int(item.get("former_endpoint", 0), f"{where}.former_endpoint", 0, 65535)
         devices.append(
             Device(
                 name=name,
@@ -307,6 +318,8 @@ def parse_config(raw: Any) -> Config:
                 members=_targets(item.get("members"), f"{where}.members") if is_group else (),
                 endpoint_down=endpoint_down,
                 detached=detached,
+                former_node_id=former_node_id,
+                former_endpoint=former_endpoint,
             )
         )
 
@@ -358,6 +371,9 @@ def config_to_raw(config: Config) -> dict[str, Any]:
             item.update(type=dev.type, supla_channel=dev.supla_channel)
             if dev.detached:
                 item["detached"] = True
+                if dev.former_node_id is not None:
+                    item["former_node_id"] = dev.former_node_id
+                    item["former_endpoint"] = dev.former_endpoint or 0
         else:
             item.update(node_id=dev.node_id, endpoint=dev.endpoint)
             if dev.endpoint_down is not None:

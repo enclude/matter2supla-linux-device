@@ -11,12 +11,15 @@ import json
 import os
 import logging
 import re
+import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import aiomqtt
 
-from . import cover, light, logs, meter, relay_cover, sensor, virtual, wifi
+from . import cover, identity, light, logs, meter, relay_cover, sensor, virtual, wifi
+from . import replace as replacing
 from .config import (
     GROUP_MEMBER_TYPE,
     GROUP_TYPE,
@@ -33,7 +36,8 @@ from .config import (
 from .core import LIGHT_TYPES, RGB_KINDS, RGB_TYPE, BridgeCore
 from .diagnostics import build_diagnostics
 from .matter_client import MatterConnectionError, MatterError
-from .supla_config import ChannelConflictError, write_supla_config
+from .replace import ReplaceError, Slot
+from .supla_config import SUPLA_TYPES, ChannelConflictError, write_supla_config
 from .topics import set_topic
 from .version import UpdateChecker
 
@@ -46,12 +50,23 @@ TARGET_CHANNEL = "channel"
 TARGET_NONE = "none"
 TARGET_COVER_RELAYS = relay_cover.RELAY_COVER_TYPE
 TARGET_GROUP_PREFIX = "group:"
+# Parowanie w trybie zamiany: nowe urządzenie przejmuje kanały wskazanego kanału (`replace:<nazwa kanału>`).
+TARGET_REPLACE_PREFIX = "replace:"
 NEW_NODE_WAIT_SEC = 15
 MAX_CAPTION_LEN = 100  # nazwa lokalna: ten sam limit przy zmianie nazwy i w polu „Nazwa” przy parowaniu
 MAX_GROUP_MEMBERS = 32
 # Pojedyncze światła, które mogą mieć własny kanał SUPLA (do grupy trafiają tylko `light_cct`).
 SINGLE_LIGHTS = ("light_cct", RGB_TYPE)
 LEVEL_CONTROL_CLUSTER = 8
+# Rozpoznanie urządzenia sparowanego ponownie (odcisk certyfikatu DAC, identity.py).
+IDENTITY_ATTEMPTS = 3  # urządzenie tuż po sparowaniu dołącza do sieci i bywa chwilę nieosiągalne
+IDENTITY_TIMEOUT_SEC = 10
+IDENTITY_RETRY_SEC = 3
+FINGERPRINT_SCAN_SEC = 30  # co tyle zadanie w tle szuka węzłów bez odcisku
+FINGERPRINT_RETRY_SEC = 600  # po nieudanym odczycie węzeł czeka tyle na następną próbę
+REMOVE_NODE_TIMEOUT_SEC = 60
+# Kanał pojedynczego światła zamieniany w grupę: ten sam typ kanału SUPLA (MatterLight / MatterRgbLight).
+LIGHT_TO_GROUP = {"light_cct": GROUP_TYPE, RGB_TYPE: RGB_GROUP_TYPE}
 
 ACCOUNT_FILE_NAME = "account.json"
 _HOSTNAME = re.compile(r"(?=.{4,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
@@ -109,6 +124,36 @@ def endpoint_type(attributes: dict[str, Any], endpoint: int) -> str | None:
     return None
 
 
+def node_slots(attributes: dict[str, Any]) -> list[Slot]:
+    """Funkcje węzła, które mogą obsłużyć kanał SUPLA (do zamiany urządzenia pod kanałem)."""
+    slots = [Slot(kind, e) for e in onoff_endpoints(attributes) if (kind := endpoint_type(attributes, e))]
+    slots += [Slot(cover.COVER_TYPE, e) for e in cover.endpoints(attributes) if cover.has_lift(attributes, e)]
+    slots += [Slot("meter", e) for e in meter.endpoints(attributes)]
+    slots += [Slot(kind, e) for kind, e in sensor.slots(attributes)]
+    return slots
+
+
+def node_endpoints(attributes: dict[str, Any]) -> list[int]:
+    """Endpointy węzła, dla których `auto_add` mógłby utworzyć kanał (do listy „bez kanału”)."""
+    return list(
+        dict.fromkeys(
+            onoff_endpoints(attributes)
+            + cover.endpoints(attributes)
+            + meter.endpoints(attributes)
+            + [e for _, e in sensor.slots(attributes)]
+        )
+    )
+
+
+@dataclass(frozen=True)
+class ReplacePlan:
+    """Wynik dopasowania nowego węzła do kanałów starego - jeszcze niezapisany."""
+
+    devices: list[Device]
+    no_channel: list[tuple[int, int]]
+    message: str
+
+
 class Manager:
     def __init__(
         self,
@@ -150,6 +195,13 @@ class Manager:
         # Parowanie z wyborem "do grupy" / "bez kanału": węzły znane przed jego rozpoczęciem.
         # Dopóki trwa, `auto_add` nie rusza węzłów spoza tej listy - o nich decyduje wynik parowania.
         self._known_before_commission: set[int] | None = None
+        # Odciski egzemplarzy urządzeń (identity.py): rozpoznanie urządzenia sparowanego ponownie.
+        self.fingerprints = identity.FingerprintStore(config_path.parent / identity.FILE_NAME if config_path else None)
+        self._identity_checked: set[int] = set()  # nowe węzły już sprawdzone (z odciskiem albo bez)
+        self._identity_pending: set[int] = set()  # trwa odczyt odcisku - `auto_add` czeka z kanałami
+        self._fingerprint_retry: dict[int, float] = {}  # węzeł -> najbliższa próba odczytu (time.monotonic)
+        self._tasks: set[asyncio.Task[Any]] = set()
+        self.identity_message: str | None = None  # ostatnie przejęcie kanałów poza parowaniem z panelu
 
     # --- MQTT ---------------------------------------------------------------
 
@@ -426,6 +478,14 @@ class Manager:
                 held = self._known_before_commission
                 if held is not None and candidate["node_id"] not in held:
                     continue  # o tym węźle zdecyduje wynik trwającego parowania
+                node_id = candidate["node_id"]
+                if node_id in self._identity_pending:
+                    continue  # trwa sprawdzanie, czy to urządzenie sparowane wcześniej
+                if candidate["supported"] and self._needs_identity(node_id):
+                    # Nowy węzeł, a są kanały, które mógłby przejąć: najpierw odcisk certyfikatu, potem kanały.
+                    self._identity_pending.add(node_id)
+                    self._spawn(self._identify_then_add(node_id))
+                    continue
                 if candidate["supported"]:
                     dev = self._device_for(candidate, devices)
                     devices.append(dev)
@@ -741,7 +801,7 @@ class Manager:
     async def set_caption(self, name: str, caption: str) -> None:
         async with self._change_lock:
             target = self._find(name)
-            if target.detached:
+            if target.detached and target.type in virtual.VIRTUAL_TYPES:
                 raise ManagerError("to wolny kanał bez źródła - nazwę dostanie kanał, który go przejmie")
             if target.supla_channel == NO_CHANNEL and target.type not in GROUP_TYPES:
                 await self._set_name(target.node_id, target.endpoint, caption)
@@ -786,6 +846,406 @@ class Manager:
             raise ManagerError("to wolny kanał bez źródła - nie przyjmuje poleceń")
         if not await self.core.send_command(self._find(name), mapped):
             raise ManagerError("komenda nie została wykonana — urządzenie niedostępne lub błąd Matter")
+
+    # --- zamiana, odłączanie i ponowne parowanie ----------------------------
+
+    def _spawn(self, coro: Any) -> None:
+        task = asyncio.create_task(coro)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    def _in_use(self, node_id: int) -> bool:
+        """Czy węzeł obsługuje jakiś kanał SUPLA albo należy do grupy."""
+        return any(d.has_node and d.node_id == node_id for d in self.config.devices) or any(
+            n == node_id for g in self.groups() for n, _ in g.members
+        )
+
+    def _has_slots(self, node_id: int) -> bool:
+        """Czy węzeł ma miejsca do przejęcia: kanały, miejsca w grupach albo odłączone kanały, które obsługiwał."""
+        return self._in_use(node_id) or any(
+            d.detached and d.former_node_id == node_id for d in self.config.devices
+        )
+
+    def _takeover_possible(self, node_id: int) -> bool:
+        """Czy znamy odcisk innego węzła z miejscami do przejęcia - tylko wtedy warto czekać na odcisk nowego."""
+        return any(n != node_id and self._has_slots(n) for n in self.fingerprints.nodes())
+
+    def _needs_identity(self, node_id: int) -> bool:
+        return node_id not in self._identity_checked and not self._in_use(node_id) and self._takeover_possible(node_id)
+
+    def _find_channel(self, name: str) -> Device:
+        for dev in self.config.devices:
+            if dev.name == name:
+                return dev
+        raise ManagerError(f"nie ma kanału {name}")
+
+    @staticmethod
+    def _old_of(dev: Device) -> tuple[int | None, Device | None]:
+        """Stary węzeł kanału urządzenia Matter i - dla kanału odłączonego bez zapisanego węzła - sam kanał."""
+        if dev.supla_channel == NO_CHANNEL or dev.type in GROUP_TYPES or dev.type in virtual.VIRTUAL_TYPES:
+            raise ManagerError("zamienić można tylko urządzenie Matter za kanałem SUPLA (nie grupę ani kanał wirtualny)")
+        if dev.has_node:
+            return dev.node_id, None
+        return (dev.former_node_id, None) if dev.former_node_id is not None else (None, dev)
+
+    def _node_label(self, node_id: int) -> str:
+        attrs = self.core.nodes.get(node_id, {}).get("attributes", {})
+        return str(self._local_name(node_id, 0) or attrs.get("0/40/5") or attrs.get("0/40/3") or f"węzeł {node_id}")
+
+    def _plan_replace(self, old_node: int | None, new_node: int, only: Device | None = None) -> ReplacePlan:
+        """Dopasowuje węzeł `new_node` do kanałów i miejsc w grupach węzła `old_node` - bez zapisu.
+
+        `old_node == new_node`: ponowne podłączenie odłączonego urządzenia. `only`: kanał odłączony bez
+        zapisanego węzła (np. po ręcznej edycji pliku). Numery i typy kanałów się nie zmieniają.
+        """
+        devices = list(self.config.devices)
+        if only is not None:
+            own = [only]
+        else:
+            own = [
+                d for d in devices
+                if (d.has_node and d.node_id == old_node)
+                or (d.detached and d.type not in virtual.VIRTUAL_TYPES and d.former_node_id == old_node)
+            ]
+        memberships = [(g, m) for g in self.groups() for m in g.members if old_node is not None and m[0] == old_node]
+        if not own and not memberships:
+            raise ManagerError(f"węzeł {old_node} nie ma kanałów ani miejsc w grupach")
+        if new_node == old_node and not any(d.detached for d in own):
+            raise ManagerError("to urządzenie już obsługuje te kanały")
+        node = self.core.nodes.get(new_node)
+        if node is None:
+            raise ManagerError(f"matter-server nie zna węzła {new_node}")
+        if new_node != old_node and self._in_use(new_node):
+            raise ManagerError(
+                f"węzeł {new_node} ma już kanał SUPLA albo jest w grupie - wybierz urządzenie bez kanału (albo najpierw je odłącz)"
+            )
+        attrs = node["attributes"]
+
+        def target_of(dev: Device) -> Slot:
+            if dev.detached:
+                return Slot(dev.type, dev.former_endpoint or 0)
+            return Slot(dev.type, dev.endpoint, dev.endpoint_down)
+
+        targets = [target_of(d) for d in own] + [Slot(GROUP_MEMBER_TYPE[g.type], m[1]) for g, m in memberships]
+        try:
+            result = replacing.match(targets, node_slots(attrs))
+        except ReplaceError as err:
+            raise ManagerError(f"{err}. Nic nie zmieniono.") from None
+        own_ids = {id(d) for d in own}
+        new_devices: list[Device] = []
+        moved = detached_meters = 0
+        for dev in devices:
+            if id(dev) in own_ids:
+                target = target_of(dev)
+                slot = result.mapping.get(target)
+                if slot is None:
+                    # Licznik, którego nowe urządzenie nie ma: kanał zostaje odłączony (offline) i trzyma się
+                    # nowego węzła, żeby przy następnej zamianie poszedł razem z resztą jego kanałów.
+                    dev = dataclasses.replace(
+                        dev, node_id=0, endpoint=0, endpoint_down=None, detached=True,
+                        former_node_id=new_node, former_endpoint=target.endpoint,
+                    )
+                    detached_meters += 1
+                else:
+                    measurements = dev.measurements
+                    if dev.type == "meter":
+                        measurements = meter.detect(attrs, slot.endpoint) or dev.measurements
+                    elif dev.type in sensor.SENSOR_TYPES:
+                        measurements = sensor.detect(attrs, dev.type, slot.endpoint)
+                    dev = dataclasses.replace(
+                        dev,
+                        node_id=new_node,
+                        endpoint=slot.endpoint,
+                        endpoint_down=slot.endpoint_down if dev.type == relay_cover.RELAY_COVER_TYPE else None,
+                        detached=False,
+                        former_node_id=None,
+                        former_endpoint=None,
+                        measurements=measurements,
+                    )
+                    moved += 1
+            elif dev.type in GROUP_TYPES and old_node is not None and any(n == old_node for n, _ in dev.members):
+                kind = GROUP_MEMBER_TYPE[dev.type]
+                members = [
+                    (new_node, result.mapping[Slot(kind, e)].endpoint) if n == old_node else (n, e)
+                    for n, e in dev.members
+                ]
+                dev = dataclasses.replace(dev, members=tuple(dict.fromkeys(members)))
+                moved += sum(1 for n, _ in dev.members if n == new_node)
+            new_devices.append(dev)
+        used = {(new_node, s.endpoint) for s in result.mapping.values()}
+        used |= {(new_node, s.endpoint_down) for s in result.mapping.values() if s.endpoint_down is not None}
+        no_channel = [t for t in self.config.no_channel if t not in used]
+        # Pozostałe funkcje nowego urządzenia: bez kanału (można je dodać z listy), jak w wersji ESP.
+        no_channel += [(new_node, s.endpoint) for s in result.unused if (new_node, s.endpoint) not in used]
+        if old_node is not None and old_node != new_node and old_node in self.core.nodes:
+            # Stare urządzenie zostaje w kontrolerze jako zapasowe, bez kanału.
+            no_channel += [(old_node, e) for e in node_endpoints(self.core.nodes[old_node]["attributes"])]
+        if old_node == new_node:
+            message = f"Węzeł {new_node} podłączony ponownie (kanały i miejsca w grupach: {moved})."
+        else:
+            message = f"Węzeł {new_node} przejął kanały {'węzła ' + str(old_node) if old_node else 'odłączonego urządzenia'} (kanały i miejsca w grupach: {moved})."
+        if detached_meters:
+            message += " Nowe urządzenie nie mierzy energii, więc kanał licznika zostaje odłączony (offline)."
+        if result.unused:
+            message += " Pozostałe funkcje nowego urządzenia są bez kanału - można je dodać z listy urządzeń."
+        return ReplacePlan(devices=new_devices, no_channel=no_channel, message=message)
+
+    def replace_options(self, dev: Device) -> list[dict[str, Any]]:
+        """Węzły, które mogą zastąpić urządzenie za kanałem - z oceną zgodności (dla panelu)."""
+        try:
+            old, only = self._old_of(dev)
+        except ManagerError:
+            return []
+        options = []
+        for node_id, node in sorted(self.core.nodes.items()):
+            if node_id == old and not dev.detached:
+                continue
+            if node_id != old and self._in_use(node_id):
+                continue
+            try:
+                self._plan_replace(old, node_id, only)
+                ok, reason = True, None
+            except ManagerError as err:
+                ok, reason = False, str(err)
+            options.append(
+                {
+                    "node_id": str(node_id),
+                    "label": self._node_label(node_id),
+                    "available": bool(node["available"]),
+                    "same": node_id == old,
+                    "ok": ok,
+                    "reason": reason,
+                }
+            )
+        return options
+
+    async def replace_device(self, name: str, new_node: int) -> str:
+        """Nowy węzeł przejmuje kanały (i miejsca w grupach) urządzenia za kanałem `name`; zwraca opis."""
+        async with self._change_lock:
+            old, only = self._old_of(self._find_channel(name))
+            plan = self._plan_replace(old, new_node, only)
+            await self._apply(plan.devices, plan.no_channel)
+        log.info("zamiana: %s", plan.message)
+        return plan.message
+
+    async def _replace_after_pairing(self, node_id: int, node: Any, name: str) -> str:
+        """Parowanie w trybie zamiany. Niezgodne urządzenie zostaje sparowane bez kanału."""
+        attributes = await self._new_node_attributes(node_id, node)
+        async with self._change_lock:
+            old, only = self._old_of(self._find_channel(name))
+            try:
+                plan = self._plan_replace(old, node_id, only)
+            except ManagerError as err:
+                held = [(node_id, e) for e in node_endpoints(attributes)]
+                await self._apply(list(self.config.devices), list(self.config.no_channel) + held, regenerate=False)
+                raise ManagerError(f"{err} Nowe urządzenie zostaje bez kanału (węzeł {node_id}).") from None
+            await self._apply(plan.devices, plan.no_channel)
+        log.info("zamiana przy parowaniu: %s", plan.message)
+        return plan.message
+
+    async def detach(self, name: str, remove: bool = False) -> str:
+        """Odłącza urządzenie za kanałem: wszystkie jego kanały zostają (offline), a światła wychodzą z grup.
+
+        Węzeł zostaje w kontrolerze jako urządzenie bez kanału (jak w wersji ESP, która nie rozparowuje
+        urządzeń), chyba że `remove` - wtedy kontroler usuwa go także ze swojej sieci (Matter RemoveFabric).
+        """
+        async with self._change_lock:
+            dev = self._find_channel(name)
+            if not dev.has_node or dev.supla_channel == NO_CHANNEL:
+                raise ManagerError("odłączyć można tylko urządzenie Matter za kanałem SUPLA")
+            node_id = dev.node_id
+            devices, channels, released = [], 0, []
+            for d in self.config.devices:
+                if d.has_node and d.node_id == node_id:
+                    d = dataclasses.replace(
+                        d, node_id=0, endpoint=0, endpoint_down=None, detached=True,
+                        former_node_id=node_id, former_endpoint=d.endpoint,
+                    )
+                    channels += 1
+                elif d.type in GROUP_TYPES and any(n == node_id for n, _ in d.members):
+                    released += [m for m in d.members if m[0] == node_id]
+                    d = dataclasses.replace(d, members=tuple(m for m in d.members if m[0] != node_id))
+                devices.append(d)
+            attrs = self.core.nodes.get(node_id, {}).get("attributes", {})
+            # Bez tego `auto_add` od razu założyłby odłączonemu urządzeniu nowe kanały.
+            held = [(node_id, e) for e in node_endpoints(attrs)] + released
+            await self._apply(devices, list(self.config.no_channel) + held)
+            message = f"Węzeł {node_id} odłączony: kanały ({channels}) zostają w SUPLA jako offline"
+            message += f", światło wyszło z grup ({len(released)})." if released else "."
+            log.info(message)
+            if remove:
+                try:
+                    await self._remove_node(node_id)
+                    message += " Urządzenie usunięte z kontrolera Matter."
+                except ManagerError as err:
+                    message += f" Nie udało się usunąć urządzenia z kontrolera: {err}"
+        return message
+
+    async def remove_node(self, node_id: int) -> None:
+        """Usuwa urządzenie bez kanału z kontrolera Matter (RemoveFabric, a gdy nie odpowiada - tylko lokalnie)."""
+        async with self._change_lock:
+            await self._remove_node(node_id)
+
+    async def _remove_node(self, node_id: int) -> None:
+        if self._in_use(node_id):
+            raise ManagerError("to urządzenie obsługuje kanał SUPLA albo jest w grupie - najpierw je odłącz")
+        if node_id not in self.core.nodes:
+            raise ManagerError(f"matter-server nie zna węzła {node_id}")
+        try:
+            await self._client().command("remove_node", node_id=node_id, timeout=REMOVE_NODE_TIMEOUT_SEC)
+        except (MatterError, MatterConnectionError) as err:
+            raise ManagerError(f"kontroler nie usunął węzła {node_id}: {err}") from None
+        self.core.nodes.pop(node_id, None)  # zdarzenie node_removed przyjdzie osobno
+        no_channel = [t for t in self.config.no_channel if t[0] != node_id]
+        names = [n for n in self.config.names if n[0] != node_id]
+        await self._apply(list(self.config.devices), no_channel, names, regenerate=False)
+        if not self._has_slots(node_id):
+            self.fingerprints.forget(node_id)  # odcisk zostaje, gdy węzeł obsługiwał odłączone kanały
+        log.info("węzeł %d usunięty z kontrolera Matter", node_id)
+
+    async def convert_to_group(self, name: str) -> Device:
+        """Kanał pojedynczego światła staje się grupą z tym światłem: ten sam numer i typ kanału SUPLA."""
+        async with self._change_lock:
+            dev = self._find_channel(name)
+            group_type = LIGHT_TO_GROUP.get(dev.type)
+            if group_type is None or not dev.has_node or dev.supla_channel == NO_CHANNEL:
+                raise ManagerError("w grupę można zamienić tylko kanał pojedynczego światła Matter")
+            if SUPLA_TYPES[group_type] != SUPLA_TYPES[dev.type]:
+                raise ManagerError("grupa ma inny typ kanału SUPLA niż to światło")  # pilnuje trwałości kanału
+            group = Device(
+                name=dev.name,
+                node_id=0,
+                endpoint=0,
+                type=group_type,
+                supla_channel=dev.supla_channel,
+                caption=dev.caption,
+                members=((dev.node_id, dev.endpoint),),
+            )
+            devices = [group if d is dev else d for d in self.config.devices]
+            await self._apply(devices, self._no_channel_after(devices, []))
+            log.info("kanał SUPLA %d (%s) zamieniony w grupę świateł", group.supla_channel, name)
+            return group
+
+    async def _takeover(self, new_node: int) -> str | None:
+        """Pod blokadą zmian: nowy węzeł to urządzenie sparowane wcześniej - przejmuje jego kanały.
+
+        Zwraca komunikat albo None, gdy nie ma czego przejmować. Niezgodne dopasowanie zostawia nowy
+        węzeł bez kanału (nic innego się nie zmienia).
+        """
+        if self._in_use(new_node):
+            return None
+        for old in self.fingerprints.same_device(new_node):
+            if not self._has_slots(old):
+                continue
+            try:
+                plan = self._plan_replace(old, new_node)
+            except ManagerError as err:
+                attrs = self.core.nodes.get(new_node, {}).get("attributes", {})
+                held = [(new_node, e) for e in node_endpoints(attrs)]
+                await self._apply(list(self.config.devices), list(self.config.no_channel) + held, regenerate=False)
+                message = (
+                    f"To urządzenie było już sparowane jako węzeł {old}, ale nie przejęło jego kanałów: {err} "
+                    f"Zostaje bez kanału jako węzeł {new_node} - można je przypisać w panelu („Zamień urządzenie”)."
+                )
+                log.warning(message)
+                return message
+            await self._apply(plan.devices, plan.no_channel)
+            self.fingerprints.forget(old)
+            if old in self.core.nodes:
+                # Stary węzeł już nie wróci: reset fabryczny skasował jego wpis, a ten sam egzemplarz nie może być
+                # w tej samej sieci Matter dwa razy. Kontroler usuwa go lokalnie (bez kontaktu z urządzeniem).
+                self._spawn(self._drop_old_node(old))
+            message = (
+                f"To urządzenie było już sparowane jako węzeł {old}: przejęło swoje dotychczasowe kanały, nazwy "
+                "i miejsca w grupach (nowe kanały nie powstały)."
+            )
+            log.info("węzeł %d: %s", new_node, message)
+            return message
+        return None
+
+    async def _drop_old_node(self, node_id: int) -> None:
+        try:
+            await self.remove_node(node_id)
+        except ManagerError as err:
+            log.warning("węzeł %d (zastąpiony): %s", node_id, err)
+
+    async def _identify(self, node_id: int, attempts: int = IDENTITY_ATTEMPTS) -> str | None:
+        """Odczytuje odcisk nowego węzła (kilka prób) i ewentualnie przejmuje kanały; zwraca komunikat przejęcia.
+
+        Bez odcisku (urządzenie nie odpowiada, kontroler nie zna polecenia) łącznik działa jak dotąd.
+        """
+        self._identity_pending.add(node_id)
+        try:
+            fingerprint = self.fingerprints.get(node_id)
+            for attempt in range(attempts):
+                client = self.matter_client
+                if fingerprint is not None or client is None:
+                    break
+                try:
+                    async with asyncio.timeout(IDENTITY_TIMEOUT_SEC):
+                        fingerprint = await identity.fetch_fingerprint(client, node_id)
+                except TimeoutError:
+                    fingerprint = None
+                if fingerprint is None and attempt + 1 < attempts:
+                    await asyncio.sleep(IDENTITY_RETRY_SEC)
+            if fingerprint is None:
+                log.warning("węzeł %d: bez odcisku certyfikatu - nie sprawdzono, czy był już sparowany", node_id)
+                return None
+            self.fingerprints.set(node_id, fingerprint)
+            async with self._change_lock:
+                return await self._takeover(node_id)
+        finally:
+            self._identity_pending.discard(node_id)
+            self._identity_checked.add(node_id)
+
+    async def _identify_then_add(self, node_id: int) -> None:
+        """Nowy węzeł spoza parowania z panelu: rozpoznanie, potem zwykłe dopisanie kanałów."""
+        try:
+            taken = await self._identify(node_id)
+            if taken:
+                self.identity_message = taken
+        except (ManagerError, ConfigError, OSError) as err:
+            log.error("węzeł %d: przejęcie kanałów nie powiodło się: %s", node_id, err)
+        await self.auto_add()
+
+    async def collect_fingerprints(self) -> None:
+        """Zadanie w tle: odciski urządzeń sparowanych wcześniej, żeby rozpoznać je po ponownym parowaniu."""
+        while True:
+            await asyncio.sleep(FINGERPRINT_SCAN_SEC)
+            try:
+                await self.collect_fingerprints_once()
+            except Exception:  # noqa: BLE001 - zadanie w tle nie może zatrzymać łącznika
+                log.exception("odczyt odcisków urządzeń")
+
+    async def collect_fingerprints_once(self) -> None:
+        for node_id, node in list(self.core.nodes.items()):
+            client = self.matter_client
+            if client is None:
+                return
+            now = time.monotonic()
+            if (
+                not node["available"]
+                or self.fingerprints.has(node_id)
+                or node_id in self._identity_pending
+                or self._fingerprint_retry.get(node_id, 0.0) > now
+            ):
+                continue
+            try:
+                async with asyncio.timeout(IDENTITY_TIMEOUT_SEC):
+                    fingerprint = await identity.fetch_fingerprint(client, node_id)
+            except TimeoutError:
+                fingerprint = None
+            if fingerprint is None:
+                self._fingerprint_retry[node_id] = now + FINGERPRINT_RETRY_SEC
+                continue
+            self.fingerprints.set(node_id, fingerprint)
+            log.info("węzeł %d: zapisano odcisk certyfikatu urządzenia", node_id)
+            if not self._in_use(node_id) and self._takeover_possible(node_id):
+                async with self._change_lock:
+                    taken = await self._takeover(node_id)
+                if taken:
+                    self.identity_message = taken
+                    await self.auto_add()
 
     # --- SUPLA --------------------------------------------------------------
 
@@ -979,12 +1439,14 @@ class Manager:
         target = target or TARGET_CHANNEL
         if target.startswith(TARGET_GROUP_PREFIX):
             self._find_group(target[len(TARGET_GROUP_PREFIX):])
+        elif target.startswith(TARGET_REPLACE_PREFIX):
+            self._old_of(self._find_channel(target[len(TARGET_REPLACE_PREFIX):]))
         elif target not in (TARGET_CHANNEL, TARGET_NONE, TARGET_COVER_RELAYS):
             raise ManagerError("nieznany wybór przeznaczenia urządzenia")
         client = self._client()
-        if target != TARGET_CHANNEL or name:
-            # kanały nowego węzła powstają dopiero po zapisaniu wyboru i nazwy
-            self._known_before_commission = set(self.core.nodes)
+        # Kanały nowego węzła powstają dopiero po rozpoznaniu urządzenia (może przejąć swoje dawne kanały)
+        # oraz po zapisaniu wyboru i nazwy.
+        self._known_before_commission = set(self.core.nodes)
         log.info(
             "parowanie: start (%s, po sparowaniu: %s%s)",
             "urządzenie już w sieci" if network_only else "przez Bluetooth",
@@ -1004,10 +1466,21 @@ class Manager:
             node = await client.command("commission_with_code", timeout=COMMISSION_TIMEOUT_SEC, **args)
             node_id = node.get("node_id") if isinstance(node, dict) else None
             message = f"Sparowano węzeł {node_id}." if node_id is not None else "Sparowano."
-            if name and node_id is not None:
-                message += " " + await self._name_new_node(node_id, node, name)
-            if target != TARGET_CHANNEL and node_id is not None:
-                message += " " + await self._assign_new_node(node_id, node, target)
+            taken = None
+            if node_id is not None and target.startswith(TARGET_REPLACE_PREFIX):
+                # Zamiana wybrana przy parowaniu ma pierwszeństwo przed rozpoznaniem po certyfikacie.
+                taken = await self._replace_after_pairing(node_id, node, target[len(TARGET_REPLACE_PREFIX):])
+            elif node_id is not None and self._takeover_possible(node_id):
+                await self._new_node_attributes(node_id, node)
+                taken = await self._identify(node_id)
+            if taken:
+                # To samo urządzenie (albo zamiana): wybór kanału, grupy i nazwy z formularza jest pomijany.
+                message += " " + taken
+            else:
+                if name and node_id is not None:
+                    message += " " + await self._name_new_node(node_id, node, name)
+                if target != TARGET_CHANNEL and node_id is not None:
+                    message += " " + await self._assign_new_node(node_id, node, target)
             self.commission_state = {"running": False, "message": message, "error": None}
             log.info("sparowano węzeł %s", node_id)
         except (MatterError, MatterConnectionError) as err:
@@ -1192,10 +1665,20 @@ class Manager:
             and any(d.type == "onoff" and d.has_node and d.node_id == dev.node_id for d in self.config.devices),
             "virtual": dev.type in virtual.VIRTUAL_TYPES,
             "detached": dev.detached,
+            "former_node_id": None if dev.former_node_id is None else str(dev.former_node_id),
         }
+        matter_channel = (
+            dev.supla_channel != NO_CHANNEL and dev.type not in GROUP_TYPES and dev.type not in virtual.VIRTUAL_TYPES
+        )
+        if matter_channel:
+            # Zamiana i odłączanie (panel liczy z tego przyciski); odcisk = czy rozpoznamy urządzenie po ponownym parowaniu.
+            view["replace_options"] = self.replace_options(dev)
+            view["can_detach"] = dev.has_node
+            view["can_group"] = dev.has_node and dev.type in LIGHT_TO_GROUP
+            view["fingerprint"] = dev.has_node and self.fingerprints.has(dev.node_id)
         if dev.detached:
             # Kanał bez źródła: stały stan „wolny” (supla-device pokazuje go jako offline).
-            view.update(state="free", can_command=False, last_seen=None)
+            view.update(state="free", can_command=False, last_seen=None, product=None, vendor=None, firmware=None)
             return view
         if dev.type in LIGHT_TYPES:
             current = self.core.light_state(dev)
@@ -1241,7 +1724,7 @@ class Manager:
         extras = {(d.node_id, d.endpoint): self._device_view(d) for d in self._extras}
         candidates = []
         for c in self.candidates():
-            item = {**c, "node_id": str(c["node_id"])}
+            item = {**c, "node_id": str(c["node_id"]), "can_remove": not self._in_use(c["node_id"])}
             item["control"] = extras.get((c["node_id"], c["endpoint"]))
             candidates.append(item)
         return {
@@ -1267,4 +1750,5 @@ class Manager:
             "lights": self.lights(),
             "candidates": candidates,
             "commission": self.commission_state,
+            "identity_message": self.identity_message,
         }
