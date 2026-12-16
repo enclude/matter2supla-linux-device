@@ -2,11 +2,11 @@
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Kopia zapasowa stanu instalacji: data/ (tożsamość kontrolera Matter, sieć Thread, GUID/AUTHKEY
-# SUPLA, historia energii), config/ (mapowanie kanałów, konto SUPLA) i .env. Kod projektu nie jest kopiowany —
+# SUPLA, historia energii), config/ (mapowanie kanałów, konto SUPLA) i .env. Kod projektu nie jest kopiowany -
 # pochodzi z repozytorium.
 #
 # Na czas pakowania (kilkanaście sekund) zatrzymywane są matter-server i supla, żeby pliki były
-# spójne; border router działa bez przerwy. Kopia ZAWIERA SEKRETY — przechowuj ją bezpiecznie.
+# spójne; border router działa bez przerwy. Kopia ZAWIERA SEKRETY - przechowuj ją bezpiecznie.
 #
 # Użycie: sudo ./host/backup.sh           kopia z harmonogramu (pliki m2s-backup-*)
 #         sudo ./host/backup.sh --prune   tylko usuwa przeterminowane kopie ręczne
@@ -41,7 +41,7 @@ if DATASET="$(docker exec otbr ot-ctl dataset active -x 2>/dev/null | head -1 | 
    && [[ "$DATASET" =~ ^[0-9a-fA-F]{20,}$ ]]; then
   ( umask 077; echo "$DATASET" > data/otbr/dataset-active.txt )
 else
-  echo "UWAGA: nie udało się odczytać datasetu Thread (otbr nie działa?) — kopia bez niego" >&2
+  echo "UWAGA: nie udało się odczytać datasetu Thread (otbr nie działa?) - kopia bez niego" >&2
 fi
 
 STOPPED=""

@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Rozszerzenie supla-device dla Linuksa: kanał "MatterLight" — ściemniacz z regulacją
+// Rozszerzenie supla-device dla Linuksa: kanał "MatterLight" - ściemniacz z regulacją
 // temperatury bieli (SUPLA_CHANNELFNC_DIMMER_CCT) sterujący światłem Matter przez łącznik
 // m2s-bridge. Klasa bazowa LightingPwmBase obsługuje całą stronę SUPLA (wartości z aplikacji,
 // raportowanie stanu, pamięć stanu); w wersji dla Linuksa brakuje tylko przekazania wartości
-// do fizycznego światła i odbioru jego stanu — to robi ten plik, przez broker MQTT.
+// do fizycznego światła i odbioru jego stanu - to robi ten plik, przez broker MQTT.
 //
 // Tematy (zwykły tekst, liczby rozdzielone spacją; skala SUPLA):
 //   state_topic  "S B T"  S: 1 = świeci, 0 = zgaszone, -1 = niedostępne
@@ -79,7 +79,7 @@ class MatterLight : public Supla::Control::LightingPwmBase {
     channel.setStateOffline();
   }
 
-  // Wyjścia PWM nie istnieją — światłem steruje urządzenie Matter.
+  // Wyjścia PWM nie istnieją - światłem steruje urządzenie Matter.
   void setRGBCCTValueOnDevice(uint32_t[5], int) override {
   }
 
@@ -238,7 +238,7 @@ class MatterLight : public Supla::Control::LightingPwmBase {
         temperature == requested.whiteTemperature) {
       return;
     }
-    // Stan zmieniony poza SUPLA (panel, inny kontroler) — przyjmujemy go i raportujemy
+    // Stan zmieniony poza SUPLA (panel, inny kontroler) - przyjmujemy go i raportujemy
     // serwerowi; nie jest to polecenie, więc nic nie wraca do światła.
     SUPLA_LOG_INFO("%s[%d] device state: brightness %d, temperature %d",
                    typeName(),

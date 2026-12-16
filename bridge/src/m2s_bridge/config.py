@@ -110,7 +110,7 @@ class Config:
     # Światła z regulacją bieli jako kanały SUPLA typu ściemniacz CCT (rozszerzenie MatterLight
     # w supla-device, protokół SUPLA 28). Po wyłączeniu światłem steruje się tylko z panelu.
     lights_as_channels: bool = True
-    # Raz na dobę pytanie do API GitHuba o najnowsze wydanie — tylko informacja w panelu,
+    # Raz na dobę pytanie do API GitHuba o najnowsze wydanie - tylko informacja w panelu,
     # nic nie jest pobierane ani aktualizowane samoczynnie.
     update_check: bool = True
     web: WebConfig = field(default_factory=WebConfig)
@@ -345,7 +345,7 @@ def check_devices(devices: list[Device] | tuple[Device, ...]) -> None:
 
 
 def config_to_raw(config: Config) -> dict[str, Any]:
-    """Odwrotność parse_config — do zapisu pliku po automatycznym dopisaniu urządzenia."""
+    """Odwrotność parse_config - do zapisu pliku po automatycznym dopisaniu urządzenia."""
     mqtt: dict[str, Any] = {
         "host": config.mqtt.host,
         "port": config.mqtt.port,
@@ -405,7 +405,7 @@ def config_to_raw(config: Config) -> dict[str, Any]:
 
 _FILE_HEADER = (
     "# Mapowanie urządzeń Matter na kanały SUPLA. Plik jest też zapisywany przez łącznik\n"
-    "# (automatyczne dopisywanie urządzeń, panel WWW) — komentarze dodane ręcznie nie przetrwają.\n"
+    "# (automatyczne dopisywanie urządzeń, panel WWW) - komentarze dodane ręcznie nie przetrwają.\n"
     "# UWAGA: supla_channel jest trwały. Wolno tylko dopisywać urządzenia z kolejnym numerem;\n"
     "# kanału nie usuwa się - zostaje jako `detached: true` (offline, bez źródła).\n"
 )
@@ -439,7 +439,7 @@ def _check_unique(devices: list[Device]) -> None:
         seen_channels[dev.supla_channel] = dev.name
         if not dev.has_node:
             continue  # grupa, kanał wirtualny i kanał bez źródła nie mają węzła; światła grupy mogą mieć osobne kanały
-        # Licznik i czujniki mogą dzielić endpoint z innymi urządzeniami — to osobne kanały z własnymi tematami.
+        # Licznik i czujniki mogą dzielić endpoint z innymi urządzeniami - to osobne kanały z własnymi tematami.
         # Roleta na dwóch przekaźnikach zajmuje oba endpointy (żaden nie może być osobnym przekaźnikiem).
         endpoints = [dev.endpoint] if dev.endpoint_down is None else [dev.endpoint, dev.endpoint_down]
         for endpoint in endpoints:

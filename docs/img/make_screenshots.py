@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-"""Zrzuty ekranu panelu do dokumentacji — panel uruchomiony na przykładowych danych.
+"""Zrzuty ekranu panelu do dokumentacji - panel uruchomiony na przykładowych danych.
 
 Nie łączy się z niczym: prawdziwa aplikacja WWW łącznika dostaje atrapę z gotowym stanem.
 Użycie (z katalogu repozytorium, w środowisku z zainstalowanym łącznikiem i Playwright):

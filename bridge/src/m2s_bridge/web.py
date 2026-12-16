@@ -48,10 +48,10 @@ LOOPBACK_HOSTS = ("127.0.0.1", "::1", "localhost")
 
 
 def check_web_security(config: WebConfig, password: str | None) -> None:
-    """Panel pozwala parować i sterować — poza localhostem tylko z hasłem."""
+    """Panel pozwala parować i sterować - poza localhostem tylko z hasłem."""
     if config.enabled and config.host not in LOOPBACK_HOSTS and not password:
         raise ConfigError(
-            f"web.host = {config.host}: panel dostępny z sieci wymaga hasła — ustaw M2S_WEB_PASSWORD w .env"
+            f"web.host = {config.host}: panel dostępny z sieci wymaga hasła - ustaw M2S_WEB_PASSWORD w .env"
         )
 
 
@@ -90,7 +90,7 @@ class SessionStore:
             except FileNotFoundError:
                 pass
             except (OSError, ValueError, AttributeError) as err:
-                log.warning("panel: nie można odczytać sesji z %s (%s) — wymagane ponowne logowanie", path, err)
+                log.warning("panel: nie można odczytać sesji z %s (%s) - wymagane ponowne logowanie", path, err)
 
     def _key(self, token: str) -> str:
         return hashlib.sha256(f"{self._password}\0{token}".encode()).hexdigest()
@@ -202,7 +202,7 @@ def create_app(
             return True
         if sessions.valid(request.cookies.get(SESSION_COOKIE, "")):
             return True
-        return _authorized(request, password)  # nagłówek Basic — dla skryptów i curl
+        return _authorized(request, password)  # nagłówek Basic - dla skryptów i curl
 
     def login_page(error: str = "", status: int = 200) -> web.Response:
         html = resources.files("m2s_bridge").joinpath("web_login.html").read_text(encoding="utf-8")
@@ -452,7 +452,7 @@ def create_app(
 
     async def backup_download(request: web.Request) -> web.StreamResponse:
         name = request.match_info["name"]
-        # Tylko nazwy w formacie skryptu kopii — żadnych ścieżek z zewnątrz.
+        # Tylko nazwy w formacie skryptu kopii - żadnych ścieżek z zewnątrz.
         if backup_dir is None or not BACKUP_NAME.fullmatch(name) or not (backup_dir / name).is_file():
             raise web.HTTPNotFound()
         return web.FileResponse(

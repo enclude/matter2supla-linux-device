@@ -2,8 +2,8 @@
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Buduje `ot_rcp` (ESP-IDF, bez zmian w kodzie) dla każdego układu w dwóch wariantach:
-#   uart — przez mostek USB-UART płytki (UART0, 460800 bodów; domyślna konfiguracja przykładu),
-#   usb  — przez wbudowany port USB układu (USB Serial/JTAG).
+#   uart - przez mostek USB-UART płytki (UART0, 460800 bodów; domyślna konfiguracja przykładu),
+#   usb  - przez wbudowany port USB układu (USB Serial/JTAG).
 # Wynik: jeden scalony obraz na wariant (wgrywany od adresu 0) oraz manifest dla ESP Web Tools.
 # Uruchamiany w obrazie espressif/idf po załadowaniu export.sh.
 set -euo pipefail
@@ -46,7 +46,7 @@ done
 
 {
   echo '{'
-  echo '  "name": "Matter2Supla — radio Thread (ot_rcp)",'
+  echo '  "name": "Matter2Supla - radio Thread (ot_rcp)",'
   echo "  \"version\": \"ESP-IDF $IDF_VERSION\","
   echo '  "new_install_prompt_erase": false,'
   echo '  "new_install_improv_wait_time": 0,'

@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-"""Światło z regulacją bieli — na zrzucie diagnostycznym prawdziwej żarówki KAJPLATS."""
+"""Światło z regulacją bieli - na zrzucie diagnostycznym prawdziwej żarówki KAJPLATS."""
 
 import json
 from pathlib import Path
@@ -58,7 +58,7 @@ async def core():
 def test_scale_conversions():
     assert light.level_to_percent(254) == 100 and light.level_to_percent(1) == 1
     assert light.percent_to_level(100) == 254 and light.percent_to_level(1) == 3
-    # zakres żarówki: 153 (zimna) – 454 (ciepła) miredów
+    # zakres żarówki: 153 (zimna) - 454 (ciepła) miredów
     assert light.mireds_to_temperature(454, 153, 454) == 0
     assert light.mireds_to_temperature(153, 153, 454) == 100
     assert light.temperature_to_mireds(0, 153, 454) == 454
@@ -69,7 +69,7 @@ def test_scale_conversions():
 
 
 async def test_state_is_published_in_supla_scale(core):
-    assert core.recorder.published[-1] == (STATE, "1 100 28")  # 370 miredów -> 28 w skali 0–100
+    assert core.recorder.published[-1] == (STATE, "1 100 28")  # 370 miredów -> 28 w skali 0-100
     await core.handle_event("attribute_updated", [3, "1/8/0", 127])
     await core.handle_event("attribute_updated", [3, "1/768/7", 153])
     await core.handle_event("attribute_updated", [3, "1/6/0", False])
@@ -97,7 +97,7 @@ async def test_zero_brightness_turns_off_and_keeps_level(core):
     await core.handle_mqtt(SET, b"0 -1")
     assert core.sender.sent == [(6, "Off", None)]
     await core.handle_event("attribute_updated", [3, "1/6/0", False])
-    await core.handle_mqtt(SET, b"0 -1")  # już zgaszone — bez komendy
+    await core.handle_mqtt(SET, b"0 -1")  # już zgaszone - bez komendy
     await core.handle_mqtt(SET, b"100 -1")  # ta sama jasność, ale trzeba zapalić
     assert [c[1] for c in core.sender.sent] == ["Off", "MoveToLevelWithOnOff"]
 

@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-"""Przeliczenia dla świateł: Matter (poziom 1–254, miredy) <-> skala SUPLA (0–100).
+"""Przeliczenia dla świateł: Matter (poziom 1-254, miredy) <-> skala SUPLA (0-100).
 
 Temperatura bieli w SUPLA: 0 = ciepła, 100 = zimna. W Matter miredy rosną w stronę ciepłej.
 """
@@ -14,7 +14,7 @@ from typing import Any
 LEVEL_CLUSTER = 0x0008
 COLOR_CLUSTER = 0x0300
 MAX_LEVEL = 254
-DEFAULT_MIREDS = (153, 500)  # zimna, ciepła — gdy urządzenie nie poda własnego zakresu
+DEFAULT_MIREDS = (153, 500)  # zimna, ciepła - gdy urządzenie nie poda własnego zakresu
 TRANSITION = 3  # dziesiąte części sekundy: łagodna zmiana zamiast skoku
 EXECUTE_IF_OFF = 1  # bit opcji ColorControl: przyjmij zmianę bieli także przy zgaszonym świetle
 

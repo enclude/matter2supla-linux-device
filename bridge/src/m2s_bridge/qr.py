@@ -10,7 +10,7 @@ import io
 import zxingcpp
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-MAX_SIDE = 2400  # większe zdjęcia są zmniejszane — kod QR pozostaje czytelny, a dekodowanie szybkie
+MAX_SIDE = 2400  # większe zdjęcia są zmniejszane - kod QR pozostaje czytelny, a dekodowanie szybkie
 Image.MAX_IMAGE_PIXELS = 60_000_000
 
 
@@ -59,7 +59,7 @@ def _read(image: Image.Image) -> list[str]:
 
 
 class QrError(ValueError):
-    """Na zdjęciu nie ma czytelnego kodu Matter — treść trafia do użytkownika."""
+    """Na zdjęciu nie ma czytelnego kodu Matter - treść trafia do użytkownika."""
 
 
 def decode_matter_qr(data: bytes) -> str:
@@ -74,4 +74,4 @@ def decode_matter_qr(data: bytes) -> str:
             return text
     if texts:
         raise QrError("na zdjęciu jest kod QR, ale to nie jest kod parowania Matter (powinien zaczynać się od MT:)")
-    raise QrError("nie znaleziono kodu QR — zrób ostrzejsze zdjęcie z bliska, bez odblasków")
+    raise QrError("nie znaleziono kodu QR - zrób ostrzejsze zdjęcie z bliska, bez odblasków")

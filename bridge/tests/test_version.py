@@ -82,7 +82,7 @@ def test_cli_version(monkeypatch, capsys):
 
 
 async def serve(handler):
-    """Lokalna atrapa API GitHuba — testy nie wychodzą do sieci."""
+    """Lokalna atrapa API GitHuba - testy nie wychodzą do sieci."""
     app = web.Application()
     app.router.add_get("/latest", handler)
     server = TestServer(app)

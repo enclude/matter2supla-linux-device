@@ -47,7 +47,7 @@ _ENERGY_EXPORTED_ATTRIBUTE = 0x0002
 _ENERGY_FIELD = "0"  # EnergyMeasurementStruct.Energy
 
 # Częstotliwość sieci poza tym zakresem oznacza, że urządzenie nie trzyma się jednostki
-# ze specyfikacji (GRILLPLATS 1.4.6 zgłasza `50`, czyli formalnie 0,05 Hz) — takiego
+# ze specyfikacji (GRILLPLATS 1.4.6 zgłasza `50`, czyli formalnie 0,05 Hz) - takiego
 # pomiaru nie dodajemy do kanału, zamiast zgadywać jednostkę.
 _FREQUENCY_RANGE_HZ = (40.0, 70.0)
 
@@ -102,7 +102,7 @@ def read(attributes: dict[str, Any], endpoint: int, measurement: str) -> float |
 
 
 def detect(attributes: dict[str, Any], endpoint: int) -> tuple[str, ...]:
-    """Pomiary, które endpoint udostępnia — do zapisania przy tworzeniu kanału."""
+    """Pomiary, które endpoint udostępnia - do zapisania przy tworzeniu kanału."""
     found: list[str] = []
     for measurement in MEASUREMENTS:
         if measurement == "energy":

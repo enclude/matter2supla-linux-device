@@ -236,8 +236,8 @@ async def test_manager_adds_three_channels_for_air_quality_monitor(paths):  # no
     assert [(d.type, d.supla_channel) for d in devices] == [("climate", 0), ("co2", 1), ("pm25", 2)]
     assert len({d.name for d in devices}) == 3
     assert [d.caption for d in devices][1:] == [
-        "ALPSTUGA air quality monitor — CO2",
-        "ALPSTUGA air quality monitor — PM2.5",
+        "ALPSTUGA air quality monitor - CO2",
+        "ALPSTUGA air quality monitor - PM2.5",
     ]
 
 

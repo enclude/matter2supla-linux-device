@@ -159,7 +159,7 @@ async def test_detach_keeps_channels_offline_and_blocks_auto_add(paths):
     assert "odłączony" in message
     assert by_channel(manager) == {0: ("onoff", 0, 0, True, 2), 1: ("meter", 0, 0, True, 2)}
     # nazwy zostają przy kanałach, a automat nie zakłada odłączonemu urządzeniu nowych kanałów
-    assert [d.caption for d in manager.config.devices] == ["GRILLPLATS Plug", "GRILLPLATS Plug — licznik"]
+    assert [d.caption for d in manager.config.devices] == ["GRILLPLATS Plug", "GRILLPLATS Plug - licznik"]
     assert await manager.auto_add() == [] and len(manager.config.devices) == 2
     assert {(2, 1), (2, 2)} <= set(manager.config.no_channel)
     lock_ok(manager, paths)
@@ -227,7 +227,7 @@ async def test_replace_live_plug_meter_follows_and_old_node_becomes_spare(paths)
     message = await manager.replace_device("grillplats_plug_2", 9)
     assert "przejął kanały węzła 2" in message
     assert by_channel(manager) == {0: ("onoff", 9, 1, False, None), 1: ("meter", 9, 2, False, None)}
-    assert manager.config.devices[1].caption == "GRILLPLATS Plug — licznik"
+    assert manager.config.devices[1].caption == "GRILLPLATS Plug - licznik"
     # stare urządzenie jest zapasowe: bez kanału, ale nadal w kontrolerze
     assert {(2, 1), (2, 2)} <= set(manager.config.no_channel) and (9, 1) not in manager.config.no_channel
     assert await manager.auto_add() == []

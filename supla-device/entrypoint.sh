@@ -33,13 +33,13 @@ while :; do
     while kill -0 "$CHILD" 2>/dev/null; do
         sleep 2 & wait $!
         if [ "$(checksum)" != "$SUM" ]; then
-            echo "supla: konfiguracja zmieniona — restart supla-device"
+            echo "supla: konfiguracja zmieniona - restart supla-device"
             stop_child
             break
         fi
     done
     if [ -n "$CHILD" ]; then
-        wait "$CHILD"; echo "supla: supla-device zakończył pracę (kod $?) — ponowny start za 5 s"
+        wait "$CHILD"; echo "supla: supla-device zakończył pracę (kod $?) - ponowny start za 5 s"
         CHILD=""
         sleep 5 & wait $!
     fi

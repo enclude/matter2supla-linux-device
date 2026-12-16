@@ -15,8 +15,8 @@ RUN git init -q supla-device && cd supla-device \
     && git remote add origin https://github.com/SUPLA/supla-device.git \
     && git fetch -q --depth 1 origin "${SUPLA_DEVICE_REF}" \
     && git checkout -q FETCH_HEAD
-# Własne rozszerzenia (dodatkowe typy kanałów): MatterLight — ściemniacz z regulacją bieli
-# (w tym samym rozszerzeniu MatterRgbLight i MatterDimmer - sam ściemniacz), MatterMeter — jednofazowy licznik energii, MatterCover — roleta Matter, MatterRelayCover — roleta
+# Własne rozszerzenia (dodatkowe typy kanałów): MatterLight - ściemniacz z regulacją bieli
+# (w tym samym rozszerzeniu MatterRgbLight i MatterDimmer - sam ściemniacz), MatterMeter - jednofazowy licznik energii, MatterCover - roleta Matter, MatterRelayCover - roleta
 # na dwóch przekaźnikach (silnik czasowy RollerShutter z supla-device).
 COPY extensions /src/m2s-extensions
 WORKDIR /src/supla-device/extras/examples/linux/build

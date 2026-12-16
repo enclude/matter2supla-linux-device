@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Rozszerzenie supla-device dla Linuksa: kanał "MatterCover" — roleta Matter (klaster
+// Rozszerzenie supla-device dla Linuksa: kanał "MatterCover" - roleta Matter (klaster
 // WindowCovering) sterowana przez łącznik m2s-bridge. Klasa bazowa RollerShutterInterface
 // obsługuje stronę SUPLA (polecenia z aplikacji, raportowanie pozycji); pozycję i kierunek
 // ruchu podaje samo urządzenie, więc nie ma tu silnika czasowego ani kalibracji z SUPLA.

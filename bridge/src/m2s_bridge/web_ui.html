@@ -253,11 +253,11 @@
       <div class="field">
         <label for="commission-name">Nazwa (opcjonalnie)</label>
         <input type="text" id="commission-name" maxlength="100" autocomplete="off" placeholder="np. Lampa salon">
-        <p class="hint">Nazwa lokalna nowych kanałów i zarazem ich nazwa początkowa w SUPLA (przy pierwszej rejestracji kanału). Gniazdko z licznikiem: „Lampa salon” i „Lampa salon — licznik”; kolejne przekaźniki urządzenia dostają numer, czujniki kilku rodzajów dopisek rodzaju. Światło do grupy albo bez kanału dostaje tę nazwę w panelu. Puste pole: nazwa z modelu urządzenia.</p>
+        <p class="hint">Nazwa lokalna nowych kanałów i zarazem ich nazwa początkowa w SUPLA (przy pierwszej rejestracji kanału). Gniazdko z licznikiem: „Lampa salon” i „Lampa salon - licznik”; kolejne przekaźniki urządzenia dostają numer, czujniki kilku rodzajów dopisek rodzaju. Światło do grupy albo bez kanału dostaje tę nazwę w panelu. Puste pole: nazwa z modelu urządzenia.</p>
       </div>
       <div class="field">
         <label class="check"><input type="checkbox" id="network-only">
-          <span>Urządzenie jest już w sieci (udostępnione z innej aplikacji) — paruj bez Bluetootha</span></label>
+          <span>Urządzenie jest już w sieci (udostępnione z innej aplikacji) - paruj bez Bluetootha</span></label>
       </div>
       <div class="field">
         <label for="commission-target">Po sparowaniu</label>
@@ -338,7 +338,7 @@
     <div id="backup-status"></div>
     <div id="backups"><p class="empty">Wczytywanie…</p></div>
     <p class="hint">Kopie ręczne są tymczasowe: zostają najwyżej trzy (czwarta zastępuje najstarszą) i każda usuwa się sama po 3 dniach. Kopie z harmonogramu mają własną rotację.</p>
-    <p class="hint">Kopia zawiera wszystko, czego nie da się odtworzyć: tożsamość kontrolera Matter (parowania), klucze sieci Thread, identyfikator urządzenia SUPLA i konfigurację kanałów. Zawiera sekrety — trzymaj ją w bezpiecznym miejscu. Odtwarzanie: <code>sudo ./host/restore.sh plik.tar.gz</code>.</p>
+    <p class="hint">Kopia zawiera wszystko, czego nie da się odtworzyć: tożsamość kontrolera Matter (parowania), klucze sieci Thread, identyfikator urządzenia SUPLA i konfigurację kanałów. Zawiera sekrety - trzymaj ją w bezpiecznym miejscu. Odtwarzanie: <code>sudo ./host/restore.sh plik.tar.gz</code>.</p>
   </section>
   </div>
 
@@ -470,7 +470,7 @@ function notice(container, kind, text) {
 function diagLink(nodeId) {
   const link = el("a", "button", "Diagnostyka");
   link.href = `/api/nodes/${encodeURIComponent(nodeId)}/diagnostics`;
-  link.title = "Pobierz zrzut atrybutów węzła (bez numeru seryjnego i danych sieci) — do dopisania obsługi urządzenia";
+  link.title = "Pobierz zrzut atrybutów węzła (bez numeru seryjnego i danych sieci) - do dopisania obsługi urządzenia";
   link.setAttribute("download", "");
   return link;
 }
@@ -644,7 +644,7 @@ function colorPicker(dev) {
 function sliders(dev) {
   const box = el("div", "sliders");
   const held = Date.now() - (sliderHold[dev.name] || 0) < 4000;
-  const fields = [["brightness", "Jasność", 1, "%"], ["temperature", "Biel (ciepła–zimna)", 0, ""]];
+  const fields = [["brightness", "Jasność", 1, "%"], ["temperature", "Biel (ciepła-zimna)", 0, ""]];
   for (const [key, label, min, unit] of dev.type === "virtual_dimmer" ? fields.slice(0, 1) : fields) {
     const id = `sl-${dev.name}-${key}`;
     const previous = held ? document.getElementById(id) : null;
@@ -846,7 +846,7 @@ function deviceItem(dev, options = {}) {
   const key = options.key || dev.name;
   const item = el("div", "item" + (options.child ? " child" : "") + (dev.state === "unavailable" ? " unavailable" : "") + (dev.detached ? " detached" : ""));
   const line = el("div", "line");
-  const chan = el("div", "chan", dev.supla_channel < 0 ? "–" : String(dev.supla_channel));
+  const chan = el("div", "chan", dev.supla_channel < 0 ? "-" : String(dev.supla_channel));
   chan.append(el("small", null, "kanał"));
   const toggleDetails = () => { if (openRows.has(key)) openRows.delete(key); else openRows.add(key); refresh(); };
   const info = el("div", "info");
@@ -908,7 +908,7 @@ function renderCandidates(state) {
     if (c.control) return deviceItem(c.control, { key: "c/" + c.control.name, canAdd: true });
     const item = el("div", "item");
     const line = el("div", "line");
-    const chan = el("div", "chan", "–");
+    const chan = el("div", "chan", "-");
     chan.append(el("small", null, "kanał"));
     line.append(chan);
     const info = el("div", "info");
@@ -1038,11 +1038,11 @@ const REPO_URL = "https://github.com/enclude/matter2supla-linux-device";
 let shownVersion = null;
 
 function renderVersion(state) {
-  // Wersja w stopce; komunikat o nowszym wydaniu tylko informuje — aktualizację robi się ręcznie na hoście.
+  // Wersja w stopce; komunikat o nowszym wydaniu tylko informuje - aktualizację robi się ręcznie na hoście.
   const v = state.version;
   if (!v) return;
   const key = JSON.stringify(v);
-  if (key === shownVersion) return;  // bez przebudowy co 2 s — odnośnik ma dać się kliknąć
+  if (key === shownVersion) return;  // bez przebudowy co 2 s - odnośnik ma dać się kliknąć
   shownVersion = key;
   const repoLink = (text, path) => {
     const link = el("a", null, text);
@@ -1063,7 +1063,7 @@ function renderVersion(state) {
     note.append(link, ". ");
   }
   note.append("Aktualizację uruchamia się ręcznie na hoście, w katalogu projektu: ", el("code", null, "sudo ./host/update.sh"),
-    " — nic nie aktualizuje się samo.");
+    " - nic nie aktualizuje się samo.");
   box.replaceChildren(note);
 }
 
@@ -1073,7 +1073,7 @@ function render(state) {
     ["MQTT", state.mqtt_connected],
     ["Matter" + (state.server.version ? " · " + state.server.version.split(" ")[0] : ""), state.matter_connected],
   ];
-  $("pills").replaceChildren(...pills.map(([text, ok]) => el("span", "pill " + (ok ? "ok" : "bad"), text + (ok ? "" : " — brak połączenia"))));
+  $("pills").replaceChildren(...pills.map(([text, ok]) => el("span", "pill " + (ok ? "ok" : "bad"), text + (ok ? "" : " - brak połączenia"))));
   notice($("notices"), "warn", state.supla_error);
   $("logout").hidden = !state.auth;
   renderDevices(state);
@@ -1102,7 +1102,7 @@ function render(state) {
   $("commission-button").textContent = c.running ? "Parowanie trwa…" : "Sparuj";
   notice($("commission-status"), c.error ? "bad" : "ok", c.error ? "Parowanie nie powiodło się: " + c.error : (c.message || state.identity_message));
   $("commission-hint").textContent = state.server.bluetooth ? "" :
-    "Bluetooth w kontrolerze jest wyłączony — dostępne tylko parowanie urządzeń będących już w sieci.";
+    "Bluetooth w kontrolerze jest wyłączony - dostępne tylko parowanie urządzeń będących już w sieci.";
   if (!state.server.bluetooth && !$("network-only").dataset.touched) $("network-only").checked = true;
   $("dataset-state").textContent = state.server.thread_dataset_set ? "Dataset jest zapisany w kontrolerze." : "Dataset nie jest jeszcze ustawiony.";
   renderWifi(state.wifi);
@@ -1158,7 +1158,7 @@ async function act(fn, statusBox) {
 }
 
 async function shrink(file) {
-  // Zdjęcia z telefonu mają kilka MB — zmniejszamy je przed wysłaniem; kod QR pozostaje czytelny.
+  // Zdjęcia z telefonu mają kilka MB - zmniejszamy je przed wysłaniem; kod QR pozostaje czytelny.
   try {
     const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
     const scale = Math.min(1, 2000 / Math.max(bitmap.width, bitmap.height));
@@ -1168,7 +1168,7 @@ async function shrink(file) {
     canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
     if (blob) return blob;
-  } catch (err) { /* przeglądarka nie umie przetworzyć pliku — wysyłamy oryginał */ }
+  } catch (err) { /* przeglądarka nie umie przetworzyć pliku - wysyłamy oryginał */ }
   return file;
 }
 

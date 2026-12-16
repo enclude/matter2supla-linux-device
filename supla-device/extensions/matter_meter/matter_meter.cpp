@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Rozszerzenie supla-device dla Linuksa: kanał "MatterMeter" — jednofazowy licznik energii.
+// Rozszerzenie supla-device dla Linuksa: kanał "MatterMeter" - jednofazowy licznik energii.
 // To standardowy ElectricityMeterParsed z dwiema różnicami:
 //   1. kanał jest zgłaszany serwerowi jako jednofazowy (bez pustych faz 2 i 3 w aplikacji),
 //   2. gdy dane są nieważne (urządzenie niedostępne, stan wygasł), kanał przechodzi

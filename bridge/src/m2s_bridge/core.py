@@ -7,12 +7,12 @@ Gniazdko (`onoff`):
   stan    `{"state": 1|0|-1}`            (-1 = niedostępne; supla-device przełącza kanał w offline)
   komenda `ON` / `OFF` / `TOGGLE`
 Światło z regulacją bieli (`light_cct`), format dla rozszerzenia MatterLight w supla-device:
-  stan    `S B T`  — S: 1/0/-1, B: jasność 1–100, T: biel 0 (ciepła) – 100 (zimna)
-  komenda `B T`    — B: 0 = zgaś, 1–100 = jasność; T: 0–100 albo -1 = bez zmiany
+  stan    `S B T`  - S: 1/0/-1, B: jasność 1-100, T: biel 0 (ciepła) - 100 (zimna)
+  komenda `B T`    - B: 0 = zgaś, 1-100 = jasność; T: 0-100 albo -1 = bez zmiany
 Światło kolorowe (`light_rgb`, żarówka z barwą i bielą), format dla rozszerzenia MatterRgbLight:
-  stan    `S M B T R G B` — S: 1/0/-1, M: 1 = biała, 2 = kolorowa, B: jasność 1–100,
-          T: biel 0–100, R G B: kolor 0–255 (ostatni ustawiony, także gdy świeci biel)
-  komenda `M B T R G B`   — M: 0 = zgaś, 1 = biel (B, T), 2 = kolor (B, R, G, B); pola
+  stan    `S M B T R G B` - S: 1/0/-1, M: 1 = biała, 2 = kolorowa, B: jasność 1-100,
+          T: biel 0-100, R G B: kolor 0-255 (ostatni ustawiony, także gdy świeci biel)
+  komenda `M B T R G B`   - M: 0 = zgaś, 1 = biel (B, T), 2 = kolor (B, R, G, B); pola
           nieużywane w danym trybie są pomijane
 Grupa świateł (`light_group`, `light_rgb_group`): tematy `<prefix>/group/<nazwa>/state|set`, format jak dla światła
   danego rodzaju (`light_cct` albo `light_rgb`).
@@ -23,24 +23,24 @@ Czujniki (`leak` i kolejne, patrz sensor.py), dla kanałów ...Parsed w supla-de
   stan    JSON z wartościami czujnika (np. `{"state": 1, "battery": 87}`); pusty komunikat =
           niedostępny. Komend nie ma.
 Licznik energii (`meter`), dla kanału ElectricityMeterParsed w supla-device:
-  stan    `{"voltage": V, "current": A, "power": W, "energy": kWh, "frequency": Hz}` — tylko
+  stan    `{"voltage": V, "current": A, "power": W, "energy": kWh, "frequency": Hz}` - tylko
           pomiary zapisane dla urządzenia; pusty komunikat = niedostępne (kasuje też stan
           zachowany w brokerze, więc supla-device nie dostanie starych wartości)
-  komend nie ma — łącznik nie subskrybuje dla licznika żadnego tematu
+  komend nie ma - łącznik nie subskrybuje dla licznika żadnego tematu
 Roleta (`cover`, klaster WindowCovering), format dla rozszerzenia MatterCover (szczegóły w cover.py):
-  stan    `S P D C` — S: 1/-1, P: pozycja 0 (otwarta) – 100 (zamknięta) albo -1, D: 0 stoi,
+  stan    `S P D C` - S: 1/-1, P: pozycja 0 (otwarta) - 100 (zamknięta) albo -1, D: 0 stoi,
           1 otwiera się, 2 zamyka się; C: 1 = kalibracja w toku
-  komenda `OPEN` / `CLOSE` / `STOP` / `0`–`100` (pozycja; 0 = OPEN, 100 = CLOSE)
+  komenda `OPEN` / `CLOSE` / `STOP` / `0`-`100` (pozycja; 0 = OPEN, 100 = CLOSE)
 Roleta na dwóch przekaźnikach (`cover_relays`), dla rozszerzenia MatterRelayCover (szczegóły
 w relay_cover.py; pozycję liczy silnik czasowy w supla-device):
-  stan    `S U D` — S: 1/-1, U i D: przekaźnik góra / dół 1/0/-1 (nieznany)
+  stan    `S U D` - S: 1/-1, U i D: przekaźnik góra / dół 1/0/-1 (nieznany)
   komenda `UP ON` / `UP OFF` / `DOWN ON` / `DOWN OFF`; łącznik nie włączy przekaźnika, dopóki
           drugi nie jest zgłoszony jako wyłączony, a oba włączone naraz wyłącza
   dodatkowo `cmd` (polecenia z panelu do supla-device) i `position` (pozycja z supla-device)
 Kanały wirtualne (`virtual_*`, patrz virtual.py): tematy `<prefix>/virtual/<nazwa>/state|set`, stan trzyma
   łącznik. Przełącznik jak gniazdko, żarówki jak `light_cct` / `light_rgb`; ściemniacz (rozszerzenie MatterDimmer):
-  stan    `S B` — S: 1/0/-1, B: jasność 1–100
-  komenda `B`   — 0 = wyłącz, 1–100 = jasność
+  stan    `S B` - S: 1/0/-1, B: jasność 1-100
+  komenda `B`   - 0 = wyłącz, 1-100 = jasność
   Kanał wirtualny jest dostępny zawsze, gdy działa łącznik (nie zależy od kontrolera Matter).
 Kanał bez źródła (`detached`, wolny kanał wirtualny albo odłączone urządzenie) jest zawsze niedostępny.
 Stany są publikowane z flagą retain.
@@ -383,7 +383,7 @@ class BridgeCore:
                 self._published[topic] = payload
 
     async def publish_all(self) -> None:
-        """Publikuje stan wszystkich urządzeń (także niezmieniony) — start i heartbeat."""
+        """Publikuje stan wszystkich urządzeń (także niezmieniony) - start i heartbeat."""
         await self._publish_devices(self._devices, force=True)
 
     async def publish_new(self) -> None:
@@ -524,7 +524,7 @@ class BridgeCore:
     async def _invoke(self, dev: Device, cluster: int, command: str, payload: dict[str, Any] | None = None) -> bool:
         matter = self._matter
         if matter is None or self.state_of(dev) == STATE_INVALID:
-            log.warning("%s: komenda %s odrzucona — urządzenie niedostępne", dev.name, command)
+            log.warning("%s: komenda %s odrzucona - urządzenie niedostępne", dev.name, command)
             return False
         try:
             if payload is None:
@@ -627,7 +627,7 @@ class BridgeCore:
         """Wykonuje komendę na wszystkich dostępnych światłach grupy; True, gdy udało się choć jedno."""
         members = [m for m in self.members_of(group) if self.state_of(m) != STATE_INVALID]
         if not members:
-            log.warning("%s: komenda odrzucona — żadne światło grupy nie jest dostępne", group.name)
+            log.warning("%s: komenda odrzucona - żadne światło grupy nie jest dostępne", group.name)
             return False
         results = await asyncio.gather(*(action(member) for member in members))
         if not all(results):
@@ -672,7 +672,7 @@ class BridgeCore:
         async with lock:
             matter, attributes = self._matter, self._attributes(dev)
             if matter is None or attributes is None:
-                log.warning("%s: komenda %s %s odrzucona — urządzenie niedostępne", dev.name, relay, command)
+                log.warning("%s: komenda %s %s odrzucona - urządzenie niedostępne", dev.name, relay, command)
                 return False
             if on and attributes.get(onoff_path(other)) is not False:
                 log.warning(
@@ -702,14 +702,14 @@ class BridgeCore:
             log.warning("%s: nieznana komenda rolety %r", dev.name, command)
             return False
         if self.relay_cover_state(dev) is None:
-            log.warning("%s: komenda %s odrzucona — urządzenie niedostępne albo supla-device nie odpowiada", dev.name, text)
+            log.warning("%s: komenda %s odrzucona - urządzenie niedostępne albo supla-device nie odpowiada", dev.name, text)
             return False
         await self._publish(command_topic(self._prefix, dev), text, False)
         log.info("%s: polecenie dla supla-device: %s", dev.name, text)
         return True
 
     async def set_light(self, dev: Device, brightness: int | None, temperature: int | None) -> bool:
-        """Ustawia jasność (0 = zgaś, 1–100) i/lub biel (0–100). Pomija to, co już jest ustawione."""
+        """Ustawia jasność (0 = zgaś, 1-100) i/lub biel (0-100). Pomija to, co już jest ustawione."""
         if dev.type in virtual.VIRTUAL_TYPES:
             if temperature is not None and not 0 <= temperature <= 100:
                 temperature = None
@@ -719,7 +719,7 @@ class BridgeCore:
             return await self._fan_out(dev, lambda member: self.set_light(member, brightness, temperature))
         current = self.light_state(dev)
         if current is None:
-            log.warning("%s: komenda światła odrzucona — urządzenie niedostępne", dev.name)
+            log.warning("%s: komenda światła odrzucona - urządzenie niedostępne", dev.name)
             return False
         ok = True
         if temperature is not None and not 0 <= temperature <= 100:
@@ -777,7 +777,7 @@ class BridgeCore:
         current = self.light_state(dev)
         attributes = self._attributes(dev)
         if current is None or attributes is None:
-            log.warning("%s: komenda światła odrzucona — urządzenie niedostępne", dev.name)
+            log.warning("%s: komenda światła odrzucona - urządzenie niedostępne", dev.name)
             return False
         if brightness is not None:
             brightness = max(0, min(100, brightness))
@@ -842,7 +842,7 @@ class BridgeCore:
         if dev is None:
             return
         if retain:
-            # Zachowana komenda to polecenie sprzed restartu — nie wykonujemy go ponownie.
+            # Zachowana komenda to polecenie sprzed restartu - nie wykonujemy go ponownie.
             log.warning("%s: pominięto komendę z flagą retain", dev.name)
             return
         if dev.type == relay_cover.RELAY_COVER_TYPE:

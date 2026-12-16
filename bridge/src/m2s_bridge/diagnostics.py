@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-"""Zrzut diagnostyczny węzła Matter — materiał do dopisania obsługi nowego typu urządzenia.
+"""Zrzut diagnostyczny węzła Matter - materiał do dopisania obsługi nowego typu urządzenia.
 
 Format jest zgodny z komendą `import_test_node` matter-server, więc zrzut można wczytać
 jako węzeł testowy i rozwijać obsługę bez fizycznego urządzenia.
@@ -13,7 +13,7 @@ from typing import Any
 
 from . import __version__
 
-# Klastry z danymi sieci i poświadczeniami — niepotrzebne do dopisania obsługi urządzenia.
+# Klastry z danymi sieci i poświadczeniami - niepotrzebne do dopisania obsługi urządzenia.
 REDACTED_CLUSTERS = {
     31: "AccessControl",
     49: "NetworkCommissioning",

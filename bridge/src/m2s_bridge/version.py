@@ -3,7 +3,7 @@
 
 """Wersja łącznika i sprawdzanie, czy na GitHubie jest nowsze wydanie.
 
-Sprawdzenie służy wyłącznie do pokazania informacji w panelu WWW — niczego nie pobiera
+Sprawdzenie służy wyłącznie do pokazania informacji w panelu WWW - niczego nie pobiera
 i niczego nie aktualizuje. Aktualizację wykonuje ręcznie użytkownik (`host/update.sh`).
 """
 
@@ -21,7 +21,7 @@ log = logging.getLogger(__name__)
 
 RELEASES_URL = "https://api.github.com/repos/enclude/matter2supla-linux-device/releases/latest"
 RELEASE_PAGE_PREFIX = "https://github.com/"
-# Żądanie nie zawiera żadnych danych użytkownika ani instalacji — tylko ogólną nazwę klienta.
+# Żądanie nie zawiera żadnych danych użytkownika ani instalacji - tylko ogólną nazwę klienta.
 USER_AGENT = "matter2supla"
 FIRST_CHECK_DELAY_SEC = 60.0
 CHECK_INTERVAL_SEC = 24 * 3600.0
@@ -97,7 +97,7 @@ class UpdateChecker:
                     data = await response.json(content_type=None)
         except asyncio.CancelledError:
             raise
-        except Exception as err:  # sieć, DNS, TLS, błędny JSON — nic z tego nie może zatrzymać łącznika
+        except Exception as err:  # sieć, DNS, TLS, błędny JSON - nic z tego nie może zatrzymać łącznika
             log.debug("sprawdzanie wersji nie powiodło się: %s", err)
             return False
         tag = data.get("tag_name") if isinstance(data, dict) else None
@@ -109,7 +109,7 @@ class UpdateChecker:
         if latest != self.latest and is_newer(latest, self.current):
             log.info("dostępna jest nowsza wersja: %s (zainstalowana: %s)", latest, self.current)
         self.latest = latest
-        # Adres trafia do odnośnika w panelu — przyjmujemy tylko stronę wydania na GitHubie.
+        # Adres trafia do odnośnika w panelu - przyjmujemy tylko stronę wydania na GitHubie.
         self.release_url = page if isinstance(page, str) and page.startswith(RELEASE_PAGE_PREFIX) else None
         return True
 

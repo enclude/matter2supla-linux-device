@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Ręczna aktualizacja bramki do wybranego wydania. Nic nie uruchamia tego skryptu samoczynnie —
+# Ręczna aktualizacja bramki do wybranego wydania. Nic nie uruchamia tego skryptu samoczynnie -
 # ani timer, ani panel WWW; panel tylko informuje, że jest nowsza wersja.
 #
 # Użycie (w katalogu projektu):
@@ -20,7 +20,7 @@
 # katalogi kopii oraz obrazy obcych usług (otbr, matter-server, mqtt).
 #
 # Zmienne:
-#   M2S_UPDATE_BACKUP_DIR  katalog kopii sprzed aktualizacji (domyślnie ./backups-update) — celowo
+#   M2S_UPDATE_BACKUP_DIR  katalog kopii sprzed aktualizacji (domyślnie ./backups-update) - celowo
 #                          inny niż ./backups, żeby rotacja codziennych kopii ich nie usunęła
 #   M2S_UPDATE_KEEP        ile kopii sprzed aktualizacji zostawić (domyślnie 5)
 #   M2S_UPDATE_WAIT        ile sekund obserwować usługi po starcie (domyślnie 45)
@@ -34,7 +34,7 @@ UNKNOWN="nieznana"
 
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 TMP=""
-CHANGED=0          # 1 od chwili rozpoczęcia zmian do pomyślnego końca — wtedy wyjście = wycofanie
+CHANGED=0          # 1 od chwili rozpoczęcia zmian do pomyślnego końca - wtedy wyjście = wycofanie
 MODE=""            # git | tar
 GIT_OWNER=root
 PREV_REF=""
@@ -145,7 +145,7 @@ verify() {   # usługi działają bez restartów przez M2S_UPDATE_WAIT sekund, a
 rollback() {
   set +e
   echo >&2
-  echo "== Aktualizacja nie powiodła się — przywracam poprzedni stan" >&2
+  echo "== Aktualizacja nie powiodła się - przywracam poprzedni stan" >&2
   cd "$DIR" || return
   if [ "$MODE" = git ] && [ -n "$PREV_REF" ]; then
     g checkout --quiet "$PREV_REF" && echo "Pliki projektu: przywrócone ($PREV_REF)." >&2
@@ -163,7 +163,7 @@ rollback() {
   if docker compose up -d --no-build >/dev/null 2>&1; then
     echo "Usługi uruchomione ponownie w poprzedniej wersji." >&2
   else
-    echo "UWAGA: nie udało się uruchomić usług — sprawdź: docker compose ps, docker compose logs" >&2
+    echo "UWAGA: nie udało się uruchomić usług - sprawdź: docker compose ps, docker compose logs" >&2
   fi
   echo >&2
   echo "Kopia stanu sprzed aktualizacji:  ${STATE_BACKUP:-brak}" >&2
@@ -225,12 +225,12 @@ main() {
     exit 0
   fi
   if [ -z "$TARGET" ]; then
-    [ -n "$latest" ] || die "nie udało się odczytać najnowszego wydania z GitHuba — podaj wersję jako argument"
+    [ -n "$latest" ] || die "nie udało się odczytać najnowszego wydania z GitHuba - podaj wersję jako argument"
     TARGET="$latest"
   fi
   echo "Docelowa:           $TARGET"
   if [ "$CURRENT" = "$TARGET" ]; then
-    echo "Ta wersja jest już zainstalowana — nic do zrobienia."
+    echo "Ta wersja jest już zainstalowana - nic do zrobienia."
     exit 0
   fi
   if newer "$CURRENT" "$TARGET"; then
@@ -243,14 +243,14 @@ main() {
   fi
 
   if [ "$yes" != 1 ]; then
-    [ -t 0 ] || die "brak potwierdzenia — uruchom w terminalu albo dodaj --yes"
+    [ -t 0 ] || die "brak potwierdzenia - uruchom w terminalu albo dodaj --yes"
     local answer
     read -r -p "Zaktualizować $CURRENT -> $TARGET? Usługi bridge i supla zostaną na chwilę zatrzymane. [t/N] " answer
-    case "$answer" in t|T|tak|TAK|y|Y) ;; *) echo "Przerwano — nic nie zostało zmienione."; exit 0 ;; esac
+    case "$answer" in t|T|tak|TAK|y|Y) ;; *) echo "Przerwano - nic nie zostało zmienione."; exit 0 ;; esac
   fi
 
   step "2/6 Kontrole wstępne (jeszcze bez zmian)"
-  [ -f .env ] || die "brak pliku .env — to nie wygląda na zainstalowaną bramkę (patrz host/install.sh)"
+  [ -f .env ] || die "brak pliku .env - to nie wygląda na zainstalowaną bramkę (patrz host/install.sh)"
   TMP="$(mktemp -d)"
   if [ -e .git ]; then
     MODE=git
@@ -295,7 +295,7 @@ main() {
   # Obrazy nowej wersji pobieramy zawczasu: jeśli nie są opublikowane, kończymy bez żadnych zmian.
   echo "Pobieram obrazy wersji $TARGET…"
   M2S_VERSION="$TARGET" docker compose pull --quiet "${OWN_SERVICES[@]}" \
-    || die "nie udało się pobrać obrazów wersji $TARGET — nic nie zostało zmienione"
+    || die "nie udało się pobrać obrazów wersji $TARGET - nic nie zostało zmienione"
 
   step "3/6 Kopia zapasowa do $UPDATE_DIR"
   local stamp; stamp="$(date +%Y%m%d-%H%M%S)"

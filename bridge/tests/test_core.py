@@ -59,7 +59,7 @@ async def test_initial_state_from_node_dump(core, recorder):
 async def test_attribute_update_publishes_change_once(core, recorder):
     await core.matter_connected(FakeMatter(), [make_node(on=False)])
     await core.handle_event("attribute_updated", [1, "1/6/0", True])
-    await core.handle_event("attribute_updated", [1, "1/6/0", True])  # bez zmiany — bez publikacji
+    await core.handle_event("attribute_updated", [1, "1/6/0", True])  # bez zmiany - bez publikacji
     await core.handle_event("attribute_updated", [1, "1/6/0", False])
     assert recorder.states() == [0, 1, 0]
 

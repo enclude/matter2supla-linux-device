@@ -44,9 +44,9 @@ async def test_plug_with_meter_gets_name_and_linked_meter(paths):
     manager = await make_manager(paths)
     message = await pair(manager, fixture_node("ikea-grillplats-plug.json", 5), name="  Lampa salon  ")
     assert "Lampa salon" in message
-    assert captions(manager) == [("onoff", 1, "Lampa salon"), ("meter", 2, "Lampa salon — licznik")]
+    assert captions(manager) == [("onoff", 1, "Lampa salon"), ("meter", 2, "Lampa salon - licznik")]
     supla = yaml.safe_load(paths[1].read_text(encoding="utf-8"))
-    assert [c["initial_caption"] for c in supla["channels"]] == ["Lampa salon", "Lampa salon — licznik"]
+    assert [c["initial_caption"] for c in supla["channels"]] == ["Lampa salon", "Lampa salon - licznik"]
     # nazwa endpointu przeszła do kanału, w `names` zostaje tylko nazwa węzła
     assert load_config(paths[0]).names == ((5, 0, "Lampa salon"),)
 
@@ -82,7 +82,7 @@ async def test_multi_sensor_gets_kind_suffixes(paths):
     manager = await make_manager(paths)
     await pair(manager, fixture_node("ikea-alpstuga-air.json", 17), name="Sypialnia")
     by_type = {t: c for t, _, c in captions(manager)}
-    assert by_type["co2"] == "Sypialnia — CO2" and by_type["pm25"] == "Sypialnia — PM2.5"
+    assert by_type["co2"] == "Sypialnia - CO2" and by_type["pm25"] == "Sypialnia - PM2.5"
     assert all(c.startswith("Sypialnia") for c in by_type.values())
 
 

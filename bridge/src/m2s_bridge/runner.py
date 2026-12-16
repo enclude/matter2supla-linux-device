@@ -53,7 +53,7 @@ async def _matter_loop(manager: Manager) -> None:
                 elif event == "server_info_updated" and isinstance(data, dict):
                     manager.server_info = data
         except (MatterConnectionError, MatterError) as err:
-            log.warning("matter-server: %s — ponowna próba za %.0f s", err, backoff)
+            log.warning("matter-server: %s - ponowna próba za %.0f s", err, backoff)
         finally:
             manager.matter_client = None
             await client.close()
@@ -64,7 +64,7 @@ async def _matter_loop(manager: Manager) -> None:
 
 async def _mqtt_loop(mqtt: aiomqtt.Client, manager: Manager, tasks: asyncio.TaskGroup) -> None:
     async for message in mqtt.messages:
-        # Komenda Matter może trwać kilka sekund — nie blokujemy odbioru kolejnych.
+        # Komenda Matter może trwać kilka sekund - nie blokujemy odbioru kolejnych.
         tasks.create_task(
             manager.core.handle_mqtt(str(message.topic), message.payload, bool(message.retain))
         )
@@ -135,7 +135,7 @@ async def run(manager: Manager, web_password: str | None = None) -> None:
             try:
                 await _session(manager)
             except* aiomqtt.MqttError as group:
-                log.warning("MQTT: %s — ponowna próba za %.0f s", group.exceptions[0], backoff)
+                log.warning("MQTT: %s - ponowna próba za %.0f s", group.exceptions[0], backoff)
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, MAX_BACKOFF_SEC)
     finally:

@@ -50,7 +50,7 @@ SUPLA_TYPES = {
 }
 LIGHT_TYPES = ("light_cct", "light_rgb", "light_group", "light_rgb_group", "virtual_dimmer", "virtual_cct", "virtual_rgb")
 
-# Nazwy typów z YAML oznaczające ten sam typ kanału po stronie serwera SUPLA — przejście
+# Nazwy typów z YAML oznaczające ten sam typ kanału po stronie serwera SUPLA - przejście
 # między nimi nie narusza trwałości kanałów (MatterMeter to jednofazowy ElectricityMeterParsed).
 _SAME_SUPLA_TYPE = {"ElectricityMeterParsed": "MatterMeter"}
 
@@ -210,7 +210,7 @@ def build_supla_config(
         raise ValueError("wymagane SUPLA_SERVER i SUPLA_MAIL")
     devices = _ordered(config)
     if not devices:
-        raise ValueError("brak urządzeń w konfiguracji — nie ma czego generować")
+        raise ValueError("brak urządzeń w konfiguracji - nie ma czego generować")
     mqtt: dict[str, Any] = {
         "host": config.mqtt.host,
         "port": config.mqtt.port,
@@ -269,7 +269,7 @@ def write_supla_config(
         check_lock(config, json.loads(lock_path.read_text(encoding="utf-8")).get("channels", {}))
     output.parent.mkdir(parents=True, exist_ok=True)
     header = (
-        "# Plik wygenerowany przez `m2s-bridge gen-supla-config` z devices.yaml — nie edytuj ręcznie.\n"
+        "# Plik wygenerowany przez `m2s-bridge gen-supla-config` z devices.yaml - nie edytuj ręcznie.\n"
         "# Zawiera e-mail konta SUPLA: nie umieszczaj go w repozytorium.\n"
     )
     _write_if_changed(output, header + yaml.safe_dump(document, sort_keys=False, allow_unicode=True))

@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Odtworzenie instalacji z kopii zapasowej — także na innym urządzeniu.
+# Odtworzenie instalacji z kopii zapasowej - także na innym urządzeniu.
 #
 # Na nowym urządzeniu najpierw: Docker, katalog projektu z repozytorium, ./host/setup-host.sh <interfejs>,
 # reguła udev dla dongla (host/99-thread-rcp.rules.example). Potem:
@@ -21,7 +21,7 @@ cd "$DIR"
 tar -tzf "$ARCHIVE" >/dev/null
 
 if [ -d data ] && [ -n "$(ls -A data 2>/dev/null)" ] && [ "${2:-}" != "--force" ]; then
-  echo "W $DIR/data są już dane. Odtworzenie je zastąpi — dodaj --force, jeśli to zamierzone." >&2
+  echo "W $DIR/data są już dane. Odtworzenie je zastąpi - dodaj --force, jeśli to zamierzone." >&2
   exit 1
 fi
 

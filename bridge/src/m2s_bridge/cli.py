@@ -42,7 +42,7 @@ def _matter_url(args: argparse.Namespace) -> str:
 def _load_or_default(path: str) -> Config:
     """Brak pliku nie jest błędem: przy automatycznych kanałach łącznik utworzy go sam."""
     if not Path(path).exists():
-        logging.getLogger(__name__).info("brak %s — start z ustawieniami domyślnymi", path)
+        logging.getLogger(__name__).info("brak %s - start z ustawieniami domyślnymi", path)
         return Config()
     return load_config(path)
 
@@ -132,7 +132,7 @@ async def _set_wifi(url: str, path: Path, ssid: str | None, remove: bool) -> Non
 
 
 async def _commission(url: str, code: str, network_only: bool) -> None:
-    # Parowanie przez Thread trwa długo — osobny, dłuższy limit czasu.
+    # Parowanie przez Thread trwa długo - osobny, dłuższy limit czasu.
     async with MatterClient(url, command_timeout=300) as client:
         args: dict[str, Any] = {"code": code}
         if network_only:
@@ -179,7 +179,7 @@ def build_parser() -> argparse.ArgumentParser:
     diag.add_argument("--full", action="store_true", help="bez usuwania numeru seryjnego i danych sieci")
 
     dataset = sub.add_parser("set-thread-dataset", help="przekaż dataset Thread do matter-server")
-    dataset.add_argument("dataset", nargs="?", help="hex z `ot-ctl dataset active -x`; bez argumentu — pytanie")
+    dataset.add_argument("dataset", nargs="?", help="hex z `ot-ctl dataset active -x`; bez argumentu - pytanie")
 
     wifi_cmd = sub.add_parser(
         "set-wifi-credentials", help="zapisz sieć Wi-Fi dla urządzeń Matter over Wi-Fi i przekaż ją do matter-server"
@@ -193,7 +193,7 @@ def build_parser() -> argparse.ArgumentParser:
     backup.add_argument("target", help="plik kopii, np. /data/energy-backup.db")
 
     commission = sub.add_parser("commission", help="sparuj urządzenie kodem (MT:… albo numerycznym)")
-    commission.add_argument("code", nargs="?", help="bez argumentu — pytanie (kod nie trafi do historii powłoki)")
+    commission.add_argument("code", nargs="?", help="bez argumentu - pytanie (kod nie trafi do historii powłoki)")
     commission.add_argument(
         "--network-only",
         action="store_true",

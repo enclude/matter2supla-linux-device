@@ -75,9 +75,9 @@ _ONOFF_PATH = re.compile(r"^(\d+)/6/0$")
 _SLUG = re.compile(r"[^a-z0-9]+")
 
 
-METER_SUFFIX = " — licznik"
-SENSOR_CAPTION_SUFFIX = {"leak": "", "climate": " — temperatura i wilgotność", "co2": " — CO2", "pm25": " — PM2.5",
-                         "thermo": " — temperatura", "motion": " — ruch", "contact": " — otwarcie"}
+METER_SUFFIX = " - licznik"
+SENSOR_CAPTION_SUFFIX = {"leak": "", "climate": " - temperatura i wilgotność", "co2": " - CO2", "pm25": " - PM2.5",
+                         "thermo": " - temperatura", "motion": " - ruch", "contact": " - otwarcie"}
 
 
 def link_meter_captions(devices: list[Device]) -> list[Device]:
@@ -92,8 +92,33 @@ def link_meter_captions(devices: list[Device]) -> list[Device]:
     return linked
 
 
+# Starsze wersje dopisywały rodzaj kanału po długim łączniku (np. „Pralka \u2014 licznik”); takie nazwy
+# zostały w devices.yaml. Rozpoznajemy je, żeby zamienić dopisek na zwykły „-” zamiast dokładać drugi.
+_OLD_DASH = " \u2014 "
+
+
+def modernize_caption(caption: str | None) -> str | None:
+    """Nazwa z dawnym dopiskiem (licznik, rodzaj czujnika) z dopiskiem w obecnej postaci; inne bez zmian."""
+    if not caption:
+        return caption
+    for suffix in (METER_SUFFIX, *SENSOR_CAPTION_SUFFIX.values()):
+        old = suffix.replace(" - ", _OLD_DASH, 1) if suffix else ""
+        if old and caption.endswith(old):
+            return caption[: -len(old)] + suffix
+    return caption
+
+
+def modernize_captions(devices: list[Device]) -> list[Device]:
+    """Dawne dopiski w nazwach kanałów (patrz `modernize_caption`), a nazwy liczników od nazw gniazdek."""
+    fixed = [
+        dataclasses.replace(d, caption=modernize_caption(d.caption)) if modernize_caption(d.caption) != d.caption else d
+        for d in devices
+    ]
+    return link_meter_captions(fixed)
+
+
 class ManagerError(Exception):
-    """Błąd operacji zleconej z panelu — treść trafia do użytkownika."""
+    """Błąd operacji zleconej z panelu - treść trafia do użytkownika."""
 
 
 def onoff_endpoints(attributes: dict[str, Any]) -> list[int]:
@@ -166,9 +191,10 @@ class Manager:
     ):
         self.config = config
         self.config_path = config_path
+        self._modernize_captions()
         self.supla_output = supla_output
         # Dane konta SUPLA: z panelu WWW (plik obok konfiguracji SUPLA, poza repozytorium),
-        # a gdy go nie ma — ze zmiennych środowiskowych.
+        # a gdy go nie ma - ze zmiennych środowiskowych.
         self._supla_server = supla_server
         self._supla_mail = supla_mail
         self._account_path = supla_output.parent / ACCOUNT_FILE_NAME if supla_output else None
@@ -206,6 +232,19 @@ class Manager:
         # Historia liczników energii (energy.py): baza w katalogu danych łącznika, bez niego tylko w pamięci.
         self.energy = energy.EnergyStore(data_dir / energy.DB_NAME if data_dir else None)
         self.thread_map = thread_map.ThreadMapService()  # mapa sieci Thread (thread_map.py)
+
+    def _modernize_captions(self) -> None:
+        """Nazwy z dawnym długim łącznikiem w dopisku: poprawione w pamięci i od razu zapisane w devices.yaml."""
+        devices = modernize_captions(list(self.config.devices))
+        if [d.caption for d in devices] == [d.caption for d in self.config.devices]:
+            return
+        self.config = dataclasses.replace(self.config, devices=tuple(devices))
+        if self.config_path is not None and self.config_path.exists():
+            try:
+                save_config(self.config, self.config_path)
+                log.info("nazwy kanałów: dawny dopisek z długim łącznikiem zamieniony na „-”")
+            except OSError as err:
+                log.warning("nazwy kanałów: nie można zapisać %s: %s", self.config_path, err)
 
     # --- MQTT ---------------------------------------------------------------
 
@@ -393,7 +432,7 @@ class Manager:
         channel = max((d.supla_channel for d in devices), default=-1) + 1
         kind = candidate.get("type") or "onoff"
         if channel > MAX_SUPLA_CHANNEL:
-            raise ManagerError("wyczerpano numery kanałów SUPLA (0–127)")
+            raise ManagerError("wyczerpano numery kanałów SUPLA (0-127)")
         node = self.core.nodes.get(candidate["node_id"], {"attributes": {}})
         label = node["attributes"].get("0/40/5")
         local = self._local_name(candidate["node_id"], candidate["endpoint"]) if kind != "meter" else None
@@ -404,7 +443,7 @@ class Manager:
             caption = f"{caption}{SENSOR_CAPTION_SUFFIX[kind]}"  # kilka czujników jednego urządzenia: odróżniamy je nazwą
         measurements: tuple[str, ...] = ()
         if kind == "meter":
-            caption = f"{caption} — licznik" if caption else "Licznik energii"
+            caption = f"{caption} - licznik" if caption else "Licznik energii"
             measurements = meter.detect(node["attributes"], candidate["endpoint"])
         elif kind in sensor.SENSOR_TYPES:
             measurements = sensor.detect(node["attributes"], kind, candidate["endpoint"])
@@ -468,7 +507,7 @@ class Manager:
             try:
                 added = await self._auto_add()
             except (ManagerError, ConfigError, OSError) as err:
-                # Nie zatrzymujemy łącznika — istniejące kanały mają działać dalej.
+                # Nie zatrzymujemy łącznika - istniejące kanały mają działać dalej.
                 self.supla_error = f"Nie udało się dopisać nowego urządzenia: {err}"
                 log.error(self.supla_error)
         await self.refresh_runtime()
@@ -598,7 +637,7 @@ class Manager:
     def _next_channel(self, devices: list[Device]) -> int:
         channel = max((d.supla_channel for d in devices), default=-1) + 1
         if channel > MAX_SUPLA_CHANNEL:
-            raise ManagerError("wyczerpano numery kanałów SUPLA (0–127)")
+            raise ManagerError("wyczerpano numery kanałów SUPLA (0-127)")
         return channel
 
     async def create_group(self, caption: str, members: list[tuple[int, int]], kind: str = GROUP_TYPE) -> Device:
@@ -733,7 +772,7 @@ class Manager:
         else:
             done = await self.core.set_light(dev, brightness, temperature)
         if not done:
-            raise ManagerError("komenda nie została wykonana — urządzenie niedostępne lub błąd Matter")
+            raise ManagerError("komenda nie została wykonana - urządzenie niedostępne lub błąd Matter")
 
     async def set_cover(self, name: str, command: str | None = None, position: int | None = None) -> None:
         """Roleta z panelu: `command` open / close / stop albo `position` 0 (otwarta) - 100 (zamknięta)."""
@@ -758,7 +797,7 @@ class Manager:
         else:
             raise ManagerError("podaj komendę albo pozycję rolety")
         if not await self.core.set_cover(dev, target):
-            raise ManagerError("komenda nie została wykonana — urządzenie niedostępne lub błąd Matter")
+            raise ManagerError("komenda nie została wykonana - urządzenie niedostępne lub błąd Matter")
 
     async def _set_relay_cover(self, dev: Device, command: str | None, position: int | None) -> None:
         """Roleta na dwóch przekaźnikach: polecenie trafia do silnika czasowego w supla-device."""
@@ -774,7 +813,7 @@ class Manager:
         else:
             raise ManagerError("podaj komendę albo pozycję rolety")
         if self.core.relay_states(dev) is None:
-            raise ManagerError("komenda nie została wykonana — urządzenie niedostępne")
+            raise ManagerError("komenda nie została wykonana - urządzenie niedostępne")
         current = self.core.relay_cover_state(dev)
         if current is None:
             raise ManagerError(
@@ -784,14 +823,14 @@ class Manager:
         if isinstance(target, int) and 0 < target < 100 and not current["can_position"]:
             raise ManagerError("ustaw czasy otwierania i zamykania w SUPLA Cloud - do tego czasu tylko otwórz, zamknij i stop")
         if not await self.core.set_relay_cover(dev, target):
-            raise ManagerError("komenda nie została wykonana — urządzenie niedostępne albo supla-device nie odpowiada")
+            raise ManagerError("komenda nie została wykonana - urządzenie niedostępne albo supla-device nie odpowiada")
 
     async def identify(self, name: str) -> None:
         dev = self._find(name)
         if not self.core.can_identify(dev):
             raise ManagerError("to urządzenie nie obsługuje identyfikacji albo jest niedostępne")
         if not await self.core.identify(dev):
-            raise ManagerError("komenda nie została wykonana — urządzenie niedostępne lub błąd Matter")
+            raise ManagerError("komenda nie została wykonana - urządzenie niedostępne lub błąd Matter")
 
     async def set_startup(self, name: str, mode: str) -> None:
         dev = self._find(name)
@@ -813,7 +852,7 @@ class Manager:
             if target.type == "meter" and any(
                 d.type == "onoff" and d.node_id == target.node_id for d in self.config.devices
             ):
-                raise ManagerError("nazwa licznika wynika z nazwy gniazdka — zmień nazwę gniazdka")
+                raise ManagerError("nazwa licznika wynika z nazwy gniazdka - zmień nazwę gniazdka")
             caption = caption.strip()[:MAX_CAPTION_LEN]
             devices = [
                 dataclasses.replace(d, caption=caption or None) if d is target else d
@@ -849,7 +888,7 @@ class Manager:
         if self._find(name).detached:
             raise ManagerError("to wolny kanał bez źródła - nie przyjmuje poleceń")
         if not await self.core.send_command(self._find(name), mapped):
-            raise ManagerError("komenda nie została wykonana — urządzenie niedostępne lub błąd Matter")
+            raise ManagerError("komenda nie została wykonana - urządzenie niedostępne lub błąd Matter")
 
     # --- zamiana, odłączanie i ponowne parowanie ----------------------------
 
@@ -1288,7 +1327,7 @@ class Manager:
         if self.supla_output is None or not any(d.supla_channel != NO_CHANNEL for d in self.config.devices):
             return
         if not self._supla_server or not self._supla_mail:
-            self.supla_error = "Nie podano konta SUPLA — wpisz serwer i e-mail w sekcji „Konto SUPLA”. Kanały powstaną po zapisaniu."
+            self.supla_error = "Nie podano konta SUPLA - wpisz serwer i e-mail w sekcji „Konto SUPLA”. Kanały powstaną po zapisaniu."
             log.warning(self.supla_error)
             return
         try:
@@ -1521,7 +1560,7 @@ class Manager:
         Węzeł (endpoint 0) dostaje samą nazwę - z niej biorą nazwę kanały bez własnej nazwy endpointu
         (licznik bez gniazdka, czujnik). Przekaźniki, światła i rolety dostają nazwę na swoim endpoincie;
         przy kilku takich endpointach kolejne mają numer („Nazwa 2”). Czujniki tego samego endpointu
-        rozróżnia dopisek rodzaju (`SENSOR_CAPTION_SUFFIX`), licznik gniazdka - „ — licznik”
+        rozróżnia dopisek rodzaju (`SENSOR_CAPTION_SUFFIX`), licznik gniazdka - „ - licznik”
         (`link_meter_captions`). Endpoint, który dostanie kanał, przenosi nazwę do `caption` kanału.
         """
         names = [(node_id, 0, name)]
@@ -1677,7 +1716,7 @@ class Manager:
             attrs = node.get("attributes") or {}
             product = str(attrs.get("0/40/3") or "")
             own = channels.get(node_id, [])
-            # Licznik ma nazwę „<gniazdko> — licznik”, więc na mapie wystarcza pierwszy kanał urządzenia.
+            # Licznik ma nazwę „<gniazdko> - licznik”, więc na mapie wystarcza pierwszy kanał urządzenia.
             label = (
                 own[0].split(": ", 1)[1] if own
                 else f"grupa {groups[node_id][0]}" if node_id in groups
@@ -1836,7 +1875,7 @@ class Manager:
             "version": self.updates.info(),
             "supla": {"server": self._supla_server, "mail": self._supla_mail},
             "supla_error": self.supla_error
-            or (None if self._supla_server and self._supla_mail else "Nie podano konta SUPLA — wpisz serwer i e-mail w sekcji „Konto SUPLA”."),
+            or (None if self._supla_server and self._supla_mail else "Nie podano konta SUPLA - wpisz serwer i e-mail w sekcji „Konto SUPLA”."),
             "devices": devices,
             "virtual": {
                 "count": self.virtual_count(),

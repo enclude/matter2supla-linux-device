@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-"""Licznik energii — na zrzucie diagnostycznym prawdziwego gniazdka GRILLPLATS."""
+"""Licznik energii - na zrzucie diagnostycznym prawdziwego gniazdka GRILLPLATS."""
 
 import json
 from pathlib import Path
@@ -60,7 +60,7 @@ def last(core):
 def test_fixture_is_detected_as_meter_on_endpoint_2():
     attrs = plug_node()["attributes"]
     assert meter.endpoints(attrs) == [2]
-    # Częstotliwość: gniazdko zgłasza 50, czyli według specyfikacji (mHz) 0,05 Hz — pomijana.
+    # Częstotliwość: gniazdko zgłasza 50, czyli według specyfikacji (mHz) 0,05 Hz - pomijana.
     assert meter.detect(attrs, 2) == MEASUREMENTS
     assert meter.detect({**attrs, "2/144/14": 50020}, 2) == MEASUREMENTS + ("frequency",)
     assert meter.detect({"1/144/8": 0}, 1) == ("power",)
@@ -70,7 +70,7 @@ def test_fixture_is_detected_as_meter_on_endpoint_2():
 def test_units_follow_matter_specification():
     attrs = {
         "2/144/11": 231500,  # RMSVoltage, mV
-        "2/144/4": 1,  # Voltage — ustępuje RMSVoltage
+        "2/144/4": 1,  # Voltage - ustępuje RMSVoltage
         "2/144/12": 435,  # RMSCurrent, mA
         "2/144/8": 100250,  # ActivePower, mW
         "2/144/14": 49980,  # Frequency, mHz
@@ -224,7 +224,7 @@ async def test_plug_gets_relay_and_meter_channels(tmp_path):
         endpoint=2,
         type="meter",
         supla_channel=1,
-        caption="GRILLPLATS Plug — licznik",
+        caption="GRILLPLATS Plug - licznik",
         measurements=MEASUREMENTS,
     )
     assert load_config(tmp_path / "devices.yaml").devices == manager.config.devices
@@ -300,12 +300,12 @@ async def test_meter_caption_follows_plug_and_cannot_be_edited(tmp_path):
     await manager.auto_add()
     plug = next(d for d in manager.config.devices if d.type == "onoff")
     licznik = next(d for d in manager.config.devices if d.type == "meter")
-    assert licznik.caption == f"{plug.caption} — licznik"
+    assert licznik.caption == f"{plug.caption} - licznik"
 
     await manager.set_caption(plug.name, "Pralka")
     licznik = next(d for d in manager.config.devices if d.type == "meter")
-    assert licznik.caption == "Pralka — licznik"
-    assert next(d for d in load_config(tmp_path / "devices.yaml").devices if d.type == "meter").caption == "Pralka — licznik"
+    assert licznik.caption == "Pralka - licznik"
+    assert next(d for d in load_config(tmp_path / "devices.yaml").devices if d.type == "meter").caption == "Pralka - licznik"
 
     with pytest.raises(ManagerError, match="gniazdka"):
         await manager.set_caption(licznik.name, "Własna nazwa")
@@ -321,3 +321,25 @@ def test_exported_energy_is_used_only_without_imported():
     assert meter.read(exported, 1, "energy") == 2.5
     both = {**exported, "1/145/1": {"0": 4_000_000}}
     assert meter.read(both, 1, "energy") == 4.0
+
+
+def test_old_long_dash_suffixes_are_modernized_not_doubled(tmp_path):
+    """devices.yaml ze starszej wersji: dopiski po długim łączniku (\u2014) zamieniane na „-”."""
+    old = "\u2014"
+    path = tmp_path / "devices.yaml"
+    path.write_text(yaml.safe_dump({"devices": [
+        {"name": "plug", "node_id": 2, "endpoint": 1, "type": "onoff", "supla_channel": 0, "caption": "Pralka"},
+        {"name": "licznik", "node_id": 2, "endpoint": 2, "type": "meter", "supla_channel": 1,
+         "caption": f"Pralka {old} licznik", "measurements": ["power"]},
+        {"name": "odlaczony", "type": "meter", "supla_channel": 2, "detached": True,
+         "caption": f"Suszarka {old} licznik", "measurements": ["power"]},
+        {"name": "co2", "node_id": 5, "endpoint": 1, "type": "co2", "supla_channel": 3, "caption": f"Salon {old} CO2"},
+        {"name": "inny", "node_id": 6, "endpoint": 1, "type": "onoff", "supla_channel": 4, "caption": f"A {old} B"},
+    ]}, allow_unicode=True), encoding="utf-8")
+    manager = Manager(load_config(path), path, tmp_path / "supla" / "supla-device.yaml", "s.example.org", "u@example.org")
+    captions = [d.caption for d in manager.config.devices]
+    assert captions == ["Pralka", "Pralka - licznik", "Suszarka - licznik", "Salon - CO2", f"A {old} B"]
+    assert [d.caption for d in load_config(path).devices] == captions  # zapisane od razu
+    # ponowne uruchomienie niczego nie dokleja
+    again = Manager(load_config(path), path, tmp_path / "supla" / "supla-device.yaml", "s.example.org", "u@example.org")
+    assert [d.caption for d in again.config.devices] == captions

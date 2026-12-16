@@ -167,7 +167,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if [[ ! "${GITHUB_REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Tag ${GITHUB_REF_NAME} nie ma postaci vX.Y.Z — bez wydania."
+            echo "Tag ${GITHUB_REF_NAME} nie ma postaci vX.Y.Z - bez wydania."
             exit 0
           fi
           if gh release view "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then

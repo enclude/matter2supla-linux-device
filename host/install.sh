@@ -28,7 +28,7 @@ step() { echo; echo "== $*"; }
 step "1/7 Interfejs sieciowy"
 if [ -z "$IFACE" ] && [ -f .env ]; then IFACE="$(grep -E '^INFRA_IF=' .env | cut -d= -f2 || true)"; fi
 [ -n "$IFACE" ] || IFACE="$(ip -o route show default | awk '{print $5; exit}')"
-[ -n "$IFACE" ] && [ -d "/sys/class/net/$IFACE" ] || { echo "Nie znaleziono interfejsu LAN — podaj go jako argument (ip -br link)." >&2; exit 1; }
+[ -n "$IFACE" ] && [ -d "/sys/class/net/$IFACE" ] || { echo "Nie znaleziono interfejsu LAN - podaj go jako argument (ip -br link)." >&2; exit 1; }
 ADDRESS="$(ip -o -4 addr show dev "$IFACE" | awk '{print $4}' | cut -d/ -f1 | head -1)"
 echo "Interfejs: $IFACE ${ADDRESS:+($ADDRESS)}"
 
@@ -76,7 +76,7 @@ if [ -d /sys/class/bluetooth/hci0 ]; then
   BLUETOOTH=1
   echo "Adapter Bluetooth: jest."
 else
-  echo "Brak adaptera Bluetooth — parowanie tylko urządzeń udostępnionych z innej aplikacji."
+  echo "Brak adaptera Bluetooth - parowanie tylko urządzeń udostępnionych z innej aplikacji."
 fi
 
 step "6/7 Konfiguracja"
@@ -93,7 +93,7 @@ if [ ! -f .env ]; then
   chmod 600 .env
   echo "Utworzono .env."
 else
-  echo ".env już istnieje — bez zmian."
+  echo ".env już istnieje - bez zmian."
 fi
 if [ ! -f config/devices.yaml ]; then
   cp config/devices.example.yaml config/devices.yaml
@@ -102,13 +102,13 @@ if [ ! -f config/devices.yaml ]; then
   fi
   echo "Utworzono config/devices.yaml."
 else
-  echo "config/devices.yaml już istnieje — bez zmian."
+  echo "config/devices.yaml już istnieje - bez zmian."
 fi
 mkdir -p data/otbr data/matter data/supla data/bridge config/supla backups
 chown -R 1000:1000 data/matter data/supla data/bridge config backups
 chmod 700 config/supla backups
 
-step "7/7 Sieć Thread i start usług (pierwsza budowa obrazów trwa kilka–kilkanaście minut)"
+step "7/7 Sieć Thread i start usług (pierwsza budowa obrazów trwa kilka-kilkanaście minut)"
 ./host/init-thread.sh
 ./host/install-backup-timer.sh daily 14 >/dev/null && echo "Codzienna kopia zapasowa: włączona (03:30, 14 kopii)."
 

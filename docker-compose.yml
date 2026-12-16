@@ -20,12 +20,12 @@ services:
       - "/dev/net/tun"
     environment:
       # uart-init-deassert: bez tego otwarcie portu ustawia DTR/RTS i układ auto-resetu płytki
-      # wprowadza ESP32 w tryb programowania — OTBR nie widzi wtedy RCP (sprawdzone na CH340).
+      # wprowadza ESP32 w tryb programowania - OTBR nie widzi wtedy RCP (sprawdzone na CH340).
       OT_RCP_DEVICE: "spinel+hdlc+uart:///dev/ttyRCP?uart-baudrate=${RCP_BAUDRATE:-460800}&uart-init-deassert"
       OT_INFRA_IF: "${INFRA_IF:?ustaw INFRA_IF w pliku .env}"
       OT_THREAD_IF: "wpan0"
       OT_LOG_LEVEL: "5"
-      # REST (8081) i panel WWW (8080) nasłuchują domyślnie tylko na 127.0.0.1 — tak ma zostać.
+      # REST (8081) i panel WWW (8080) nasłuchują domyślnie tylko na 127.0.0.1 - tak ma zostać.
     volumes:
       - "./data/otbr:/data"
     logging: *logging
@@ -43,7 +43,7 @@ services:
       # Dziennik także do pliku (rotacja dobowa, 7 plików) - czyta go zakładka „Logi” panelu.
       LOG_FILE: "/data/logs/matter-server.log"
     volumes:
-      - "./data/matter:/data"            # dane fabric — sekret, kopia zapasowa! (właściciel: uid 1000)
+      - "./data/matter:/data"            # dane fabric - sekret, kopia zapasowa! (właściciel: uid 1000)
     logging: *logging
     restart: unless-stopped
 
@@ -86,7 +86,7 @@ services:
     network_mode: host
     volumes:
       - "./config/supla:/etc/supla-device:ro"
-      - "./data/supla:/var/lib/supla-device"   # GUID/AUTHKEY — sekret, kopia zapasowa! (uid 1000)
+      - "./data/supla:/var/lib/supla-device"   # GUID/AUTHKEY - sekret, kopia zapasowa! (uid 1000)
     depends_on: [mqtt, bridge]
     logging: *logging
     restart: unless-stopped

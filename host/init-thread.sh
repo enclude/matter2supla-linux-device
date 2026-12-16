@@ -26,7 +26,7 @@ case "$STATE" in
 esac
 
 if otctl dataset active -x | head -1 | grep -qE '^[0-9a-fA-F]{20,}$'; then
-  echo "Sieć Thread już istnieje — zostaje bez zmian."
+  echo "Sieć Thread już istnieje - zostaje bez zmian."
 else
   echo "Tworzę nową sieć Thread."
   otctl dataset init new >/dev/null
@@ -47,9 +47,9 @@ case "$STATE" in leader|router|child) ;; *) echo "Sieć Thread nie wystartowała
 
 DATASET="$(otctl dataset active -x | head -1)"
 # Gotowe obrazy z GHCR, jeśli są dostępne; w przeciwnym razie budowa na miejscu (trwa dłużej).
-# Pobierane są tylko obrazy tego projektu — wersje pozostałych usług zostają bez zmian.
+# Pobierane są tylko obrazy tego projektu - wersje pozostałych usług zostają bez zmian.
 if [ "${M2S_BUILD:-0}" = 1 ] || ! docker compose pull --quiet bridge supla 2>/dev/null; then
-  echo "Buduję obrazy lokalnie (pierwszy raz trwa to kilka–kilkanaście minut)."
+  echo "Buduję obrazy lokalnie (pierwszy raz trwa to kilka-kilkanaście minut)."
   docker compose build --quiet bridge supla
 fi
 docker compose up -d
