@@ -16,7 +16,7 @@ from typing import Any
 
 import aiomqtt
 
-from . import cover, light, meter, sensor
+from . import cover, light, meter, relay_cover, sensor
 from .config import (
     GROUP_MEMBER_TYPE,
     GROUP_TYPE,
@@ -40,9 +40,11 @@ from .version import UpdateChecker
 log = logging.getLogger(__name__)
 
 COMMISSION_TIMEOUT_SEC = 300
-# Co zrobić z urządzeniem po sparowaniu: osobny kanał (domyślnie), bez kanału albo `group:<nazwa>`.
+# Co zrobić z urządzeniem po sparowaniu: osobny kanał (domyślnie), bez kanału, `group:<nazwa>`
+# albo roleta na dwóch przekaźnikach (dwa przekaźniki urządzenia jako jeden kanał rolety).
 TARGET_CHANNEL = "channel"
 TARGET_NONE = "none"
+TARGET_COVER_RELAYS = relay_cover.RELAY_COVER_TYPE
 TARGET_GROUP_PREFIX = "group:"
 NEW_NODE_WAIT_SEC = 15
 MAX_GROUP_MEMBERS = 32
@@ -150,10 +152,16 @@ class Manager:
     # --- urządzenia ---------------------------------------------------------
 
     def _mapped(self) -> set[tuple[int, int, str]]:
-        # trzeci człon: miejsce na endpoincie (licznik i czujniki mogą dzielić endpoint z innymi urządzeniami)
-        return {
-            (d.node_id, d.endpoint, sensor.slot_of(d.type)) for d in self.config.devices if d.type not in GROUP_TYPES
-        }
+        # trzeci człon: miejsce na endpoincie (licznik i czujniki mogą dzielić endpoint z innymi urządzeniami);
+        # roleta na dwóch przekaźnikach zajmuje oba swoje endpointy
+        mapped: set[tuple[int, int, str]] = set()
+        for d in self.config.devices:
+            if d.type in GROUP_TYPES:
+                continue
+            mapped.add((d.node_id, d.endpoint, sensor.slot_of(d.type)))
+            if d.endpoint_down is not None:
+                mapped.add((d.node_id, d.endpoint_down, ""))
+        return mapped
 
     def groups(self) -> list[Device]:
         return [d for d in self.config.devices if d.type in GROUP_TYPES]
@@ -248,6 +256,23 @@ class Manager:
                     )
                 else:
                     result.append({**entry, "supported": False, "reason": "ten rodzaj światła nie jest jeszcze obsługiwany"})
+            # Dwa wolne przekaźniki można połączyć w roletę - tylko na wyraźny wybór (kanał jest trwały,
+            # a domyślnie każdy przekaźnik dostaje własny kanał).
+            relays = [e for e in endpoints if (node_id, e, "") not in mapped and endpoint_type(attrs, e) == "onoff"]
+            pair = relay_cover.pick_endpoints(relays)
+            if pair is not None:
+                result.append(
+                    {
+                        **base,
+                        "endpoint": pair[0],
+                        "endpoint_down": pair[1],
+                        "type": relay_cover.RELAY_COVER_TYPE,
+                        "supported": False,
+                        "manual": True,
+                        "reason": f"dwa przekaźniki jako roleta (góra: endpoint {pair[0]}, dół: endpoint {pair[1]}) - "
+                        "tylko na wyraźny wybór, zamiast dwóch osobnych kanałów",
+                    }
+                )
             for endpoint in covers:
                 if (node_id, endpoint, "") in mapped:
                     continue
@@ -288,7 +313,7 @@ class Manager:
 
     def _new_name(self, product: Any, node_id: int, endpoint: int, taken: set[str], kind: str = "") -> str:
         slug = _SLUG.sub("_", str(product or "").lower()).strip("_") or "matter"
-        if kind == "meter" or kind in sensor.SENSOR_TYPES:
+        if kind in ("meter", relay_cover.RELAY_COVER_TYPE) or kind in sensor.SENSOR_TYPES:
             name = f"{slug}_{node_id}_{kind}"
         else:
             name = f"{slug}_{node_id}" if endpoint == 1 else f"{slug}_{node_id}_e{endpoint}"
@@ -325,6 +350,7 @@ class Manager:
             supla_channel=channel,
             caption=caption or None,
             measurements=measurements,
+            endpoint_down=candidate.get("endpoint_down") if kind == relay_cover.RELAY_COVER_TYPE else None,
         )
 
     def _local_name(self, node_id: int, endpoint: int | None) -> str | None:
@@ -346,6 +372,7 @@ class Manager:
         new_config = dataclasses.replace(self.config, devices=tuple(devices))
         # Nazwa lokalna dotyczy tylko endpointu bez kanału: po dodaniu kanału żyje w jego `caption`.
         own = {(d.node_id, d.endpoint) for d in devices if d.type not in (*GROUP_TYPES, "meter")}
+        own |= {(d.node_id, d.endpoint_down) for d in devices if d.endpoint_down is not None}
         kept = [n for n in (self.config.names if names is None else names) if (n[0], n[1]) not in own]
         new_config = dataclasses.replace(new_config, names=tuple(kept))
         if no_channel is not None:
@@ -400,13 +427,18 @@ class Manager:
                     )
             return added
 
-    async def add_device(self, node_id: int, endpoint: int, kind: str | None = None) -> Device:
+    async def add_device(
+        self, node_id: int, endpoint: int, kind: str | None = None, endpoint_down: int | None = None
+    ) -> Device:
         async with self._change_lock:
             for candidate in self.candidates():
                 if (
                     candidate["node_id"] == node_id
                     and candidate["endpoint"] == endpoint
                     and (kind is None or candidate.get("type") == kind)
+                    # roleta na dwóch przekaźnikach powstaje tylko na wyraźne żądanie, nigdy jako domyślny wybór
+                    and (candidate.get("type") != relay_cover.RELAY_COVER_TYPE or kind == relay_cover.RELAY_COVER_TYPE)
+                    and (endpoint_down is None or candidate.get("endpoint_down") == endpoint_down)
                 ):
                     break
             else:
@@ -415,7 +447,7 @@ class Manager:
                 raise ManagerError(f"tego urządzenia nie można jeszcze dodać: {candidate['reason']}")
             devices = list(self.config.devices)
             dev = self._device_for(candidate, devices)
-            kept = [t for t in self.config.no_channel if t != (node_id, endpoint)]
+            kept = [t for t in self.config.no_channel if t not in ((node_id, endpoint), (node_id, dev.endpoint_down))]
             await self._apply(devices + [dev], kept)
             return dev
 
@@ -569,6 +601,9 @@ class Manager:
     async def set_cover(self, name: str, command: str | None = None, position: int | None = None) -> None:
         """Roleta z panelu: `command` open / close / stop albo `position` 0 (otwarta) - 100 (zamknięta)."""
         dev = self._find(name)
+        if dev.type == relay_cover.RELAY_COVER_TYPE:
+            await self._set_relay_cover(dev, command, position)
+            return
         if dev.type != cover.COVER_TYPE:
             raise ManagerError("to urządzenie nie jest roletą")
         target: str | int
@@ -587,6 +622,32 @@ class Manager:
             raise ManagerError("podaj komendę albo pozycję rolety")
         if not await self.core.set_cover(dev, target):
             raise ManagerError("komenda nie została wykonana — urządzenie niedostępne lub błąd Matter")
+
+    async def _set_relay_cover(self, dev: Device, command: str | None, position: int | None) -> None:
+        """Roleta na dwóch przekaźnikach: polecenie trafia do silnika czasowego w supla-device."""
+        target: str | int
+        if command is not None:
+            if command not in (cover.OPEN, cover.CLOSE, cover.STOP):
+                raise ManagerError("dozwolone komendy rolety: open, close, stop")
+            target = command
+        elif position is not None:
+            if not 0 <= position <= 100:
+                raise ManagerError("pozycja rolety: 0 (otwarta) - 100 (zamknięta)")
+            target = position
+        else:
+            raise ManagerError("podaj komendę albo pozycję rolety")
+        if self.core.relay_states(dev) is None:
+            raise ManagerError("komenda nie została wykonana — urządzenie niedostępne")
+        current = self.core.relay_cover_state(dev)
+        if current is None:
+            raise ManagerError(
+                "supla-device nie raportuje stanu tej rolety - pozycję liczy i przekaźnikami steruje supla-device, "
+                "sprawdź konto SUPLA i kontener supla"
+            )
+        if isinstance(target, int) and 0 < target < 100 and not current["can_position"]:
+            raise ManagerError("ustaw czasy otwierania i zamykania w SUPLA Cloud - do tego czasu tylko otwórz, zamknij i stop")
+        if not await self.core.set_relay_cover(dev, target):
+            raise ManagerError("komenda nie została wykonana — urządzenie niedostępne albo supla-device nie odpowiada")
 
     async def identify(self, name: str) -> None:
         dev = self._find(name)
@@ -668,7 +729,7 @@ class Manager:
             raise ManagerError("nieznana komenda")
         if self._find(name).type == "meter" or self._find(name).type in sensor.SENSOR_TYPES:
             raise ManagerError("ten rodzaj urządzenia nie przyjmuje komend")
-        if self._find(name).type == cover.COVER_TYPE:
+        if self._find(name).type in (cover.COVER_TYPE, relay_cover.RELAY_COVER_TYPE):
             raise ManagerError("roletą steruje się komendami otwórz, zamknij, stop i pozycją")
         if not await self.core.send_command(self._find(name), mapped):
             raise ManagerError("komenda nie została wykonana — urządzenie niedostępne lub błąd Matter")
@@ -752,7 +813,7 @@ class Manager:
         target = target or TARGET_CHANNEL
         if target.startswith(TARGET_GROUP_PREFIX):
             self._find_group(target[len(TARGET_GROUP_PREFIX):])
-        elif target not in (TARGET_CHANNEL, TARGET_NONE):
+        elif target not in (TARGET_CHANNEL, TARGET_NONE, TARGET_COVER_RELAYS):
             raise ManagerError("nieznany wybór przeznaczenia urządzenia")
         client = self._client()
         if target != TARGET_CHANNEL:
@@ -805,24 +866,64 @@ class Manager:
             self.core.nodes[node_id] = {"available": True, "attributes": dict(attributes)}
         endpoints = onoff_endpoints(attributes)
         async with self._change_lock:
+            held = [
+                (node_id, e)
+                for e in dict.fromkeys(
+                    endpoints
+                    + cover.endpoints(attributes)
+                    + meter.endpoints(attributes)
+                    + [e for _, e in sensor.slots(attributes)]
+                )
+            ]
             if target == TARGET_NONE:
-                held = [
-                    (node_id, e)
-                    for e in dict.fromkeys(
-                        endpoints
-                        + cover.endpoints(attributes)
-                        + meter.endpoints(attributes)
-                        + [e for _, e in sensor.slots(attributes)]
-                    )
-                ]
                 await self._apply(list(self.config.devices), list(self.config.no_channel) + held)
                 return "Urządzenie zostaje bez kanału SUPLA; kanał można dodać z listy urządzeń."
+            if target == TARGET_COVER_RELAYS:
+                return await self._add_cover_relays(node_id, attributes, endpoints, held)
             group = self._find_group(target[len(TARGET_GROUP_PREFIX):])
             lights = [(node_id, e) for e in endpoints if endpoint_type(attributes, e) == GROUP_MEMBER_TYPE[group.type]]
             if not lights:
                 return "To urządzenie nie trafiło do grupy (grupa przyjmuje tylko światła tego samego rodzaju, co jej dotychczasowe)."
             await self._set_group_members(group.name, list(group.members) + lights)
             return f"Światło dodane do grupy „{group.caption or group.name}”."
+
+    async def _add_cover_relays(
+        self, node_id: int, attributes: dict[str, Any], endpoints: list[int], held: list[tuple[int, int]]
+    ) -> str:
+        """Parowanie z wyborem "roleta na dwóch przekaźnikach": dwa najniższe przekaźniki = jeden kanał rolety.
+
+        Pozostałe endpointy węzła (np. kolejne przekaźniki, licznik) idą potem zwykłą drogą (`auto_add`).
+        Urządzenie bez dwóch przekaźników zostaje bez kanału - roleta nie powstaje.
+        """
+        mapped = self._mapped()
+        relays = [e for e in endpoints if endpoint_type(attributes, e) == "onoff" and (node_id, e, "") not in mapped]
+        pair = relay_cover.pick_endpoints(relays)
+        if pair is None:
+            await self._apply(list(self.config.devices), list(self.config.no_channel) + held)
+            raise ManagerError(
+                "urządzenie nie ma dwóch przekaźników, więc roleta nie powstała; zostaje bez kanału SUPLA "
+                "(kanały można dodać z listy urządzeń)"
+            )
+        node = self.core.nodes.get(node_id, {"attributes": attributes})
+        candidate = {
+            "node_id": node_id,
+            "endpoint": pair[0],
+            "endpoint_down": pair[1],
+            "type": relay_cover.RELAY_COVER_TYPE,
+            "product": node["attributes"].get("0/40/3"),
+        }
+        devices = list(self.config.devices)
+        dev = self._device_for(candidate, devices)
+        kept = [t for t in self.config.no_channel if t not in ((node_id, pair[0]), (node_id, pair[1]))]
+        await self._apply(devices + [dev], kept)
+        log.info(
+            "dodano kanał SUPLA %d: %s (roleta na dwóch przekaźnikach, węzeł %d, góra %d, dół %d)",
+            dev.supla_channel, dev.name, node_id, pair[0], pair[1],
+        )
+        return (
+            f"Roleta na dwóch przekaźnikach: kanał SUPLA {dev.supla_channel} (góra: endpoint {pair[0]}, "
+            f"dół: endpoint {pair[1]}). Ustaw czasy otwierania i zamykania w SUPLA Cloud."
+        )
 
     # --- diagnostyka --------------------------------------------------------
 
@@ -903,6 +1004,13 @@ class Manager:
             current = self.core.cover_state(dev)
             view["state"] = "ready" if current else "unavailable"
             view["cover"] = current
+        if dev.type == relay_cover.RELAY_COVER_TYPE:
+            # pozycja z raportu supla-device (silnik czasowy) albo None, gdy go brak; stan przekaźników z urządzenia
+            relays = self.core.relay_states(dev)
+            view["state"] = "ready" if relays else "unavailable"
+            view["cover"] = self.core.relay_cover_state(dev)
+            view["relays"] = {"up": relays[0], "down": relays[1]} if relays else None
+            view["endpoint_down"] = dev.endpoint_down
         if dev.type == "meter":
             # jednostki jak w stanie MQTT: V, A, W, kWh, Hz
             values = self.core.meter_state(dev)

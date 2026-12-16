@@ -10,17 +10,23 @@ tylko część łącznika: stan przekaźników, komendy, blokada, tematy i konfi
 """
 
 import asyncio
+import json
 import time
 
 import pytest
+import yaml
+from aiohttp.test_utils import TestClient, TestServer
 
 from m2s_bridge import relay_cover
-from m2s_bridge.config import ConfigError, config_to_raw, parse_config
+from m2s_bridge.config import ConfigError, config_to_raw, load_config, parse_config
 from m2s_bridge.core import BridgeCore
+from m2s_bridge.manager import Manager, ManagerError
 from m2s_bridge.matter_client import MatterError
 from m2s_bridge.supla_config import build_supla_config, check_lock, lock_entries
+from m2s_bridge.web import create_app
 
 from test_cover import Recorder, Sender
+from test_manager import FakeClient, FakeMqtt
 
 BASE = "m2s/7/1/cover_relays"
 STATE, SET, CMD, POSITION = (f"{BASE}/{suffix}" for suffix in ("state", "set", "cmd", "position"))
@@ -279,3 +285,155 @@ async def test_position_hidden_when_device_unavailable():
     await core.handle_mqtt(POSITION, b"10 0 0 1")
     await core.handle_event("node_updated", relay_node(available=False))
     assert core.relay_cover_state(dev_of(core)) is None
+
+
+# --- Manager: tylko na wyraźny wybór --------------------------------------------------
+
+
+@pytest.fixture
+def paths(tmp_path):
+    return tmp_path / "devices.yaml", tmp_path / "supla" / "supla-device.yaml"
+
+
+async def make_manager(paths, *nodes, **config):
+    manager = Manager(parse_config(config), paths[0], paths[1], "svr.example.org", "user@example.org")
+    manager.mqtt = FakeMqtt()
+    manager.matter_client = FakeClient()
+    await manager.core.matter_connected(manager.matter_client, list(nodes))
+    return manager
+
+
+async def test_dual_relay_defaults_to_two_relay_channels(paths):
+    manager = await make_manager(paths, relay_node())
+    added = await manager.auto_add()
+    assert [(d.type, d.endpoint, d.supla_channel) for d in added] == [("onoff", 1, 0), ("onoff", 2, 1)]
+    assert manager.candidates() == []  # kanały przekaźników są trwałe: roleta już nie powstanie
+    with pytest.raises(ManagerError):
+        await manager.add_device(7, 1, "cover_relays")
+
+
+async def test_relays_without_channel_can_become_cover(paths):
+    held = [{"node_id": 7, "endpoint": 1}, {"node_id": 7, "endpoint": 2}]
+    manager = await make_manager(paths, relay_node(), no_channel=held)
+    assert await manager.auto_add() == []
+    candidates = manager.candidates()
+    cover_candidate = next(c for c in candidates if c["type"] == "cover_relays")
+    assert cover_candidate["endpoint"] == 1 and cover_candidate["endpoint_down"] == 2
+    assert cover_candidate["manual"] and not cover_candidate["supported"]
+    # bez wskazania typu powstaje zwykły przekaźnik, nigdy roleta
+    with pytest.raises(ManagerError):
+        await manager.add_device(7, 1, "cover_relays", endpoint_down=3)
+    dev = await manager.add_device(7, 1, "cover_relays", endpoint_down=2)
+    assert (dev.type, dev.endpoint, dev.endpoint_down, dev.supla_channel) == ("cover_relays", 1, 2, 0)
+    assert dev.name == "dual_relay_7_cover_relays" and dev.caption == "Dual Relay"
+    assert manager.config.no_channel == () and manager.candidates() == []
+    assert load_config(paths[0]).devices == manager.config.devices
+    supla = yaml.safe_load(paths[1].read_text(encoding="utf-8"))
+    assert supla["channels"][0]["type"] == "MatterRelayCover" and supla["channels"][0]["command_topic"] == CMD
+    assert json.loads((paths[1].parent / "channels.lock.json").read_text())["channels"]["0"]["type"] == "MatterRelayCover"
+    assert SET in manager.mqtt.subscribed and POSITION in manager.mqtt.subscribed
+    assert (STATE, "1 0 0") in manager.mqtt.published
+
+
+async def test_plain_add_never_picks_cover(paths):
+    held = [{"node_id": 7, "endpoint": 1}, {"node_id": 7, "endpoint": 2}]
+    manager = await make_manager(paths, relay_node(), no_channel=held)
+    dev = await manager.add_device(7, 1)
+    assert dev.type == "onoff"
+    # zostaje jeden wolny przekaźnik - roleta z niego nie powstanie
+    assert not any(c["type"] == "cover_relays" for c in manager.candidates())
+
+
+async def test_pairing_as_cover_relays(paths):
+    manager = await make_manager(paths)
+    new = relay_node(relays=3)
+    manager.matter_client.result = new
+    manager.start_commission("MT:ABC", False, "cover_relays")
+    # węzeł dociera zdarzeniem w trakcie parowania - nie może dostać kanałów przekaźników
+    await manager.core.handle_event("node_added", new)
+    await manager.auto_add()
+    assert manager.config.devices == ()
+    await manager._commission_task
+    assert manager.commission_state["error"] is None
+    assert "Roleta na dwóch przekaźnikach" in manager.commission_state["message"]
+    # dwa najniższe przekaźniki = roleta, trzeci zostaje zwykłym kanałem
+    assert [(d.type, d.endpoint, d.endpoint_down, d.supla_channel) for d in manager.config.devices] == [
+        ("cover_relays", 1, 2, 0),
+        ("onoff", 3, None, 1),
+    ]
+
+
+async def test_pairing_as_cover_relays_needs_two_relays(paths):
+    manager = await make_manager(paths)
+    new = relay_node(relays=1)
+    manager.matter_client.result = new
+    manager.start_commission("MT:ABC", False, "cover_relays")
+    await manager._commission_task
+    await manager.auto_add()
+    assert "nie ma dwóch przekaźników" in manager.commission_state["error"]
+    assert manager.config.devices == () and manager.config.no_channel == ((7, 1),)
+
+
+async def test_panel_view_and_commands(paths):
+    manager = await make_manager(paths, relay_node(), devices=[ROLETA])
+    view = manager.snapshot()["devices"][0]
+    assert view["type"] == "cover_relays" and view["state"] == "ready" and view["endpoint_down"] == 2
+    assert view["relays"] == {"up": False, "down": False} and view["cover"] is None
+    assert view["startup"] is None and view["can_identify"]
+    # bez raportu z supla-device panel nie wysyła polecenia w próżnię
+    with pytest.raises(ManagerError, match="supla-device nie raportuje"):
+        await manager.set_cover("roleta", "open")
+    await manager.core.handle_mqtt(POSITION, b"-1 0 0 0")
+    assert manager.snapshot()["devices"][0]["cover"] == {
+        "position": -1, "direction": 0, "calibrating": False, "can_position": False,
+    }
+    await manager.set_cover("roleta", "open")
+    await manager.set_cover("roleta", position=100)
+    with pytest.raises(ManagerError, match="czasy otwierania"):
+        await manager.set_cover("roleta", position=50)
+    await manager.core.handle_mqtt(POSITION, b"0 0 0 1")
+    await manager.set_cover("roleta", position=50)
+    assert [p for p in manager.mqtt.published if p[0] == CMD] == [(CMD, "OPEN"), (CMD, "100"), (CMD, "50")]
+    # do przekaźników panel nic nie wysyła bezpośrednio
+    assert [c for c in manager.matter_client.calls if c[0] == "device_command"] == []
+    for bad in ({"command": "up"}, {"position": 101}, {}):
+        with pytest.raises(ManagerError):
+            await manager.set_cover("roleta", **bad)
+    with pytest.raises(ManagerError, match="otwórz, zamknij"):
+        await manager.device_command("roleta", "on")
+
+
+async def test_panel_view_unavailable(paths):
+    manager = await make_manager(paths, relay_node(available=False), devices=[ROLETA])
+    view = manager.snapshot()["devices"][0]
+    assert view["state"] == "unavailable" and view["relays"] is None and view["cover"] is None
+    with pytest.raises(ManagerError, match="niedostępne"):
+        await manager.set_cover("roleta", "stop")
+
+
+async def test_web_routes(paths):
+    held = [{"node_id": 7, "endpoint": 1}, {"node_id": 7, "endpoint": 2}]
+    manager = await make_manager(paths, relay_node(), no_channel=held)
+    client = TestClient(TestServer(create_app(manager)))
+    await client.start_server()
+    try:
+        state = await (await client.get("/api/state")).json()
+        candidate = next(c for c in state["candidates"] if c["type"] == "cover_relays")
+        assert candidate["endpoint_down"] == 2
+        r = await client.post("/api/devices", json={"node_id": "7", "endpoint": 1, "type": "cover_relays", "endpoint_down": 2})
+        assert r.status == 200 and (await r.json())["supla_channel"] == 0
+        await manager.core.handle_mqtt(POSITION, b"30 0 0 1")
+        state = await (await client.get("/api/state")).json()
+        assert state["devices"][0]["cover"]["position"] == 30
+        name = state["devices"][0]["name"]
+        r = await client.post(f"/api/devices/{name}/cover", json={"command": "stop"})
+        assert r.status == 200 and manager.mqtt.published[-1] == (CMD, "STOP")
+        r = await client.post(f"/api/devices/{name}/cover", json={"position": 60})
+        assert r.status == 200 and manager.mqtt.published[-1] == (CMD, "60")
+        r = await client.post("/api/commission", json={"code": "MT:ABC", "target": "cover_relays"})
+        assert r.status == 200
+        await manager._commission_task
+        r = await client.post("/api/commission", json={"code": "MT:ABC", "target": "roleta"})
+        assert r.status == 400
+    finally:
+        await client.close()

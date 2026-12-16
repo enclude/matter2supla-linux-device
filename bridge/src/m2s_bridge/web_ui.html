@@ -226,7 +226,7 @@
       <div class="field">
         <label for="commission-target">Po sparowaniu</label>
         <select id="commission-target"><option value="channel">Osobny kanał SUPLA</option></select>
-        <p class="hint">Kanał SUPLA jest trwały. Światło, które ma działać tylko w grupie, wskaż tutaj przed parowaniem - inaczej dostanie też własny kanał.</p>
+        <p class="hint">Kanał SUPLA jest trwały. Światło, które ma działać tylko w grupie, wskaż tutaj przed parowaniem - inaczej dostanie też własny kanał. Tak samo podwójny przekaźnik sterujący roletą: „Roleta na dwóch przekaźnikach” daje jeden kanał rolety (niższy endpoint = góra) zamiast dwóch kanałów przekaźników.</p>
       </div>
       <button class="primary" id="commission-button">Sparuj</button>
       <p class="hint" id="commission-hint"></p>
@@ -376,7 +376,17 @@ function coverText(c) {
   if (c.direction === 2) parts.push("zamyka się");
   return parts.join(" · ");
 }
-const stateText = (dev) => (dev.type === "cover" && dev.cover ? coverText(dev.cover) : STATE_LABEL[dev.state]);
+const isCover = (dev) => dev.type === "cover" || dev.type === "cover_relays";
+function stateText(dev) {
+  if (dev.type === "cover" && dev.cover) return coverText(dev.cover);
+  if (dev.type === "cover_relays" && dev.state !== "unavailable") {
+    // Pozycję liczy supla-device (silnik czasowy) - bez jego raportu znamy tylko przekaźniki.
+    if (!dev.cover) return "brak raportu z supla-device";
+    return coverText(dev.cover) + (dev.cover.can_position ? "" : " · ustaw czasy w SUPLA Cloud");
+  }
+  return STATE_LABEL[dev.state];
+}
+const relayText = (value) => (value === true ? "włączony" : value === false ? "wyłączony" : "nieznany");
 let busy = false;
 let suplaDirty = false;
 let firstState = true;
@@ -403,11 +413,12 @@ function diagLink(nodeId) {
 
 const sliderHold = {};  // nazwa urządzenia -> czas ostatniego ruchu suwakiem (nie nadpisujemy w trakcie)
 const openRows = new Set();  // rozwinięte wiersze - lista jest przebudowywana co 2 s
-const TYPE_LABEL = { onoff: "gniazdko / przekaźnik", light_cct: "światło z regulacją bieli", light_rgb: "światło kolorowe (RGB + biel)", meter: "licznik energii", leak: "czujnik zalania", climate: "czujnik temperatury i wilgotności", co2: "czujnik CO2", pm25: "czujnik pyłu PM2.5", thermo: "czujnik temperatury", motion: "czujnik ruchu", contact: "czujnik otwarcia", light_group: "grupa świateł", light_rgb_group: "grupa świateł kolorowych", cover: "roleta" };
+const TYPE_LABEL = { onoff: "gniazdko / przekaźnik", light_cct: "światło z regulacją bieli", light_rgb: "światło kolorowe (RGB + biel)", meter: "licznik energii", leak: "czujnik zalania", climate: "czujnik temperatury i wilgotności", co2: "czujnik CO2", pm25: "czujnik pyłu PM2.5", thermo: "czujnik temperatury", motion: "czujnik ruchu", contact: "czujnik otwarcia", light_group: "grupa świateł", light_rgb_group: "grupa świateł kolorowych", cover: "roleta", cover_relays: "roleta (2 przekaźniki)" };
 const RENAME_PROMPT = "Nazwa w panelu (lokalna, nie jest wysyłana do SUPLA Cloud). Kanał dostaje ją w SUPLA tylko przy pierwszej rejestracji, np. po zmianie konta lub serwera - istniejącej nazwy w Cloud nie zmienia:";
 const SUPLA_CLOUD = "https://cloud.supla.org";  // przekierowuje na serwer konta
 let lastState = { devices: [] };
 const ADD_CHANNEL_CONFIRM = "Dodać kanał SUPLA? Kanału nie da się później usunąć bez usunięcia całego urządzenia z SUPLA Cloud.";
+const RELAY_COVER_CONFIRM = (c) => `Dodać jeden kanał rolety z dwóch przekaźników? Endpoint ${c.endpoint} = góra, endpoint ${c.endpoint_down} = dół (odwrotne podłączenie silnika poprawisz w SUPLA Cloud opcją odwróconego silnika). Pozycję liczy supla-device z czasów otwierania i zamykania ustawionych w SUPLA Cloud. Kanału nie da się później usunąć ani zamienić na dwa przekaźniki bez usunięcia całego urządzenia z SUPLA Cloud.`;
 
 function timeAgo(seconds) {
   // „Ostatnio widziane” z czasu epoki podanego przez łącznik.
@@ -423,7 +434,7 @@ function commandButtons(dev) {
   // Przełącznik i „Znajdź” - zawsze widoczne w wierszu.
   const buttons = [];
   if (dev.can_command === false) return buttons;  // licznik i czujniki tylko raportują stan: bez przełącznika i „Znajdź”
-  if (dev.type === "cover") {
+  if (isCover(dev)) {
     // Roleta: otwórz / stop / zamknij zamiast przełącznika; pozycja suwakiem w szczegółach.
     for (const [label, command] of [["Otwórz", "open"], ["Stop", "stop"], ["Zamknij", "close"]]) {
       const button = el("button", null, label);
@@ -584,7 +595,9 @@ function coverSlider(dev) {
   // Pozycja rolety: 0 = otwarta, 100 = zamknięta (jak w SUPLA). Tylko gdy urządzenie zna swoją pozycję.
   const box = el("div", "sliders");
   if (dev.cover && !dev.cover.can_position) {
-    box.append(el("div", "meta", "Ta roleta nie obsługuje ustawiania pozycji - tylko otwórz, zamknij i stop."));
+    box.append(el("div", "meta", dev.type === "cover_relays"
+      ? "Pozycję da się ustawić po wpisaniu czasów otwierania i zamykania w SUPLA Cloud - do tego czasu tylko otwórz, zamknij i stop."
+      : "Ta roleta nie obsługuje ustawiania pozycji - tylko otwórz, zamknij i stop."));
     return box;
   }
   const id = `sl-${dev.name}-position`;
@@ -630,12 +643,15 @@ function detailsBox(dev, options) {
   const box = el("div", "details");
   const left = el("div", "controls");
   if (dev.type === "light_cct" || dev.type === "light_rgb" || isGroup(dev)) left.append(sliders(dev));
-  if (dev.type === "cover") left.append(coverSlider(dev));
+  if (isCover(dev)) left.append(coverSlider(dev));
   const facts = [["Rodzaj", TYPE_LABEL[dev.type]], ["Nazwa techniczna", dev.name]];
   if (!isGroup(dev)) {
     facts.push(["Urządzenie", [dev.vendor, dev.product].filter(Boolean).join(" · ") || "?"]);
     if (dev.firmware) facts.push(["Firmware", dev.firmware]);
-    facts.push(["Matter", `węzeł ${dev.node_id}, endpoint ${dev.endpoint}`]);
+    facts.push(["Matter", dev.type === "cover_relays"
+      ? `węzeł ${dev.node_id}, przekaźnik góra: endpoint ${dev.endpoint}, dół: endpoint ${dev.endpoint_down}`
+      : `węzeł ${dev.node_id}, endpoint ${dev.endpoint}`]);
+    if (dev.type === "cover_relays" && dev.relays) facts.push(["Przekaźniki", `góra: ${relayText(dev.relays.up)}, dół: ${relayText(dev.relays.down)}`]);
   }
   facts.push(["Kanał SUPLA", dev.supla_channel >= 0 ? String(dev.supla_channel) : (isGroup(dev) ? "powstanie po dodaniu pierwszego światła" : "brak (bez osobnego kanału)")]);
   if (dev.groups && dev.groups.length) facts.push(["Grupy", dev.groups.join(", ")]);
@@ -769,11 +785,14 @@ function renderCandidates(state) {
     const info = el("div", "info");
     info.append(el("div", "title", c.caption || c.product || "Urządzenie Matter"));
     info.append(el("div", "meta", c.reason || ""));
-    const sum = el("div", "sum", [c.caption ? c.product : null, `${c.vendor || "?"}`, `węzeł ${c.node_id}` + (c.endpoint != null ? `, endpoint ${c.endpoint}` : "")].filter(Boolean).join(" · "));
+    const where = c.endpoint_down != null ? `, endpointy ${c.endpoint} i ${c.endpoint_down}` : (c.endpoint != null ? `, endpoint ${c.endpoint}` : "");
+    const sum = el("div", "sum", [c.type === "cover_relays" ? TYPE_LABEL.cover_relays : null, c.caption ? c.product : null, `${c.vendor || "?"}`, `węzeł ${c.node_id}` + where].filter(Boolean).join(" · "));
     const actions = el("div", "actions");
     if (c.supported || c.manual) {
-      const add = el("button", c.supported ? "primary" : null, "Dodaj kanał");
-      add.onclick = () => { if (confirm(ADD_CHANNEL_CONFIRM)) act(() => post("/api/devices", { node_id: c.node_id, endpoint: c.endpoint, type: c.type })); };
+      const relays = c.type === "cover_relays";
+      const add = el("button", c.supported ? "primary" : null, relays ? "Dodaj jako roletę" : "Dodaj kanał");
+      const question = relays ? RELAY_COVER_CONFIRM(c) : ADD_CHANNEL_CONFIRM;
+      add.onclick = () => { if (confirm(question)) act(() => post("/api/devices", { node_id: c.node_id, endpoint: c.endpoint, type: c.type, endpoint_down: c.endpoint_down })); };
       actions.append(add);
     }
     const rename = el("button", null, "Zmień nazwę");
@@ -821,7 +840,8 @@ function showTab(name, remember) {
 
 function renderCounts(state) {
   const groups = state.devices.filter(isGroup).length;
-  const waiting = state.candidates.filter((c) => !c.in_group).length;
+  // Wiersz „dwa przekaźniki jako roleta” to tylko inny wybór dla tych samych przekaźników - nie liczymy go.
+  const waiting = state.candidates.filter((c) => !c.in_group && c.type !== "cover_relays").length;
   $("count-kanaly").textContent = state.devices.length - groups + (waiting ? ` +${waiting}` : "");
   $("count-kanaly").className = "count" + (waiting ? " alert" : "");
   $("count-kanaly").title = waiting ? `urządzenia bez kanału: ${waiting}` : "";
@@ -842,7 +862,8 @@ function renderGroups(state) {
   const select = $("commission-target");
   const chosen = select.value;
   select.replaceChildren();
-  const options = [["channel", "Osobny kanał SUPLA"], ...groups.map((g) => ["group:" + g.name, "Do grupy: " + (g.caption || g.name)]), ["none", "Bez kanału SUPLA"]];
+  const options = [["channel", "Osobny kanał SUPLA"], ...groups.map((g) => ["group:" + g.name, "Do grupy: " + (g.caption || g.name)]),
+    ["cover_relays", "Roleta na dwóch przekaźnikach (góra/dół)"], ["none", "Bez kanału SUPLA"]];
   for (const [value, label] of options) { const o = el("option", null, label); o.value = value; select.append(o); }
   select.value = options.some(([value]) => value === chosen) ? chosen : "channel";
 
