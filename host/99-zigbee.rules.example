@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Stałe nazwy portów radia Zigbee. Reguły rozpoznają port po nazwie produktu albo po gnieździe USB,
+# nigdy po numerze seryjnym (ten jest inny w każdym egzemplarzu).
+#   /dev/zigbee       dongle USB z radiem Z-Stack/EZSP (docker-compose.zigbee-usb.yml)
+#   /dev/zigbee-rcp   druga płytka ESP z ot_rcp pod Ziggurat (docker-compose.zigbee-esp.yml) - inna nazwa
+#                     niż /dev/thread-rcp, bo to dwa osobne radia
+# Instalacja:
+#   sudo cp host/99-zigbee.rules.example /etc/udev/rules.d/99-zigbee.rules   # i zostaw tylko potrzebne reguły
+#   sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=tty
+#   ls -l /dev/zigbee /dev/zigbee-rcp /dev/thread-rcp
+
+# --- Dongle USB -----------------------------------------------------------------------------------------
+# Nazwy produktów poniżej pochodzą z opisów dongli, nie z odczytu na egzemplarzu - sprawdź swoją
+# (udevadm info -a -n /dev/ttyUSB0 | grep 'ATTRS{product}') i w razie różnicy popraw regułę.
+# Sonoff ZBDongle-P (CC2652P, mostek CP2102N 10c4:ea60):
+SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", ATTRS{product}=="Sonoff Zigbee 3.0 USB Dongle Plus", SYMLINK+="zigbee"
+# Sonoff ZBDongle-E (EFR32MG21, radio ezsp, niesprawdzone; mostek CH9102 1a86:55d4):
+#SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="55d4", ATTRS{product}=="Sonoff Zigbee 3.0 USB Dongle Plus V2", SYMLINK+="zigbee"
+
+# --- Dwie płytki ESP (Thread i Zigbee) -------------------------------------------------------------------
+# Dwie jednakowe płytki mają ten sam mostek USB-UART i tę samą nazwę produktu - rozróżnia je tylko
+# gniazdo USB, do którego są wpięte. Wtedy ZAMIAST /etc/udev/rules.d/99-thread-rcp.rules (reguła po
+# identyfikatorach złapałaby obie płytki) użyj dwóch reguł po ścieżce gniazda:
+#   1. wepnij płytki do docelowych gniazd (zamiana gniazd = zamiana ról),
+#   2. odczytaj ścieżkę każdej:  udevadm info -q property -n /dev/ttyUSB0 | grep ID_PATH=
+#      (np. platform-fd500000.pcie-pci-0000:01:00.0-usb-0:1.3:1.0 - wartość jest przykładowa),
+#   3. wpisz ją poniżej i usuń znak # na początku reguł.
+#SUBSYSTEM=="tty", ENV{ID_PATH}=="<ścieżka-gniazda-płytki-Thread>", SYMLINK+="thread-rcp"
+#SUBSYSTEM=="tty", ENV{ID_PATH}=="<ścieżka-gniazda-płytki-Zigbee>", SYMLINK+="zigbee-rcp"
+#
+# Dwie różne płytki (np. ESP32-C5 z CH340 i ESP32-C6 z natywnym USB 303a:1001) wystarczy rozróżnić
+# identyfikatorami, jak w host/99-thread-rcp.rules.example:
+#SUBSYSTEM=="tty", ATTRS{idVendor}=="303a", ATTRS{idProduct}=="1001", SYMLINK+="zigbee-rcp"

@@ -46,3 +46,10 @@ ustawień. Przywróć wtedy sieć Thread z zapisanego datasetu:
   docker exec otbr ot-ctl ifconfig up && docker exec otbr ot-ctl thread start
 MSG
 fi
+if [ -f data/zigbee/zigbee.db ]; then
+  cat <<MSG
+Sieć Zigbee wróci z bazy data/zigbee/zigbee.db: radio Ziggurat i pusty dongle USB dostaną ją
+przy starcie łącznika same. Dongle USB z INNĄ siecią łącznik odrzuci (niezgodne ustawienia sieci) -
+wyczyść go albo użyj tego samego dongla co przy robieniu kopii.
+MSG
+fi

@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Kopia zapasowa stanu instalacji: data/ (tożsamość kontrolera Matter, sieć Thread, GUID/AUTHKEY
-# SUPLA, historia energii), config/ (mapowanie kanałów, konto SUPLA) i .env. Kod projektu nie jest kopiowany -
+# SUPLA, historia energii, sieć Zigbee), config/ (mapowanie kanałów, konto SUPLA) i .env. Kod projektu nie jest kopiowany -
 # pochodzi z repozytorium.
 #
 # Na czas pakowania (kilkanaście sekund) zatrzymywane są matter-server i supla, żeby pliki były
@@ -67,12 +67,24 @@ if [ -f data/bridge/energy.db ] && [ -n "$(docker compose ps -q --status running
   fi
 fi
 
+# Sieć Zigbee (SQLite łącznika, data/zigbee/zigbee.db - przy radiu Ziggurat jedyne źródło sieci):
+# tak samo spójna kopia z działającego łącznika. Plik coordinator_backup.json obok trafia do archiwum wprost.
+ZIGBEE_SNAP=data/zigbee/zigbee-backup.db
+if [ -f data/zigbee/zigbee.db ] && [ -n "$(docker compose ps -q --status running bridge 2>/dev/null)" ]; then
+  if docker compose exec -T bridge m2s-bridge zigbee-backup /zigbee/zigbee-backup.db >/dev/null 2>&1 && [ -f "$ZIGBEE_SNAP" ]; then
+    ENERGY_TAR+=(--exclude=data/zigbee/zigbee.db --exclude=data/zigbee/zigbee.db-wal --exclude=data/zigbee/zigbee.db-shm
+                 "--transform=s,^data/zigbee/zigbee-backup\.db\$,data/zigbee/zigbee.db,")
+  else
+    echo "UWAGA: nie udało się zrobić kopii bazy sieci Zigbee - w archiwum będzie plik bazy w trakcie pracy" >&2
+  fi
+fi
+
 INCLUDE="data config"
 [ -f .env ] && INCLUDE="$INCLUDE .env"
 # Bez dziennika kontrolera Matter (data/matter/logs): duży, a do odtworzenia niepotrzebny.
 ( umask 077; tar --numeric-owner --exclude=data/matter/logs "${ENERGY_TAR[@]}" \
     --exclude=config/backup-request --exclude=config/backup-result -czpf "$OUT.tmp" $INCLUDE )
-rm -f "$SNAP"
+rm -f "$SNAP" "$ZIGBEE_SNAP"
 restart; STOPPED=""; trap - EXIT
 
 tar -tzf "$OUT.tmp" >/dev/null   # kontrola, że archiwum da się odczytać

@@ -1,0 +1,55 @@
+# SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Dodatek Zigbee: płytka ESP32-C5/C6/H2 z firmware ot_rcp (to samo co dongle Thread, druga płytka),
+# a nad nią stos radiowy Ziggurat (serwer bez stanu - sieć odtwarza łącznik ze swojej bazy).
+# Cała logika sieci (parowanie, grupy, kopia) jest w łączniku; dodatek to tylko:
+#   zigbee-serial - port szeregowy płytki jako gniazdo TCP 127.0.0.1:6638 (otwarcie bez resetu,
+#                   bo płytki z mostkiem CH340/CH343 przy zwykłym otwarciu portu wchodzą w tryb programowania)
+#   ziggurat      - serwer Ziggurat: łączy się z gniazdem płytki, łącznik rozmawia z nim przez WebSocket
+# Stała nazwa portu /dev/zigbee-rcp (inna niż /dev/thread-rcp) - reguła udev według host/99-zigbee.rules.example.
+# Użycie na stałe w .env (dopisz do istniejącej listy, rozdzielając dwukropkiem):
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.zigbee-esp.yml
+x-logging: &logging      # jak w docker-compose.yml (kotwice YAML nie przechodzą między plikami)
+  driver: json-file
+  options:
+    max-size: "5m"
+    max-file: "2"
+
+services:
+  zigbee-serial:
+    image: ghcr.io/enclude/matter2supla-bridge:${M2S_VERSION:-latest}
+    build: ./bridge
+    container_name: zigbee-serial
+    network_mode: host
+    entrypoint: ["m2s-bridge", "serial-tcp"]
+    command: ["--device", "/dev/zigbee-rcp", "--baudrate", "${ZIGBEE_RCP_BAUDRATE:-460800}", "--listen", "127.0.0.1:6638"]
+    devices:
+      - "${ZIGBEE_RCP_DEVICE:-/dev/zigbee-rcp}:/dev/zigbee-rcp"
+    group_add:
+      - "dialout"
+    logging: *logging
+    restart: unless-stopped
+
+  ziggurat:
+    image: ghcr.io/zigpy/ziggurat-addon:0.5.1
+    container_name: ziggurat
+    network_mode: host
+    cap_add: [SYS_NICE]      # priorytet czasu rzeczywistego dla obsługi radia
+    environment:
+      ZIGGURAT_NETWORK_ADDRESS: "tcp://127.0.0.1:6638"
+      ZIGGURAT_LISTEN: "127.0.0.1:9999"      # tylko lokalnie - nie wystawiać do sieci
+    depends_on: [zigbee-serial]
+    logging: *logging
+    restart: unless-stopped
+
+  bridge:
+    environment:
+      M2S_ZIGBEE_RADIO: "ziggurat"
+      M2S_ZIGBEE_PATH: "ws://127.0.0.1:9999"
+      M2S_ZIGBEE_CHANNEL: "${M2S_ZIGBEE_CHANNEL:-}"   # kanał nowej sieci; puste = wybór w panelu
+      M2S_ZIGBEE_DATA: "/zigbee"
+    volumes:
+      # Baza sieci zigbee.db (z niej odtwarzana jest sieć - serwer Ziggurat nie ma stanu) i kopia
+      # coordinator_backup.json - sekret (klucz sieci), kopia zapasowa!
+      - "./data/zigbee:/zigbee"

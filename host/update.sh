@@ -332,8 +332,8 @@ main() {
   echo "Gotowe."
 
   step "5/6 Obrazy i start usług"
-  # Katalog historii energii łącznika: gdy go brak, Docker utworzyłby go jako root.
-  mkdir -p data/bridge && chown 1000:1000 data/bridge
+  # Katalogi historii energii i sieci Zigbee łącznika: gdy ich brak, Docker utworzyłby je jako root.
+  mkdir -p data/bridge data/zigbee && chown 1000:1000 data/bridge data/zigbee
   set_env_version "$TARGET"
   docker compose pull --quiet "${OWN_SERVICES[@]}"
   docker compose up -d --no-build

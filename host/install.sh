@@ -5,9 +5,12 @@
 # istnieje (plik .env, sieć Thread, dane parowań), nie nadpisuje.
 #
 # Użycie (w katalogu projektu, z podłączonym donglem):
-#   sudo ./host/install.sh [--lan] [interfejs]
+#   sudo ./host/install.sh [--lan] [--zigbee=usb|esp] [interfejs]
 #     --lan       panel WWW dostępny z sieci lokalnej, z wylosowanym hasłem
 #                 (bez tej opcji panel działa tylko na tym urządzeniu: 127.0.0.1:8099)
+#     --zigbee=usb  także Zigbee z donglem USB (Sonoff ZBDongle-P) - reguła udev /dev/zigbee po nazwie produktu
+#     --zigbee=esp  także Zigbee z drugą płytką ESP (ot_rcp + Ziggurat) - wymaga gotowych reguł udev
+#                 /dev/thread-rcp i /dev/zigbee-rcp (host/99-zigbee.rules.example: płytki po gnieździe USB)
 #     interfejs   interfejs LAN; domyślnie ten z trasy domyślnej
 set -euo pipefail
 
@@ -15,10 +18,11 @@ set -euo pipefail
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$DIR"
 
-LAN=0; IFACE=""
+LAN=0; IFACE=""; ZIGBEE=""
 for arg in "$@"; do
   case "$arg" in
     --lan) LAN=1 ;;
+    --zigbee=usb|--zigbee=esp) ZIGBEE="${arg#--zigbee=}" ;;
     -*) echo "Nieznana opcja: $arg" >&2; exit 1 ;;
     *) IFACE="$arg" ;;
   esac
@@ -48,8 +52,28 @@ step "3/7 Ustawienia systemu"
 ./host/setup-host.sh "$IFACE" >/dev/null && echo "Przekazywanie pakietów włączone (/etc/sysctl.d/60-otbr.conf)."
 
 step "4/7 Dongle Thread"
+if [ "$ZIGBEE" = usb ] && [ ! -e /dev/zigbee ]; then
+  # Dongle Zigbee po nazwie produktu (nie po numerze seryjnym) - reguła z przykładu, bez zmian.
+  grep -v '^#' host/99-zigbee.rules.example | grep 'SYMLINK+="zigbee"' > /etc/udev/rules.d/99-zigbee.rules
+  udevadm control --reload && udevadm trigger --subsystem-match=tty && sleep 1
+  [ -e /dev/zigbee ] || { echo "Brak /dev/zigbee - dongle niepodłączony albo ma inną nazwę produktu; popraw /etc/udev/rules.d/99-zigbee.rules (opis w host/99-zigbee.rules.example)." >&2; exit 1; }
+fi
+if [ "$ZIGBEE" = esp ] && { [ ! -e /dev/zigbee-rcp ] || [ ! -e /dev/thread-rcp ]; }; then
+  echo "Dwie płytki ESP rozróżnia tylko gniazdo USB: utwórz reguły /dev/thread-rcp i /dev/zigbee-rcp według" >&2
+  echo "host/99-zigbee.rules.example, potem uruchom skrypt ponownie." >&2
+  exit 1
+fi
+if [ "$ZIGBEE" = esp ] && [ "$(readlink -f /dev/thread-rcp)" = "$(readlink -f /dev/zigbee-rcp)" ]; then
+  echo "/dev/thread-rcp i /dev/zigbee-rcp wskazują ten sam port - reguła po identyfikatorach łapie obie płytki;" >&2
+  echo "zastąp ją regułami po gnieździe USB (host/99-zigbee.rules.example)." >&2
+  exit 1
+fi
+[ "$ZIGBEE" = usb ] && echo "Dongle Zigbee: /dev/zigbee -> $(readlink /dev/zigbee)"
+[ "$ZIGBEE" = esp ] && echo "Płytka Zigbee: /dev/zigbee-rcp -> $(readlink /dev/zigbee-rcp)"
 if [ ! -e /dev/thread-rcp ]; then
-  mapfile -t PORTS < <(ls /dev/ttyUSB* /dev/ttyACM* 2>/dev/null || true)
+  # Porty z nazwą Zigbee nie są kandydatami na dongle Thread.
+  ZIGBEE_PORT="$(readlink -f /dev/zigbee 2>/dev/null || true)"
+  mapfile -t PORTS < <(ls /dev/ttyUSB* /dev/ttyACM* 2>/dev/null | grep -vxF "${ZIGBEE_PORT:-/brak}" || true)
   if [ "${#PORTS[@]}" -ne 1 ]; then
     echo "Znaleziono ${#PORTS[@]} portów szeregowych USB (${PORTS[*]:-brak}). Zostaw podłączony tylko dongle" >&2
     echo "albo utwórz regułę ręcznie według host/99-thread-rcp.rules.example, potem uruchom skrypt ponownie." >&2
@@ -83,8 +107,11 @@ step "6/7 Konfiguracja"
 if [ ! -f .env ]; then
   cp .env.example .env
   sed -i "s|^INFRA_IF=.*|INFRA_IF=$IFACE|" .env
-  if [ "$BLUETOOTH" = 1 ]; then
-    printf '\n# Dodatek Bluetooth\nCOMPOSE_FILE=docker-compose.yml:docker-compose.bluetooth.yml\n' >> .env
+  ADDONS="docker-compose.yml"
+  [ "$BLUETOOTH" = 1 ] && ADDONS="$ADDONS:docker-compose.bluetooth.yml"
+  [ -n "$ZIGBEE" ] && ADDONS="$ADDONS:docker-compose.zigbee-$ZIGBEE.yml"
+  if [ "$ADDONS" != docker-compose.yml ]; then
+    printf '\n# Dodatki (Bluetooth, Zigbee)\nCOMPOSE_FILE=%s\n' "$ADDONS" >> .env
   fi
   if [ "$LAN" = 1 ]; then
     PASSWORD="$(head -c 18 /dev/urandom | base64 | tr -d '/+=' | cut -c1-20)"
@@ -94,6 +121,14 @@ if [ ! -f .env ]; then
   echo "Utworzono .env."
 else
   echo ".env już istnieje - bez zmian."
+  if [ -n "$ZIGBEE" ] && ! grep -q "^COMPOSE_FILE=.*docker-compose.zigbee-$ZIGBEE.yml" .env; then
+    if grep -q '^COMPOSE_FILE=' .env; then
+      sed -i "s|^COMPOSE_FILE=.*|&:docker-compose.zigbee-$ZIGBEE.yml|" .env
+    else
+      printf '\n# Dodatek Zigbee\nCOMPOSE_FILE=docker-compose.yml:docker-compose.zigbee-%s.yml\n' "$ZIGBEE" >> .env
+    fi
+    echo "Dopisano dodatek Zigbee do COMPOSE_FILE w .env."
+  fi
 fi
 if [ ! -f config/devices.yaml ]; then
   cp config/devices.example.yaml config/devices.yaml
@@ -104,9 +139,9 @@ if [ ! -f config/devices.yaml ]; then
 else
   echo "config/devices.yaml już istnieje - bez zmian."
 fi
-mkdir -p data/otbr data/matter data/supla data/bridge config/supla backups
-chown -R 1000:1000 data/matter data/supla data/bridge config backups
-chmod 700 config/supla backups
+mkdir -p data/otbr data/matter data/supla data/bridge data/zigbee config/supla backups
+chown -R 1000:1000 data/matter data/supla data/bridge data/zigbee config backups
+chmod 700 config/supla backups data/zigbee
 
 step "7/7 Sieć Thread i start usług (pierwsza budowa obrazów trwa kilka-kilkanaście minut)"
 ./host/init-thread.sh

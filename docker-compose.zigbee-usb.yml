@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Dodatek Zigbee: dongle USB z radiem Z-Stack (np. Sonoff ZBDongle-P, CC2652P), sterowany przez łącznik.
+# Stała nazwa portu /dev/zigbee - reguła udev według host/99-zigbee.rules.example.
+# Użycie na stałe w .env (dopisz do istniejącej listy, rozdzielając dwukropkiem):
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.zigbee-usb.yml
+# Radio EZSP (Silicon Labs, np. Sonoff ZBDongle-E): M2S_ZIGBEE_RADIO=ezsp w .env - niesprawdzone.
+services:
+  bridge:
+    environment:
+      M2S_ZIGBEE_RADIO: "${M2S_ZIGBEE_RADIO:-znp}"
+      M2S_ZIGBEE_PATH: "/dev/zigbee"
+      M2S_ZIGBEE_BAUDRATE: "${M2S_ZIGBEE_BAUDRATE:-115200}"
+      M2S_ZIGBEE_CHANNEL: "${M2S_ZIGBEE_CHANNEL:-}"   # kanał nowej sieci; puste = wybór w panelu
+      M2S_ZIGBEE_DATA: "/zigbee"
+    devices:
+      - "${ZIGBEE_DEVICE:-/dev/zigbee}:/dev/zigbee"
+    group_add:
+      - "dialout"          # dostęp do portu szeregowego dla użytkownika m2s (uid 1000)
+    volumes:
+      # Baza sieci zigbee.db i kopia sieci coordinator_backup.json - sekret (klucz sieci), kopia zapasowa!
+      - "./data/zigbee:/zigbee"
