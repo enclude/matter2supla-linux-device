@@ -102,6 +102,7 @@ async def _session(manager: Manager) -> None:
             with contextlib.suppress(Exception):
                 async with asyncio.timeout(5):
                     await manager.core.matter_disconnected()
+                    await manager.core.publish_offline()  # także kanały wirtualne
                     await mqtt.publish(status_topic, "offline", qos=1, retain=True)
             manager.mqtt = None
 

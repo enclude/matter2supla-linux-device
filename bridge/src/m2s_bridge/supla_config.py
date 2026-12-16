@@ -40,8 +40,15 @@ SUPLA_TYPES = {
     "contact": "BinaryParsed",
     "cover": "MatterCover",
     "cover_relays": "MatterRelayCover",
+    # Kanały wirtualne (virtual.py): te same typy kanałów SUPLA co w wersji ESP - przełącznik to kanał
+    # przekaźnika (CustomRelay rejestruje się jak VirtualRelay z ESP), ściemniacz to MatterDimmer
+    # (extensions/matter_light, typ SUPLA_CHANNELTYPE_DIMMER), żarówki jak prawdziwe światła.
+    "virtual_switch": "CustomRelay",
+    "virtual_dimmer": "MatterDimmer",
+    "virtual_cct": "MatterLight",
+    "virtual_rgb": "MatterRgbLight",
 }
-LIGHT_TYPES = ("light_cct", "light_rgb", "light_group", "light_rgb_group")
+LIGHT_TYPES = ("light_cct", "light_rgb", "light_group", "light_rgb_group", "virtual_dimmer", "virtual_cct", "virtual_rgb")
 
 # Nazwy typów z YAML oznaczające ten sam typ kanału po stronie serwera SUPLA — przejście
 # między nimi nie narusza trwałości kanałów (MatterMeter to jednofazowy ElectricityMeterParsed).
@@ -65,7 +72,7 @@ class ChannelConflictError(ValueError):
 
 
 def _light_channel(config: Config, dev: Device) -> dict[str, Any]:
-    """Kanał rozszerzenia z tematami stanu i komend: MatterLight, MatterRgbLight
+    """Kanał rozszerzenia z tematami stanu i komend: MatterLight, MatterRgbLight, MatterDimmer
     (supla-device/extensions/matter_light), MatterCover (extensions/matter_cover) i MatterRelayCover
     (extensions/matter_relay_cover)."""
     prefix = config.mqtt.topic_prefix

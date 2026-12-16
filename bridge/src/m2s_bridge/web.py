@@ -316,6 +316,19 @@ def create_app(
         await manager.set_group_members(request.match_info["name"], members(data))
         return web.json_response({"ok": True})
 
+    async def virtual_create(request: web.Request) -> web.Response:
+        data = await body(request)
+        kind, caption = data.get("kind"), data.get("caption") or ""
+        if not isinstance(kind, str) or not isinstance(caption, str):
+            raise ValueError("kind i caption muszą być tekstem")
+        dev, reused = await manager.create_virtual(kind, caption)
+        return web.json_response({"ok": True, "name": dev.name, "supla_channel": dev.supla_channel, "reused": reused})
+
+    async def virtual_remove(request: web.Request) -> web.Response:
+        await body(request)
+        dev = await manager.remove_virtual(request.match_info["name"])
+        return web.json_response({"ok": True, "supla_channel": dev.supla_channel})
+
     async def thread_dataset(request: web.Request) -> web.Response:
         data = await body(request)
         await manager.set_thread_dataset(str(data.get("dataset", "")))
@@ -481,6 +494,8 @@ def create_app(
             web.post("/api/groups", group_create),
             web.post("/api/names", node_name),
             web.post("/api/groups/{name}/members", group_members),
+            web.post("/api/virtual", virtual_create),
+            web.post("/api/virtual/{name}/remove", virtual_remove),
             web.post("/api/devices/{name}/command", device_command),
             web.post("/api/devices/{name}/caption", device_caption),
             web.post("/api/devices/{name}/identify", device_identify),

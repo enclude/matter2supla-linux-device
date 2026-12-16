@@ -16,7 +16,7 @@ from typing import Any
 
 import aiomqtt
 
-from . import cover, light, logs, meter, relay_cover, sensor, wifi
+from . import cover, light, logs, meter, relay_cover, sensor, virtual, wifi
 from .config import (
     GROUP_MEMBER_TYPE,
     GROUP_TYPE,
@@ -67,10 +67,10 @@ SENSOR_CAPTION_SUFFIX = {"leak": "", "climate": " — temperatura i wilgotność
 
 def link_meter_captions(devices: list[Device]) -> list[Device]:
     """Nazwa licznika wynika z nazwy gniazdka na tym samym węźle (nie ustawia się jej osobno)."""
-    plugs = {d.node_id: d for d in devices if d.type == "onoff"}
+    plugs = {d.node_id: d for d in devices if d.type == "onoff" and d.has_node}
     linked = []
     for dev in devices:
-        plug = plugs.get(dev.node_id) if dev.type == "meter" else None
+        plug = plugs.get(dev.node_id) if dev.type == "meter" and dev.has_node else None
         if plug is not None:
             dev = dataclasses.replace(dev, caption=(plug.caption or plug.name) + METER_SUFFIX)
         linked.append(dev)
@@ -134,7 +134,9 @@ class Manager:
         self._wifi_mtime: tuple[int, int, int] | None = None
         self.wifi_error: str | None = None
         self._load_wifi()
-        self.core = BridgeCore(config, self.publish)
+        # Stan kanałów wirtualnych: plik obok devices.yaml (w kopii zapasowej razem z config/).
+        store_path = config_path.parent / virtual.STATE_FILE_NAME if config_path else None
+        self.core = BridgeCore(config, self.publish, virtual.VirtualStore(store_path))
         self.mqtt: aiomqtt.Client | None = None
         self.matter_client: Any = None
         self.server_info: dict[str, Any] = {}
@@ -164,7 +166,7 @@ class Manager:
         # roleta na dwóch przekaźnikach zajmuje oba swoje endpointy
         mapped: set[tuple[int, int, str]] = set()
         for d in self.config.devices:
-            if d.type in GROUP_TYPES:
+            if not d.has_node:
                 continue
             mapped.add((d.node_id, d.endpoint, sensor.slot_of(d.type)))
             if d.endpoint_down is not None:
@@ -381,7 +383,7 @@ class Manager:
         old_topics = set(self.core.set_topics)
         new_config = dataclasses.replace(self.config, devices=tuple(devices))
         # Nazwa lokalna dotyczy tylko endpointu bez kanału: po dodaniu kanału żyje w jego `caption`.
-        own = {(d.node_id, d.endpoint) for d in devices if d.type not in (*GROUP_TYPES, "meter")}
+        own = {(d.node_id, d.endpoint) for d in devices if d.has_node and d.type != "meter"}
         own |= {(d.node_id, d.endpoint_down) for d in devices if d.endpoint_down is not None}
         kept = [n for n in (self.config.names if names is None else names) if (n[0], n[1]) not in own]
         new_config = dataclasses.replace(new_config, names=tuple(kept))
@@ -588,6 +590,63 @@ class Manager:
                 return dev
         raise ManagerError(f"nie ma urządzenia {name}")
 
+    # --- kanały wirtualne ---------------------------------------------------
+
+    def virtual_count(self) -> int:
+        """Czynne kanały wirtualne (wolne kanały po usuniętych się nie liczą)."""
+        return sum(1 for d in self.config.devices if d.type in virtual.VIRTUAL_TYPES and not d.detached)
+
+    async def create_virtual(self, kind: str, caption: str = "") -> tuple[Device, bool]:
+        """Tworzy kanał wirtualny; zwraca (kanał, czy przejęto wolny kanał).
+
+        Najpierw przejmuje wolny kanał po usuniętym kanale wirtualnym tego samego rodzaju (najniższy numer):
+        typ kanału SUPLA się nie zmienia, więc konfiguracja supla-device zostaje bez zmian. Dopiero gdy
+        takiego nie ma, dopisuje nowy, trwały kanał na końcu.
+        """
+        if kind not in virtual.VIRTUAL_TYPES:
+            raise ManagerError("nieznany rodzaj kanału wirtualnego")
+        caption = caption.strip()[:MAX_CAPTION_LEN]
+        async with self._change_lock:
+            if self.virtual_count() >= virtual.MAX_VIRTUAL:
+                raise ManagerError(f"osiągnięto limit {virtual.MAX_VIRTUAL} kanałów wirtualnych - usuń nieużywany")
+            devices = list(self.config.devices)
+            same_kind = [d for d in devices if d.type == kind]
+            free = sorted((d for d in same_kind if d.detached), key=lambda d: d.supla_channel)
+            caption = caption or f"{virtual.DEFAULT_CAPTION[kind]} {len(same_kind) + 1 - len(free)}"
+            if free:
+                slot = free[0]
+                dev = dataclasses.replace(slot, detached=False, caption=caption)
+                self.core.forget_virtual(slot)  # nowy kanał zaczyna jako wyłączony
+                await self._apply([dev if d is slot else d for d in devices], regenerate=False)
+                log.info("kanał wirtualny %s (%s) przejął wolny kanał SUPLA %d", dev.name, kind, dev.supla_channel)
+                return dev, True
+            taken = {d.name for d in devices} | {d.name for d in self._extras}
+            counter = 1
+            while (name := f"wirtualny_{counter}") in taken:
+                counter += 1
+            dev = Device(
+                name=name, node_id=0, endpoint=0, type=kind, supla_channel=self._next_channel(devices), caption=caption
+            )
+            self.core.forget_virtual(dev)  # pozostałość po ręcznej edycji pliku stanu
+            await self._apply(devices + [dev])
+            log.info("dodano kanał SUPLA %d: kanał wirtualny %s (%s)", dev.supla_channel, name, kind)
+            return dev, False
+
+    async def remove_virtual(self, name: str) -> Device:
+        """Usuwa kanał wirtualny. Kanał SUPLA zostaje jako wolny (`detached`, offline) dla następnego kanału tego rodzaju."""
+        async with self._change_lock:
+            target = self._find(name)
+            if target.type not in virtual.VIRTUAL_TYPES:
+                raise ManagerError("to nie jest kanał wirtualny")
+            if target.detached:
+                raise ManagerError("ten kanał wirtualny jest już usunięty")
+            freed = dataclasses.replace(target, detached=True, caption=None)
+            # Konfiguracja supla-device się nie zmienia (ten sam kanał i tematy); kanał przechodzi w offline.
+            await self._apply([freed if d is target else d for d in self.config.devices], regenerate=False)
+            self.core.forget_virtual(freed)
+            log.info("usunięto kanał wirtualny %s - kanał SUPLA %d zostaje wolny (offline)", name, freed.supla_channel)
+            return freed
+
     async def set_light(
         self, name: str, brightness: int | None, temperature: int | None, color: str | None = None
     ) -> None:
@@ -596,6 +655,10 @@ class Manager:
             raise ManagerError("to urządzenie nie jest światłem")
         if color is not None and dev.type not in RGB_KINDS:
             raise ManagerError("to światło nie ma regulacji koloru")
+        if temperature is not None and dev.type == virtual.VIRTUAL_DIMMER:
+            raise ManagerError("ściemniacz nie ma regulacji bieli")
+        if dev.detached:
+            raise ManagerError("to wolny kanał bez źródła - nie przyjmuje poleceń")
         if dev.type in RGB_KINDS:
             rgb = None
             if color is not None:
@@ -678,6 +741,8 @@ class Manager:
     async def set_caption(self, name: str, caption: str) -> None:
         async with self._change_lock:
             target = self._find(name)
+            if target.detached:
+                raise ManagerError("to wolny kanał bez źródła - nazwę dostanie kanał, który go przejmie")
             if target.supla_channel == NO_CHANNEL and target.type not in GROUP_TYPES:
                 await self._set_name(target.node_id, target.endpoint, caption)
                 return
@@ -741,6 +806,8 @@ class Manager:
             raise ManagerError("ten rodzaj urządzenia nie przyjmuje komend")
         if self._find(name).type in (cover.COVER_TYPE, relay_cover.RELAY_COVER_TYPE):
             raise ManagerError("roletą steruje się komendami otwórz, zamknij, stop i pozycją")
+        if self._find(name).detached:
+            raise ManagerError("to wolny kanał bez źródła - nie przyjmuje poleceń")
         if not await self.core.send_command(self._find(name), mapped):
             raise ManagerError("komenda nie została wykonana — urządzenie niedostępne lub błąd Matter")
 
@@ -1150,11 +1217,18 @@ class Manager:
             "firmware": attrs.get("0/40/10"),
             "last_seen": self.core.last_seen(dev.node_id),
             "groups": [g.caption or g.name for g in self._groups_of((dev.node_id, dev.endpoint))]
-            if dev.type in SINGLE_LIGHTS
+            if dev.type in SINGLE_LIGHTS and dev.has_node
             else [],
             "caption_linked": dev.type == "meter"
-            and any(d.type == "onoff" and d.node_id == dev.node_id for d in self.config.devices),
+            and dev.has_node
+            and any(d.type == "onoff" and d.has_node and d.node_id == dev.node_id for d in self.config.devices),
+            "virtual": dev.type in virtual.VIRTUAL_TYPES,
+            "detached": dev.detached,
         }
+        if dev.detached:
+            # Kanał bez źródła: stały stan „wolny” (supla-device pokazuje go jako offline).
+            view.update(state="free", can_command=False, last_seen=None)
+            return view
         if dev.type in LIGHT_TYPES:
             current = self.core.light_state(dev)
             view["brightness"] = current["brightness"] if current else None
@@ -1217,6 +1291,11 @@ class Manager:
             "supla_error": self.supla_error
             or (None if self._supla_server and self._supla_mail else "Nie podano konta SUPLA — wpisz serwer i e-mail w sekcji „Konto SUPLA”."),
             "devices": devices,
+            "virtual": {
+                "count": self.virtual_count(),
+                "limit": virtual.MAX_VIRTUAL,
+                "error": self.core.virtual_error,
+            },
             "lights": self.lights(),
             "candidates": candidates,
             "commission": self.commission_state,

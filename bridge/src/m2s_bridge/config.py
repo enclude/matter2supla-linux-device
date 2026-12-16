@@ -14,11 +14,13 @@ import yaml
 
 from .meter import MEASUREMENTS
 from .sensor import SENSOR_TYPES, slot_of
+from .virtual import MAX_VIRTUAL, VIRTUAL_TYPES
 
 # Typy urządzeń obsługiwane przez łącznik (`cover` - roleta Matter, patrz cover.py; `cover_relays` -
-# roleta na dwóch przekaźnikach, patrz relay_cover.py).
+# roleta na dwóch przekaźnikach, patrz relay_cover.py; `virtual_*` - kanały wirtualne, patrz virtual.py).
 DEVICE_TYPES = (
-    "onoff", "light_cct", "light_rgb", "meter", "light_group", "light_rgb_group", "cover", "cover_relays", *SENSOR_TYPES
+    "onoff", "light_cct", "light_rgb", "meter", "light_group", "light_rgb_group", "cover", "cover_relays", *SENSOR_TYPES,
+    *VIRTUAL_TYPES,
 )
 # Roleta na dwóch przekaźnikach: `endpoint` to przekaźnik "góra", `endpoint_down` - "dół" (ten sam węzeł).
 RELAY_COVER_TYPE = "cover_relays"
@@ -82,6 +84,14 @@ class Device:
     # Identyfikator kanału w SUPLA Cloud (z adresu .../channels/<id>) - tylko do odnośnika w panelu.
     # Urządzenie go nie zna, więc wpisuje się go w panelu; po zmianie konta jest kasowany.
     cloud_id: int | None = None
+    # Kanał bez źródła: trwały kanał SUPLA zostaje (offline), ale nic za nim nie stoi - wolne miejsce po
+    # usuniętym kanale wirtualnym albo kanał odłączonego urządzenia. Wpis nie ma węzła (node_id = 0).
+    detached: bool = False
+
+    @property
+    def has_node(self) -> bool:
+        """Czy za wpisem stoi węzeł Matter (nie: grupa, kanał wirtualny, kanał bez źródła)."""
+        return not self.detached and self.type not in GROUP_TYPES and self.type not in VIRTUAL_TYPES
 
 
 @dataclass(frozen=True)
@@ -245,9 +255,14 @@ def parse_config(raw: Any) -> Config:
         if not isinstance(item, dict):
             raise ConfigError(f"{where}: oczekiwano mapy")
         is_group = item.get("type") in GROUP_TYPES
+        detached = item.get("detached", False)
+        if not isinstance(detached, bool):
+            raise ConfigError(f"{where}.detached musi być wartością true/false")
+        # Bez węzła: grupa, kanał wirtualny i kanał bez źródła (`detached`).
+        nodeless = is_group or detached or item.get("type") in VIRTUAL_TYPES
         # Grupa bez `supla_channel` jeszcze nie ma kanału: dostaje go z pierwszym światłem.
         required = ("name", "type") if is_group else (
-            "name", "node_id", "endpoint", "type", "supla_channel"
+            ("name", "type", "supla_channel") if nodeless else ("name", "node_id", "endpoint", "type", "supla_channel")
         )
         missing = [k for k in required if k not in item]
         if missing:
@@ -261,10 +276,17 @@ def parse_config(raw: Any) -> Config:
                 f"{where}.type: nieznany typ {dev_type!r} (obsługiwane: {', '.join(DEVICE_TYPES)})"
             )
         caption = item.get("caption")
+        if detached and is_group:
+            raise ConfigError(f"{where}.detached: grupy nie odłącza się - grupa bez świateł i tak jest niedostępna")
+        if nodeless and not is_group:
+            extra = [k for k in ("node_id", "endpoint", "endpoint_down") if item.get(k) is not None]
+            if extra:
+                what = "kanał wirtualny" if dev_type in VIRTUAL_TYPES else "kanał bez źródła (detached)"
+                raise ConfigError(f"{where}: {what} nie ma węzła - usuń pola: {', '.join(extra)}")
         if not is_group and item.get("members"):
             raise ConfigError(f"{where}.members: pole dotyczy tylko typów grup (`{GROUP_TYPE}`, `{RGB_GROUP_TYPE}`)")
         endpoint_down = None
-        if dev_type == RELAY_COVER_TYPE:
+        if dev_type == RELAY_COVER_TYPE and not detached:
             if "endpoint_down" not in item:
                 raise ConfigError(f"{where}: roleta na dwóch przekaźnikach wymaga pola endpoint_down")
             endpoint_down = _require_int(item["endpoint_down"], f"{where}.endpoint_down", 0, 65535)
@@ -275,8 +297,8 @@ def parse_config(raw: Any) -> Config:
         devices.append(
             Device(
                 name=name,
-                node_id=0 if is_group else _require_int(item["node_id"], f"{where}.node_id", 1),
-                endpoint=0 if is_group else _require_int(item["endpoint"], f"{where}.endpoint", 0, 65535),
+                node_id=0 if nodeless else _require_int(item["node_id"], f"{where}.node_id", 1),
+                endpoint=0 if nodeless else _require_int(item["endpoint"], f"{where}.endpoint", 0, 65535),
                 type=dev_type,
                 supla_channel=NO_CHANNEL
                 if is_group and "supla_channel" not in item
@@ -288,6 +310,7 @@ def parse_config(raw: Any) -> Config:
                 cloud_id=None
                 if item.get("cloud_id") is None
                 else _require_int(item["cloud_id"], f"{where}.cloud_id", 1),
+                detached=detached,
             )
         )
 
@@ -308,7 +331,7 @@ def parse_config(raw: Any) -> Config:
 
 
 def check_devices(devices: list[Device] | tuple[Device, ...]) -> None:
-    """Sprawdza unikalność nazw, kanałów i celów; ConfigError przy konflikcie."""
+    """Sprawdza unikalność nazw, kanałów i celów oraz limit kanałów wirtualnych; ConfigError przy konflikcie."""
     _check_unique(list(devices))
 
 
@@ -335,6 +358,10 @@ def config_to_raw(config: Config) -> dict[str, Any]:
             if dev.supla_channel != NO_CHANNEL:
                 item["supla_channel"] = dev.supla_channel
             item["members"] = _targets_to_raw(dev.members)
+        elif not dev.has_node:
+            item.update(type=dev.type, supla_channel=dev.supla_channel)
+            if dev.detached:
+                item["detached"] = True
         else:
             item.update(node_id=dev.node_id, endpoint=dev.endpoint)
             if dev.endpoint_down is not None:
@@ -369,7 +396,8 @@ def config_to_raw(config: Config) -> dict[str, Any]:
 _FILE_HEADER = (
     "# Mapowanie urządzeń Matter na kanały SUPLA. Plik jest też zapisywany przez łącznik\n"
     "# (automatyczne dopisywanie urządzeń, panel WWW) — komentarze dodane ręcznie nie przetrwają.\n"
-    "# UWAGA: supla_channel jest trwały. Wolno tylko dopisywać urządzenia z kolejnym numerem.\n"
+    "# UWAGA: supla_channel jest trwały. Wolno tylko dopisywać urządzenia z kolejnym numerem;\n"
+    "# kanału nie usuwa się - zostaje jako `detached: true` (offline, bez źródła).\n"
 )
 
 
@@ -383,6 +411,9 @@ def save_config(config: Config, path: str | Path) -> None:
 
 
 def _check_unique(devices: list[Device]) -> None:
+    active_virtual = sum(1 for d in devices if d.type in VIRTUAL_TYPES and not d.detached)
+    if active_virtual > MAX_VIRTUAL:
+        raise ConfigError(f"za dużo kanałów wirtualnych: {active_virtual} (najwyżej {MAX_VIRTUAL})")
     seen_names: set[str] = set()
     seen_channels: dict[int, str] = {}
     seen_targets: dict[tuple[int, int, str], str] = {}
@@ -396,8 +427,8 @@ def _check_unique(devices: list[Device]) -> None:
                 f"({seen_channels[dev.supla_channel]} i {dev.name})"
             )
         seen_channels[dev.supla_channel] = dev.name
-        if dev.type in GROUP_TYPES:
-            continue  # grupa nie ma własnego węzła; jej światła mogą mieć też osobne kanały
+        if not dev.has_node:
+            continue  # grupa, kanał wirtualny i kanał bez źródła nie mają węzła; światła grupy mogą mieć osobne kanały
         # Licznik i czujniki mogą dzielić endpoint z innymi urządzeniami — to osobne kanały z własnymi tematami.
         # Roleta na dwóch przekaźnikach zajmuje oba endpointy (żaden nie może być osobnym przekaźnikiem).
         endpoints = [dev.endpoint] if dev.endpoint_down is None else [dev.endpoint, dev.endpoint_down]

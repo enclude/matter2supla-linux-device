@@ -9,6 +9,8 @@ config/supla/
 config/web-sessions.json
 config/wifi.json
 config/wifi.json.tmp
+config/virtual-state.json
+config/virtual-state.json.tmp
 
 # Python
 __pycache__/

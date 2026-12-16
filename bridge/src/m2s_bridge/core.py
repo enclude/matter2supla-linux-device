@@ -37,6 +37,12 @@ w relay_cover.py; pozycję liczy silnik czasowy w supla-device):
   komenda `UP ON` / `UP OFF` / `DOWN ON` / `DOWN OFF`; łącznik nie włączy przekaźnika, dopóki
           drugi nie jest zgłoszony jako wyłączony, a oba włączone naraz wyłącza
   dodatkowo `cmd` (polecenia z panelu do supla-device) i `position` (pozycja z supla-device)
+Kanały wirtualne (`virtual_*`, patrz virtual.py): tematy `<prefix>/virtual/<nazwa>/state|set`, stan trzyma
+  łącznik. Przełącznik jak gniazdko, żarówki jak `light_cct` / `light_rgb`; ściemniacz (rozszerzenie MatterDimmer):
+  stan    `S B` — S: 1/0/-1, B: jasność 1–100
+  komenda `B`   — 0 = wyłącz, 1–100 = jasność
+  Kanał wirtualny jest dostępny zawsze, gdy działa łącznik (nie zależy od kontrolera Matter).
+Kanał bez źródła (`detached`, wolny kanał wirtualny albo odłączone urządzenie) jest zawsze niedostępny.
 Stany są publikowane z flagą retain.
 """
 
@@ -48,7 +54,7 @@ import logging
 import time
 from typing import Any, Awaitable, Callable, Protocol
 
-from . import cover, light, meter, relay_cover, sensor
+from . import cover, light, meter, relay_cover, sensor, virtual
 from .config import GROUP_MEMBER_TYPE, GROUP_TYPES, NO_CHANNEL, RGB_GROUP_TYPE, Config, Device
 from .matter_client import MatterConnectionError, MatterError
 from .topics import command_topic, position_topic, set_topic, state_topic
@@ -63,9 +69,9 @@ STARTUP_VALUES: dict[str, int | None] = {"previous": None, "off": 0, "on": 1, "t
 STARTUP_NAMES = {0: "off", 1: "on", 2: "toggle"}
 IDENTIFY_CLUSTER = 0x0003
 IDENTIFY_SEC = 15  # tyle urządzenie daje o sobie znać (żarówka pulsuje, gniazdko miga diodą)
-LIGHT_TYPES = ("light_cct", "light_rgb", *GROUP_TYPES)
+LIGHT_TYPES = ("light_cct", "light_rgb", *GROUP_TYPES, *virtual.VIRTUAL_LIGHT_TYPES)
 RGB_TYPE = "light_rgb"
-RGB_KINDS = (RGB_TYPE, RGB_GROUP_TYPE)  # światło kolorowe i grupa takich świateł
+RGB_KINDS = (RGB_TYPE, RGB_GROUP_TYPE, virtual.VIRTUAL_RGB)  # światło kolorowe, grupa takich świateł, żarówka wirtualna RGB
 
 _COMMANDS = {
     "ON": "On",
@@ -96,9 +102,13 @@ def onoff_path(endpoint: int) -> str:
 
 
 class BridgeCore:
-    def __init__(self, config: Config, publish: Publish):
+    def __init__(self, config: Config, publish: Publish, virtual_store: virtual.VirtualStore | None = None):
         self._config = config
         self._publish = publish
+        # Stan kanałów wirtualnych (bez pliku: tylko w pamięci).
+        self._virtual = virtual_store if virtual_store is not None else virtual.VirtualStore()
+        # Na czas publikacji przy zatrzymaniu łącznika: także kanały wirtualne są wtedy niedostępne.
+        self._offline = False
         self._prefix = config.mqtt.topic_prefix
         self._matter: CommandSender | None = None
         self._nodes: dict[int, dict[str, Any]] = {}
@@ -129,7 +139,7 @@ class BridgeCore:
                 # Stan grupy zależy od każdego z jej świateł.
                 for node_id in dict.fromkeys(node_id for node_id, _ in dev.members):
                     self._by_node.setdefault(node_id, []).append(dev)
-            else:
+            elif dev.has_node:
                 self._by_node.setdefault(dev.node_id, []).append(dev)
 
     @staticmethod
@@ -173,7 +183,52 @@ class BridgeCore:
             return None
         return node["attributes"]
 
+    # --- kanały wirtualne (API także dla przyszłych reguł lokalnych) ----------
+
+    def virtual_state(self, dev: Device) -> virtual.VirtualState | None:
+        """Stan kanału wirtualnego albo None: to nie kanał wirtualny, kanał jest wolny (`detached`) albo łącznik się zatrzymuje."""
+        if dev.type not in virtual.VIRTUAL_TYPES or dev.detached or self._offline:
+            return None
+        return self._virtual.get(dev.name)
+
+    async def set_virtual(
+        self,
+        dev: Device,
+        *,
+        on: bool | None = None,
+        brightness: int | None = None,
+        temperature: int | None = None,
+        rgb: tuple[int, int, int] | None = None,
+    ) -> bool:
+        """Zmienia stan kanału wirtualnego (zapis w pliku) i publikuje go; False dla kanału wolnego albo niewirtualnego.
+
+        Znaczenie pól jak w `virtual.apply`; pola, których rodzaj kanału nie ma, są pomijane.
+        """
+        current = self.virtual_state(dev)
+        if current is None:
+            log.warning("%s: polecenie odrzucone - to nie jest czynny kanał wirtualny", dev.name)
+            return False
+        new = virtual.apply(dev.type, current, on=on, brightness=brightness, temperature=temperature, rgb=rgb)
+        if new != current:
+            self._virtual.set(dev.name, dev.type, new)
+        # Zawsze odsyłamy stan: supla-device czeka na potwierdzenie polecenia.
+        await self._publish_devices([dev], force=True)
+        return True
+
+    def forget_virtual(self, dev: Device) -> None:
+        """Kanał wirtualny usunięty albo przejęty przez nowy: następny zaczyna od stanu początkowego (wyłączony)."""
+        self._virtual.forget(dev.name)
+
+    @property
+    def virtual_error(self) -> str | None:
+        return self._virtual.error
+
     def state_of(self, dev: Device) -> int:
+        if dev.type in virtual.VIRTUAL_TYPES:
+            current = self.virtual_state(dev)
+            return STATE_INVALID if current is None else int(current.on)
+        if dev.detached:
+            return STATE_INVALID
         if dev.type in GROUP_TYPES:
             current = self.light_state(dev)
             return STATE_INVALID if current is None else current["state"]
@@ -189,6 +244,19 @@ class BridgeCore:
 
     def light_state(self, dev: Device) -> dict[str, int] | None:
         """Stan światła w skali SUPLA albo None, gdy niedostępne lub niepełne dane."""
+        if dev.type in virtual.VIRTUAL_TYPES:
+            current = self.virtual_state(dev)
+            if current is None:
+                return None
+            result: dict[str, Any] = {
+                "state": int(current.on),
+                "brightness": current.brightness,
+                "temperature": current.temperature if dev.type != virtual.VIRTUAL_DIMMER else None,
+            }
+            if dev.type == virtual.VIRTUAL_RGB:
+                result["mode"] = current.mode
+                result["rgb"] = current.rgb
+            return result
         if dev.type in GROUP_TYPES:
             states = [s for member in self.members_of(dev) if (s := self.light_state(member)) is not None]
             if not states:
@@ -275,6 +343,8 @@ class BridgeCore:
         return dict(values)
 
     def state_payload(self, dev: Device) -> str:
+        if dev.type in virtual.VIRTUAL_TYPES:
+            return virtual.payload(dev.type, self.virtual_state(dev))
         if dev.type == cover.COVER_TYPE:
             return cover.payload(self.cover_state(dev))
         if dev.type == relay_cover.RELAY_COVER_TYPE:
@@ -320,6 +390,14 @@ class BridgeCore:
         """Publikuje stany, których jeszcze nie wysłano (np. po dodaniu urządzenia)."""
         await self._publish_devices(self._devices, force=False)
 
+    async def publish_offline(self) -> None:
+        """Zatrzymanie łącznika: wszystkie kanały, także wirtualne, jako niedostępne (supla-device -> offline)."""
+        self._offline = True
+        try:
+            await self._publish_devices(self._devices, force=True)
+        finally:
+            self._offline = False
+
     # --- Matter -> MQTT -----------------------------------------------------
 
     def _store_node(self, data: Any) -> int | None:
@@ -346,6 +424,8 @@ class BridgeCore:
                     if node_id not in self._nodes:
                         log.warning("%s: węzeł %d z grupy nie istnieje w matter-server", dev.name, node_id)
                 continue
+            if not dev.has_node:
+                continue  # kanał wirtualny albo kanał bez źródła
             node = self._nodes.get(dev.node_id)
             if node is None:
                 log.warning("%s: węzeł %d nie istnieje w matter-server", dev.name, dev.node_id)
@@ -461,6 +541,9 @@ class BridgeCore:
 
     async def send_command(self, dev: Device, command: str) -> bool:
         """Wysyła On/Off/Toggle do urządzenia; False, gdy się nie udało."""
+        if dev.type in virtual.VIRTUAL_TYPES:
+            on = {"On": True, "Off": False}.get(command, self.state_of(dev) != 1)
+            return await self.set_virtual(dev, on=on)
         if dev.type in GROUP_TYPES:
             if command == "Toggle":
                 command = "Off" if self.state_of(dev) == 1 else "On"
@@ -627,6 +710,10 @@ class BridgeCore:
 
     async def set_light(self, dev: Device, brightness: int | None, temperature: int | None) -> bool:
         """Ustawia jasność (0 = zgaś, 1–100) i/lub biel (0–100). Pomija to, co już jest ustawione."""
+        if dev.type in virtual.VIRTUAL_TYPES:
+            if temperature is not None and not 0 <= temperature <= 100:
+                temperature = None
+            return await self.set_virtual(dev, brightness=brightness, temperature=temperature)
         if dev.type in GROUP_TYPES:
             # Każde światło porównuje polecenie z własnym stanem, więc grupa się wyrównuje.
             return await self._fan_out(dev, lambda member: self.set_light(member, brightness, temperature))
@@ -680,6 +767,10 @@ class BridgeCore:
 
         Bez żadnego z nich zmienia się tylko jasność w bieżącym trybie. Pomija to, co już jest ustawione.
         """
+        if dev.type in virtual.VIRTUAL_TYPES:
+            if rgb is not None and brightness == 0:
+                rgb = None  # jak dla prawdziwej żarówki: polecenie „zgaś” nie zmienia koloru
+            return await self.set_virtual(dev, brightness=brightness, temperature=temperature, rgb=rgb)
         if dev.type == RGB_GROUP_TYPE:
             # Każde światło porównuje polecenie z własnym stanem, więc grupa się wyrównuje.
             return await self._fan_out(dev, lambda member: self.set_light_rgb(member, brightness, temperature, rgb))

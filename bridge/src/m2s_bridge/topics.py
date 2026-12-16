@@ -6,12 +6,19 @@
 from __future__ import annotations
 
 from .config import GROUP_TYPES, Device
+from .virtual import VIRTUAL_TYPES
 
 
 def _base(prefix: str, dev: Device) -> str:
     if dev.type in GROUP_TYPES:
         # Grupa nie ma węzła; nazwa jest stała, więc tematy nie zmieniają się ze składem grupy.
         return f"{prefix}/group/{dev.name}"
+    if dev.type in VIRTUAL_TYPES:
+        # Kanał wirtualny (także wolny, `detached`): nazwa techniczna się nie zmienia, nawet po przejęciu kanału.
+        return f"{prefix}/virtual/{dev.name}"
+    if dev.detached:
+        # Kanał odłączonego urządzenia: bez węzła, więc tematy od nazwy (stan zawsze „niedostępne”).
+        return f"{prefix}/detached/{dev.name}"
     return f"{prefix}/{dev.node_id}/{dev.endpoint}/{dev.type}"
 
 
