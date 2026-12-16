@@ -49,6 +49,9 @@ services:
       M2S_ZIGBEE_PATH: "ws://127.0.0.1:9999"
       M2S_ZIGBEE_CHANNEL: "${M2S_ZIGBEE_CHANNEL:-}"   # kanał nowej sieci; puste = wybór w panelu
       M2S_ZIGBEE_DATA: "/zigbee"
+      # Czas bez znaku życia do stanu „niedostępne” (s); puste = 600 (zasilane z sieci) i 21600 (na baterii).
+      M2S_ZIGBEE_MAINS_TIMEOUT: "${M2S_ZIGBEE_MAINS_TIMEOUT:-}"
+      M2S_ZIGBEE_BATTERY_TIMEOUT: "${M2S_ZIGBEE_BATTERY_TIMEOUT:-}"
     volumes:
       # Baza sieci zigbee.db (z niej odtwarzana jest sieć - serwer Ziggurat nie ma stanu) i kopia
       # coordinator_backup.json - sekret (klucz sieci), kopia zapasowa!
