@@ -129,4 +129,4 @@ Komunikat błędu jest w panelu oraz w logach: `docker compose logs bridge matte
 
 ## Sekrety
 
-Kody parowania `MT:…`, dataset Thread i hasło sieci Wi-Fi są sekretami - nie zapisuj ich w repozytorium, zgłoszeniach ani zrzutach ekranu. Panel ukrywa te pola jak hasła.
+Kody parowania `MT:…`, dataset Thread i hasło sieci Wi-Fi są sekretami - nie zapisuj ich w repozytorium, zgłoszeniach ani zrzutach ekranu. Panel pokazuje wpisany kod parowania (także odczytany ze zdjęcia), żeby dało się go sprawdzić, ale nie zapisuje go ani nie wypisuje w dzienniku; dataset Thread i hasło Wi-Fi ukrywa jak hasła.
