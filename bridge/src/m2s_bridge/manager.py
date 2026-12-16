@@ -18,7 +18,7 @@ from typing import Any
 
 import aiomqtt
 
-from . import cover, energy, identity, light, logs, meter, relay_cover, sensor, virtual, wifi
+from . import cover, energy, identity, light, logs, meter, relay_cover, sensor, thread_map, virtual, wifi
 from . import replace as replacing
 from .config import (
     GROUP_MEMBER_TYPE,
@@ -205,6 +205,7 @@ class Manager:
         self.identity_message: str | None = None  # ostatnie przejęcie kanałów poza parowaniem z panelu
         # Historia liczników energii (energy.py): baza w katalogu danych łącznika, bez niego tylko w pamięci.
         self.energy = energy.EnergyStore(data_dir / energy.DB_NAME if data_dir else None)
+        self.thread_map = thread_map.ThreadMapService()  # mapa sieci Thread (thread_map.py)
 
     # --- MQTT ---------------------------------------------------------------
 
@@ -1657,6 +1658,54 @@ class Manager:
             raise ManagerError(f"kanał {channel} nie jest licznikiem energii")
         data = self.energy.view(channel, view, anchor or None)
         data["caption"] = dev.caption or dev.name
+        return data
+
+    # --- mapa sieci Thread ---------------------------------------------------
+
+    def node_labels(self) -> dict[int, dict[str, str]]:
+        """Podpisy węzłów na mapie: kanały SUPLA, grupy i nazwy z panelu (bez danych sieci)."""
+        channels: dict[int, list[str]] = {}
+        groups: dict[int, list[str]] = {}
+        for dev in sorted(self.config.devices, key=lambda d: d.supla_channel):
+            if dev.type in GROUP_TYPES:
+                for position, (node_id, _) in enumerate(dev.members, 1):
+                    groups.setdefault(node_id, []).append(f"{dev.caption or dev.name}, światło {position}")
+            elif dev.has_node and not dev.detached and dev.supla_channel != NO_CHANNEL:
+                channels.setdefault(dev.node_id, []).append(f"kanał {dev.supla_channel}: {dev.caption or dev.name}")
+        labels: dict[int, dict[str, str]] = {}
+        for node_id, node in self.core.nodes.items():
+            attrs = node.get("attributes") or {}
+            product = str(attrs.get("0/40/3") or "")
+            own = channels.get(node_id, [])
+            # Licznik ma nazwę „<gniazdko> — licznik”, więc na mapie wystarcza pierwszy kanał urządzenia.
+            label = (
+                own[0].split(": ", 1)[1] if own
+                else f"grupa {groups[node_id][0]}" if node_id in groups
+                else self._local_name(node_id, None) or self._local_name(node_id, 1) or product or f"węzeł {node_id}"
+            )
+            detail = " · ".join(
+                [p for p in (str(attrs.get("0/40/1") or ""), product) if p]
+                + own + [f"grupa {g}" for g in groups.get(node_id, [])]
+            )
+            labels[node_id] = {"label": label, "detail": detail}
+        return labels
+
+    async def thread_map_view(self, refresh: bool = False) -> dict[str, Any]:
+        """Mapa sieci Thread dla panelu; `refresh` = najpierw odczyt tablic sąsiadów z urządzeń."""
+        client = self.matter_client
+        if refresh:
+            if client is None or self.core.matter is None:
+                raise ManagerError("brak połączenia z kontrolerem Matter")
+            await self.thread_map.refresh(client, self.core.nodes)
+        border_router = await self.thread_map.border_router()
+        data = thread_map.build(self.core.nodes, self.node_labels(), border_router)
+        data["refresh"] = self.thread_map.last_refresh
+        data["matter_connected"] = self.core.matter is not None
+        data["border_router"] = {
+            "configured": bool(self.thread_map.otbr_url),
+            "found": border_router is not None,
+            "error": self.thread_map.border_router_error,
+        }
         return data
 
     # --- dane dla panelu ----------------------------------------------------

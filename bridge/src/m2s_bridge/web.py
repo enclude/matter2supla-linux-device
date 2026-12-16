@@ -481,6 +481,15 @@ def create_app(
         data = await asyncio.to_thread(manager.energy_view, channel, view, anchor)
         return web.json_response(data, headers={"Cache-Control": "no-store"})
 
+    async def thread_map_get(request: web.Request) -> web.Response:
+        data = await manager.thread_map_view(refresh=False)
+        return web.json_response(data, headers={"Cache-Control": "no-store"})
+
+    async def thread_map_refresh(request: web.Request) -> web.Response:
+        await body(request)
+        data = await manager.thread_map_view(refresh=True)
+        return web.json_response(data, headers={"Cache-Control": "no-store"})
+
     async def diagnostics(request: web.Request) -> web.Response:
         node_id = int(request.match_info["node_id"])
         dump = manager.diagnostics(node_id, full=request.query.get("full") == "1")
@@ -503,6 +512,8 @@ def create_app(
             web.get("/api/logs", log_view),
             web.get("/api/energy", energy_list),
             web.get("/api/energy/{channel}", energy_view),
+            web.get("/api/thread-map", thread_map_get),
+            web.post("/api/thread-map/refresh", thread_map_refresh),
             web.get("/api/nodes/{node_id}/diagnostics", diagnostics),
             web.get("/api/backups/{name}", backup_download),
             web.post("/api/commission", commission),
