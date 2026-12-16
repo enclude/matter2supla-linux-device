@@ -60,6 +60,12 @@
   .state { font-size: 12px; font-weight: 600; }
   .state.on, .state.measuring, .state.ready { color: var(--on); } .state.off, .state.free { color: var(--off); } .state.unavailable { color: var(--bad); }
   .badge.detached { border-style: dashed; }
+  .badge.zigbee { color: var(--accent); border-color: currentColor; }
+  .join-list { margin: 8px 0 0; padding-left: 18px; }
+  .channels { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 4px; margin: 8px 0; }
+  .channels div { border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; font-size: 12px; text-align: center; }
+  .channels div.best { border-color: var(--on); color: var(--on); font-weight: 600; }
+  .channels div.current { outline: 2px solid var(--accent); }
   .item.detached .title { color: var(--muted); }
   .replace { display: grid; gap: 6px; }
   .replace .row { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -259,7 +265,7 @@
   </section>
 
   <section id="candidates-section" hidden>
-    <h2>Urządzenia Matter bez kanału</h2>
+    <h2>Urządzenia bez kanału</h2>
     <div id="candidates"></div>
     <p class="hint" id="candidates-hint-unsupported" hidden>Urządzenie nieobsługiwane można sparować i pobrać jego diagnostykę - na jej podstawie dopisuje się obsługę. Kanał SUPLA powstanie dopiero wtedy, bo kanału nie da się później zmienić ani usunąć.</p>
   </section>
@@ -320,8 +326,13 @@
 
   <div class="tab" id="tab-mapa" role="tabpanel" hidden>
   <section>
-    <h2>Sieć Thread</h2>
-    <p class="hint" style="margin:0 0 12px">Urządzenia zasilane z sieci (żarówki, gniazdka) są routerami i przekazują dane dalej; urządzenia na baterii łączą się z jednym routerem i stoją obok niego. Jakość łącza w skali 0-3 (3 = najlepsza) dla obu kierunków: odbiór w jednym urządzeniu / odbiór w drugim. Kolor linii to słabszy z kierunków. Trasy w sieci Thread zmieniają się same; mapa pokazuje stan z chwili odczytu.</p>
+    <h2 id="map-title">Sieć Thread</h2>
+    <div class="seg" role="group" aria-label="Sieć" id="map-net" hidden style="margin-bottom:10px">
+      <button type="button" data-net="thread" aria-pressed="true">Thread (Matter)</button>
+      <button type="button" data-net="zigbee" aria-pressed="false">Zigbee</button>
+    </div>
+    <p class="hint" id="map-hint-zigbee" style="margin:0 0 12px" hidden>Urządzenia Zigbee zasilane z sieci są routerami; urządzenia na baterii łączą się z jednym rodzicem (routerem albo koordynatorem). Jakość łącza 0-3 wynika z LQI (0-255) zapisanego w tablicach sąsiadów koordynatora i routerów - obu kierunków, gdy obie strony podają wpis. Odczyt pyta tylko koordynator i routery; urządzeń na baterii nie budzi.</p>
+    <p class="hint" id="map-hint-thread" style="margin:0 0 12px">Urządzenia zasilane z sieci (żarówki, gniazdka) są routerami i przekazują dane dalej; urządzenia na baterii łączą się z jednym routerem i stoją obok niego. Jakość łącza w skali 0-3 (3 = najlepsza) dla obu kierunków: odbiór w jednym urządzeniu / odbiór w drugim. Kolor linii to słabszy z kierunków. Trasy w sieci Thread zmieniają się same; mapa pokazuje stan z chwili odczytu.</p>
     <div class="chart-bar">
       <button type="button" class="primary" id="map-refresh">Odśwież (odczyt z urządzeń)</button>
       <span class="meta" id="map-state">Wczytywanie…</span>
@@ -415,6 +426,76 @@
       </div>
     </details>
   </section>
+
+  <section id="zigbee-section" hidden>
+    <h2>Sieć Zigbee</h2>
+    <div id="zigbee-state"></div>
+    <div id="zigbee-setup" hidden>
+      <p class="hint">Pierwsze uruchomienie: wybierz, skąd ma pochodzić sieć Zigbee. Wyboru dokonuje się raz.</p>
+      <details open>
+        <summary>Przejęcie sieci z Zigbee2MQTT (urządzenia zostają w sieci)</summary>
+        <div>
+          <p class="hint">Przed przejęciem <strong>zatrzymaj Zigbee2MQTT</strong> i nie uruchamiaj go ponownie z tym samym radiem - dwa koordynatory jednej sieci psują ją obu. Przejęcie to metoda nieoficjalna: zwykle urządzenia zasilane z sieci odzywają się same w ciągu minut, urządzenia na baterii - po pierwszym raporcie; część urządzeń może wymagać ponownego parowania. Kopię Zigbee2MQTT zapisuje sam w swoim katalogu danych.</p>
+          <div class="field">
+            <label for="zb-backup">Plik <code>coordinator_backup.json</code> z katalogu danych Zigbee2MQTT</label>
+            <input type="file" id="zb-backup" accept=".json,application/json">
+          </div>
+          <div class="field">
+            <label for="zb-names">Nazwy urządzeń (opcjonalnie): <code>configuration.yaml</code> albo <code>devices.yaml</code> z Zigbee2MQTT</label>
+            <input type="file" id="zb-names" accept=".yaml,.yml,text/yaml">
+            <p class="hint">Z pliku brane są tylko adresy urządzeń i ich <code>friendly_name</code> - hasła i klucze z pliku nie są czytane ani zapisywane.</p>
+          </div>
+          <button type="button" class="primary" id="zb-takeover">Przejmij sieć</button>
+        </div>
+      </details>
+      <details>
+        <summary>Nowa sieć Zigbee (urządzenia trzeba sparować od nowa)</summary>
+        <div>
+          <div class="field">
+            <label for="zb-new-channel">Kanał radiowy</label>
+            <select id="zb-new-channel"></select>
+            <p class="hint">Kanały 15, 20 i 25 najmniej kolidują z Wi-Fi 2,4 GHz (kanały Wi-Fi 1, 6, 11). Kanał można później zmienić, ale część urządzeń na baterii przechodzi na nowy kanał dopiero po obudzeniu.</p>
+          </div>
+          <button type="button" id="zb-new">Utwórz nową sieć</button>
+        </div>
+      </details>
+      <div id="zb-setup-status"></div>
+    </div>
+    <div id="zigbee-join" hidden>
+      <form id="zb-join-form">
+        <div class="field">
+          <label for="zb-join-name">Nazwa (opcjonalnie)</label>
+          <input type="text" id="zb-join-name" maxlength="100" autocomplete="off" placeholder="np. Lampa salon">
+          <p class="hint">Jak przy parowaniu Matter: nazwa lokalna i początkowa nazwa kanałów w SUPLA. Gdy w oknie parowania dołączy kilka urządzeń, kolejne dostają numer.</p>
+        </div>
+        <div class="field">
+          <label for="zb-join-target">Po sparowaniu</label>
+          <select id="zb-join-target"></select>
+        </div>
+        <div class="actions" style="justify-content:flex-start">
+          <button class="primary" id="zb-join-button">Otwórz sieć na 60 s</button>
+          <button type="button" id="zb-join-stop" hidden>Zamknij sieć</button>
+        </div>
+        <p class="hint">Urządzenie Zigbee wprowadza się w tryb parowania zgodnie z jego instrukcją (zwykle przytrzymanie przycisku albo kilkukrotne włączenie i wyłączenie zasilania). Rozpoznanie urządzenia trwa zwykle kilkanaście sekund.</p>
+      </form>
+      <div id="zb-join-status"></div>
+      <div id="zb-joining"></div>
+    </div>
+    <details id="zigbee-radio" hidden>
+      <summary>Kanał radiowy i zakłócenia</summary>
+      <div>
+        <p class="hint">Skan mierzy zakłócenia na kanałach 11-26 (kilka sekund, sieć działa dalej). Niższa wartość = ciszej. Silne Wi-Fi albo mikrofalówka w pobliżu powodują błędy nadawania („kanał zakłócony”) - wtedy warto przenieść sieć na cichszy kanał.</p>
+        <div class="actions" style="justify-content:flex-start">
+          <button type="button" id="zb-scan">Skanuj zakłócenia</button>
+          <select id="zb-channel" aria-label="Nowy kanał"></select>
+          <button type="button" id="zb-move">Przenieś sieć na ten kanał</button>
+        </div>
+        <div id="zb-scan-result"></div>
+        <div id="zb-radio-status"></div>
+      </div>
+    </details>
+    <div id="zigbee-failures"></div>
+  </section>
   </div>
 
   <div class="tab" id="tab-system" role="tabpanel" hidden>
@@ -507,7 +588,17 @@ function renderBackups(state) {
 
 const GROUP_KINDS = { light_group: "light_cct", light_rgb_group: "light_rgb" };  // rodzaj grupy -> rodzaj jej świateł
 const isGroup = (dev) => dev.type in GROUP_KINDS;
-const LIGHT_KINDS = ["light_cct", "light_rgb", "virtual_dimmer", "virtual_cct", "virtual_rgb"];
+const LIGHT_KINDS = ["light_cct", "light_rgb", "light_dimmer", "virtual_dimmer", "virtual_cct", "virtual_rgb"];
+const DIMMER_KINDS = ["light_dimmer", "virtual_dimmer"];  // sama jasność, bez bieli
+const ZIGBEE_BASE = 1n << 64n;  // klucze urządzeń Zigbee w łączniku: 2^64 + adres IEEE (config.ZIGBEE_KEY_BASE)
+function ieeeOf(nodeId) {
+  // Adres IEEE z klucza urządzenia Zigbee (tekst, bo przekracza zakres liczb JavaScript); null dla węzła Matter.
+  let key;
+  try { key = BigInt(nodeId); } catch (err) { return null; }
+  if (key < ZIGBEE_BASE) return null;
+  return (key - ZIGBEE_BASE).toString(16).padStart(16, "0").match(/../g).join(":");
+}
+const nodeName = (nodeId) => (ieeeOf(nodeId) ? `Zigbee ${ieeeOf(nodeId)}` : `węzeł ${nodeId}`);
 const isLight = (dev) => LIGHT_KINDS.includes(dev.type) || isGroup(dev);
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -583,15 +674,17 @@ function diagLink(nodeId) {
 
 const sliderHold = {};  // nazwa urządzenia -> czas ostatniego ruchu suwakiem (nie nadpisujemy w trakcie)
 const openRows = new Set();  // rozwinięte wiersze - lista jest przebudowywana co 2 s
-const TYPE_LABEL = { onoff: "gniazdko / przekaźnik", light_cct: "światło z regulacją bieli", light_rgb: "światło kolorowe (RGB + biel)", meter: "licznik energii", leak: "czujnik zalania", climate: "czujnik temperatury i wilgotności", co2: "czujnik CO2", pm25: "czujnik pyłu PM2.5", thermo: "czujnik temperatury", motion: "czujnik ruchu", contact: "czujnik otwarcia", light_group: "grupa świateł", light_rgb_group: "grupa świateł kolorowych", cover: "roleta", cover_relays: "roleta (2 przekaźniki)", virtual_switch: "przełącznik wirtualny", virtual_dimmer: "ściemniacz wirtualny", virtual_cct: "żarówka wirtualna z regulacją bieli", virtual_rgb: "żarówka wirtualna RGB" };
+const TYPE_LABEL = { onoff: "gniazdko / przekaźnik", light_cct: "światło z regulacją bieli", light_dimmer: "ściemniacz (sama jasność)", light_rgb: "światło kolorowe (RGB + biel)", meter: "licznik energii", leak: "czujnik zalania", climate: "czujnik temperatury i wilgotności", co2: "czujnik CO2", pm25: "czujnik pyłu PM2.5", thermo: "czujnik temperatury", motion: "czujnik ruchu", contact: "czujnik otwarcia", light_group: "grupa świateł", light_rgb_group: "grupa świateł kolorowych", cover: "roleta", cover_relays: "roleta (2 przekaźniki)", virtual_switch: "przełącznik wirtualny", virtual_dimmer: "ściemniacz wirtualny", virtual_cct: "żarówka wirtualna z regulacją bieli", virtual_rgb: "żarówka wirtualna RGB" };
 const VIRTUAL_REMOVE_CONFIRM = "Usunąć kanał wirtualny? Kanał zostanie w SUPLA jako wolny (offline) - nie da się go usunąć bez usunięcia całego urządzenia z SUPLA Cloud. Następny kanał wirtualny tego samego rodzaju przejmie ten numer, a SUPLA zachowa nazwę nadaną w Cloud.";
 const RENAME_PROMPT = "Nazwa w panelu (lokalna, nie jest wysyłana do SUPLA Cloud). Kanał dostaje ją w SUPLA tylko przy pierwszej rejestracji, np. po zmianie konta lub serwera - istniejącej nazwy w Cloud nie zmienia:";
 let lastState = { devices: [] };
 const ADD_CHANNEL_CONFIRM = "Dodać kanał SUPLA? Kanału nie da się później usunąć bez usunięcia całego urządzenia z SUPLA Cloud.";
 const DETACH_CONFIRM = (dev, others) => `Odłączyć urządzenie od kanału ${dev.supla_channel}${others.length ? " (i kanałów " + others.join(", ") + " tego samego urządzenia)" : ""}? Kanały zostaną w SUPLA z historią i nazwą, ale będą offline, dopóki nie podłączysz do nich urządzenia („Podłącz urządzenie”). Światło wyjdzie z grup.`;
+const REMOVE_ASK_ZIGBEE = "Usunąć też to urządzenie z sieci Zigbee? Tak - dostanie polecenie opuszczenia sieci (trzeba je będzie sparować od nowa). Anuluj - zostanie w sieci, na liście urządzeń bez kanału, gotowe do ponownego podłączenia.";
 const REMOVE_ASK = "Usunąć też to urządzenie z kontrolera Matter? Tak - urządzenie zostanie rozparowane (trzeba je będzie sparować od nowa). Anuluj - zostanie sparowane, na liście urządzeń bez kanału, gotowe do ponownego podłączenia.";
 const REPLACE_CONFIRM = (dev, option) => `${option.same ? "Podłączyć ponownie" : "Podpiąć"} „${option.label}” (węzeł ${option.node_id}) pod kanał ${dev.supla_channel}${dev.caption ? " „" + dev.caption + "”" : ""}? Przejmie wszystkie kanały i miejsca w grupach ${dev.detached ? "odłączonego urządzenia" : "obecnego urządzenia, które zostanie na liście bez kanału"}. Numery, typy, nazwy i historia kanałów w SUPLA się nie zmieniają.`;
 const GROUP_CONFIRM = "Zamienić kanał tego światła w grupę świateł? Numer, typ, nazwa i historia kanału w SUPLA zostają, a za kanałem stanie grupa z tym światłem - potem można do niej dołączać kolejne. Zmiana jest jednokierunkowa.";
+const REMOVE_ZIGBEE_CONFIRM = "Usunąć urządzenie z sieci Zigbee? Dostanie polecenie opuszczenia sieci i zniknie z bazy łącznika - żeby go znowu użyć, trzeba je sparować od nowa.";
 const REMOVE_NODE_CONFIRM = "Usunąć urządzenie z kontrolera Matter? Zostanie rozparowane - żeby go znowu użyć, trzeba je zresetować i sparować od nowa.";
 const replaceChoice = {};  // nazwa kanału -> wybrany węzeł (lista jest przebudowywana co 2 s)
 const RELAY_COVER_CONFIRM = (c) => `Dodać jeden kanał rolety z dwóch przekaźników? Endpoint ${c.endpoint} = góra, endpoint ${c.endpoint_down} = dół (odwrotne podłączenie silnika poprawisz w SUPLA Cloud opcją odwróconego silnika). Pozycję liczy supla-device z czasów otwierania i zamykania ustawionych w SUPLA Cloud. Kanału nie da się później usunąć ani zamienić na dwa przekaźniki bez usunięcia całego urządzenia z SUPLA Cloud.`;
@@ -751,7 +844,7 @@ function sliders(dev) {
   const box = el("div", "sliders");
   const held = Date.now() - (sliderHold[dev.name] || 0) < 4000;
   const fields = [["brightness", "Jasność", 1, "%"], ["temperature", "Biel (ciepła-zimna)", 0, ""]];
-  for (const [key, label, min, unit] of dev.type === "virtual_dimmer" ? fields.slice(0, 1) : fields) {
+  for (const [key, label, min, unit] of DIMMER_KINDS.includes(dev.type) ? fields.slice(0, 1) : fields) {
     const id = `sl-${dev.name}-${key}`;
     const previous = held ? document.getElementById(id) : null;
     const input = el("input");
@@ -798,7 +891,7 @@ function summary(dev) {
   // Krótki opis w wierszu: najważniejsza wartość dla danego rodzaju urządzenia.
   const parts = [];
   if (dev.detached) return dev.virtual ? "przejmie go następny kanał wirtualny tego rodzaju"
-    : "kanał bez urządzenia" + (dev.former_node_id ? ` · był: węzeł ${dev.former_node_id}` : "") + " · podłącz urządzenie w szczegółach";
+    : "kanał bez urządzenia" + (dev.former_node_id ? ` · był: ${nodeName(dev.former_node_id)}` : "") + " · podłącz urządzenie w szczegółach";
   if (isGroup(dev)) parts.push(`świateł: ${dev.members.length}, dostępnych: ${dev.members_available}`);
   if (isLight(dev) && dev.state === "on" && dev.brightness != null) parts.push(`jasność ${dev.brightness}%`);
   if (dev.virtual) {
@@ -812,7 +905,7 @@ function summary(dev) {
   if (!isGroup(dev) && dev.type !== "meter") {
     // Model, a gdy jest już w tytule (urządzenie bez własnej nazwy) - numer węzła, żeby dało się je odróżnić.
     const title = dev.caption || dev.product || dev.name;
-    parts.push(dev.product && dev.product !== title ? dev.product : `węzeł ${dev.node_id}`);
+    parts.push(dev.product && dev.product !== title ? dev.product : nodeName(dev.node_id));
   }
   if (dev.state === "unavailable") parts.push("ostatnio widziane: " + timeAgo(dev.last_seen));
   return parts.join(" · ");
@@ -821,7 +914,7 @@ function summary(dev) {
 function searchText(dev) {
   return [dev.caption, dev.name, dev.product, dev.vendor, TYPE_LABEL[dev.type], STATE_LABEL[dev.state],
     dev.virtual ? "wirtualny" : "", dev.detached ? (dev.virtual ? "wolny" : "odłączony") : "",
-    isGroup(dev) || dev.virtual || dev.detached ? "" : `węzeł ${dev.node_id}`, dev.supla_channel >= 0 ? `kanał ${dev.supla_channel}` : "bez kanału",
+    isGroup(dev) || dev.virtual || dev.detached ? "" : nodeName(dev.node_id), dev.transport === "zigbee" ? "zigbee" : "", dev.supla_channel >= 0 ? `kanał ${dev.supla_channel}` : "bez kanału",
     ...(dev.groups || [])].filter(Boolean).join(" ").toLowerCase();
 }
 
@@ -834,12 +927,15 @@ function detailsBox(dev, options) {
   if (dev.virtual) facts.push(["Źródło", dev.detached ? "brak - wolny kanał, offline w SUPLA" : "kanał wirtualny, stan zapisany w bramce"]);
   else if (dev.detached) {
     facts.push(["Źródło", "brak - urządzenie odłączone, kanał offline w SUPLA"]);
-    if (dev.former_node_id) facts.push(["Poprzednio", `węzeł ${dev.former_node_id}`]);
+    if (dev.former_node_id) facts.push(["Poprzednio", nodeName(dev.former_node_id)]);
   }
   if (!isGroup(dev) && !dev.virtual && !dev.detached) {
     facts.push(["Urządzenie", [dev.vendor, dev.product].filter(Boolean).join(" · ") || "?"]);
     if (dev.firmware) facts.push(["Firmware", dev.firmware]);
-    facts.push(["Matter", dev.type === "cover_relays"
+    if (dev.transport === "zigbee") facts.push(["Zigbee", dev.type === "cover_relays"
+      ? `adres ${dev.ieee}, przekaźnik góra: endpoint ${dev.endpoint}, dół: endpoint ${dev.endpoint_down}`
+      : `adres ${dev.ieee}, endpoint ${dev.endpoint}`]);
+    else facts.push(["Matter", dev.type === "cover_relays"
       ? `węzeł ${dev.node_id}, przekaźnik góra: endpoint ${dev.endpoint}, dół: endpoint ${dev.endpoint_down}`
       : `węzeł ${dev.node_id}, endpoint ${dev.endpoint}`]);
     if (dev.type === "cover_relays" && dev.relays) facts.push(["Przekaźniki", `góra: ${relayText(dev.relays.up)}, dół: ${relayText(dev.relays.down)}`]);
@@ -847,7 +943,8 @@ function detailsBox(dev, options) {
   facts.push(["Kanał SUPLA", dev.supla_channel >= 0 ? String(dev.supla_channel) : (isGroup(dev) ? "powstanie po dodaniu pierwszego światła" : "brak (bez osobnego kanału)")]);
   if (dev.groups && dev.groups.length) facts.push(["Grupy", dev.groups.join(", ")]);
   if (!dev.virtual && !dev.detached) facts.push(["Ostatnio widziane", dev.state === "unavailable" ? timeAgo(dev.last_seen) : "teraz dostępne"]);
-  if (dev.can_detach) facts.push(["Po resecie i ponownym parowaniu", dev.fingerprint
+  if (dev.can_detach && dev.transport === "zigbee") facts.push(["Po resecie i ponownym parowaniu", "rozpozna się samo (stały adres IEEE)"]);
+  else if (dev.can_detach) facts.push(["Po resecie i ponownym parowaniu", dev.fingerprint
     ? "rozpozna się samo (certyfikat urządzenia odczytany)"
     : "jeszcze nie rozpozna się samo - certyfikat zostanie odczytany, gdy urządzenie będzie dostępne"]);
   if (dev.startup) {
@@ -898,7 +995,7 @@ function detailsBox(dev, options) {
     detach.onclick = () => {
       const others = lastState.devices.filter((d) => d.name !== dev.name && d.can_detach && d.node_id === dev.node_id).map((d) => d.supla_channel);
       if (!confirm(DETACH_CONFIRM(dev, others))) return;
-      const remove = confirm(REMOVE_ASK);
+      const remove = confirm(dev.transport === "zigbee" ? REMOVE_ASK_ZIGBEE : REMOVE_ASK);
       act(async () => { const r = await post(`/api/devices/${encodeURIComponent(dev.name)}/detach`, { remove }); alert(r.message); });
     };
     tools.append(detach);
@@ -927,7 +1024,7 @@ function replaceBox(dev) {
   }
   const rejected = dev.replace_options.filter((o) => !o.ok);
   const rejectedText = rejected.length
-    ? " Nie pasują rodzajem: " + rejected.map((o) => `${o.label} (węzeł ${o.node_id})`).join(", ") + "." : "";
+    ? " Nie pasują rodzajem: " + rejected.map((o) => `${o.label} (${nodeName(o.node_id)})`).join(", ") + "." : "";
   if (!choices.length) {
     box.append(el("p", "hint", "Żadne sparowane urządzenie bez kanału nie pasuje rodzajem." + rejectedText));
     return box;
@@ -936,7 +1033,7 @@ function replaceBox(dev) {
   const select = el("select");
   select.setAttribute("aria-label", "Urządzenie, które przejmie kanał");
   for (const o of choices) {
-    const option = el("option", null, `${o.same ? "to samo urządzenie: " : ""}${o.label} · węzeł ${o.node_id}${o.available ? "" : " · niedostępne"}`);
+    const option = el("option", null, `${o.same ? "to samo urządzenie: " : ""}${o.label} · ${nodeName(o.node_id)}${o.available ? "" : " · niedostępne"}`);
     option.value = o.node_id;
     select.append(option);
   }
@@ -966,6 +1063,7 @@ function deviceItem(dev, options = {}) {
   const title = el("div", "title", dev.detached && dev.virtual ? "Wolny kanał" : (dev.caption || dev.product || (dev.detached ? "Odłączone urządzenie" : dev.name)));
   if (dev.virtual) title.append(el("span", "badge", "wirtualny"));
   if (dev.detached && !dev.virtual) title.append(el("span", "badge detached", "odłączony"));
+  if (dev.transport === "zigbee") title.append(el("span", "badge zigbee", "Zigbee"));
   title.onclick = toggleDetails;
   info.append(title, el("div", "state " + dev.state, stateText(dev)));
   const sum = el("div", "sum", summary(dev));
@@ -1025,10 +1123,12 @@ function renderCandidates(state) {
     chan.append(el("small", null, "kanał"));
     line.append(chan);
     const info = el("div", "info");
-    info.append(el("div", "title", c.caption || c.product || "Urządzenie Matter"));
+    const title = el("div", "title", c.caption || c.product || (c.transport === "zigbee" ? "Urządzenie Zigbee" : "Urządzenie Matter"));
+    if (c.transport === "zigbee") title.append(el("span", "badge zigbee", "Zigbee"));
+    info.append(title);
     info.append(el("div", "meta", c.reason || ""));
     const where = c.endpoint_down != null ? `, endpointy ${c.endpoint} i ${c.endpoint_down}` : (c.endpoint != null ? `, endpoint ${c.endpoint}` : "");
-    const sum = el("div", "sum", [c.type === "cover_relays" ? TYPE_LABEL.cover_relays : null, c.caption ? c.product : null, `${c.vendor || "?"}`, `węzeł ${c.node_id}` + where].filter(Boolean).join(" · "));
+    const sum = el("div", "sum", [c.type === "cover_relays" ? TYPE_LABEL.cover_relays : null, c.caption ? c.product : null, `${c.vendor || "?"}`, nodeName(c.node_id) + where].filter(Boolean).join(" · "));
     const actions = el("div", "actions");
     if (c.supported || c.manual) {
       const relays = c.type === "cover_relays";
@@ -1044,8 +1144,9 @@ function renderCandidates(state) {
     };
     actions.append(rename, diagLink(c.node_id));
     if (c.can_remove && c.type !== "cover_relays") {
-      const remove = el("button", "danger", "Usuń z kontrolera");
-      remove.onclick = () => { if (confirm(REMOVE_NODE_CONFIRM)) act(() => post(`/api/nodes/${encodeURIComponent(c.node_id)}/remove`, {})); };
+      const zigbee = c.transport === "zigbee";
+      const remove = el("button", "danger", zigbee ? "Usuń z sieci Zigbee" : "Usuń z kontrolera");
+      remove.onclick = () => { if (confirm(zigbee ? REMOVE_ZIGBEE_CONFIRM : REMOVE_NODE_CONFIRM)) act(() => post(`/api/nodes/${encodeURIComponent(c.node_id)}/remove`, {})); };
       actions.append(remove);
     }
     line.append(info, sum, actions);
@@ -1117,6 +1218,9 @@ function renderGroups(state) {
     ...replaceable.map((d) => ["replace:" + d.name, `${d.detached ? "Podłącz do odłączonego kanału" : "Zastąp urządzenie w kanale"} ${d.supla_channel}: ${d.caption || d.name}`])];
   for (const [value, label] of options) { const o = el("option", null, label); o.value = value; select.append(o); }
   select.value = options.some(([value]) => value === chosen) ? chosen : "channel";
+  const zbSelect = $("zb-join-target"), zbChosen = zbSelect.value;
+  zbSelect.replaceChildren(...select.cloneNode(true).children);
+  zbSelect.value = options.some(([value]) => value === zbChosen) ? zbChosen : "channel";
 
   const box = $("groups");
   if (!groups.length) { box.replaceChildren(el("p", "empty", "Brak grup.")); return; }
@@ -1131,14 +1235,14 @@ function renderGroups(state) {
       input.dataset.node = l.node_id; input.dataset.endpoint = l.endpoint;
       input.onchange = () => { groupsDirty = true; };
       const where = l.supla_channel != null ? `kanał ${l.supla_channel}` : "bez osobnego kanału";
-      label.append(input, el("span", null, `${l.label} · węzeł ${l.node_id} · ${where}` + (l.available ? "" : " · niedostępne")));
+      label.append(input, el("span", null, `${l.label} · ${nodeName(l.node_id)} · ${where}` + (l.available ? "" : " · niedostępne")));
       return label;
     });
     if (!boxes.length) inner.append(el("p", "empty", group.type === "light_rgb_group" ? "Nie ma jeszcze sparowanych świateł kolorowych." : "Nie ma jeszcze sparowanych świateł z regulacją bieli (bez koloru)."));
     const save = el("button", null, "Zapisz skład");
     const status = el("div");
     save.onclick = () => act(async () => {
-      const members = [...inner.querySelectorAll("input:checked")].map((i) => ({ node_id: Number(i.dataset.node), endpoint: Number(i.dataset.endpoint) }));
+      const members = [...inner.querySelectorAll("input:checked")].map((i) => ({ node_id: i.dataset.node, endpoint: Number(i.dataset.endpoint) }));
       if (group.supla_channel < 0 && members.length && !confirm("Po dodaniu pierwszego światła grupa dostanie kanał SUPLA, którego nie da się później usunąć bez usunięcia całego urządzenia z SUPLA Cloud. Kontynuować?")) return;
       await post(`/api/groups/${encodeURIComponent(group.name)}/members`, { members });
       groupsDirty = false;
@@ -1221,7 +1325,111 @@ function render(state) {
   if (!state.server.bluetooth && !$("network-only").dataset.touched) $("network-only").checked = true;
   $("dataset-state").textContent = state.server.thread_dataset_set ? "Dataset jest zapisany w kontrolerze." : "Dataset nie jest jeszcze ustawiony.";
   renderWifi(state.wifi);
+  renderZigbee(state.zigbee);
 }
+
+// --- Zigbee: stan sieci, kreator pierwszego uruchomienia, parowanie, kanał -----------------------------
+const ZB_STATE = { setup: "czeka na wybór sieci", starting: "uruchamianie radia…", running: "działa", error: "błąd radia - ponowna próba w tle", stopped: "zatrzymana" };
+const ZB_JOIN = { joining: "dołącza…", interview: "rozpoznawanie (interview)…", ready: "gotowe", configured: "dołączyło, rozpoznanie niepełne", removed: "usunięte" };
+let zbChannelsFilled = false;
+
+function renderZigbee(z) {
+  const on = !!(z && z.enabled);
+  $("zigbee-section").hidden = !on;
+  $("map-net").hidden = !on;
+  if (!on) return;
+  const pill = el("span", "pill " + (z.state === "running" ? "ok" : "bad"), "Zigbee" + (z.state === "running" ? "" : " - " + (ZB_STATE[z.state] || z.state)));
+  $("pills").append(pill);
+  if (!zbChannelsFilled) {
+    zbChannelsFilled = true;
+    for (const id of ["zb-new-channel", "zb-channel"]) {
+      for (let ch = 11; ch <= 26; ch++) { const o = el("option", null, `kanał ${ch}` + ([15, 20, 25].includes(ch) ? " (zalecany)" : "")); o.value = ch; $(id).append(o); }
+    }
+    $("zb-new-channel").value = String(z.default_channel || 15);
+  }
+  const facts = [["Stan", ZB_STATE[z.state] || z.state], ["Radio", `${z.radio} · ${z.path}`]];
+  if (z.network) {
+    facts.push(["Kanał", String(z.network.channel)], ["PAN ID", z.network.pan_id], ["Koordynator (IEEE)", z.network.coordinator_ieee]);
+    facts.push(["Urządzeń w sieci", String(z.devices ?? 0)]);
+  }
+  if (z.backup_at) facts.push(["Kopia sieci", new Date(z.backup_at * 1000).toLocaleString("pl-PL")]);
+  if (z.busy) facts.push(["W toku", z.busy]);
+  const list = el("dl", "facts");
+  for (const [k, v] of facts) list.append(el("dt", null, k), el("dd", null, v));
+  const parts = [list];
+  if (z.error) parts.unshift(el("div", "notice bad", z.error));
+  if (z.backup_error) parts.push(el("div", "notice warn", "Kopia sieci Zigbee nie powiodła się: " + z.backup_error));
+  $("zigbee-state").replaceChildren(...parts);
+  $("zigbee-setup").hidden = z.state !== "setup";
+  $("zigbee-join").hidden = z.state !== "running";
+  $("zigbee-radio").hidden = z.state !== "running";
+  const open = z.permit_left > 0;
+  $("zb-join-button").disabled = open;
+  $("zb-join-button").textContent = open ? `Sieć otwarta jeszcze ${z.permit_left} s` : "Otwórz sieć na 60 s";
+  $("zb-join-stop").hidden = !open;
+  const rows = (z.joining || []).map((j) => {
+    const li = el("li", null, `${[j.manufacturer, j.model].filter(Boolean).join(" ") || "urządzenie"} · ${j.ieee} · ${ZB_JOIN[j.status] || j.status}`);
+    const msg = z.join && z.join.messages.find((m) => m.ieee === j.ieee);
+    if (msg) li.append(el("div", "meta", msg.message));
+    return li;
+  });
+  const listBox = el("ul", "join-list");
+  listBox.append(...rows);
+  $("zb-joining").replaceChildren(...(rows.length ? [el("div", "meta", "Ostatnio dołączające urządzenia:"), listBox] : []));
+  if (z.energy) {
+    const grid = el("div", "channels");
+    for (const [ch, value] of Object.entries(z.energy.channels)) {
+      const cell = el("div", (z.energy.best.includes(Number(ch)) ? "best" : "") + (z.network && z.network.channel === Number(ch) ? " current" : ""), `${ch}: ${value}`);
+      cell.title = `kanał ${ch}: zakłócenia ${value} (0-255)`;
+      grid.append(cell);
+    }
+    $("zb-scan-result").replaceChildren(el("div", "meta", `Skan ${new Date(z.energy.at * 1000).toLocaleTimeString("pl-PL")} - zielone: najcichsze; obwódka: bieżący kanał.`), grid);
+  }
+  const failures = z.tx_failures || [];
+  $("zigbee-failures").replaceChildren(...(failures.length ? [el("details", null)] : []));
+  if (failures.length) {
+    const d = $("zigbee-failures").firstChild;
+    d.append(el("summary", null, `Błędy nadawania Zigbee (${failures.length})`));
+    const ul = el("ul", "join-list");
+    for (const f of failures) ul.append(el("li", null, `${new Date(f.at * 1000).toLocaleTimeString("pl-PL")} · ${f.what}: ${f.error}`));
+    d.append(ul);
+  }
+}
+
+function readFile(input) {
+  const file = input.files[0];
+  if (!file) return Promise.resolve(null);
+  return file.text();
+}
+$("zb-takeover").onclick = () => act(async () => {
+  const text = await readFile($("zb-backup"));
+  if (!text) throw new Error("wybierz plik coordinator_backup.json");
+  let backup;
+  try { backup = JSON.parse(text); } catch (err) { throw new Error("plik kopii nie jest poprawnym JSON"); }
+  const names = await readFile($("zb-names"));
+  if (!confirm("Przejąć sieć Zigbee2MQTT? Zigbee2MQTT musi być zatrzymany i nie może wrócić z tym samym radiem. Sieć (klucz, PAN ID, kanał) zostanie zapisana do radia łącznika.")) return;
+  const r = await post("/api/zigbee/setup", { mode: "takeover", backup, names });
+  const s = r.summary;
+  notice($("zb-setup-status"), "ok", `Przejmowanie sieci: kanał ${s.channel}, PAN ${s.pan_id}, urządzeń w kopii: ${s.devices}, nazw z Zigbee2MQTT: ${s.names}.`);
+});
+$("zb-new").onclick = () => {
+  if (!confirm("Utworzyć nową sieć Zigbee? Urządzenia z innej sieci trzeba będzie sparować od nowa.")) return;
+  act(() => post("/api/zigbee/setup", { mode: "new", channel: Number($("zb-new-channel").value) }), $("zb-setup-status"));
+};
+$("zb-join-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  act(async () => {
+    await post("/api/zigbee/permit", { seconds: 60, target: $("zb-join-target").value, name: $("zb-join-name").value });
+    $("zb-join-name").value = "";
+  }, $("zb-join-status"));
+});
+$("zb-join-stop").onclick = () => act(() => post("/api/zigbee/permit", { seconds: 0 }), $("zb-join-status"));
+$("zb-scan").onclick = () => act(() => post("/api/zigbee/energy-scan", {}), $("zb-radio-status"));
+$("zb-move").onclick = () => {
+  const channel = Number($("zb-channel").value);
+  if (!confirm(`Przenieść sieć Zigbee na kanał ${channel}? Urządzenia dostaną polecenie zmiany kanału; uśpione urządzenia na baterii mogą wrócić dopiero po obudzeniu, a część - wymagać ponownego parowania.`)) return;
+  act(() => post("/api/zigbee/channel", { channel }), $("zb-radio-status"));
+};
 
 function renderVirtual(state) {
   // Licznik i blokada przycisku po osiągnięciu limitu; błąd zapisu pliku stanu jako ostrzeżenie.
@@ -1663,7 +1871,7 @@ $("energy-meter").onchange = () => { energyUi.channel = Number($("energy-meter")
 function showEnergy(channel) { energyUi.channel = channel; showTab("energia", true); }
 
 // --- Mapa sieci: graf węzłów i łączy (model niezależny od rodzaju sieci, patrz thread_map.py) -------
-const mapUi = { data: null, selected: null, hover: null, auto: false, busy: false, narrow: null };
+const mapUi = { data: null, selected: null, hover: null, auto: false, busy: false, narrow: null, net: "thread" };
 const QUALITY = ["brak", "słaba", "średnia", "dobra"];
 const KIND_LABEL = { border_router: "border router", router: "router", end_device: "urządzenie końcowe", sleepy: "na baterii (uśpione)", unknown: "nieznana rola" };
 const ROLE_LABEL = { leader: "lider sieci", router: "router", reed: "urządzenie końcowe (może zostać routerem)", end_device: "urządzenie końcowe", sleepy_end_device: "urządzenie uśpione (na baterii)", unassigned: "bez roli" };
@@ -1677,7 +1885,8 @@ async function mapLoad(refresh) {
   $("map-refresh").disabled = true;
   if (refresh) $("map-state").textContent = "Odczyt tablic sąsiadów z urządzeń (do kilkudziesięciu sekund)…";
   try {
-    const response = await fetch(refresh ? "/api/thread-map/refresh" : "/api/thread-map", refresh
+    const base = mapUi.net === "zigbee" ? "/api/zigbee-map" : "/api/thread-map";
+    const response = await fetch(refresh ? base + "/refresh" : base, refresh
       ? { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" } : {});
     if (response.status === 401) { location.href = "/login"; return; }
     const data = await response.json();
@@ -1685,7 +1894,7 @@ async function mapLoad(refresh) {
     mapUi.data = data;
     mapRender();
     // Pierwsze otwarcie mapy po starcie łącznika: dane kontrolera mogą mieć dobę - odczyt od razu.
-    if (!refresh && !mapUi.auto && !data.refresh && data.matter_connected && data.nodes.length) {
+    if (mapUi.net === "thread" && !refresh && !mapUi.auto && !data.refresh && data.matter_connected && data.nodes.length) {
       mapUi.auto = true;
       mapUi.busy = false;
       return mapLoad(true);
@@ -1698,20 +1907,36 @@ async function mapLoad(refresh) {
   }
 }
 $("map-refresh").onclick = () => mapLoad(true);
+for (const button of document.querySelectorAll("#map-net button")) {
+  button.onclick = () => {
+    mapUi.net = button.dataset.net;
+    mapUi.selected = null;
+    for (const b of document.querySelectorAll("#map-net button")) b.setAttribute("aria-pressed", String(b === button));
+    $("map-title").textContent = mapUi.net === "zigbee" ? "Sieć Zigbee" : "Sieć Thread";
+    $("map-hint-zigbee").hidden = mapUi.net !== "zigbee";
+    $("map-hint-thread").hidden = mapUi.net === "zigbee";
+    mapLoad(false);
+  };
+}
+const isZigbeeMap = () => mapUi.data && mapUi.data.network === "zigbee";
+const kindLabel = (kind) => (kind === "border_router" && isZigbeeMap() ? "koordynator" : KIND_LABEL[kind]);
 
 function mapRender() {
   const d = mapUi.data;
   const r = d.refresh;
   const time = (t) => new Date(t * 1000).toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" });
-  $("map-state").textContent = !d.matter_connected ? "Brak połączenia z kontrolerem Matter."
+  $("map-state").textContent = d.network === "zigbee"
+    ? (!d.zigbee_running ? "Sieć Zigbee nie działa." : r ? `Odczyt tablic koordynatora i routerów o ${time(r.at)}.` : "Bez odczytu tablic sąsiadów - użyj „Odśwież”.")
+    : !d.matter_connected ? "Brak połączenia z kontrolerem Matter."
     : r ? `Odczyt z urządzeń o ${time(r.at)}: odpowiedziało ${r.read}${r.failed ? `, bez odpowiedzi ${r.failed}` : ""}${r.skipped_sleepy ? `, pominięte na baterii ${r.skipped_sleepy}` : ""} (${NUM(r.duration_s, 1)} s).`
     : "Dane z pamięci kontrolera (odczytuje je sam raz na dobę).";
   const notes = [...d.notes];
-  if (d.border_router.configured && !d.border_router.found) notes.push("Border router nie odpowiada przez REST - na mapie jest jako router spoza kontrolera (zwykle lider sieci).");
+  if (d.border_router && d.border_router.configured && !d.border_router.found) notes.push("Border router nie odpowiada przez REST - na mapie jest jako router spoza kontrolera (zwykle lider sieci).");
   $("map-notes").replaceChildren(...notes.map((n) => el("div", "notice warn", n)));
   if (mapUi.selected && !d.nodes.some((n) => n.id === mapUi.selected)) mapUi.selected = null;
   if (!d.nodes.length) {
-    $("map-graph").replaceChildren(el("p", "empty", d.matter_connected ? "Brak urządzeń Thread." : "Mapa pojawi się po połączeniu z kontrolerem Matter."));
+    $("map-graph").replaceChildren(el("p", "empty", d.network === "zigbee" ? "Brak urządzeń Zigbee."
+      : d.matter_connected ? "Brak urządzeń Thread." : "Mapa pojawi się po połączeniu z kontrolerem Matter."));
     $("map-legend").replaceChildren();
     $("map-table").replaceChildren(el("p", "empty", "Brak danych."));
     $("map-detail").replaceChildren();
@@ -1753,7 +1978,7 @@ function mapGraph(d) {
     pos[v.id] = { x: side * (W * Math.sqrt(Math.max(0, 1 - 0.81 * t * t)) + (v.parent ? KO : 0)), y, side };
   });
   const vx = one ? -40 : -(W + KO + LW), vw = one ? 40 + W + KO + LW : 2 * (W + KO + LW);
-  const svg = svgEl("svg", { viewBox: `${vx} ${-H / 2 - 18} ${vw} ${H + 40}`, role: "img", "aria-label": "Mapa sieci Thread: urządzenia i łącza między nimi" });
+  const svg = svgEl("svg", { viewBox: `${vx} ${-H / 2 - 18} ${vw} ${H + 40}`, role: "img", "aria-label": `Mapa sieci ${d.network === "zigbee" ? "Zigbee" : "Thread"}: urządzenia i łącza między nimi` });
   svg.style.maxWidth = Math.round(vw * 1.25) + "px";
   const linkLayer = svgEl("g"), nodeLayer = svgEl("g");
   svg.append(linkLayer, nodeLayer);
@@ -1790,14 +2015,14 @@ function mapGraph(d) {
     let stroke = v.kind === "end_device" || v.kind === "unknown" ? "var(--node-router)" : "var(--card)";
     if (v.external && v.kind !== "border_router") { fill = "var(--card)"; stroke = v.kind === "router" ? "var(--node-router)" : "var(--muted)"; }
     if (!v.available) { fill = "var(--card)"; stroke = "var(--bad)"; }
-    const g = svgEl("g", { class: "node", "data-id": v.id, tabindex: "0", role: "button", "aria-label": `${v.label}, ${KIND_LABEL[v.kind]}` });
+    const g = svgEl("g", { class: "node", "data-id": v.id, tabindex: "0", role: "button", "aria-label": `${v.label}, ${kindLabel(v.kind)}` });
     g.append(svgEl("circle", { cx: p.x.toFixed(1), cy: p.y.toFixed(1), r: r + 8, fill: "transparent" }));  // większe pole dotyku
     g.append(svgEl("circle", { cx: p.x.toFixed(1), cy: p.y.toFixed(1), r, fill, stroke, "stroke-width": 2, "stroke-dasharray": v.available ? null : "3 2" }));
-    let label = v.id === d.center ? (v.kind === "border_router" ? "border router" : v.label) : v.label;
+    let label = v.id === d.center ? (v.kind === "border_router" ? kindLabel(v.kind) : v.label) : v.label;
     if (label.length > 40) label = label.slice(0, 39) + "…";
     const lx = p.side ? p.x + p.side * (r + 6) : p.x, ly = p.side ? p.y + 4 : p.y + r + 15;
     g.append(svgEl("text", { x: lx.toFixed(1), y: ly.toFixed(1), "text-anchor": p.side > 0 ? "start" : p.side < 0 ? "end" : "middle", "font-weight": v.id === d.center ? 600 : null }, label));
-    g.append(svgEl("title", {}, `${v.label} · ${KIND_LABEL[v.kind]}${v.available ? "" : " · nie odpowiada"}`));
+    g.append(svgEl("title", {}, `${v.label} · ${kindLabel(v.kind)}${v.available ? "" : " · nie odpowiada"}`));
     const select = () => { mapUi.selected = mapUi.selected === v.id ? null : v.id; mapHighlight(); mapDetail(); };
     g.addEventListener("click", select);
     g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(); } });
@@ -1844,7 +2069,7 @@ function mapLegend() {
   box.onchange = mapHighlight;
   mesh.append(box, el("span", null, "łącza między routerami"));
   $("map-legend").replaceChildren(mesh,
-    item(dotIcon("var(--ink)", "var(--card)"), "border router"), item(dotIcon("var(--node-router)", "var(--card)"), "router"),
+    item(dotIcon("var(--ink)", "var(--card)"), kindLabel("border_router")), item(dotIcon("var(--node-router)", "var(--card)"), "router"),
     item(dotIcon("var(--card)", "var(--node-router)"), "urządzenie końcowe"), item(dotIcon("var(--muted)", "var(--card)"), "na baterii"),
     item(dotIcon("var(--card)", "var(--bad)", "3 2"), "nie odpowiada"),
     item(lineIcon(3), "dobre"), item(lineIcon(2), "średnie"), item(lineIcon(1, "6 3"), "słabe"), item(lineIcon(null, "2 3"), "jakość nieznana"),
@@ -1859,17 +2084,18 @@ function mapLinkLines(d, id) {
     const span = el("div");
     span.append(el("b", null, mapName(other)), ": ", el("span", qClass(q), qText(q)),
       el("small", null, ` (${l[`quality_${mine}`] ?? "?"}/${l[`quality_${theirs}`] ?? "?"})` +
-        (l[`rssi_${mine}`] != null ? ` · sygnał ${l[`rssi_${mine}`]} dBm` : "") + (l.child ? " · rodzic/dziecko" : "") +
+        (l[`rssi_${mine}`] != null ? ` · sygnał ${l[`rssi_${mine}`]} dBm` : "") +
+        (l[`lqi_${mine}`] != null ? ` · LQI ${l[`lqi_${mine}`]}` : "") + (l.child ? " · rodzic/dziecko" : "") +
         (l.via === "route" ? " · z tablicy tras" : l.via === "address" ? " · z adresu" : "")));
     return [linkQuality(l) ?? -1, span];
   }).sort((x, y) => y[0] - x[0]).map(([, span]) => span);
 }
 
 function mapDescribe(v) {
-  const parts = [KIND_LABEL[v.kind]];
+  const parts = [kindLabel(v.kind)];
   if (v.leader && v.kind !== "border_router") parts.push("lider sieci");
-  if (v.node_id) parts.push(`węzeł ${v.node_id}`);
-  if (v.short_address) parts.push(`RLOC16 ${v.short_address}`);
+  if (v.node_id && !isZigbeeMap()) parts.push(`węzeł ${v.node_id}`);
+  if (v.short_address) parts.push(`${isZigbeeMap() ? "NWK" : "RLOC16"} ${v.short_address}`);
   if (!v.available) parts.push("nie odpowiada");
   return parts.join(" · ");
 }
@@ -1898,12 +2124,13 @@ function mapDetail() {
   const box = $("map-detail");
   const d = mapUi.data, v = d && d.nodes.find((n) => n.id === mapUi.selected);
   if (!v) { box.replaceChildren(); return; }
-  const facts = [["Rodzaj", KIND_LABEL[v.kind]], ["Rola w sieci", ROLE_LABEL[v.role] || "nieznana"]];
+  const zigbee = isZigbeeMap();
+  const facts = [["Rodzaj", kindLabel(v.kind)], ["Rola w sieci", zigbee && v.role === "coordinator" ? "koordynator sieci" : ROLE_LABEL[v.role] || "nieznana"]];
   if (v.detail) facts.push(["Opis", v.detail]);
-  if (v.node_id) facts.push(["Węzeł Matter", v.node_id]);
-  if (v.parent) facts.push(["Router-rodzic", mapName(v.parent)]);
-  if (v.address) facts.push(["Adres rozszerzony", v.address]);
-  if (v.short_address) facts.push(["RLOC16", v.short_address]);
+  if (v.node_id && !zigbee) facts.push(["Węzeł Matter", v.node_id]);
+  if (v.parent) facts.push([zigbee ? "Rodzic" : "Router-rodzic", mapName(v.parent)]);
+  if (v.address) facts.push([zigbee ? "Adres IEEE" : "Adres rozszerzony", v.address]);
+  if (v.short_address) facts.push([zigbee ? "Adres sieciowy (NWK)" : "RLOC16", v.short_address]);
   if (v.channel != null) facts.push(["Kanał radiowy", String(v.channel)]);
   facts.push(["Stan", v.available ? (v.has_tables || v.external || v.kind === "border_router" ? "dostępne" : "dostępne, bez tablicy sąsiadów") : "nie odpowiada"]);
   const list = el("dl", "facts");

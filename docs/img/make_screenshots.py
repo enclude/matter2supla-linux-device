@@ -28,6 +28,7 @@ from aiohttp import web
 from playwright.async_api import async_playwright
 
 from m2s_bridge import thread_map
+from m2s_bridge import zigbee_model
 from m2s_bridge.energy import EnergyStore
 from m2s_bridge.web import create_app
 
@@ -127,6 +128,15 @@ STATE = {
         {"name": "alpstuga_air_quality_monitor_17_pm25", "caption": "Powietrze - salon - PM2.5", "node_id": "17",
          "endpoint": 1, "type": "pm25", "supla_channel": 10, "state": "measuring",
          "caption_linked": False, "sensor": {"value": 5.0}, "can_command": False, **ALPSTUGA},
+        {"name": "plug_z1_zb000a01", "caption": "Lampka - balkon", "node_id": str((1 << 64) + 0x00124B000000A01),
+         "transport": "zigbee", "ieee": "00:01:24:b0:00:00:0a:01", "endpoint": 1, "type": "onoff", "supla_channel": 11,
+         "state": "off", "caption_linked": False, "vendor": "Przykładowy producent", "product": "Gniazdko Zigbee",
+         "firmware": None, "last_seen": NOW, "can_identify": True, "groups": []},
+        {"name": "door_z_zb000a02_contact", "caption": "Okno - kuchnia", "node_id": str((1 << 64) + 0x00124B000000A02),
+         "transport": "zigbee", "ieee": "00:01:24:b0:00:00:0a:02", "endpoint": 1, "type": "contact", "supla_channel": 12,
+         "state": "measuring", "caption_linked": False, "sensor": {"state": 1, "battery": 87}, "can_command": False,
+         "vendor": "Przykładowy producent", "product": "Czujnik otwarcia Zigbee", "firmware": None, "last_seen": NOW,
+         "can_identify": False, "groups": []},
     ],
     "lights": [
         {"node_id": "3", "endpoint": 1, "label": "Lampa - salon", "available": True, "supla_channel": 1},
@@ -138,6 +148,26 @@ STATE = {
          "endpoint": None, "supported": False, "reason": "typ urządzenia jeszcze nieobsługiwany", "control": None},
     ],
     "commission": {"running": False, "message": None, "error": None},
+    "zigbee": {
+        "enabled": True, "state": "running", "error": None, "radio": "ziggurat", "path": "ws://127.0.0.1:9999",
+        "default_channel": None, "preferred_channels": [15, 20, 25, 11], "setup": {"mode": "takeover", "channel": 20},
+        "permit_left": 42, "busy": None, "backup_at": NOW - 3600, "backup_error": None, "topology_at": NOW - 60,
+        "network": {"channel": 20, "pan_id": "0x1a62", "extended_pan_id": "dd:dd:dd:dd:dd:dd:dd:dd",
+                    "coordinator_ieee": "00:01:24:b0:00:00:0a:00"},
+        "devices": 3,
+        "joining": [
+            {"ieee": "00:01:24:b0:00:00:0a:03", "model": "Żarówka Zigbee", "manufacturer": "Przykładowy producent",
+             "status": "interview", "at": NOW - 5},
+            {"ieee": "00:01:24:b0:00:00:0a:01", "model": "Gniazdko Zigbee", "manufacturer": "Przykładowy producent",
+             "status": "ready", "at": NOW - 300},
+        ],
+        "join": {"target": "channel", "name": "", "messages": [
+            {"ieee": "00:01:24:b0:00:00:0a:01", "message": "Dołączyło urządzenie Zigbee 00:01:24:b0:00:00:0a:01."}]},
+        "energy": {"at": NOW - 120, "channels": {str(c): v for c, v in zip(range(11, 27), (
+            180, 160, 150, 120, 40, 90, 140, 170, 120, 35, 60, 150, 140, 80, 45, 70))}, "best": [20, 15, 25, 22]},
+        "tx_failures": [{"at": NOW - 900, "what": "00:01:24:b0:00:00:0a:01 on",
+                         "error": "MAC_CHANNEL_ACCESS_FAILURE - kanał radiowy zakłócony (nadajnik nie dostał wolnego kanału); rozważ zmianę kanału Zigbee"}],
+    },
 }
 
 BACKUPS = [
@@ -246,6 +276,34 @@ class FakeManager:
                     matter_connected=True, border_router={"configured": True, "found": True, "error": None})
         return data
 
+    async def zigbee_map_view(self, refresh: bool = False) -> dict:
+        """Zmyślona sieć Zigbee: koordynator, gniazdko i żarówka (routery), czujnik na baterii pod gniazdkiem."""
+        coordinator, plug, bulb, door = (f"00:01:24:b0:00:00:0a:0{i}" for i in (0, 1, 3, 2))
+
+        def dev(ieee, nwk, model, logical, power):
+            return {"ieee": ieee, "nwk": nwk, "model": model, "logical_type": logical, "power_source": power,
+                    "available": True}
+
+        def nb(ieee, nwk, kind, relation, lqi):
+            return {"ieee": ieee, "nwk": nwk, "device_type": kind, "relationship": relation, "lqi": lqi}
+
+        devices = [dev(plug, 0x1A2B, "Gniazdko Zigbee", "Router", "Mains"), dev(bulb, 0x2B3C, "Żarówka Zigbee", "Router", "Mains"),
+                   dev(door, 0x4D5E, "Czujnik otwarcia Zigbee", "EndDevice", "Battery")]
+        neighbors = {
+            coordinator: [nb(plug, 0x1A2B, "Router", "Sibling", 210), nb(bulb, 0x2B3C, "Router", "Sibling", 120)],
+            plug: [nb(coordinator, 0, "Coordinator", "Sibling", 200), nb(bulb, 0x2B3C, "Router", "Sibling", 150),
+                   nb(door, 0x4D5E, "EndDevice", "Child", 90)],
+            bulb: [nb(coordinator, 0, "Coordinator", "Sibling", 110), nb(plug, 0x1A2B, "Router", "Sibling", 160)],
+        }
+        labels = {plug: {"label": "Lampka - balkon", "detail": "Gniazdko Zigbee"},
+                  door: {"label": "Okno - kuchnia", "detail": "Czujnik otwarcia Zigbee"}}
+        data = zigbee_model.build_map(devices, coordinator, neighbors, {}, labels, NOW)
+        for node in data["nodes"]:
+            if node["id"] == zigbee_model.COORDINATOR_ID:
+                node["channel"] = 20
+        data.update(refresh={"at": NOW - 60}, zigbee_running=True)
+        return data
+
 
 ONLY = None
 if "--only" in sys.argv:
@@ -347,6 +405,31 @@ async def main() -> None:
             await page.click('.tabs button[data-tab="mapa"]')
             await page.wait_for_selector("#map-graph svg")
             await shot("mapa", "#tab-mapa section >> nth=0", "panel-mapa")
+
+        if wanted("mapa-zigbee"):
+            await page.click('.tabs button[data-tab="mapa"]')
+            await page.click('#map-net button[data-net="zigbee"]')
+            await page.wait_for_timeout(500)
+            await page.wait_for_selector("#map-graph svg")
+            await shot("mapa", "#tab-mapa section >> nth=0", "panel-mapa-zigbee")
+            await page.click('#map-net button[data-net="thread"]')
+        if wanted("zigbee"):
+            await page.click('.tabs button[data-tab="parowanie"]')
+            await page.locator("#zigbee-radio summary").click()
+            await page.locator("#zigbee-failures summary").click()
+            await shot("parowanie", "#zigbee-section", "panel-zigbee")
+        if wanted("kanaly-zigbee"):
+            await page.click('.tabs button[data-tab="kanaly"]')
+            await page.locator("#devices .item", has_text="Lampka - balkon").locator("button.more").click()
+            await page.wait_for_timeout(400)
+            await page.locator("#devices .item", has_text="Lampka - balkon").screenshot(path=OUT / "panel-kanaly-zigbee.png")
+            await page.locator("#devices .item", has_text="Lampka - balkon").locator("button.more").click()
+        if wanted("zigbee-kreator"):
+            manager.state["zigbee"] = {**STATE["zigbee"], "state": "setup", "network": None, "setup": None, "permit_left": 0,
+                                       "joining": [], "join": None, "energy": None, "tx_failures": [], "default_channel": 15}
+            await page.wait_for_timeout(2500)
+            await shot("parowanie", "#zigbee-section", "panel-zigbee-kreator")
+            manager.state["zigbee"] = STATE["zigbee"]
 
         if wanted("logi"):
             await page.add_style_tag(content="#log-view { height: auto !important; }")
