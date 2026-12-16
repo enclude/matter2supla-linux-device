@@ -78,3 +78,18 @@ Budowa obu obrazów była sprawdzona na x86-64 i na arm64 (Raspberry Pi 4B).
 
 - Sekrety (dataset Thread, `data/`, konto SUPLA, kody `MT:…`) nie trafiają do repozytorium ani do zrzutów dołączanych do zgłoszeń.
 - Opisując zmianę, zaznaczaj uczciwie, co zostało uruchomione na sprzęcie, a co tylko napisane lub przetestowane na atrapach.
+
+## Strona dokumentacji
+
+Katalog `docs/` jest publikowany jako strona GitHub Pages (<https://enclude.github.io/matter2supla-linux-device/>) przez `.github/workflows/docs.yml`: Material for MkDocs, konfiguracja w `mkdocs.yml`. Workflow uruchamia się po zmianie `docs/` albo `mkdocs.yml` na gałęzi `main`. Jednorazowo w repozytorium trzeba ustawić Settings - Pages - Source: GitHub Actions.
+
+Budowa lokalna (taka sama jak w workflow; martwy odnośnik kończy ją błędem):
+
+```bash
+uv venv /tmp/m2s-docs-venv && uv pip install -p /tmp/m2s-docs-venv "mkdocs-material>=9.7.5,<10"
+/tmp/m2s-docs-venv/bin/mkdocs build --strict -d /tmp/m2s-site
+```
+
+- Nowy plik w `docs/` dopisz do `nav` w `mkdocs.yml`.
+- Odnośniki do plików spoza `docs/` (np. `README.md` projektu) podawaj pełnym adresem na GitHubie; względne `../` nie działają na stronie.
+- Strona jest publiczna: bez adresów, nazw hostów i danych kont.

@@ -267,3 +267,21 @@ Utworzenie sieci Thread: `docker exec otbr ot-ctl dataset init new` → `dataset
 4. Uruchomienie na hoście: RCP → OTBR (`leader`) → `matter-server` → parowanie GRILLPLATS.
 5. Test akceptacyjny: włączenie i wyłączenie z aplikacji SUPLA; zmiana przyciskiem na gniazdku widoczna w SUPLA; odłączenie gniazdka → kanał offline; restart hosta → wszystko wraca bez ponownego parowania.
 6. Kolejne funkcje wg punktu 1.
+
+## 13. Zigbee (stan na 2026-12-16)
+
+Ustalenia z rozmowy o dołożeniu Zigbee są w [docs/zigbee-ustalenia.md](docs/zigbee-ustalenia.md); przeczytaj je przed pracą nad Zigbee.
+
+- **Decyzja użytkownika:** Zigbee w tej wersji (Linux), bez dodatkowej usługi w rodzaju Zigbee2MQTT. Parowanie, sterowanie i grupy urządzeń Zigbee w całości w naszej bramce: `bridge` sam jest kontrolerem Zigbee i rozmawia z donglem. Użytkownik ma dziś Zigbee2MQTT z donglem.
+- **Decyzja użytkownika:** MQTT między `bridge` a `supla-device` zostaje.
+- Kodu Zigbee w tym repozytorium nie ma. Informacje o bibliotekach (`zigpy`, `zha`, `zha-quirks`) pochodzą z pamięci i wymagają weryfikacji.
+- Kod próbny koprocesora Zigbee na ESP32-C6 leży niezacommitowany w repozytorium `matter2supla-esp`; nie był uruchamiany na sprzęcie.
+
+## 14. Plan prac od 2026-12-16 - ma pierwszeństwo przed pkt 13
+
+Uzgodniony plan i stan realizacji: [docs/plan-esp-import-zigbee.md](docs/plan-esp-import-zigbee.md). Czytaj go przed pracą nad nowymi funkcjami; po każdym skończonym punkcie popraw w nim tabelę „Stan realizacji”.
+
+- **Decyzje użytkownika:** kolejność funkcje z ESP → import kopii `.m2s` → Zigbee; po imporcie to samo urządzenie w SUPLA (ten sam GUID); sieć Zigbee domyślnie przejmowana z Zigbee2MQTT, z opcją nowej; docelowo żadnych urządzeń USB przy serwerze (radia Thread i Zigbee jako pudełka ESP w sieci, znajdowane przez mDNS), dongle Sonoff po USB zostaje jako wspierana opcja; dokumentacja publikowana przez GitHub Pages (`mkdocs.yml`, `.github/workflows/docs.yml`).
+- Dongle Zigbee użytkownika: Sonoff ZBDongle-P (CC2652P), radio `znp`.
+- Odnośniki z `docs/` do plików spoza `docs/` podawać pełnym adresem na GitHubie (budowa strony jest w trybie `--strict`).
+- Sprawdzone w źródłach, nieuruchomione: import fabric Matter z kopii ESP przez `chip.json` w `matterjs-server`, biblioteka `zha` bez Home Assistanta, ocena Espressifa dla jednego C6 z Wi-Fi i 802.15.4 („niestabilne”, zalecane dwa układy).

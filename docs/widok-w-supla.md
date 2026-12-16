@@ -1,6 +1,6 @@
 # Jak urządzenia wyglądają w SUPLA
 
-Zrzuty z prawdziwej instalacji: konto testowe na SUPLA Cloud i aplikacja mobilna SUPLA (Android). Identyfikator urządzenia (GUID) na zrzutach z Cloud zamazano. Co jest sprawdzone na sprzęcie, a co nie - w [README](../README.md#stan-projektu).
+Zrzuty z prawdziwej instalacji: konto testowe na SUPLA Cloud i aplikacja mobilna SUPLA (Android). Identyfikator urządzenia (GUID) na zrzutach z Cloud zamazano. Co jest sprawdzone na sprzęcie, a co nie - w [README](https://github.com/enclude/matter2supla-linux-device/blob/main/README.md#stan-projektu).
 
 Wszystkie kanały należą do jednego urządzenia SUPLA „Matter2Supla” (kolejne kanały to kolejne urządzenia Matter, patrz [jak-to-dziala.md](jak-to-dziala.md)). Funkcję kanału (np. „czujnik zalania”) ustawia się w SUPLA Cloud, nazwa kanału jest początkowa i można ją tam zmienić - nie wraca do panelu łącznika.
 

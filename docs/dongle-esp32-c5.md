@@ -26,7 +26,7 @@ Strona sama rozpoznaje układ. Firmware to ten sam niezmieniony `ot_rcp` z ESP-I
 
 Stan sprawdzenia: strona działa i udostępnia firmware, a obraz dla ESP32-C5 ma poprawny nagłówek; wgrywanie przez stronę wykonano na płytce ESP32-C5 (wariant UART): zakończyło się powodzeniem, a po restarcie płytka startuje z wgranego firmware (log ROM kończy się na `entry …`, potem cisza, bo `ot_rcp` nie wypisuje nic na UART). Praca tak wgranej płytki w bramce (odpowiedź `rcp version` w OTBR) nie była jeszcze sprawdzana. Na sprzęcie sprawdzony jest ten sam firmware (ESP32-C5, wariant UART) wgrany esptoolem - opis niżej. ESP32-C6, ESP32-H2 i wariant dla wbudowanego portu USB nie były sprawdzane w bramce; przy wbudowanym porcie USB dongle zgłasza się na hoście jako `/dev/ttyACM0`, a nie `/dev/ttyUSB0`.
 
-Kod strony i sposób jej uruchomienia u siebie: [`webflasher/`](../webflasher/README.md).
+Kod strony i sposób jej uruchomienia u siebie: [`webflasher/`](https://github.com/enclude/matter2supla-linux-device/blob/main/webflasher/README.md).
 
 ## Budowa firmware w Dockerze (sprawdzone)
 

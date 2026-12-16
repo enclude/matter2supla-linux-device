@@ -1,6 +1,6 @@
 # Dokumentacja
 
-Przegląd projektu, wymagania i stan prac: [../README.md](../README.md).
+Przegląd projektu, wymagania i stan prac: [README projektu](https://github.com/enclude/matter2supla-linux-device/blob/main/README.md).
 
 ## Wdrożenie - w tej kolejności
 
@@ -22,6 +22,8 @@ Przegląd projektu, wymagania i stan prac: [../README.md](../README.md).
 ## Dla rozwijających projekt
 
 - [Rozwój i testy](rozwoj.md) - testy, zrzuty diagnostyczne jako węzły testowe, budowa obrazów.
+- [Plan: funkcje z wersji ESP, import kopii `.m2s`, Zigbee, radia po sieci](plan-esp-import-zigbee.md) - uzgodniony plan prac i stan realizacji.
+- [Zigbee: ustalenia z rozmowy 2026-12-16](zigbee-ustalenia.md) - warianty dołożenia Zigbee, decyzje i otwarte sprawy; kodu jeszcze nie ma.
 
 ## Zrzuty ekranu panelu
 

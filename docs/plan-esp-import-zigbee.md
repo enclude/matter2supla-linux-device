@@ -1,0 +1,184 @@
+# Plan: funkcje z wersji ESP, import kopii `.m2s`, Zigbee, radia po sieci
+
+Plan uzgodniony z użytkownikiem 2026-12-16. Ustalenia z badań pochodzą ze źródeł i dokumentacji projektów; nic z nich nie było uruchamiane, o ile nie napisano inaczej. Stan realizacji jest na końcu.
+
+## Kontekst
+
+Wersja ESP (`matter2supla-esp`, firmware 0.1.38) wyprzedziła wersję Linux: ma rolety, kanały wirtualne, piloty, reguły, powiadomienia, wykresy, mapę Thread, aktualizacje urządzeń. Użytkownik chce:
+
+1. dorobić na Linuksie funkcje, które są tylko w ESP,
+2. móc odtworzyć kopię `.m2s` z bramki ESP na wersji Linux bez ponownego parowania, jako **to samo urządzenie w SUPLA** (decyzja użytkownika),
+3. dodać Zigbee w łączniku, z użyciem posiadanego dongla Sonoff od Zigbee2MQTT; domyślnie **przejęcie istniejącej sieci**, z opcją nowej (decyzja użytkownika).
+
+Kolejność (decyzja użytkownika): funkcje → import → Zigbee. Import z zachowaniem tożsamości SUPLA wymaga, żeby każdy rodzaj kanału z ESP istniał na Linuksie pod tym samym numerem i typem, dlatego funkcje idą pierwsze.
+
+Ustalenia z badań (nic nie uruchomiono):
+
+- `.m2s` to zrzut NVS: `CHIP_KVS`, `chip-config`, `openthread`, `supla`, `m2s`. Format i układ rekordów opisuje `matter2supla-esp/webflasher/site/file.js` (stałe `REC`, `KINDS`) i `gateway/main/m2s_backup.cpp`.
+- `matterjs-server` (>= 1.5.1) przy starcie importuje dane starego kontrolera CHIP z `/data/chip.json` + `<compressedFabricId dziesiętnie>.json`. Obsługuje ICAC, zakłada domyślny IPK (ESP też go używa), wystawia sobie nowy NOC z tym samym node ID. ESP: node 112233, fabric 1, vendor 4891 (`app_main.cpp:271`), więc kontroler musi dostać `VENDOR_ID=4891`.
+- Jeden fabric na katalog danych: import tylko na **świeżej instalacji** Linux (bez sparowanych urządzeń), jak odtwarzanie na ESP. Stara bramka ESP musi być wyłączona.
+- Klucze CA w NVS mają nazwy skrócone do 15 znaków hex z SHA-1 (`ExampleOpCredsCAKey0` → `b40f613de4f4313`, `ExampleCARootCert0` → `beec47e4225cdcf`, `ExampleOpCredsICAKey0` → `cef6073abb6fe98`, `ExampleCAIntermediateCert0` → `fb5e39a3dffa5e8`); `f/1/n|i|r|m`, `g/fidx`, `f/1/k/0` wprost. Dataset Thread: `openthread` / `OT0100`.
+- Zigbee: biblioteka `zha` 2.5.x + `zha-quirks` (Apache-2.0, bez Home Assistanta, Python >= 3.12 - obraz łącznika już jest na 3.12), radia `zigpy-znp` (ZBDongle-P) i `bellows` (ZBDongle-E), oba GPL-3.0 (obraz łącznika w praktyce na GPLv3; nasze pliki zostają GPL-2.0-or-later). Przejęcie sieci Z2M z `coordinator_backup.json` jest nieoficjalne i wymaga próby. ESP32-C6 jako koordynator: dziś tylko eksperymentalnie (Ziggurat, beta).
+
+## Etap 0: próba wykonalności importu (przed etapem 1)
+
+Krótka próba, bo od jej wyniku zależy kształt etapów 1 i 2. Skrypt jednorazowy poza repozytorium, na prawdziwej kopii z bramki testowej ESP (ESP wyłączona na czas próby), na maszynie innej niż produkcyjne RPi:
+
+1. Parser `.m2s` → `chip.json` + plik węzłów → start `matterjs-server` z `VENDOR_ID=4891` → czy węzły wracają po mDNS i przyjmują komendę.
+2. `ot-ctl dataset set active <OT0100>` → czy OTBR dołącza do tej samej sieci.
+3. Rejestracja `supla-device` z GUID/AuthKey z kopii i kanałami w tej samej kolejności → czy serwer SUPLA przyjmuje bez „Konflikt kanałów”. To rozstrzyga, co serwer porównuje (sam typ kanału czy także funkcje i flagi).
+
+Wynik próby dopisać do `docs/` i skorygować etapy 1-2.
+
+## Etap 1: funkcje z ESP
+
+Każdy punkt to osobny commit z testami (`bridge/tests`), w tej kolejności. Punkty 1.1-1.4 są warunkiem importu.
+
+**1.1 Brakujące rodzaje czujników** - `sensor.py`, `config.py` (`DEVICE_TYPES`), `supla_config.py` (`SUPLA_TYPES`, `SENSOR_PARAMETERS`), `manager.py` (`endpoint_type`):
+- `thermo` (0x0402 bez 0x0405) → `ThermometerParsed`,
+- `motion` (0x0406/0, bit 0) i `contact` (0x0045/0 na typie 0x0015) → `BinaryParsed`,
+- licznik: zapas `CumulativeEnergyExported` (0x0091/2), gdy brak Imported (`meter.py`).
+
+**1.2 Rolety** - nowy `cover.py` + rozszerzenie `supla-device/extensions/matter_cover` (wzór: `matter_light`):
+- roleta Matter (WindowCovering 0x0102; atrybuty i komendy jak w `m2s_matter.cpp:461-521`),
+- roleta na dwóch przekaźnikach (silnik czasowy `RollerShutter` z supla-device, wyjście przez MQTT, blokada wzajemna).
+
+**1.2a Matter over Wi-Fi** (np. Sonoff MINI-RBS, sprawdzony na bramce ESP) - `matter_client.py`, `manager.py`, `web.py`, `web_ui.html`:
+- nazwa i hasło sieci Wi-Fi wpisywane w panelu, przekazywane kontrolerowi przed parowaniem (polecenie `set_wifi_credentials` - z pamięci, sprawdzić w `docs/websockets_api.md` serwera); hasło trzymane jak inne sekrety (`config/`, poza repozytorium, w kopii zapasowej, nie w logach),
+- parowanie przez Bluetooth jak dla Thread (lokalny adapter albo pośrednik z etapu 4); istniejące „urządzenie już w sieci” zostaje,
+- urządzenia Wi-Fi nie zależą od radia Thread: wymagają tej samej podsieci co serwer; opis w `docs/parowanie.md`.
+
+**1.3 Kanały wirtualne** - nowy `virtual.py`: przełącznik, ściemniacz, żarówka CCT i RGB; stan trzyma łącznik (plik w `config/`), kanały `CustomRelay` / `MatterLight` / `MatterRgbLight` (ściemniacz: tryb DIMMER w `MatterLight`).
+
+**1.4 Zamiana, odłączanie i ponowne parowanie** - `manager.py`, `web.py`, `web_ui.html`:
+- odłączenie urządzenia (kanał zostaje, offline), zamiana węzła pod kanałem, światło → grupa na tym samym kanale,
+- rozpoznanie ponownie sparowanego urządzenia po odcisku DAC (`CertificateChainRequest`, klaster 0x003E) - przejmuje kanały, nazwy, miejsca w grupach,
+- pole „Nazwa” przy parowaniu.
+
+**1.5 Piloty** - `matter_client.py` (zdarzenia `node_event` klastra Switch 0x003B; do potwierdzenia w API serwera), nowy `remotes.py`: mapowanie gestów i akcje jak `m2s_remote.cpp:286-431`, zakładka „Akcje” w panelu.
+
+**1.6 Reguły lokalne** - nowe `rules.py`, `window.py`: reguły czujników, reguły progowe z histerezą (`m2s_level.cpp:101-122` to czysta maszyna stanów), warunek „tylko gdy”, okna godzinowe (logika z `m2s_window.h`, strefa czasowa hosta).
+
+**1.7 Powiadomienia Pushover** - nowy `notify.py` (aiohttp), limity i zdarzenia jak `m2s_notify.cpp`, zakładka w panelu.
+
+**1.8 Wykresy energii** - nowy `energy.py`, trwałe w SQLite w `data/`, endpoint JSON i wykresy w panelu.
+
+**1.9 Mapa Thread** - nowy `thread_map.py` z diagnostyki OTBR (REST na `127.0.0.1:8081` albo `ot-ctl meshdiag`; do sprawdzenia).
+
+**1.10 Aktualizacje urządzeń** - wystawienie w panelu wbudowanego dostawcy OTA `matterjs-server` (API do sprawdzenia; kontroler już sam pobiera pliki do `data/matter/ota`). Bez osobnego modułu jak w ESP.
+
+**1.11 Kopia w panelu** - odtworzenie przez wysłanie pliku i „stan początkowy” (mechanizm jak kopia ręczna: plik żądania + jednostka systemd, łącznik bez dostępu do Dockera); ochrona tożsamości SUPLA (nie startować `supla`, gdy jest konto, a brak `guid_auth.yaml`).
+
+Poza zakresem (tylko ESP): pamięć, tryb ratunkowy, konfiguracja Wi-Fi, sprzęt radia, OTA firmware bramki, dzienniki startów, łatki BLE, licznik instalacji (ten ostatni: do decyzji użytkownika).
+
+## Etap 2: import kopii `.m2s`
+
+Nowy moduł `bridge/src/m2s_bridge/esp_import.py` (czyste funkcje, testy na spreparowanym pliku bez sekretów) + polecenie `m2s-bridge import-esp <plik>` + `host/import-esp.sh` (zatrzymuje stos, odmawia przy niepustym `data/matter`, robi kopię stanu, uruchamia import, startuje usługi). Później przycisk w panelu przez mechanizm z 1.11.
+
+| Z kopii | Na Linuksie |
+| --- | --- |
+| nagłówek, SHA-256, wersja firmware | walidacja; odmowa dla firmware nowszego niż sprawdzone (stała jak `KNOWN_FIRMWARE`) |
+| `CHIP_KVS`: CA, RCAC, ICAC, `f/1/*`, `g/fidx` | `data/matter/chip.json` (`{"sdk-config": {klucz: base64}}`, pełne nazwy kluczy) |
+| lista węzłów z `m2s`: `devs`, `groups`, `remotes`, `spare`, `loose`, `devinfo` | `data/matter/<compressedFabricId>.json` (HKDF-SHA256 z klucza publicznego RCAC i fabric ID, sam `hashlib`/`hmac`); każdy węzeł z co najmniej jednym atrybutem (`0/40/2` z `devinfo`), bo inaczej serwer go pomija |
+| vendor 4891 | `MATTER_VENDOR_ID` w `.env`, przekazane do `matter-server` w `docker-compose.yml` |
+| `openthread` / `OT0100` | `data/otbr/dataset-active.txt` + `ot-ctl dataset set active` (rozszerzyć `host/init-thread.sh`, żeby brał gotowy dataset zamiast tworzyć sieć) |
+| `supla`: `guid`, `authkey`, `suplaserver`, `email` | `guid_auth.yaml` w `data/supla`, `config/supla/account.json` |
+| `m2s/devs` (16 B: węzeł, endpoint, rodzaj, flaga odłączenia) | `config/devices.yaml`: te same numery kanałów i odpowiadające typy; kanał odłączony = wpis bez węzła; `channels.lock.json` |
+| `cn<nr>`, `groups`, `remotes`, `rules`, `lrules`, `rwin`, `lwin`, `pushr`, `push`, `vl<nr>`, `rc<nr>`, `vstate` | nazwy, grupy, piloty, reguły, okna, powiadomienia, stan kanałów wirtualnych i rolet |
+| `nvs.net80211`, hasło panelu, `phy`, liczniki | pomijane |
+
+Zasady: import jest jednokierunkowy (ESP → Linux); kopia z rodzajem kanału, którego Linux nie zna, jest odrzucana z listą powodów, bez zmian na dysku; sekrety z pliku nie trafiają do logów. Opis w `docs/kopie-zapasowe.md` (bez długich łączników).
+
+## Etap 3: Zigbee
+
+**Dongle użytkownika (ustalone z `/dev/serial/by-id/`):** Sonoff Zigbee 3.0 USB Dongle Plus bez `V2` w nazwie, czyli **ZBDongle-P z układem CC2652P**. Radio w `zha`: `znp` (`zigpy-znp`), 115200 bodów, bez sterowania przepływem. Zigbee2MQTT używa dla niego adaptera `zstack` i zapisuje `coordinator_backup.json`, więc przejęcie sieci jest możliwe do wypróbowania. Pierwsza wersja wspiera i testuje tylko `znp`; `ezsp` (ZBDongle-E) zostaje w konfiguracji jako niesprawdzone. Reguła udev rozpoznaje dongle po nazwie produktu, numeru seryjnego nie wpisywać do repozytorium.
+
+**Transport radia (decyzja użytkownika):** docelowo bez USB przy serwerze - radia jako samodzielne ESP32-C6 po Wi-Fi, znajdowane przez mDNS (szczegóły w etapie 4). Dongle Sonoff po USB zostaje jako **wspierana opcja**, głównie dla osób migrujących z Zigbee2MQTT (przejęcie sieci). Łącznik ma więc jeden moduł Zigbee z wymiennym adresem radia: port szeregowy albo adres sieciowy.
+
+**3.1 Próba przejęcia sieci** na kopii `coordinator_backup.json` (Zigbee2MQTT zatrzymane): `zigpy radio <typ> <port> restore`, start łącznika, obserwacja powrotu urządzeń sieciowych i bateryjnych. Wynik decyduje, czy „przenieś” zostaje domyślne.
+
+**3.2 Moduł** `bridge/src/m2s_bridge/zigbee.py` na `zha.Gateway`:
+- baza `data/zigbee/zigbee.db`, okresowa kopia sieci w formacie Open Coordinator Backup (wchodzi do `host/backup.sh` razem z `data/`),
+- port: `/dev/zigbee` (reguła udev w `host/install.sh`, rozpoznanie dongla) albo `socket://host:port` - koordynator sieciowy lub Sonoff wystawiony przez `ser2net`, co pozwala uruchomić łącznik w kontenerze bez przekazywania USB dla części Zigbee,
+- pierwsze uruchomienie: wybór „przenieś sieć z Zigbee2MQTT” (wgranie `coordinator_backup.json`) albo „nowa sieć”.
+
+**3.3 Wspólny model urządzeń** - `config.py`: wpis urządzenia dostaje `transport: matter|zigbee` i `ieee` zamiast `node_id`; `core.py`: stan i komendy za interfejsem źródła (dziś liczone wprost z atrybutów Matter), tematy MQTT i kanały `supla-device` bez zmian. Typy Zigbee mapowane z encji `zha` na istniejące `DEVICE_TYPES`; kanał dopiero przy pewnym typie.
+
+**3.4 Panel** - parowanie Zigbee (otwarcie sieci na 60 s), lista, usuwanie, urządzenia bez kanału, zrzut diagnostyczny.
+
+**3.5 Grupy** - grupa łącznika jak dla Matter (jednorodna co do rodzaju, może mieszać Zigbee i Matter); dla członków Zigbee dodatkowo natywna grupa Zigbee, żeby reagowali jedną ramką.
+
+**3.6** Radia po sieci - patrz etap 4. Próbny koprocesor w `matter2supla-esp` zostaje bez zmian do czasu próby 4.0.
+
+## Etap 4: radia po sieci (serwer bez USB i bez Bluetooth)
+
+Cel użytkownika: nic nie podłączać do serwera ani maszyny wirtualnej; radia jako pudełka ESP po Wi-Fi, znajdowane przez mDNS; łącznik ma działać także w kontenerze LXC.
+
+Ustalenia z dokumentacji Espressifa i projektów (sprawdzone w źródłach 2026-12-16, nic nie uruchomiono):
+
+- **Jeden C6 = Wi-Fi + router Thread albo koordynator Zigbee:** da się zbudować (przykład `ot_br` działa na samym C6), ale Espressif ocenia to jako „obsługiwane, wydajność niestabilna” i zaleca dwa układy. Jedna ścieżka radiowa: gdy radio obsługuje Wi-Fi, gubi ramki 802.15.4, a sam ruch do serwera generuje ten ruch Wi-Fi. ESP32-C5 z Wi-Fi na 5 GHz nie pomaga (ta sama ścieżka radiowa).
+- **Dwa układy (S3 do Wi-Fi + C6 do 802.15.4):** droga zalecana przez Espressifa; `esp-thread-br` daje router graniczny z REST (`/node/dataset/active`), SRP i mDNS. To zestaw XIAO użytkownika.
+- **Parowanie bez Bluetooth w serwerze:** `matterjs-server` ma tryb pośrednika (`BLE_PROXY=true`, WebSocket `/ble`, opisany protokół). Gotowego firmware ESP32 mówiącego tym protokołem nie ma - trzeba napisać (S3 ma Bluetooth).
+- **Zigbee po sieci dziś:** dojrzałe są tylko koordynatory z CC2652/EFR32 wystawione przez TCP (SMLIGHT SLZB-06, Sonoff przez `ser2net`) - działają z `zha` bez zmian. Dla samego C6 nie ma firmware i biblioteki Pythona jakości produkcyjnej (`esp-coordinator` w trybie Wi-Fi jest oznaczony jako eksperymentalny, a jego biblioteka dla Pythona nie instaluje się z aktualnym `zigpy`; Ziggurat na C6 jest w wersji beta i bez Wi-Fi).
+- **LXC:** `accept_ra=2` i `accept_ra_rt_info_max_plen` trzeba ustawić wewnątrz kontenera przy starcie.
+
+**4.0 Próba na biurku (rozstrzyga kształt etapu):**
+1. Sam XIAO C6 z `ot_br` + Wi-Fi: pomiar strat i stabilności roli routera przy 2-3 urządzeniach Thread, kontroler Matter na Linuksie bez `otbr`.
+2. To samo na parze S3 + C6 (`esp-thread-br`) dla porównania.
+3. Sam C6 jako koordynator Zigbee po Wi-Fi: która droga w ogóle łączy się z `zha` (Ziggurat przez mostek TCP, `esp-coordinator`); pomiar strat.
+Wynik zapisać w `docs/`; wariant jednoukładowy wchodzi do wydania tylko, jeśli pomiar to uzasadni, i z oznaczeniem „eksperymentalne”.
+
+**4.1 Thread po sieci - zastępuje dongle ESP32-C5/C6 po USB (decyzja użytkownika).** Docelowo radio Thread to pudełko w sieci, znajdowane automatycznie; dongle USB z `ot_rcp` i kontener `otbr` zostają tylko jako tryb zgodności dla istniejących instalacji.
+
+Firmware (w `matter2supla-esp`, osobny cel budowy, strona wgrywania jak dla `ot_rcp`):
+- pudełko = router graniczny Thread (S3 + C6; sam C6 według wyniku 4.0) na bazie `esp-thread-br`,
+- pośrednik Bluetooth w pudełku: klient `/ble` serwera Matter (adres serwera pudełko znajduje przez mDNS albo dostaje z panelu),
+- ustawienie Wi-Fi pudełka przez punkt dostępowy albo stronę wgrywania; bez konfiguracji po stronie serwera.
+
+Automatyczne wykrywanie (nowy moduł łącznika `radios.py`):
+- nasłuch mDNS: `_meshcop._udp` (standardowa usługa routerów granicznych Thread: nazwa sieci, rozszerzony PAN) oraz własna usługa pudełka, np. `_m2s-radio._tcp` (rodzaj radia, wersja firmware, port REST),
+- panel: zakładka „Radia” - znalezione pudełka, stan, wersja, przycisk „Użyj”; przy jednym pudełku wybór bez pytania,
+- adres zapamiętany po nazwie mDNS, nie po IP; zniknięcie pudełka = ostrzeżenie w panelu i w powiadomieniach.
+
+Strona Linux:
+- `docker-compose.yml`: usługa `otbr` przeniesiona do profilu `usb-thread`; domyślny stos bez urządzeń USB i bez `docker-compose.bluetooth.yml` (`BLE_PROXY=true`),
+- dataset Thread: łącznik czyta i zapisuje go przez REST pudełka (`/node/dataset/active`) zamiast `ot-ctl`; zmiany w `host/init-thread.sh`, `host/install.sh` (bez wymogu dongla), `host/backup.sh` (dataset pobierany z pudełka do kopii), panelu,
+- **przejście z dongla USB bez ponownego parowania:** łącznik wysyła do pudełka dotychczasowy dataset (z `data/otbr/dataset-active.txt` albo z kopii `.m2s`), zatrzymuje `otbr`; urządzenia zostają w tej samej sieci Thread. Stary dongle i pudełko nie pracują równocześnie jako ten sam router.
+- import kopii `.m2s` (etap 2) zapisuje dataset tą samą drogą, gdy instalacja używa pudełka.
+
+**4.2 Zigbee po sieci:**
+- od razu wspierane: koordynator sieciowy z CC2652/EFR32 (adres `socket://`), wyszukiwanie przez mDNS w panelu,
+- pudełko na ESP32-C6: według wyniku 4.0, pkt 3.
+
+**4.3 Instalacja w LXC:** opis i skrypt ustawiający sysctl w kontenerze, sprawdzenie mDNS i tras IPv6; dokumentacja w `docs/`.
+
+Kolejność względem etapu 3: moduł Zigbee (3.2-3.5) powstaje i jest testowany na ZBDongle-P; próba 4.0 może iść równolegle, bo nie zależy od kodu łącznika.
+
+## Dokumentacja przez GitHub Pages (decyzja użytkownika)
+
+Dokumentacja z `docs/` ma być publikowana jako strona GitHub Pages. Robione na początku etapu 1, żeby każda kolejna funkcja od razu trafiała na stronę:
+
+- `mkdocs.yml` w katalogu głównym (wzór: `matter2supla-esp/mkdocs.yml` i tamtejszy układ `docs/`), nawigacja z istniejących plików `docs/*.md`, `docs/README.md` jako strona startowa (`index.md`),
+- nowy workflow `.github/workflows/docs.yml`: budowa `mkdocs build --strict` przy zmianach w `docs/` i `mkdocs.yml` na `main`, publikacja przez `actions/upload-pages-artifact` + `actions/deploy-pages`,
+- po stronie użytkownika jednorazowo: w ustawieniach repozytorium Pages → źródło „GitHub Actions”,
+- `README.md` dostaje odnośnik do strony; odnośniki względne między plikami `docs/` sprawdzone budową `--strict`,
+- każdy punkt etapów 1-3 dopisuje swój opis do `docs/` (zwykły „-”, bez długich łączników; bez adresów i danych sieci użytkownika, bo strona jest publiczna).
+
+## Weryfikacja
+
+- Dokumentacja: lokalnie `mkdocs build --strict`; po wypchnięciu sprawdzić przebieg workflow i otwarcie strony Pages.
+
+- Po każdym punkcie: `cd bridge && pytest` (venv poza `/mnt/c`), nowe testy na zrzutach z `bridge/tests/fixtures/`.
+- Nowe typy kanałów i rozszerzenia: lokalny `supla-device` z brokerem (`M2S_TEST_MQTT`), rejestracja na testowym urządzeniu SUPLA.
+- Sprzęt: wdrożenie na RPi i test na urządzeniach użytkownika; w dokumentacji rozdzielać „sprawdzone na sprzęcie” od „tylko napisane”.
+- Import: etap 0, potem pełny przebieg na czystej instalacji z kopią bramki testowej (16 kanałów, piloty, grupy): urządzenia online bez parowania, ten sam GUID w SUPLA Cloud bez konfliktu, reguły i piloty działają.
+- Zigbee: próba 3.1, potem parowanie, sterowanie, grupa, restart, odtworzenie kopii sieci.
+- Commity bez stopek o Claude; nowe wydanie tylko po zgodzie użytkownika; danych sieci i kont nie wpisywać do repozytorium.
+
+## Stan realizacji
+
+| Punkt | Stan |
+| --- | --- |
+| Dokumentacja przez GitHub Pages | `mkdocs.yml` i workflow napisane, budowa lokalna `--strict` przechodzi; workflow jeszcze nie był uruchomiony na GitHubie |
+| 1.1 Brakujące rodzaje czujników | napisane, testy jednostkowe przechodzą; na sprzęcie i w SUPLA niesprawdzone |
+| Pozostałe punkty | nierozpoczęte |
