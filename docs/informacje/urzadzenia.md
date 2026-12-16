@@ -4,7 +4,7 @@ Typ urządzenia łącznik rozpoznaje sam po parowaniu: czyta listę klastrów ka
 
 ## Rodzaje kanałów
 
-| Funkcja urządzenia (klaster Matter) | Typ w `devices.yaml` | Kanał SUPLA (typ w `supla-device`) | Stan sprawdzenia |
+| Funkcja urządzenia (klaster Matter) | Typ | Kanał SUPLA | Stan sprawdzenia |
 | --- | --- | --- | --- |
 | OnOff (0x0006) bez LevelControl | `onoff` | przekaźnik (`CustomRelay`) | na sprzęcie (GRILLPLATS) |
 | ElectricalPowerMeasurement (0x0090), ElectricalEnergyMeasurement (0x0091) | `meter` | licznik energii, jedna faza (`MatterMeter`); V, A, W, kWh | na sprzęcie (GRILLPLATS); licznik z samą energią oddaną (`CumulativeEnergyExported`, np. Sonoff S61) tylko testami |
@@ -23,7 +23,7 @@ Typ urządzenia łącznik rozpoznaje sam po parowaniu: czyta listę klastrów ka
 | dwa endpointy OnOff, tylko na wyraźny wybór | `cover_relays` | roleta z czasem przejazdu (`MatterRelayCover`) | testy i `supla-device` z lokalnym brokerem; bez prawdziwego urządzenia ([niżej](#roleta-na-dwóch-przekaźnikach)) |
 | AirQuality (0x005B), zamki, termostaty, sam ściemniacz bez regulacji bieli i inne | - | bez kanału | nieobsługiwane; można sparować i pobrać zrzut diagnostyczny |
 
-Kanały SUPLA bez urządzenia (przełącznik, ściemniacz, żarówki) opisuje [Kanały wirtualne](../instrukcja/kanaly.md#kanały-wirtualne). Jak urządzenia wyglądają w SUPLA Cloud i w aplikacji: [Widok w SUPLA](widok-w-supla.md). Format tematów MQTT każdego rodzaju: [Tematy MQTT](../dla-rozwijajacych/tematy-mqtt.md).
+Kolumna „Typ” to typ urządzenia w `config/devices.yaml`, a w nawiasie przy kanale SUPLA jest typ kanału w `supla-device`. Kanały SUPLA bez urządzenia (przełącznik, ściemniacz, żarówki) opisuje [Kanały wirtualne](../instrukcja/kanaly.md#kanały-wirtualne). Jak urządzenia wyglądają w SUPLA Cloud i w aplikacji: [Widok w SUPLA](widok-w-supla.md). Format tematów MQTT każdego rodzaju: [Tematy MQTT](../dla-rozwijajacych/tematy-mqtt.md).
 
 ## Sprawdzone urządzenia
 
