@@ -53,7 +53,10 @@
   .title { font-weight: 600; overflow-wrap: anywhere; }
   .meta { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
   .state { font-size: 12px; font-weight: 600; }
-  .state.on, .state.measuring, .state.ready { color: var(--on); } .state.off { color: var(--off); } .state.unavailable { color: var(--bad); }
+  .state.on, .state.measuring, .state.ready { color: var(--on); } .state.off, .state.free { color: var(--off); } .state.unavailable { color: var(--bad); }
+  .badge { display: inline-block; margin-left: 8px; padding: 0 7px; border: 1px solid var(--line); border-radius: 99px; font-size: 11px; font-weight: 600; color: var(--muted); vertical-align: 1px; }
+  .inline-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+  .inline-form .field { margin: 0; flex: 1 1 200px; }
   .actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
   a.button { text-decoration: none; display: inline-block; }
   button, a.button { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 7px; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; }
@@ -170,6 +173,28 @@
     <h2>Kanały SUPLA</h2>
     <input type="text" id="device-filter" placeholder="Szukaj: nazwa, model, węzeł, stan…" autocomplete="off" spellcheck="false" aria-label="Filtr listy kanałów" hidden>
     <div id="devices"><p class="empty">Wczytywanie…</p></div>
+  </section>
+
+  <section id="virtual-section">
+    <h2>Kanały wirtualne <span class="count" id="virtual-count"></span></h2>
+    <form id="virtual-form" class="inline-form">
+      <div class="field">
+        <label for="virtual-kind">Rodzaj</label>
+        <select id="virtual-kind">
+          <option value="virtual_switch">Przełącznik (włącz / wyłącz)</option>
+          <option value="virtual_dimmer">Ściemniacz (jasność)</option>
+          <option value="virtual_cct">Żarówka z regulacją bieli (jasność i biel)</option>
+          <option value="virtual_rgb">Żarówka RGB (jasność, biel i kolor)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="virtual-caption">Nazwa</label>
+        <input type="text" id="virtual-caption" maxlength="100" autocomplete="off" placeholder="np. Tryb wakacyjny">
+      </div>
+      <button id="virtual-create">Utwórz kanał wirtualny</button>
+    </form>
+    <div id="virtual-status"></div>
+    <p class="hint">Kanał wirtualny to kanał SUPLA bez urządzenia: jego stan trzyma bramka (przetrwa restart), a zmienia się go z aplikacji SUPLA, harmonogramu, sceny albo z panelu. Działa także bez kontrolera Matter. Kanału SUPLA nie da się usunąć: usunięty kanał wirtualny zostaje w SUPLA jako wolny (offline), a następny kanał wirtualny tego samego rodzaju przejmie jego numer.</p>
   </section>
 
   <section id="candidates-section" hidden>
@@ -370,9 +395,11 @@ function renderBackups(state) {
 
 const GROUP_KINDS = { light_group: "light_cct", light_rgb_group: "light_rgb" };  // rodzaj grupy -> rodzaj jej świateł
 const isGroup = (dev) => dev.type in GROUP_KINDS;
+const LIGHT_KINDS = ["light_cct", "light_rgb", "virtual_dimmer", "virtual_cct", "virtual_rgb"];
+const isLight = (dev) => LIGHT_KINDS.includes(dev.type) || isGroup(dev);
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-const STATE_LABEL = { on: "włączone", off: "wyłączone", measuring: "pomiar", ready: "dostępna", unavailable: "niedostępne" };
+const STATE_LABEL = { on: "włączone", off: "wyłączone", measuring: "pomiar", ready: "dostępna", unavailable: "niedostępne", free: "wolny kanał (offline)" };
 const METER_FIELDS = [["power", "moc", "W", 1], ["voltage", "napięcie", "V", 1], ["current", "prąd", "A", 3], ["energy", "energia", "kWh", 3], ["frequency", "częstotliwość", "Hz", 2]];
 
 function meterText(values) {
@@ -443,7 +470,8 @@ function diagLink(nodeId) {
 
 const sliderHold = {};  // nazwa urządzenia -> czas ostatniego ruchu suwakiem (nie nadpisujemy w trakcie)
 const openRows = new Set();  // rozwinięte wiersze - lista jest przebudowywana co 2 s
-const TYPE_LABEL = { onoff: "gniazdko / przekaźnik", light_cct: "światło z regulacją bieli", light_rgb: "światło kolorowe (RGB + biel)", meter: "licznik energii", leak: "czujnik zalania", climate: "czujnik temperatury i wilgotności", co2: "czujnik CO2", pm25: "czujnik pyłu PM2.5", thermo: "czujnik temperatury", motion: "czujnik ruchu", contact: "czujnik otwarcia", light_group: "grupa świateł", light_rgb_group: "grupa świateł kolorowych", cover: "roleta", cover_relays: "roleta (2 przekaźniki)" };
+const TYPE_LABEL = { onoff: "gniazdko / przekaźnik", light_cct: "światło z regulacją bieli", light_rgb: "światło kolorowe (RGB + biel)", meter: "licznik energii", leak: "czujnik zalania", climate: "czujnik temperatury i wilgotności", co2: "czujnik CO2", pm25: "czujnik pyłu PM2.5", thermo: "czujnik temperatury", motion: "czujnik ruchu", contact: "czujnik otwarcia", light_group: "grupa świateł", light_rgb_group: "grupa świateł kolorowych", cover: "roleta", cover_relays: "roleta (2 przekaźniki)", virtual_switch: "przełącznik wirtualny", virtual_dimmer: "ściemniacz wirtualny", virtual_cct: "żarówka wirtualna z regulacją bieli", virtual_rgb: "żarówka wirtualna RGB" };
+const VIRTUAL_REMOVE_CONFIRM = "Usunąć kanał wirtualny? Kanał zostanie w SUPLA jako wolny (offline) - nie da się go usunąć bez usunięcia całego urządzenia z SUPLA Cloud. Następny kanał wirtualny tego samego rodzaju przejmie ten numer, a SUPLA zachowa nazwę nadaną w Cloud.";
 const RENAME_PROMPT = "Nazwa w panelu (lokalna, nie jest wysyłana do SUPLA Cloud). Kanał dostaje ją w SUPLA tylko przy pierwszej rejestracji, np. po zmianie konta lub serwera - istniejącej nazwy w Cloud nie zmienia:";
 const SUPLA_CLOUD = "https://cloud.supla.org";  // przekierowuje na serwer konta
 let lastState = { devices: [] };
@@ -604,7 +632,8 @@ function colorPicker(dev) {
 function sliders(dev) {
   const box = el("div", "sliders");
   const held = Date.now() - (sliderHold[dev.name] || 0) < 4000;
-  for (const [key, label, min, unit] of [["brightness", "Jasność", 1, "%"], ["temperature", "Biel (ciepła–zimna)", 0, ""]]) {
+  const fields = [["brightness", "Jasność", 1, "%"], ["temperature", "Biel (ciepła–zimna)", 0, ""]];
+  for (const [key, label, min, unit] of dev.type === "virtual_dimmer" ? fields.slice(0, 1) : fields) {
     const id = `sl-${dev.name}-${key}`;
     const previous = held ? document.getElementById(id) : null;
     const input = el("input");
@@ -617,7 +646,7 @@ function sliders(dev) {
     const lab = el("label", null, label); lab.htmlFor = id; lab.style.margin = "0"; lab.style.fontWeight = "400";
     box.append(lab, input, out);
   }
-  if (dev.type === "light_rgb" || dev.type === "light_rgb_group") box.append(colorPicker(dev));
+  if (dev.type === "light_rgb" || dev.type === "light_rgb_group" || dev.type === "virtual_rgb") box.append(colorPicker(dev));
   return box;
 }
 
@@ -650,8 +679,14 @@ function coverSlider(dev) {
 function summary(dev) {
   // Krótki opis w wierszu: najważniejsza wartość dla danego rodzaju urządzenia.
   const parts = [];
+  if (dev.detached) return dev.virtual ? "przejmie go następny kanał wirtualny tego rodzaju" : "kanał bez urządzenia";
   if (isGroup(dev)) parts.push(`świateł: ${dev.members.length}, dostępnych: ${dev.members_available}`);
-  if ((dev.type === "light_cct" || dev.type === "light_rgb" || isGroup(dev)) && dev.state === "on" && dev.brightness != null) parts.push(`jasność ${dev.brightness}%`);
+  if (isLight(dev) && dev.state === "on" && dev.brightness != null) parts.push(`jasność ${dev.brightness}%`);
+  if (dev.virtual) {
+    // Kanał bez urządzenia: zamiast modelu i węzła - rodzaj; stan trzyma bramka, więc nie ma „ostatnio widziane”.
+    parts.push(TYPE_LABEL[dev.type]);
+    return parts.join(" · ");
+  }
   if (dev.meter) parts.push(meterText(dev.meter));
   if (dev.sensor) parts.push(sensorText(dev));
   if (!isGroup(dev) && dev.type !== "meter") {
@@ -665,17 +700,20 @@ function summary(dev) {
 
 function searchText(dev) {
   return [dev.caption, dev.name, dev.product, dev.vendor, TYPE_LABEL[dev.type], STATE_LABEL[dev.state],
-    isGroup(dev) ? "" : `węzeł ${dev.node_id}`, dev.supla_channel >= 0 ? `kanał ${dev.supla_channel}` : "bez kanału",
+    dev.virtual ? "wirtualny" : "", dev.detached ? "wolny" : "",
+    isGroup(dev) || dev.virtual || dev.detached ? "" : `węzeł ${dev.node_id}`, dev.supla_channel >= 0 ? `kanał ${dev.supla_channel}` : "bez kanału",
     ...(dev.groups || [])].filter(Boolean).join(" ").toLowerCase();
 }
 
 function detailsBox(dev, options) {
   const box = el("div", "details");
   const left = el("div", "controls");
-  if (dev.type === "light_cct" || dev.type === "light_rgb" || isGroup(dev)) left.append(sliders(dev));
+  if (isLight(dev) && !dev.detached) left.append(sliders(dev));
   if (isCover(dev)) left.append(coverSlider(dev));
   const facts = [["Rodzaj", TYPE_LABEL[dev.type]], ["Nazwa techniczna", dev.name]];
-  if (!isGroup(dev)) {
+  if (dev.virtual) facts.push(["Źródło", dev.detached ? "brak - wolny kanał, offline w SUPLA" : "kanał wirtualny, stan zapisany w bramce"]);
+  else if (dev.detached) facts.push(["Źródło", "brak - kanał bez urządzenia, offline w SUPLA"]);
+  if (!isGroup(dev) && !dev.virtual && !dev.detached) {
     facts.push(["Urządzenie", [dev.vendor, dev.product].filter(Boolean).join(" · ") || "?"]);
     if (dev.firmware) facts.push(["Firmware", dev.firmware]);
     facts.push(["Matter", dev.type === "cover_relays"
@@ -685,7 +723,7 @@ function detailsBox(dev, options) {
   }
   facts.push(["Kanał SUPLA", dev.supla_channel >= 0 ? String(dev.supla_channel) : (isGroup(dev) ? "powstanie po dodaniu pierwszego światła" : "brak (bez osobnego kanału)")]);
   if (dev.groups && dev.groups.length) facts.push(["Grupy", dev.groups.join(", ")]);
-  facts.push(["Ostatnio widziane", dev.state === "unavailable" ? timeAgo(dev.last_seen) : "teraz dostępne"]);
+  if (!dev.virtual && !dev.detached) facts.push(["Ostatnio widziane", dev.state === "unavailable" ? timeAgo(dev.last_seen) : "teraz dostępne"]);
   if (dev.startup) {
     // Zachowanie urządzenia po powrocie zasilania - zapisywane w samym urządzeniu (Matter), nie w SUPLA.
     const select = el("select");
@@ -703,7 +741,7 @@ function detailsBox(dev, options) {
   for (const [term, value] of facts) list.append(el("dt", null, term), el("dd", null, value));
 
   const tools = el("div", "actions");
-  if (!options.placeholder) {
+  if (!options.placeholder && !dev.detached) {
     const rename = el("button", null, "Zmień nazwę");
     rename.disabled = dev.caption_linked;
     if (dev.caption_linked) rename.title = "Nazwa licznika wynika z nazwy gniazdka";
@@ -730,7 +768,12 @@ function detailsBox(dev, options) {
     add.onclick = () => { if (confirm(ADD_CHANNEL_CONFIRM)) act(() => post("/api/devices", { node_id: dev.node_id, endpoint: dev.endpoint, type: dev.type })); };
     tools.append(add);
   }
-  if (!isGroup(dev)) tools.append(diagLink(dev.node_id));
+  if (dev.virtual && !dev.detached) {
+    const remove = el("button", null, "Usuń kanał wirtualny");
+    remove.onclick = () => { if (confirm(VIRTUAL_REMOVE_CONFIRM)) act(() => post(`/api/virtual/${encodeURIComponent(dev.name)}/remove`, {})); };
+    tools.append(remove);
+  }
+  if (!isGroup(dev) && !dev.virtual && !dev.detached) tools.append(diagLink(dev.node_id));
   left.append(tools);
   box.append(left, list);
   return box;
@@ -745,7 +788,8 @@ function deviceItem(dev, options = {}) {
   chan.append(el("small", null, "kanał"));
   const toggleDetails = () => { if (openRows.has(key)) openRows.delete(key); else openRows.add(key); refresh(); };
   const info = el("div", "info");
-  const title = el("div", "title", dev.caption || dev.product || dev.name);
+  const title = el("div", "title", dev.detached ? "Wolny kanał" : (dev.caption || dev.product || dev.name));
+  if (dev.virtual) title.append(el("span", "badge", "wirtualny"));
   title.onclick = toggleDetails;
   info.append(title, el("div", "state " + dev.state, stateText(dev)));
   const sum = el("div", "sum", summary(dev));
@@ -974,6 +1018,7 @@ function render(state) {
   renderCandidates(state);
   renderGroups(state);
   renderCounts(state);
+  renderVirtual(state);
   renderBackups(state);
   renderVersion(state);
   const account = Boolean(state.supla.server && state.supla.mail);
@@ -999,6 +1044,18 @@ function render(state) {
   if (!state.server.bluetooth && !$("network-only").dataset.touched) $("network-only").checked = true;
   $("dataset-state").textContent = state.server.thread_dataset_set ? "Dataset jest zapisany w kontrolerze." : "Dataset nie jest jeszcze ustawiony.";
   renderWifi(state.wifi);
+}
+
+function renderVirtual(state) {
+  // Licznik i blokada przycisku po osiągnięciu limitu; błąd zapisu pliku stanu jako ostrzeżenie.
+  const v = state.virtual;
+  if (!v) return;
+  $("virtual-count").textContent = `${v.count}/${v.limit}`;
+  $("virtual-count").title = `czynne kanały wirtualne: ${v.count} z ${v.limit}`;
+  const full = v.count >= v.limit;
+  $("virtual-create").disabled = full;
+  $("virtual-create").title = full ? "Osiągnięto limit - usuń nieużywany kanał wirtualny" : "";
+  if (v.error) notice($("virtual-status"), "warn", v.error);
 }
 
 function renderWifi(w) {
@@ -1099,6 +1156,20 @@ $("backup-now").onclick = () => {
     act(() => post("/api/backups", {}), $("backup-status"));
 };
 $("device-filter").addEventListener("input", () => refresh());
+$("virtual-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const kind = $("virtual-kind").value, caption = $("virtual-caption").value;
+  const free = lastState.devices.some((d) => d.detached && d.type === kind);
+  const question = free
+    ? "Nowy kanał wirtualny przejmie wolny kanał SUPLA po usuniętym kanale tego rodzaju (SUPLA zachowa nazwę nadaną wcześniej w Cloud). Kontynuować?"
+    : "Utworzyć kanał wirtualny? Powstanie nowy kanał SUPLA, którego nie da się później usunąć bez usunięcia całego urządzenia z SUPLA Cloud.";
+  if (!confirm(question)) return;
+  act(async () => {
+    const result = await post("/api/virtual", { kind, caption });
+    $("virtual-caption").value = "";
+    notice($("virtual-status"), "ok", result.reused ? `Kanał wirtualny przejął wolny kanał SUPLA ${result.supla_channel}.` : `Utworzono kanał wirtualny: kanał SUPLA ${result.supla_channel}.`);
+  });
+});
 $("group-form").addEventListener("submit", (e) => {
   e.preventDefault();
   const caption = $("group-caption").value, kind = $("group-kind").value;
