@@ -1,0 +1,66 @@
+# SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Ustawienia wspólne dla wszystkich układów. Część OpenThread/lwIP/mbedTLS przepisana
+# z przykładu ESP-IDF examples/openthread/ot_br (sdkconfig.defaults i sdkconfig.ci.native_radio)
+# oraz espressif/esp-thread-br (basic_thread_border_router/sdkconfig.defaults).
+
+# Flash, partycje, aktualizacja z wycofaniem
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_PARTITION_TABLE_FILENAME="partitions.csv"
+CONFIG_PARTITION_TABLE_OFFSET=0x8000
+CONFIG_PARTITION_TABLE_MD5=y
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+
+# Konsola na UART0 (mostek USB-UART płytki), 115200 bodów - tędy działa Improv i konsola
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_UART_BAUDRATE=115200
+
+# mbedTLS (wymagane przez OpenThread: komisjoner, DTLS)
+CONFIG_MBEDTLS_CMAC_C=y
+CONFIG_MBEDTLS_SSL_PROTO_DTLS=y
+CONFIG_MBEDTLS_KEY_EXCHANGE_ECJPAKE=y
+CONFIG_MBEDTLS_ECJPAKE_C=y
+
+# OpenThread: router graniczny na wbudowanym radiu 802.15.4 + programowa koegzystencja z Wi-Fi.
+# Według README przykładu ot_br te dwie opcje są potrzebne, żeby działał na jednym układzie.
+CONFIG_OPENTHREAD_ENABLED=y
+CONFIG_OPENTHREAD_BORDER_ROUTER=y
+CONFIG_OPENTHREAD_RADIO_NATIVE=y
+CONFIG_ESP_COEX_SW_COEXIST_ENABLE=y
+CONFIG_OPENTHREAD_TASK_SIZE=8192
+CONFIG_OPENTHREAD_MLE_MAX_CHILDREN=32
+# Własna konsola (Improv + polecenia); polecenia OpenThread przez prefiks "ot".
+CONFIG_OPENTHREAD_CONSOLE_ENABLE=n
+CONFIG_OPENTHREAD_CLI=y
+
+# lwIP: przekazywanie IPv6 między Wi-Fi a Thread
+CONFIG_LWIP_IPV6_FORWARD=y
+CONFIG_LWIP_IPV6_NUM_ADDRESSES=12
+CONFIG_LWIP_MULTICAST_PING=y
+CONFIG_LWIP_NETIF_STATUS_CALLBACK=y
+CONFIG_LWIP_HOOK_IP6_ROUTE_DEFAULT=y
+CONFIG_LWIP_HOOK_ND6_GET_GW_DEFAULT=y
+CONFIG_LWIP_HOOK_IP6_INPUT_CUSTOM=y
+CONFIG_LWIP_HOOK_IP6_SELECT_SRC_ADDR_CUSTOM=y
+CONFIG_LWIP_IPV6_AUTOCONFIG=y
+CONFIG_LWIP_FORCE_ROUTER_FORWARDING=y
+# Gniazda: API HTTP (4) + wewnętrzne serwera + zapas
+CONFIG_LWIP_MAX_SOCKETS=16
+
+# mDNS: usługi urządzeń Thread (SRP -> mDNS) wymagają większego limitu niż domyślne 10
+CONFIG_MDNS_MULTIPLE_INSTANCE=y
+CONFIG_MDNS_MAX_SERVICES=64
+
+# Zadania i HTTP
+CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=3584
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
+
+# Watchdog: zawieszenie zadań = restart (dane w NVS zostają)
+CONFIG_ESP_TASK_WDT_EN=y
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=20
+CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT=y

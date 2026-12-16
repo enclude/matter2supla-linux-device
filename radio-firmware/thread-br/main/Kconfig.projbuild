@@ -1,0 +1,87 @@
+# SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+menu "Matter2Supla - pudełko radiowe Thread"
+
+    config M2S_HTTP_PORT
+        int "Port API HTTP"
+        default 80
+        range 1 65535
+
+    config M2S_CLAIM_WINDOW_MIN
+        int "Okno przejęcia po starcie (minuty, 0 = tylko z konsoli)"
+        default 15
+        range 0 1440
+        help
+            Pudełko bez właściciela przyjmuje POST /api/claim tylko w tym czasie od startu
+            (albo od polecenia `unclaim` / przytrzymania przycisku).
+
+    config M2S_CLAIM_PENDING_S
+        int "Czas na potwierdzenie przejęcia (sekundy)"
+        default 60
+        range 5 600
+
+    config M2S_OTA_VERIFY_MIN
+        int "Czas na potwierdzenie nowego firmware po OTA (minuty)"
+        default 10
+        range 1 120
+        help
+            Po aktualizacji nowy firmware musi w tym czasie połączyć się z Wi-Fi i uruchomić
+            API, inaczej pudełko wraca do poprzedniej wersji.
+
+    choice M2S_STATUS_LED
+        prompt "Dioda stanu"
+        default M2S_STATUS_LED_NONE
+        help
+            Domyślnie wyłączona - numer GPIO zależy od płytki i trzeba go sprawdzić w jej schemacie.
+
+        config M2S_STATUS_LED_NONE
+            bool "Brak"
+        config M2S_STATUS_LED_GPIO
+            bool "Zwykła dioda na GPIO"
+        config M2S_STATUS_LED_WS2812
+            bool "Dioda adresowalna WS2812 (RGB)"
+    endchoice
+
+    config M2S_STATUS_LED_PIN
+        int "GPIO diody"
+        depends on !M2S_STATUS_LED_NONE
+        default 0
+        range 0 48
+
+    config M2S_STATUS_LED_ACTIVE_LOW
+        bool "Dioda świeci przy stanie niskim"
+        depends on M2S_STATUS_LED_GPIO
+        default n
+
+    config M2S_CLAIM_BUTTON
+        bool "Przycisk zwolnienia pudełka (przytrzymanie 5 s = unclaim)"
+        default n
+        help
+            Przytrzymanie przycisku przez 5 s usuwa właściciela (token) i otwiera okno przejęcia,
+            tak jak polecenie `unclaim` w konsoli. Numer GPIO zależy od płytki.
+
+    config M2S_CLAIM_BUTTON_PIN
+        int "GPIO przycisku (wciśnięty = stan niski)"
+        depends on M2S_CLAIM_BUTTON
+        default 9
+        range 0 48
+
+    menu "Radio RCP na UART (wariant dwuukładowy)"
+        depends on OPENTHREAD_RADIO_SPINEL_UART
+
+        config M2S_RCP_UART_PORT
+            int "Port UART do RCP"
+            default 1
+        config M2S_RCP_UART_RX_PIN
+            int "GPIO RX (od TX układu RCP)"
+            default 4
+        config M2S_RCP_UART_TX_PIN
+            int "GPIO TX (do RX układu RCP)"
+            default 5
+        config M2S_RCP_UART_BAUD
+            int "Prędkość"
+            default 460800
+    endmenu
+
+endmenu

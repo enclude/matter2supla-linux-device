@@ -1,0 +1,389 @@
+// SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Port szeregowy konsoli: rozróżnia ramki Improv (zaczynają się od "IMPROV") od zwykłych
+// linii poleceń. Improv pozwala stronie wgrywania (ESP Web Tools) ustawić Wi-Fi zaraz po
+// wgraniu firmware; konsola jest drogą zapasową (np. `wifi "nazwa" "hasło"`).
+// Hasło nie jest wypisywane ani w echu polecenia, ani w dzienniku.
+
+#include <stdio.h>
+#include <string.h>
+
+#include "box.h"
+#include "esp_log.h"
+#include "esp_openthread.h"
+#include "esp_openthread_cli.h"
+#include "esp_openthread_lock.h"
+#include "esp_partition.h"
+#include "esp_system.h"
+#include "esp_wifi.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "m2s_improv.h"
+#include "m2s_util.h"
+#include "sdkconfig.h"
+
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+#include "driver/usb_serial_jtag.h"
+#include "driver/usb_serial_jtag_vfs.h"
+#else
+#include "driver/uart.h"
+#include "driver/uart_vfs.h"
+#define CONSOLE_UART CONFIG_ESP_CONSOLE_UART_NUM
+#endif
+
+#define TAG "m2s_serial"
+#define CONSOLE_LINE_MAX 256
+#define IMPROV_PROVISION_TIMEOUT_MS 25000
+#define SCAN_MAX 20
+
+static uint8_t s_buf[IMPROV_MAX_FRAME + 1];
+static size_t s_len;
+static enum { MODE_DETECT, MODE_LINE } s_mode;
+static TickType_t s_last_byte;
+
+static void serial_write(const void *data, size_t len)
+{
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+    usb_serial_jtag_write_bytes(data, len, pdMS_TO_TICKS(100));
+#else
+    // uart_write_bytes trzyma blokadę nadajnika przez całe wywołanie - dziennik innych
+    // zadań nie wejdzie w środek ramki Improv.
+    uart_write_bytes(CONSOLE_UART, data, len);
+#endif
+}
+
+static int serial_read(uint8_t *buf, size_t cap, int timeout_ms)
+{
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+    return usb_serial_jtag_read_bytes(buf, cap, pdMS_TO_TICKS(timeout_ms));
+#else
+    return uart_read_bytes(CONSOLE_UART, buf, cap, pdMS_TO_TICKS(timeout_ms));
+#endif
+}
+
+// ---------------- Improv ----------------
+
+static void improv_send(uint8_t type, const uint8_t *data, size_t len)
+{
+    uint8_t frame[IMPROV_MAX_FRAME + 2];
+    frame[0] = '\n';  // klient zaczyna wykrywanie ramki od początku linii
+    size_t n = improv_build_frame(frame + 1, sizeof(frame) - 2, type, data, len);
+    if (!n) {
+        return;
+    }
+    frame[1 + n] = '\n';
+    serial_write(frame, n + 2);
+}
+
+static void improv_state(uint8_t state)
+{
+    improv_send(IMPROV_TYPE_CURRENT_STATE, &state, 1);
+}
+
+static void improv_error(uint8_t err)
+{
+    improv_send(IMPROV_TYPE_ERROR_STATE, &err, 1);
+}
+
+static void improv_result(uint8_t cmd, const char *const *strs, size_t count)
+{
+    uint8_t data[256];
+    size_t n = improv_build_rpc_result(data, sizeof(data), cmd, strs, count);
+    if (n) {
+        improv_send(IMPROV_TYPE_RPC_RESULT, data, n);
+    }
+}
+
+static void device_url(char *out, size_t cap)
+{
+    char ip[16];
+    wifi_ip4_str(ip, sizeof(ip));
+    if (ip[0]) {
+        snprintf(out, cap, "http://%s/", ip);
+    } else {
+        out[0] = '\0';
+    }
+}
+
+static void improv_scan(void)
+{
+    wifi_ap_record_t *recs = calloc(SCAN_MAX, sizeof(wifi_ap_record_t));
+    uint16_t count = SCAN_MAX;
+    if (recs && wifi_scan(recs, &count) == ESP_OK) {
+        for (uint16_t i = 0; i < count; i++) {
+            const char *ssid = (const char *)recs[i].ssid;
+            if (!ssid[0]) {
+                continue;
+            }
+            bool dup = false;
+            for (uint16_t k = 0; k < i; k++) {
+                if (!strcmp(ssid, (const char *)recs[k].ssid)) {
+                    dup = true;
+                    break;
+                }
+            }
+            if (dup) {
+                continue;
+            }
+            char rssi[8];
+            snprintf(rssi, sizeof(rssi), "%d", recs[i].rssi);
+            const char *strs[] = {ssid, rssi, recs[i].authmode == WIFI_AUTH_OPEN ? "NO" : "YES"};
+            improv_result(IMPROV_CMD_GET_WIFI_NETWORKS, strs, 3);
+        }
+    }
+    free(recs);
+    improv_result(IMPROV_CMD_GET_WIFI_NETWORKS, NULL, 0);
+}
+
+static void handle_improv(const uint8_t *frame, size_t len)
+{
+    improv_frame_t fr;
+    if (improv_parse_frame(frame, len, &fr) != IMPROV_ERR_NONE) {
+        improv_error(IMPROV_ERR_INVALID_RPC);
+        return;
+    }
+    if (fr.type != IMPROV_TYPE_RPC) {
+        return;
+    }
+    improv_rpc_t rpc;
+    if (improv_parse_rpc(fr.data, fr.data_len, &rpc) != IMPROV_ERR_NONE) {
+        improv_error(IMPROV_ERR_INVALID_RPC);
+        return;
+    }
+    improv_error(IMPROV_ERR_NONE);
+    char url[32];
+    switch (rpc.command) {
+    case IMPROV_CMD_GET_CURRENT_STATE:
+        if (wifi_has_credentials() && wifi_is_connected()) {
+            improv_state(IMPROV_STATE_PROVISIONED);
+            device_url(url, sizeof(url));
+            const char *strs[] = {url};
+            improv_result(IMPROV_CMD_GET_CURRENT_STATE, strs, 1);
+        } else {
+            improv_state(IMPROV_STATE_READY);
+        }
+        break;
+    case IMPROV_CMD_WIFI_SETTINGS: {
+        improv_state(IMPROV_STATE_PROVISIONING);
+        esp_err_t e = wifi_provision(rpc.ssid, rpc.password, IMPROV_PROVISION_TIMEOUT_MS);
+        improv_rpc_wipe(&rpc);
+        if (e == ESP_OK) {
+            improv_state(IMPROV_STATE_PROVISIONED);
+            device_url(url, sizeof(url));
+            const char *strs[] = {url};
+            improv_result(IMPROV_CMD_WIFI_SETTINGS, strs, 1);
+        } else {
+            improv_error(IMPROV_ERR_UNABLE_TO_CONNECT);
+            improv_state(IMPROV_STATE_READY);
+        }
+        break;
+    }
+    case IMPROV_CMD_GET_DEVICE_INFO: {
+        const char *strs[] = {M2S_FW_NAME, g_box.version, g_box.chip_family, g_box.hostname};
+        improv_result(IMPROV_CMD_GET_DEVICE_INFO, strs, 4);
+        break;
+    }
+    case IMPROV_CMD_GET_WIFI_NETWORKS:
+        improv_scan();
+        break;
+    case IMPROV_CMD_GET_NETWORK_STATE: {
+        bool online = wifi_is_connected();
+        char flags[8];
+        snprintf(flags, sizeof(flags), "%d",
+                 IMPROV_NET_WIFI | IMPROV_NET_THREAD | (online ? IMPROV_NET_ONLINE : 0));
+        device_url(url, sizeof(url));
+        const char *strs[] = {flags, url};
+        improv_result(IMPROV_CMD_GET_NETWORK_STATE, strs, online && url[0] ? 2 : 1);
+        break;
+    }
+    default:
+        improv_error(IMPROV_ERR_UNKNOWN_RPC);
+        break;
+    }
+    improv_rpc_wipe(&rpc);
+}
+
+// ---------------- konsola ----------------
+
+static void cmd_help(void)
+{
+    printf("Polecenia:\n"
+           "  status                       stan pudełka\n"
+           "  wifi \"nazwa\" [\"hasło\"]       ustawia Wi-Fi (zapis po udanym połączeniu)\n"
+           "  wifi-forget                  usuwa dane Wi-Fi\n"
+           "  unclaim                      usuwa właściciela (token) i otwiera okno przejęcia\n"
+           "  claim-window                 ponownie otwiera okno przejęcia (pudełko bez właściciela)\n"
+           "  reboot                       restart\n"
+           "  factory-reset yes            kasuje Wi-Fi, token i sieć Thread, restart\n"
+           "  ot <polecenie>               polecenie OpenThread CLI (np. ot state)\n");
+}
+
+static void cmd_status(void)
+{
+    thread_status_t ts;
+    thread_get_status(&ts);
+    char ip[16];
+    wifi_ip4_str(ip, sizeof(ip));
+    printf("%s %s (%s), id %s, %s.local\n", M2S_FW_NAME, g_box.version, g_box.chip_family, g_box.id, g_box.hostname);
+    const char *ws = !wifi_has_credentials() ? "nieustawione" : wifi_is_connected() ? "połączone" : "brak połączenia";
+    printf("Wi-Fi: %s %s, RSSI %d\n", ws, ip, wifi_rssi());
+    printf("Thread: rola %s, sieć %s, kanał %u, ext PAN %s, router graniczny %s\n", ts.role,
+           ts.has_dataset ? ts.network_name : "(brak)", ts.channel, ts.ext_panid, ts.br_started ? "działa" : "nie");
+    printf("Sąsiedzi %d, dzieci %d, routery %d, OMR %s\n", ts.neighbors, ts.children, ts.routers,
+           ts.omr_prefix[0] ? ts.omr_prefix : "-");
+    printf("Właściciel: %s, okno przejęcia: %lld s\n", auth_is_claimed() ? "tak" : "brak",
+           (long long)auth_window_left_s());
+}
+
+static void factory_reset(void)
+{
+    printf("Kasowanie ustawień i restart...\n");
+    esp_openthread_lock_acquire(portMAX_DELAY);  // OpenThread nie pisze do NVS w trakcie kasowania
+    const esp_partition_t *p = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_NVS, "nvs");
+    if (p) {
+        esp_partition_erase_range(p, 0, p->size);
+    }
+    esp_restart();
+}
+
+static void handle_line(char *line)
+{
+    while (*line == ' ' || *line == '\t') {
+        line++;
+    }
+    if (!*line) {
+        return;
+    }
+    if (!strncmp(line, "ot ", 3)) {
+        printf("> %s\n", line);
+        if (esp_openthread_cli_input(line + 3) != ESP_OK) {
+            printf("OpenThread zajęty\n");
+        }
+        return;
+    }
+    char *argv[4];
+    int argc = m2s_split_args(line, argv, 4);
+    if (argc < 0) {
+        printf("Niezamknięty cudzysłów\n");
+        return;
+    }
+    if (argc == 0) {
+        return;
+    }
+    const char *cmd = argv[0];
+    if (!strcmp(cmd, "wifi")) {
+        printf("> wifi %s%s\n", argc > 1 ? "\"...\"" : "", argc > 2 ? " \"********\"" : "");
+    } else {
+        printf("> %s%s\n", cmd, argc > 1 ? " ..." : "");
+    }
+
+    if (!strcmp(cmd, "help") || !strcmp(cmd, "?")) {
+        cmd_help();
+    } else if (!strcmp(cmd, "status")) {
+        cmd_status();
+    } else if (!strcmp(cmd, "wifi")) {
+        if (argc < 2 || strlen(argv[1]) == 0 || strlen(argv[1]) > 32 || (argc > 2 && strlen(argv[2]) > 64)) {
+            printf("Użycie: wifi \"nazwa sieci\" [\"hasło\"] (nazwa 1-32, hasło do 64 znaków)\n");
+        } else {
+            printf("Łączenie...\n");
+            esp_err_t e = wifi_provision(argv[1], argc > 2 ? argv[2] : "", 30000);
+            printf(e == ESP_OK ? "Wi-Fi połączone i zapisane\n" : "Nie udało się połączyć - ustawienia bez zmian\n");
+        }
+        if (argc > 2) {
+            memset(argv[2], 0, strlen(argv[2]));
+        }
+    } else if (!strcmp(cmd, "wifi-forget")) {
+        wifi_forget();
+    } else if (!strcmp(cmd, "unclaim")) {
+        auth_reset();
+    } else if (!strcmp(cmd, "claim-window")) {
+        auth_open_window();
+    } else if (!strcmp(cmd, "reboot")) {
+        esp_restart();
+    } else if (!strcmp(cmd, "factory-reset")) {
+        if (argc > 1 && !strcmp(argv[1], "yes")) {
+            factory_reset();
+        } else {
+            printf("To skasuje Wi-Fi, token i sieć Thread. Potwierdź: factory-reset yes\n");
+        }
+    } else {
+        printf("Nieznane polecenie - wpisz help\n");
+    }
+}
+
+// ---------------- odbiór ----------------
+
+static void feed(uint8_t b)
+{
+    if (s_mode == MODE_DETECT) {
+        if (s_len == 0 && (b == '\n' || b == '\r')) {
+            return;
+        }
+        s_buf[s_len++] = b;
+        int need = improv_frame_need(s_buf, s_len);
+        if (need > 0) {
+            handle_improv(s_buf, (size_t)need);
+            memset(s_buf, 0, sizeof(s_buf));
+            s_len = 0;
+            return;
+        }
+        if (need == 0) {
+            return;
+        }
+        s_mode = MODE_LINE;
+        // bajt już w buforze - dalej jak zwykła linia (może to być od razu koniec linii)
+        if (b != '\r' && b != '\n') {
+            return;
+        }
+        s_len--;
+    }
+    if (b == '\r' || b == '\n') {
+        s_buf[s_len] = '\0';
+        handle_line((char *)s_buf);
+        memset(s_buf, 0, sizeof(s_buf));
+        s_len = 0;
+        s_mode = MODE_DETECT;
+    } else if (b == 0x08 || b == 0x7f) {
+        if (s_len) {
+            s_len--;
+        }
+    } else if (s_len < CONSOLE_LINE_MAX - 1) {
+        s_buf[s_len++] = b;
+    }
+}
+
+static void serial_task(void *arg)
+{
+    uint8_t chunk[64];
+    for (;;) {
+        int n = serial_read(chunk, sizeof(chunk), 200);
+        if (n <= 0) {
+            // Niedokończona ramka albo linia bez końca - po 2 s zaczynamy od nowa.
+            if (s_len && xTaskGetTickCount() - s_last_byte > pdMS_TO_TICKS(2000)) {
+                memset(s_buf, 0, sizeof(s_buf));
+                s_len = 0;
+                s_mode = MODE_DETECT;
+            }
+            continue;
+        }
+        s_last_byte = xTaskGetTickCount();
+        for (int i = 0; i < n; i++) {
+            feed(chunk[i]);
+        }
+    }
+}
+
+void serial_start(void)
+{
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+    usb_serial_jtag_driver_config_t cfg = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
+    ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&cfg));
+    usb_serial_jtag_vfs_use_driver();
+#else
+    ESP_ERROR_CHECK(uart_driver_install(CONSOLE_UART, 1024, 1024, 0, NULL, 0));
+    uart_vfs_dev_use_driver(CONSOLE_UART);
+#endif
+    xTaskCreate(serial_task, "m2s_serial", 6144, NULL, 5, NULL);
+    ESP_LOGI(TAG, "konsola gotowa - wpisz help");
+}

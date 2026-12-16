@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Układ dla flash 4 MB (ESP32-C6 4 MB; na ESP32-C5 16 MB używane są tylko pierwsze 4 MB).
+# Dwie partycje aplikacji po 1920 KB na aktualizację przez sieć; NVS trzyma Wi-Fi, token
+# i dane sieci Thread (dataset) - zachowuje je wgranie bez kasowania i aktualizacja OTA.
+# Name,   Type, SubType, Offset,   Size,     Flags
+nvs,      data, nvs,     0x9000,   0x10000,
+otadata,  data, ota,     0x19000,  0x2000,
+phy_init, data, phy,     0x1b000,  0x1000,
+ota_0,    app,  ota_0,   0x20000,  0x1e0000,
+ota_1,    app,  ota_1,   0x200000, 0x1e0000,

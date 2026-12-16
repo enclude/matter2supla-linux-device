@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Komponenty pobierane przy budowie z rejestru Espressifa (wersje przypięte; licencje w README).
+dependencies:
+  idf: ">=5.5,<5.6"
+  espressif/mdns: "==1.16.0"
+  espressif/led_strip: "==3.1.1"
