@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
-# ESP32-C5: PSRAM, jeśli jest (np. ESP32-C5HR8 ma 8 MB w obudowie); bez PSRAM firmware też startuje.
-CONFIG_SPIRAM=y
-CONFIG_SPIRAM_IGNORE_NOTFOUND=y
-CONFIG_SPIRAM_USE_MALLOC=y
+# ESP32-C5: PSRAM celowo wyłączone. Z CONFIG_SPIRAM OpenThread domyślnie przełącza się na 1024 bufory
+# wiadomości (CONFIG_OPENTHREAD_NUM_MESSAGE_BUFFERS), które bez CONFIG_OPENTHREAD_PLATFORM_MSGPOOL_MANAGEMENT
+# lądują w .bss wewnętrznej SRAM - zajęte było 99% HP SRAM. Bez PSRAM firmware działa też na
+# płytkach C5 bez pamięci zewnętrznej; 65 buforów jak na ESP32-C6.
+# CONFIG_SPIRAM is not set
