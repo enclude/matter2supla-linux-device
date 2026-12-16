@@ -374,6 +374,18 @@ def create_app(
         await manager.set_light(request.match_info["name"], number("brightness"), number("temperature"), color)
         return web.json_response({"ok": True})
 
+    async def device_cover(request: web.Request) -> web.Response:
+        data = await body(request)
+        command, position = data.get("command"), data.get("position")
+        if command is not None and not isinstance(command, str):
+            raise ValueError("command musi być tekstem: open, close albo stop")
+        if position is not None and (isinstance(position, bool) or not isinstance(position, (int, float))):
+            raise ValueError("position musi być liczbą 0-100")
+        await manager.set_cover(
+            request.match_info["name"], command, None if position is None else round(position)
+        )
+        return web.json_response({"ok": True})
+
     async def device_caption(request: web.Request) -> web.Response:
         data = await body(request)
         await manager.set_caption(request.match_info["name"], str(data.get("caption", "")))
@@ -450,6 +462,7 @@ def create_app(
             web.post("/api/devices/{name}/startup", device_startup),
             web.post("/api/devices/{name}/cloud-id", device_cloud_id),
             web.post("/api/devices/{name}/light", device_light),
+            web.post("/api/devices/{name}/cover", device_cover),
         ]
     )
     return app

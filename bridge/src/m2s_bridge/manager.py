@@ -16,7 +16,7 @@ from typing import Any
 
 import aiomqtt
 
-from . import light, meter, sensor
+from . import cover, light, meter, sensor
 from .config import (
     GROUP_MEMBER_TYPE,
     GROUP_TYPE,
@@ -79,11 +79,16 @@ class ManagerError(Exception):
 
 
 def onoff_endpoints(attributes: dict[str, Any]) -> list[int]:
-    # Endpoint czujnika z klastrem OnOff (np. dioda ALPSTUGA) nie jest gniazdkiem ani światłem.
+    # Endpoint czujnika z klastrem OnOff (np. dioda ALPSTUGA) nie jest gniazdkiem ani światłem,
+    # tak samo endpoint rolety (WindowCovering): kanał SUPLA jest trwały, więc nie może powstać
+    # jako przekaźnik, skoro to roleta.
+    covers = set(cover.endpoints(attributes))
     return sorted(
         int(m.group(1))
         for path in attributes
-        if (m := _ONOFF_PATH.match(path)) and not sensor.is_sensor_endpoint(attributes, int(m.group(1)))
+        if (m := _ONOFF_PATH.match(path))
+        and int(m.group(1)) not in covers
+        and not sensor.is_sensor_endpoint(attributes, int(m.group(1)))
     )
 
 
@@ -209,7 +214,8 @@ class Manager:
             endpoints = onoff_endpoints(attrs)
             meters = meter.endpoints(attrs)
             sensors = sensor.slots(attrs)
-            if not endpoints and not meters and not sensors:
+            covers = cover.endpoints(attrs)
+            if not endpoints and not meters and not sensors and not covers:
                 if not any(n == node_id for n, _, _ in mapped):
                     result.append(
                         {**base, "endpoint": None, "supported": False, "reason": "typ urządzenia jeszcze nieobsługiwany"}
@@ -242,6 +248,21 @@ class Manager:
                     )
                 else:
                     result.append({**entry, "supported": False, "reason": "ten rodzaj światła nie jest jeszcze obsługiwany"})
+            for endpoint in covers:
+                if (node_id, endpoint, "") in mapped:
+                    continue
+                entry = {
+                    **base,
+                    "endpoint": endpoint,
+                    "type": cover.COVER_TYPE,
+                    "caption": self._local_name(node_id, endpoint),
+                }
+                if not cover.has_lift(attrs, endpoint):
+                    result.append({**entry, "supported": False, "reason": "roleta tylko z nachylaniem lameli - jeszcze nieobsługiwana"})
+                elif (node_id, endpoint) in self.config.no_channel:
+                    result.append({**entry, "supported": False, "manual": True, "reason": "roleta bez kanału SUPLA (wybór w panelu)"})
+                else:
+                    result.append({**entry, "supported": True, "reason": None})
             # Licznik energii to osobny kanał (zwykle osobny endpoint, bez klastra OnOff).
             for endpoint in meters:
                 if (node_id, endpoint, "meter") in mapped:
@@ -545,6 +566,28 @@ class Manager:
         if not done:
             raise ManagerError("komenda nie została wykonana — urządzenie niedostępne lub błąd Matter")
 
+    async def set_cover(self, name: str, command: str | None = None, position: int | None = None) -> None:
+        """Roleta z panelu: `command` open / close / stop albo `position` 0 (otwarta) - 100 (zamknięta)."""
+        dev = self._find(name)
+        if dev.type != cover.COVER_TYPE:
+            raise ManagerError("to urządzenie nie jest roletą")
+        target: str | int
+        if command is not None:
+            if command not in (cover.OPEN, cover.CLOSE, cover.STOP):
+                raise ManagerError("dozwolone komendy rolety: open, close, stop")
+            target = command
+        elif position is not None:
+            if not 0 <= position <= 100:
+                raise ManagerError("pozycja rolety: 0 (otwarta) - 100 (zamknięta)")
+            current = self.core.cover_state(dev)
+            if 0 < position < 100 and current is not None and not current["can_position"]:
+                raise ManagerError("ta roleta nie obsługuje ustawiania pozycji - tylko otwórz, zamknij i stop")
+            target = position
+        else:
+            raise ManagerError("podaj komendę albo pozycję rolety")
+        if not await self.core.set_cover(dev, target):
+            raise ManagerError("komenda nie została wykonana — urządzenie niedostępne lub błąd Matter")
+
     async def identify(self, name: str) -> None:
         dev = self._find(name)
         if not self.core.can_identify(dev):
@@ -625,6 +668,8 @@ class Manager:
             raise ManagerError("nieznana komenda")
         if self._find(name).type == "meter" or self._find(name).type in sensor.SENSOR_TYPES:
             raise ManagerError("ten rodzaj urządzenia nie przyjmuje komend")
+        if self._find(name).type == cover.COVER_TYPE:
+            raise ManagerError("roletą steruje się komendami otwórz, zamknij, stop i pozycją")
         if not await self.core.send_command(self._find(name), mapped):
             raise ManagerError("komenda nie została wykonana — urządzenie niedostępne lub błąd Matter")
 
@@ -763,7 +808,12 @@ class Manager:
             if target == TARGET_NONE:
                 held = [
                     (node_id, e)
-                    for e in dict.fromkeys(endpoints + meter.endpoints(attributes) + [e for _, e in sensor.slots(attributes)])
+                    for e in dict.fromkeys(
+                        endpoints
+                        + cover.endpoints(attributes)
+                        + meter.endpoints(attributes)
+                        + [e for _, e in sensor.slots(attributes)]
+                    )
                 ]
                 await self._apply(list(self.config.devices), list(self.config.no_channel) + held)
                 return "Urządzenie zostaje bez kanału SUPLA; kanał można dodać z listy urządzeń."
@@ -848,6 +898,11 @@ class Manager:
             values = self.core.sensor_state(dev)
             view["state"] = "measuring" if values else "unavailable"
             view["sensor"] = values
+        if dev.type == cover.COVER_TYPE:
+            # pozycja 0 (otwarta) - 100 (zamknięta) albo -1, kierunek 0 stoi / 1 otwiera / 2 zamyka
+            current = self.core.cover_state(dev)
+            view["state"] = "ready" if current else "unavailable"
+            view["cover"] = current
         if dev.type == "meter":
             # jednostki jak w stanie MQTT: V, A, W, kWh, Hz
             values = self.core.meter_state(dev)

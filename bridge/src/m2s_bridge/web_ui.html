@@ -53,7 +53,7 @@
   .title { font-weight: 600; overflow-wrap: anywhere; }
   .meta { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
   .state { font-size: 12px; font-weight: 600; }
-  .state.on, .state.measuring { color: var(--on); } .state.off { color: var(--off); } .state.unavailable { color: var(--bad); }
+  .state.on, .state.measuring, .state.ready { color: var(--on); } .state.off { color: var(--off); } .state.unavailable { color: var(--bad); }
   .actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
   a.button { text-decoration: none; display: inline-block; }
   button, a.button { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 7px; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; }
@@ -343,7 +343,7 @@ const GROUP_KINDS = { light_group: "light_cct", light_rgb_group: "light_rgb" }; 
 const isGroup = (dev) => dev.type in GROUP_KINDS;
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-const STATE_LABEL = { on: "włączone", off: "wyłączone", measuring: "pomiar", unavailable: "niedostępne" };
+const STATE_LABEL = { on: "włączone", off: "wyłączone", measuring: "pomiar", ready: "dostępna", unavailable: "niedostępne" };
 const METER_FIELDS = [["power", "moc", "W", 1], ["voltage", "napięcie", "V", 1], ["current", "prąd", "A", 3], ["energy", "energia", "kWh", 3], ["frequency", "częstotliwość", "Hz", 2]];
 
 function meterText(values) {
@@ -367,6 +367,16 @@ function sensorText(dev) {
   if (v.battery != null) parts.push(`bateria ${v.battery}%`);
   return parts.join(" · ");
 }
+function coverText(c) {
+  // Stan rolety, np. „otwarta”, „37%”, „zamknięta · zamyka się”, „kalibracja w toku”.
+  if (!c) return "";
+  if (c.calibrating) return "kalibracja w toku";
+  const parts = [c.position < 0 ? "pozycja nieznana" : c.position === 0 ? "otwarta" : c.position >= 100 ? "zamknięta" : `${c.position}%`];
+  if (c.direction === 1) parts.push("otwiera się");
+  if (c.direction === 2) parts.push("zamyka się");
+  return parts.join(" · ");
+}
+const stateText = (dev) => (dev.type === "cover" && dev.cover ? coverText(dev.cover) : STATE_LABEL[dev.state]);
 let busy = false;
 let suplaDirty = false;
 let firstState = true;
@@ -393,7 +403,7 @@ function diagLink(nodeId) {
 
 const sliderHold = {};  // nazwa urządzenia -> czas ostatniego ruchu suwakiem (nie nadpisujemy w trakcie)
 const openRows = new Set();  // rozwinięte wiersze - lista jest przebudowywana co 2 s
-const TYPE_LABEL = { onoff: "gniazdko / przekaźnik", light_cct: "światło z regulacją bieli", light_rgb: "światło kolorowe (RGB + biel)", meter: "licznik energii", leak: "czujnik zalania", climate: "czujnik temperatury i wilgotności", co2: "czujnik CO2", pm25: "czujnik pyłu PM2.5", thermo: "czujnik temperatury", motion: "czujnik ruchu", contact: "czujnik otwarcia", light_group: "grupa świateł", light_rgb_group: "grupa świateł kolorowych" };
+const TYPE_LABEL = { onoff: "gniazdko / przekaźnik", light_cct: "światło z regulacją bieli", light_rgb: "światło kolorowe (RGB + biel)", meter: "licznik energii", leak: "czujnik zalania", climate: "czujnik temperatury i wilgotności", co2: "czujnik CO2", pm25: "czujnik pyłu PM2.5", thermo: "czujnik temperatury", motion: "czujnik ruchu", contact: "czujnik otwarcia", light_group: "grupa świateł", light_rgb_group: "grupa świateł kolorowych", cover: "roleta" };
 const RENAME_PROMPT = "Nazwa w panelu (lokalna, nie jest wysyłana do SUPLA Cloud). Kanał dostaje ją w SUPLA tylko przy pierwszej rejestracji, np. po zmianie konta lub serwera - istniejącej nazwy w Cloud nie zmienia:";
 const SUPLA_CLOUD = "https://cloud.supla.org";  // przekierowuje na serwer konta
 let lastState = { devices: [] };
@@ -413,17 +423,28 @@ function commandButtons(dev) {
   // Przełącznik i „Znajdź” - zawsze widoczne w wierszu.
   const buttons = [];
   if (dev.can_command === false) return buttons;  // licznik i czujniki tylko raportują stan: bez przełącznika i „Znajdź”
-  // Jeden przełącznik pokazuje stan i go zmienia; faktyczny stan wraca z urządzenia przy odświeżeniu.
-  const toggle = el("label", "switch");
-  const input = el("input");
-  input.type = "checkbox"; input.setAttribute("role", "switch");
-  input.checked = dev.state === "on";
-  input.disabled = dev.state === "unavailable";
-  input.setAttribute("aria-label", (dev.state === "on" ? "Wyłącz: " : "Włącz: ") + (dev.caption || dev.name));
-  input.onchange = () => act(() => post(`/api/devices/${encodeURIComponent(dev.name)}/command`, { command: input.checked ? "on" : "off" }));
-  toggle.title = dev.state === "unavailable" ? "Urządzenie niedostępne" : (dev.state === "on" ? "Wyłącz" : "Włącz");
-  toggle.append(input, el("span", "knob"));
-  buttons.push(toggle);
+  if (dev.type === "cover") {
+    // Roleta: otwórz / stop / zamknij zamiast przełącznika; pozycja suwakiem w szczegółach.
+    for (const [label, command] of [["Otwórz", "open"], ["Stop", "stop"], ["Zamknij", "close"]]) {
+      const button = el("button", null, label);
+      button.disabled = dev.state === "unavailable";
+      button.setAttribute("aria-label", `${label}: ${dev.caption || dev.name}`);
+      button.onclick = () => act(() => post(`/api/devices/${encodeURIComponent(dev.name)}/cover`, { command }));
+      buttons.push(button);
+    }
+  } else {
+    // Jeden przełącznik pokazuje stan i go zmienia; faktyczny stan wraca z urządzenia przy odświeżeniu.
+    const toggle = el("label", "switch");
+    const input = el("input");
+    input.type = "checkbox"; input.setAttribute("role", "switch");
+    input.checked = dev.state === "on";
+    input.disabled = dev.state === "unavailable";
+    input.setAttribute("aria-label", (dev.state === "on" ? "Wyłącz: " : "Włącz: ") + (dev.caption || dev.name));
+    input.onchange = () => act(() => post(`/api/devices/${encodeURIComponent(dev.name)}/command`, { command: input.checked ? "on" : "off" }));
+    toggle.title = dev.state === "unavailable" ? "Urządzenie niedostępne" : (dev.state === "on" ? "Wyłącz" : "Włącz");
+    toggle.append(input, el("span", "knob"));
+    buttons.push(toggle);
+  }
   if (dev.can_identify) {
     // Pomaga znaleźć konkretne urządzenie: żarówka pulsuje, gniazdko miga diodą.
     const find = el("button", null, "Znajdź");
@@ -559,6 +580,30 @@ function sliders(dev) {
   return box;
 }
 
+function coverSlider(dev) {
+  // Pozycja rolety: 0 = otwarta, 100 = zamknięta (jak w SUPLA). Tylko gdy urządzenie zna swoją pozycję.
+  const box = el("div", "sliders");
+  if (dev.cover && !dev.cover.can_position) {
+    box.append(el("div", "meta", "Ta roleta nie obsługuje ustawiania pozycji - tylko otwórz, zamknij i stop."));
+    return box;
+  }
+  const id = `sl-${dev.name}-position`;
+  const held = Date.now() - (sliderHold[dev.name] || 0) < 4000;
+  const previous = held ? document.getElementById(id) : null;
+  const input = el("input");
+  input.type = "range"; input.min = 0; input.max = 100; input.id = id;
+  const known = dev.cover && dev.cover.position >= 0 ? dev.cover.position : 0;
+  input.value = previous ? previous.value : known;
+  input.disabled = dev.state === "unavailable";
+  const out = el("output", null, input.value + "%");
+  input.oninput = () => { out.textContent = input.value + "%"; sliderHold[dev.name] = Date.now(); };
+  input.onchange = () => { sliderHold[dev.name] = Date.now(); post(`/api/devices/${encodeURIComponent(dev.name)}/cover`, { position: Number(input.value) }).catch((err) => alert(err.message)); };
+  const lab = el("label", null, "Zamknięcie"); lab.htmlFor = id; lab.style.margin = "0"; lab.style.fontWeight = "400";
+  lab.title = "0% = otwarta, 100% = zamknięta";
+  box.append(lab, input, out);
+  return box;
+}
+
 function summary(dev) {
   // Krótki opis w wierszu: najważniejsza wartość dla danego rodzaju urządzenia.
   const parts = [];
@@ -585,6 +630,7 @@ function detailsBox(dev, options) {
   const box = el("div", "details");
   const left = el("div", "controls");
   if (dev.type === "light_cct" || dev.type === "light_rgb" || isGroup(dev)) left.append(sliders(dev));
+  if (dev.type === "cover") left.append(coverSlider(dev));
   const facts = [["Rodzaj", TYPE_LABEL[dev.type]], ["Nazwa techniczna", dev.name]];
   if (!isGroup(dev)) {
     facts.push(["Urządzenie", [dev.vendor, dev.product].filter(Boolean).join(" · ") || "?"]);
@@ -655,7 +701,7 @@ function deviceItem(dev, options = {}) {
   const info = el("div", "info");
   const title = el("div", "title", dev.caption || dev.product || dev.name);
   title.onclick = toggleDetails;
-  info.append(title, el("div", "state " + dev.state, STATE_LABEL[dev.state]));
+  info.append(title, el("div", "state " + dev.state, stateText(dev)));
   const sum = el("div", "sum", summary(dev));
   const actions = el("div", "actions");
   actions.append(...commandButtons(dev));

@@ -9,12 +9,19 @@ specyfikacji klastra WindowCovering (0x0102) i tego, jak matterjs-server podaje 
 """
 
 import pytest
+import yaml
+from aiohttp.test_utils import TestClient, TestServer
 
 from m2s_bridge import cover
-from m2s_bridge.config import Device, parse_config
+from m2s_bridge.config import Device, load_config, parse_config
 from m2s_bridge.core import BridgeCore
+from m2s_bridge.manager import Manager, ManagerError, onoff_endpoints
 from m2s_bridge.matter_client import MatterError
 from m2s_bridge.supla_config import build_supla_config, check_lock, lock_entries
+from m2s_bridge.web import create_app
+
+from conftest import make_node
+from test_manager import FakeClient, FakeMqtt
 
 COVER = Device(name="roleta", node_id=7, endpoint=1, type="cover", supla_channel=0)
 STATE = "m2s/7/1/cover/state"
@@ -294,3 +301,134 @@ def test_supla_channel_and_lock():
 def test_supla_channel_without_expiration():
     document = build_supla_config(cover_config(state_expiration_sec=0), "svr.example.org", "user@example.org")
     assert document["channels"][1]["expiration_time_sec"] == 0  # MatterCover: 0 = stan nie wygasa
+
+
+# --- Manager: rozpoznanie i automatyczny kanał --------------------------------------
+
+
+@pytest.fixture
+def paths(tmp_path):
+    return tmp_path / "devices.yaml", tmp_path / "supla" / "supla-device.yaml"
+
+
+async def make_manager(paths, *nodes, **config):
+    manager = Manager(parse_config(config), paths[0], paths[1], "svr.example.org", "user@example.org")
+    manager.mqtt = FakeMqtt()
+    manager.matter_client = FakeClient()
+    await manager.core.matter_connected(manager.matter_client, list(nodes))
+    return manager
+
+
+async def test_cover_becomes_channel_automatically(paths):
+    # roleta z klastrem OnOff na tym samym endpoincie nie jest gniazdkiem
+    manager = await make_manager(paths, make_node(on=True), cover_node(onoff=True))
+    added = await manager.auto_add()
+    assert [(d.name, d.type, d.supla_channel, d.caption) for d in added] == [
+        ("grillplats_1", "onoff", 0, "GRILLPLATS"),
+        ("roller_shutter_7", "cover", 1, "Roller Shutter"),
+    ]
+    assert load_config(paths[0]).devices == manager.config.devices
+    supla = yaml.safe_load(paths[1].read_text(encoding="utf-8"))
+    assert supla["channels"][1]["type"] == "MatterCover" and supla["channels"][1]["set_topic"] == SET
+    assert SET in manager.mqtt.subscribed
+    assert (STATE, "1 40 0 0") in manager.mqtt.published
+    assert manager.candidates() == [] and await manager.auto_add() == []
+
+
+async def test_cover_endpoint_is_never_offered_as_plug(paths):
+    attrs = cover_node(onoff=True)["attributes"]
+    assert onoff_endpoints(attrs) == []
+    # sama lista klastrów wystarcza, nawet zanim dotrą atrybuty WindowCovering
+    early = {"1/29/1": [6, 29, 258], "1/6/0": False}
+    assert onoff_endpoints(early) == [] and cover.endpoints(early) == [1]
+
+
+async def test_tilt_only_cover_waits(paths):
+    manager = await make_manager(paths, cover_node(**{"1_258_65532": 0x2}))
+    assert await manager.auto_add() == []
+    [candidate] = manager.candidates()
+    assert candidate["type"] == "cover" and not candidate["supported"] and "nachylaniem" in candidate["reason"]
+    with pytest.raises(ManagerError):
+        await manager.add_device(7, 1)
+
+
+async def test_cover_without_channel_and_manual_add(paths):
+    manager = await make_manager(paths, cover_node(), no_channel=[{"node_id": 7, "endpoint": 1}])
+    assert await manager.auto_add() == []
+    [candidate] = manager.candidates()
+    assert candidate["manual"] and candidate["type"] == "cover"
+    dev = await manager.add_device(7, 1, "cover")
+    assert (dev.type, dev.supla_channel) == ("cover", 0)
+    assert manager.config.no_channel == ()
+
+
+async def test_panel_view_and_commands(paths):
+    manager = await make_manager(paths, cover_node())
+    [dev] = await manager.auto_add()
+    view = manager.snapshot()["devices"][0]
+    assert view["type"] == "cover" and view["state"] == "ready" and view["can_identify"]
+    assert view["cover"] == {"position": 40, "direction": 0, "calibrating": False, "can_position": True}
+    assert view["startup"] is None
+    await manager.set_cover(dev.name, "open")
+    await manager.set_cover(dev.name, position=25)
+    await manager.set_cover(dev.name, position=100)
+    calls = [c[1] for c in manager.matter_client.calls if c[0] == "device_command"]
+    assert calls == [
+        (7, 1, 258, "UpOrOpen"),
+        (7, 1, 258, "GoToLiftPercentage", {"liftPercent100thsValue": 2500}),
+        (7, 1, 258, "DownOrClose"),
+    ]
+    for bad in ({"command": "up"}, {"position": 101}, {}):
+        with pytest.raises(ManagerError):
+            await manager.set_cover(dev.name, **bad)
+    with pytest.raises(ManagerError, match="otwórz, zamknij"):
+        await manager.device_command(dev.name, "on")
+
+
+async def test_panel_refuses_position_without_pa_lf(paths):
+    manager = await make_manager(paths, cover_node(**{"1_258_65532": 0x1}))
+    [dev] = await manager.auto_add()
+    assert manager.snapshot()["devices"][0]["cover"]["can_position"] is False
+    with pytest.raises(ManagerError, match="pozycji"):
+        await manager.set_cover(dev.name, position=50)
+    await manager.set_cover(dev.name, position=0)  # krańcowe położenie - zwykłe otwarcie
+    assert manager.matter_client.calls[-1][1] == (7, 1, 258, "UpOrOpen")
+
+
+async def test_panel_view_unavailable(paths):
+    manager = await make_manager(paths, cover_node())
+    await manager.auto_add()
+    await manager.core.handle_event("node_updated", cover_node(available=False))
+    view = manager.snapshot()["devices"][0]
+    assert view["state"] == "unavailable" and view["cover"] is None
+    assert manager.mqtt.published[-1] == (STATE, "-1 -1 0 0")
+    with pytest.raises(ManagerError, match="niedostępne"):
+        await manager.set_cover(view["name"], "stop")
+
+
+async def test_web_cover_endpoint(paths):
+    manager = await make_manager(paths, cover_node())
+    [dev] = await manager.auto_add()
+    client = TestClient(TestServer(create_app(manager)))
+    await client.start_server()
+    try:
+        state = await (await client.get("/api/state")).json()
+        assert state["devices"][0]["cover"]["position"] == 40
+        r = await client.post(f"/api/devices/{dev.name}/cover", json={"command": "stop"})
+        assert r.status == 200 and manager.matter_client.calls[-1][1] == (7, 1, 258, "StopMotion")
+        r = await client.post(f"/api/devices/{dev.name}/cover", json={"position": 60})
+        assert r.status == 200
+        assert manager.matter_client.calls[-1][1] == (7, 1, 258, "GoToLiftPercentage", {"liftPercent100thsValue": 6000})
+        for bad in ({"command": 1}, {"position": "pół"}, {"position": True}, {"command": "up"}):
+            r = await client.post(f"/api/devices/{dev.name}/cover", json=bad)
+            assert r.status == 400
+        r = await client.post("/api/devices/brak/cover", json={"command": "open"})
+        assert r.status == 400
+        # żądanie z obcej strony jest odrzucane jak w pozostałych trasach
+        calls = len(manager.matter_client.calls)
+        r = await client.post(
+            f"/api/devices/{dev.name}/cover", json={"command": "open"}, headers={"Origin": "http://evil.example"}
+        )
+        assert r.status == 403 and len(manager.matter_client.calls) == calls
+    finally:
+        await client.close()
