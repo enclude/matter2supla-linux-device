@@ -1,0 +1,55 @@
+# Architektura
+
+Jak zbudowana jest bramka, dla osób czytających albo zmieniających kod. Własnym kodem projektu jest łącznik w `bridge/` (Python 3.11 lub nowszy, asyncio) oraz rozszerzenia `supla-device` w `supla-device/extensions/`. Reszta to gotowe projekty uruchamiane w kontenerach.
+
+## Usługi
+
+```mermaid
+flowchart LR
+  D["Urządzenia Matter"] -- "Thread" --> R["radio ot_rcp (USB)"]
+  R --> O["otbr<br/>border router"]
+  O --> MS["matter-server<br/>kontroler Matter"]
+  MS -- "WebSocket" --> B["bridge<br/>łącznik + panel WWW"]
+  B -- "MQTT" --> Q["mqtt<br/>Mosquitto"]
+  Q -- "MQTT" --> S["supla<br/>supla-device"]
+  S --> C["SUPLA Cloud"]
+```
+
+Wszystkie usługi pracują w sieci hosta. Rola każdej usługi, porty i pliki: [Jak działa bramka](../informacje/jak-to-dziala.md). Format tematów MQTT między łącznikiem a `supla-device`: [Tematy MQTT](tematy-mqtt.md).
+
+## Moduły łącznika (`bridge/src/m2s_bridge/`)
+
+| Plik | Rola |
+| --- | --- |
+| `cli.py` | wiersz poleceń ([Polecenia CLI](../informacje/cli.md)) |
+| `config.py` | wczytywanie, walidacja i zapis `devices.yaml` |
+| `core.py` | logika Matter ⇄ MQTT, niezależna od transportu |
+| `matter_client.py` | cienki klient WebSocket kontrolera |
+| `manager.py` | lista urządzeń, automatyczne kanały, parowanie, dane dla panelu |
+| `runner.py` | połączenia z brokerem i kontrolerem, ponawianie |
+| `supla_config.py` | generator `supla-device.yaml` i kontrola trwałości kanałów |
+| `topics.py` | nazwy tematów MQTT |
+| `web.py`, `web_ui.html`, `web_login.html` | panel WWW |
+| `sensor.py` | czujniki: rozpoznanie typu (zalanie, temperatura i wilgotność, CO2, PM2.5, ruch, otwarcie, bateria) i stan dla kanałów `...Parsed` |
+| `wifi.py` | sieć Wi-Fi dla urządzeń Matter na Wi-Fi: zapis w `config/wifi.json` i przekazanie kontrolerowi |
+| `logs.py` | dzienniki dla zakładki „Logi”: łącznik z pamięci, kontroler z pliku, wycinanie sekretów |
+| `qr.py` | odczyt kodu `MT:…` ze zdjęcia (zxing-cpp + Pillow) |
+| `diagnostics.py` | zrzut diagnostyczny węzła |
+| `light.py` | przeliczenia dla świateł: poziom i miredy Matter ↔ skala SUPLA 0-100 |
+| `meter.py` | licznik energii: wykrywanie pomiarów i przeliczenia jednostek |
+| `cover.py` | rolety (WindowCovering): rozpoznanie endpointu, pozycja, kierunek, kalibracja, format tematów |
+| `relay_cover.py` | roleta na dwóch przekaźnikach: format tematów (stan przekaźników, komendy, polecenia z panelu, raport pozycji), wybór endpointów |
+| `virtual.py` | kanały wirtualne: rodzaje, stan i jego zapis w `config/virtual-state.json`, format tematów |
+| `replace.py` | dopasowanie funkcji nowego urządzenia do kanałów starego (zamiana urządzenia pod kanałem) |
+| `identity.py` | odcisk certyfikatu urządzenia (DAC) i jego zapis w `config/fingerprints.json` - rozpoznanie po ponownym parowaniu |
+| `version.py` | wersja wbudowana w obraz i sprawdzanie najnowszego wydania na GitHubie |
+
+## Rozszerzenia supla-device
+
+`supla-device/extensions/` zawiera własne typy kanałów dołączane przy budowie obrazu (`SUPLA_LINUX_EXTENSION_DIRS` w `supla-device/Dockerfile`). `matter_light` dodaje typ `MatterLight` - ściemniacz z regulacją bieli: przekazuje jasność i biel z SUPLA do łącznika i odbiera stan światła. Ten sam plik zawiera typ `MatterRgbLight` - żarówka kolorowa (ściemniacz CCT + RGB) z własnym formatem tematów (opis w [Tematy MQTT](tematy-mqtt.md#światła)). Wersja `supla-device` dla Linuksa ma dla świateł tylko klasę testową bez sterowania, stąd własne rozszerzenie.
+
+`matter_meter` dodaje typ `MatterMeter` - standardowy `ElectricityMeterParsed` zgłaszany jako jednofazowy, który przy nieważnych danych (urządzenie niedostępne, stan wygasł) przełącza kanał w offline.
+
+`matter_cover` dodaje typ `MatterCover` - roletę (podklasa `RollerShutterInterface`), której pozycją, ruchem i kalibracją zarządza samo urządzenie Matter: kanał nie ma ustawień czasu przejazdu, kalibracja z SUPLA jest odrzucana, a do łącznika trafiają wyłącznie polecenia z serwera SUPLA (format tematów w [Tematy MQTT](tematy-mqtt.md#roleta-matter)). Sprawdzone kompilacją i uruchomieniem z lokalnym brokerem, bez serwera SUPLA i bez prawdziwej rolety.
+
+`matter_relay_cover` dodaje typ `MatterRelayCover` - roletę na dwóch przekaźnikach Matter (podklasa `RollerShutter`): pozycję liczy silnik czasowy `supla-device` z czasów ustawionych w SUPLA Cloud, a zamiast GPIO idą do łącznika polecenia `UP ON` / `DOWN OFF` itd. z blokadą wzajemną. Logika silnika działa w głównym wątku (`iterateAlways`), nie w wątku zegara; pozycja i czasy są zapisywane we własnym pliku w katalogu stanu. Opis tematów: [Tematy MQTT](tematy-mqtt.md#roleta-na-dwóch-przekaźnikach). Sprawdzone kompilacją i uruchomieniem z lokalnym brokerem (bez serwera SUPLA, czasy wczytane z pliku stanu), bez prawdziwego urządzenia.

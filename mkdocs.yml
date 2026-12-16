@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
 # Strona dokumentacji (Material for MkDocs), publikowana na GitHub Pages przez .github/workflows/docs.yml.
-# Wygląd taki jak na stronie dokumentacji Matter2Supla ESP: docs/css/m2s.css, kroje i ikona w docs/wspolne/.
+# Układ działów i wygląd jak w dokumentacji Matter2Supla ESP: docs/css/m2s.css, kroje i ikona w docs/wspolne/.
 # Budowa lokalna: pip install "mkdocs-material>=9.7.5,<10" && mkdocs build --strict (opis w docs/dla-rozwijajacych/dokumentacja.md).
 site_name: Matter2Supla Linux
 site_description: Bramka Matter over Thread do SUPLA na Linuksie
@@ -77,21 +77,28 @@ validation:
 nav:
   - Start: index.md
   - Pierwsze kroki:
+      - Wybierz sprzęt: pierwsze-kroki/sprzet.md
       - Radio Thread: pierwsze-kroki/radio.md
       - Instalacja na Raspberry Pi: pierwsze-kroki/instalacja.md
       - Maszyna wirtualna na Proxmox: pierwsze-kroki/proxmox-vm.md
+      - Pierwsze uruchomienie: pierwsze-kroki/pierwsze-uruchomienie.md
       - Parowanie: pierwsze-kroki/parowanie.md
   - Instrukcja:
       - Panel WWW: instrukcja/panel.md
+      - Kanały i grupy świateł: instrukcja/kanaly.md
       - Kopia zapasowa: instrukcja/kopia-zapasowa.md
       - Aktualizacje: instrukcja/aktualizacje.md
       - Rozwiązywanie problemów: instrukcja/rozwiazywanie-problemow.md
   - Informacje:
+      - Obsługiwane urządzenia: informacje/urzadzenia.md
       - Widok w SUPLA: informacje/widok-w-supla.md
-      - Jak to działa: informacje/jak-to-dziala.md
+      - Jak działa bramka: informacje/jak-to-dziala.md
       - Polecenia CLI: informacje/cli.md
   - Dla rozwijających:
-      - Rozwój i testy: dla-rozwijajacych/rozwoj.md
+      - Architektura: dla-rozwijajacych/architektura.md
+      - Tematy MQTT: dla-rozwijajacych/tematy-mqtt.md
+      - Testy i wydania: dla-rozwijajacych/rozwoj.md
+      - Pisanie dokumentacji: dla-rozwijajacych/dokumentacja.md
       - "Plan: funkcje z ESP, import kopii, Zigbee": dla-rozwijajacych/plan-esp-import-zigbee.md
       - "Zigbee: ustalenia": dla-rozwijajacych/zigbee-ustalenia.md
   - Wgrywanie firmware z przeglądarki: https://matter2supla.zjawa.tech

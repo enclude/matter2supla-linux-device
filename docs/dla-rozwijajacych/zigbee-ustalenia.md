@@ -89,7 +89,7 @@ Trzy warianty:
 | Stan sieci Zigbee | S3 | S3 | C6 |
 
 - **Sprawdzone** (obraz `espressif/idf:release-v5.5`): ESP-IDF ma opcje `OPENTHREAD_MULTIPAN_HOST_ENABLE`, `OPENTHREAD_MULTIPAN_RCP_ENABLE` i `IEEE802154_MULTI_PAN_ENABLE` (do 4 interfejsów), a `esp_radio_spinel.h` osobne indeksy dla Zigbee i OpenThread. W kodzie hosta jest komentarz „TZ-563: Implement the function… for multipan rcp”, więc tryb wygląda na niedokończony.
-- **Sprawdzone** (dokumentacja pamięci wersji ESP): minimum wolnej pamięci wewnętrznej S3 to ok. 111–117 KB, największy blok 72–78 KB, PSRAM prawie pusta.
+- **Sprawdzone** (dokumentacja pamięci wersji ESP): minimum wolnej pamięci wewnętrznej S3 to ok. 111-117 KB, największy blok 72-78 KB, PSRAM prawie pusta.
 - Rekomendacja dla ESP: wariant C. Stos Zigbee poza S3, niezależny kanał, awaria Zigbee nie dotyka Matter.
 
 ### 2. Dlaczego nie wspólny UART dla dwóch C6
@@ -108,7 +108,7 @@ Trzy warianty:
 
 ### 4. Skala zmiany w wersji ESP
 
-- Szacunek: 4–6 tys. nowych wierszy przy ok. 20 tys. istniejących; dokładanie, nie przebudowa.
+- Szacunek: 4-6 tys. nowych wierszy przy ok. 20 tys. istniejących; dokładanie, nie przebudowa.
 - **Sprawdzone:** warstwa Matter jest tam oddzielona wąskim interfejsem zdarzeń i komend (węzeł 64-bitowy + endpoint), a moduły SUPLA, reguł, pilotów i powiadomień nie odwołują się bezpośrednio do bibliotek Matter.
 - Największe ryzyko: rejestr urządzeń zakłada jeden transport.
 
