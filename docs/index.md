@@ -1,80 +1,45 @@
-# Dokumentacja
+# Matter2Supla Linux
 
-Przegląd projektu, wymagania i stan prac: [README projektu](https://github.com/enclude/matter2supla-linux-device/blob/main/README.md).
+Matter2Supla Linux to bramka między urządzeniami **Matter** (przez Thread i przez Wi-Fi) a systemem [SUPLA](https://www.supla.org). Działa na komputerze z Linuksem w sieci domowej (sprawdzona na Raspberry Pi 4B), a radiem Thread jest płytka **ESP32-C5** albo **ESP32-C6** podłączona przez USB. Nie potrzebujesz huba producenta.
 
-## Wdrożenie - w tej kolejności
+## Co robi bramka
 
-1. [Dongle ESP32-C5](pierwsze-kroki/radio.md) - sprzęt, wgranie firmware `ot_rcp` z przeglądarki (<https://matter2supla.zjawa.tech>) albo budowa w Dockerze i wgranie przez esptool.
-2. [Instalacja na Raspberry Pi](pierwsze-kroki/instalacja.md) - system, Docker, sysctl, udev, `.env`, sieć Thread, Bluetooth, start stosu.
-   - Zamiast RPi: [maszyna wirtualna na Proxmox](pierwsze-kroki/proxmox-vm.md) - różnice i znane ograniczenia.
-3. [Panel WWW](instrukcja/panel.md) - dostęp i hasło, konto SUPLA, kanały, diagnostyka.
-4. [Parowanie urządzeń](pierwsze-kroki/parowanie.md) - tryb parowania, kod i zdjęcie QR, ponawianie.
-5. [Kopie zapasowe i odtwarzanie](instrukcja/kopia-zapasowa.md) - harmonogram, zawartość kopii, przeniesienie na inne urządzenie.
+- Jest kontrolerem Matter i border routerem Thread: urządzenia parujesz przez Bluetooth komputera prosto do własnej sieci Thread, nie z hubem producenta.
+- Tworzy kanał SUPLA dla każdej funkcji urządzenia. Wszystkie kanały należą do jednego urządzenia SUPLA „Matter2Supla”, więc gniazdko, żarówka albo czujnik wyglądają w aplikacji SUPLA jak każde inne urządzenie SUPLA.
+- Działa w obie strony: stany i pomiary idą do SUPLA, a włączanie, ściemnianie, biel i kolor wracają do urządzenia.
+- Ma własny panel WWW: parowanie kodem albo zdjęciem kodu QR, lista kanałów ze sterowaniem, grupy świateł, kanały wirtualne, zamiana i odłączanie urządzeń, dziennik, diagnostyka i kopie zapasowe.
+- Codziennie robi kopię zapasową. Panel informuje o nowym wydaniu, a aktualizację uruchamiasz jednym poleceniem na komputerze, bez kasowania ustawień.
+- Składa się z gotowych, otwartych projektów (OpenThread Border Router, `matterjs-server`, Mosquitto, `supla-device`) uruchamianych w Dockerze. Własny jest łącznik między nimi i panel.
 
-## Eksploatacja
+![Panel: kanały SUPLA (przykładowe dane)](img/panel-kanaly.png)
 
-- [Aktualizacja](instrukcja/aktualizacje.md) - wersje i tagi obrazów, powiadomienie w panelu, ręczna aktualizacja `host/update.sh`, cofanie.
-- [Rozwiązywanie problemów](instrukcja/rozwiazywanie-problemow.md) - objawy i rozwiązania z rzeczywistych uruchomień.
-- [Jak urządzenia wyglądają w SUPLA](informacje/widok-w-supla.md) - zrzuty z SUPLA Cloud i aplikacji mobilnej.
-- [Jak to działa](informacje/jak-to-dziala.md) - tematy MQTT, dostępność i offline, trwałość kanałów SUPLA, pliki, porty.
-- [Polecenia CLI łącznika](informacje/cli.md) - `m2s-bridge` i jego opcje.
+## Od czego zacząć
 
-## Dla rozwijających projekt
+<div class="grid cards" markdown>
 
-- [Rozwój i testy](dla-rozwijajacych/rozwoj.md) - testy, zrzuty diagnostyczne jako węzły testowe, budowa obrazów.
-- [Plan: funkcje z wersji ESP, import kopii `.m2s`, Zigbee, radia po sieci](dla-rozwijajacych/plan-esp-import-zigbee.md) - uzgodniony plan prac i stan realizacji.
-- [Zigbee: ustalenia z rozmowy 2026-12-16](dla-rozwijajacych/zigbee-ustalenia.md) - warianty dołożenia Zigbee, decyzje i otwarte sprawy; kodu jeszcze nie ma.
+- **Pierwszy raz?** Zacznij od [Wybierz sprzęt](pierwsze-kroki/sprzet.md), potem idź po kolei przez dział „Pierwsze kroki”.
+- **Czy moje urządzenie jest obsługiwane?** Sprawdź [Obsługiwane urządzenia](informacje/urzadzenia.md): rodzaje kanałów i stan sprawdzenia każdego z nich.
+- **Coś nie działa?** Zajrzyj do [Rozwiązywanie problemów](instrukcja/rozwiazywanie-problemow.md) albo do zakładki „Logi” w [panelu](instrukcja/panel.md#logi).
 
-## Zrzuty ekranu panelu
+</div>
 
-Zrzuty panelu wykonane na przykładowych danych skryptem [`img/make_screenshots.py`](img/make_screenshots.py); opis sekcji w [panel-www.md](instrukcja/panel.md).
+## Pomoc i zgłoszenia
 
-### Cały panel (komputer)
-
-![Panel WWW - widok całości](img/panel.png)
-
-### Panel na telefonie (zakładka „Parowanie”)
-
-![Panel WWW na telefonie](img/panel-telefon.png)
-
-### Logowanie
-
-![Panel WWW - logowanie](img/panel-logowanie.png)
-
-### Kanały SUPLA (z żarówką kolorową i selektorem koloru, czujnikami)
-
-![Panel WWW - kanały SUPLA](img/panel-kanaly.png)
-
-### Grupy świateł
-
-![Panel WWW - grupy świateł](img/panel-grupy.png)
-
-### Logi
-
-![Panel WWW - logi](img/panel-logi.png)
-
-### Urządzenia Matter bez kanału
-
-![Panel WWW - urządzenia bez kanału](img/panel-bez-kanalu.png)
-
-### Konto SUPLA
-
-![Panel WWW - konto SUPLA](img/panel-konto-supla.png)
-
-### Parowanie urządzenia
-
-![Panel WWW - parowanie](img/panel-parowanie.png)
-
-### Parowanie w toku
-
-![Panel WWW - parowanie w toku](img/panel-parowanie-trwa.png)
-
-### Kopie zapasowe
-
-![Panel WWW - kopie zapasowe](img/panel-kopie.png)
+- Wgrywanie firmware radia Thread z przeglądarki: [matter2supla.zjawa.tech](https://matter2supla.zjawa.tech).
+- Błędy i brakujące urządzenia: [zgłoszenia GitHub](https://github.com/enclude/matter2supla-linux-device/issues). Do zgłoszenia nowego urządzenia dołącz jego zrzut diagnostyczny z panelu (przycisk „Diagnostyka”; domyślny zrzut nie zawiera numeru seryjnego ani danych sieci, opis w [Panel WWW](instrukcja/panel.md#zrzut-diagnostyczny)).
+- Obrazy kontenerów i opisy zmian: [wydania GitHub](https://github.com/enclude/matter2supla-linux-device/releases).
+- Przegląd projektu, wymagania i tabela stanu prac: [README projektu](https://github.com/enclude/matter2supla-linux-device/blob/main/README.md).
+- Wersja bez Linuksa, na dwóch płytkach ESP32: [Matter2Supla ESP](https://enclude.github.io/matter2supla-esp/).
 
 ## Konwencje w tej dokumentacji
 
-- Polecenia uruchamia się w katalogu projektu na hoście (tam, gdzie leży `docker-compose.yml`), o ile nie napisano inaczej.
-- `<adres-rpi>`, `<hasło>`, `svrXX.supla.org`, `<VMID>` itp. to symbole zastępcze - wstaw własne wartości.
-- Przy krokach zaznaczono, czy były **uruchomione na sprzęcie** (i na jakim), czy są **nieuruchamiane** / **niesprawdzone**.
+- Polecenia uruchamiasz w katalogu projektu na komputerze z bramką (tam, gdzie leży `docker-compose.yml`), o ile nie napisano inaczej.
+- `<adres-rpi>`, `<hasło>`, `svrXX.supla.org`, `<VMID>` itp. to symbole zastępcze: wstaw własne wartości.
+- Przy opisach zaznaczamy, co było **uruchomione na sprzęcie** (i na jakim), co tylko **sprawdzone testami** albo uruchomieniem bez urządzeń, a co jest **niesprawdzone**.
+- Zrzuty panelu pokazują przykładowe dane, nie prawdziwą instalację.
+
+!!! note "Skąd ten układ dokumentacji"
+    Układ działów (Pierwsze kroki, Instrukcja, Informacje, Dla rozwijających) jest taki sam jak w dokumentacji [Matter2Supla ESP](https://enclude.github.io/matter2supla-esp/), żeby obie wersje bramki czytało się podobnie.
+
+!!! tip "Reading in another language"
+    Dokumentacja jest po polsku. Przeglądarka może ją przetłumaczyć (Chrome, Edge: prawy przycisk → **Przetłumacz**). Nazwy z panelu i polecenia zostają bez tłumaczenia, bo panel też jest po polsku.

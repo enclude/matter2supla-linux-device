@@ -1,0 +1,60 @@
+# Pierwsze uruchomienie
+
+Po instalacji wszystkie usługi działają, sieć Thread istnieje, ale bramka nie zna jeszcze konta SUPLA. Wpisujesz je w panelu WWW i sprawdzasz, czy bramka jest gotowa do parowania.
+
+## 1. Pozwól na nowe urządzenia w SUPLA Cloud
+
+SUPLA Cloud przyjmuje nowe urządzenie tylko wtedy, gdy włączona jest rejestracja nowych urządzeń. Zaloguj się do [SUPLA Cloud](https://cloud.supla.org) i włącz ją („Moja SUPLA” → rejestracja urządzeń), zanim przejdziesz dalej.
+
+Zanotuj przy okazji **adres serwera SUPLA** (np. `svrXX.supla.org`); widać go w SUPLA Cloud i w aplikacji, w ustawieniach konta. Przyda się w kroku 3.
+
+## 2. Otwórz panel
+
+`host/install.sh` na końcu wypisuje adres panelu:
+
+- **z opcją `--lan`:** `http://<adres-rpi>:8099`; hasło jest w pliku `.env` w katalogu projektu (zmienna `M2S_WEB_PASSWORD`),
+- **bez `--lan`:** panel działa tylko na samym hoście (`127.0.0.1:8099`), bez hasła. Z innego komputera otwórz go przez tunel SSH: `ssh -L 8099:127.0.0.1:8099 <użytkownik>@<adres-rpi>` i wejdź na `http://localhost:8099`.
+
+Panel z sieci LAN pyta o hasło (formularz z samym hasłem). Zalogowana przeglądarka pamięta sesję przez 180 dni.
+
+![Panel: logowanie](../img/panel-logowanie.png)
+
+Jak włączyć dostęp z LAN później, jak działa logowanie i dostęp ze skryptów: [Panel WWW](../instrukcja/panel.md#dostęp).
+
+!!! warning "Panel nie szyfruje połączenia"
+    Panel działa po HTTP. Hasło, kody parowania i pobierane kopie zapasowe idą przez sieć jawnym tekstem. Używaj go tylko w zaufanej sieci LAN i **nie wystawiaj portu 8099 do Internetu**.
+
+## 3. Wpisz konto SUPLA
+
+Bez wpisanego konta panel otwiera się na zakładce „System”, na formularzu „Konto SUPLA”.
+
+![Sekcja „Konto SUPLA”](../img/panel-konto-supla.png)
+
+Wpisz **serwer** (np. `svrXX.supla.org`, bez `https://` i portu) oraz **e-mail konta**, potem „Zapisz konto”.
+
+- Dane trafiają do `config/supla/account.json` (uprawnienia 600, poza repozytorium) i mają pierwszeństwo przed `SUPLA_SERVER` / `SUPLA_MAIL` z `.env`.
+- Po zapisie `supla-device` uruchamia się ponownie z nowymi danymi. Konfiguracja SUPLA powstaje dopiero, gdy istnieje co najmniej jeden kanał, więc do pierwszego parowania kontener `supla` czeka (w dzienniku: „czekam na /etc/supla-device/supla-device.yaml”).
+- Po pierwszym połączeniu w SUPLA Cloud pojawi się urządzenie **„Matter2Supla”**. Funkcję kanału (np. „włącznik zasilania”) ustawia się w Cloud.
+
+Konto albo serwer zmienia się później tym samym formularzem. Nazwy kanałów z panelu trafiają do SUPLA jako nazwy początkowe przy pierwszej rejestracji kanału, także po zmianie konta albo serwera ([Nazwy kanałów](../instrukcja/kanaly.md#nazwy-kanałów)).
+
+## 4. Sprawdź gotowość do parowania
+
+W nagłówku panelu znaczniki „MQTT” i „Matter · wersja” pokazują połączenie łącznika z brokerem i kontrolerem.
+
+![Panel: widok całości](../img/panel.png)
+
+To samo z wiersza poleceń:
+
+```bash
+docker compose run --rm bridge nodes
+```
+
+Pierwszy wiersz powinien zawierać `dataset Thread ustawiony: True` i `Bluetooth: True`. Jeśli nie:
+
+- dataset: [Instalacja, krok 10](instalacja.md#10-dataset-thread-dla-kontrolera),
+- Bluetooth: [Instalacja, kroki 5 i 7](instalacja.md#5-wi-fi-i-bluetooth) oraz [Rozwiązywanie problemów](../instrukcja/rozwiazywanie-problemow.md#kontroler-nie-ma-bluetootha).
+
+Codzienna kopia zapasowa jest już włączona. Po pierwszym parowaniu pobierz jedną kopię i trzymaj ją poza urządzeniem ([Kopia zapasowa](../instrukcja/kopia-zapasowa.md)).
+
+Dalej: [Parowanie](parowanie.md).

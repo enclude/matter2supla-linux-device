@@ -1,29 +1,16 @@
-# Parowanie urządzeń
+# Parowanie
 
-Są trzy drogi. Sprawdzona na sprzęcie jest pierwsza.
+Urządzenie Matter parujesz w panelu, kodem z naklejki albo zdjęciem kodu QR. Są trzy drogi; sprawdzona na sprzęcie jest pierwsza.
 
 | Droga | Wymaga | Stan |
 | --- | --- | --- |
-| **Bezpośrednio do własnej sieci Thread** | Bluetooth w hoście, dataset Thread zapisany w kontrolerze | sprawdzone na RPi 4B (GRILLPLATS, KAJPLATS) |
+| **Bezpośrednio do własnej sieci Thread** | Bluetooth w hoście, dataset Thread zapisany w kontrolerze | sprawdzone na RPi 4B (GRILLPLATS, KAJPLATS, czujniki IKEA, w tym MYGGSPRAY 2026-12-16) |
 | **Urządzenie Matter na Wi-Fi** (np. Sonoff MINI-RBS) | Bluetooth w hoście, sieć Wi-Fi zapisana w panelu ([niżej](#urządzenia-matter-na-wi-fi)) | **niesprawdzone na sprzęcie** - napisane; polecenie kontrolera sprawdzone na uruchomionym lokalnie kontrolerze bez radia |
 | **Urządzenie jest już w sieci** (udostępnione z innej aplikacji, np. IKEA) | kod wygenerowany w tamtej aplikacji | **niesprawdzone**; urządzenie zostaje w sieci Thread tamtego huba, dongle nie bierze udziału |
 
 ## Przed pierwszym parowaniem
 
-Sprawdź w panelu (znaczniki w nagłówku) albo poleceniem:
-
-![Panel WWW - widok całości](../img/panel.png)
-
-```bash
-docker compose run --rm bridge nodes
-```
-
-Pierwszy wiersz powinien zawierać `dataset Thread ustawiony: True` i `Bluetooth: True`. Jeśli nie:
-
-- dataset - [instalacja, krok 10](instalacja.md#10-dataset-thread-dla-kontrolera);
-- Bluetooth - [instalacja, kroki 5 i 7](instalacja.md#5-wi-fi-i-bluetooth) oraz [rozwiązywanie problemów](../instrukcja/rozwiazywanie-problemow.md#kontroler-nie-ma-bluetootha).
-
-Warto też mieć już wpisane konto SUPLA ([panel-www.md](../instrukcja/panel.md#konto-supla)) - bez niego kanał nie powstanie do czasu jego zapisania.
+Bramka musi mieć konto SUPLA, dataset Thread w kontrolerze i Bluetooth: sprawdzisz to w [Pierwsze uruchomienie, krok 4](pierwsze-uruchomienie.md#4-sprawdź-gotowość-do-parowania). Bez konta SUPLA kanał nie powstanie do czasu jego zapisania ([krok 3](pierwsze-uruchomienie.md#3-wpisz-konto-supla)).
 
 ## Tryb parowania urządzenia
 
@@ -43,17 +30,17 @@ Dla innych urządzeń sposób wejścia w tryb parowania i resetu podaje instrukc
 1. Otwórz panel i przejdź do zakładki „Parowanie”.
 
    ![Panel WWW - parowanie](../img/panel-parowanie.png)
-2. Podaj kod: wpisz `MT:…` / kod numeryczny albo użyj „Zrób zdjęcie kodu QR” (telefon; panel musi być dostępny z LAN - [panel-www.md](../instrukcja/panel.md#z-sieci-lan---z-hasłem)). Kod QR jest na naklejce urządzenia.
+2. Podaj kod: wpisz `MT:…` / kod numeryczny albo użyj „Zrób zdjęcie kodu QR” (telefon; panel musi być dostępny z LAN: [Panel WWW](../instrukcja/panel.md#z-sieci-lan---z-hasłem)). Kod QR jest na naklejce urządzenia.
 3. Opcjonalnie wpisz **„Nazwa”** (np. „Lampa salon”) - [niżej](#pole-nazwa).
 4. Pole „Urządzenie jest już w sieci…” zostaw **odznaczone** (parowanie przez Bluetooth).
-5. Wybierz w polu „Po sparowaniu”, co ma się stać z urządzeniem: osobny kanał SUPLA (domyślnie), dodanie światła do [grupy świateł](../instrukcja/panel.md#grupy-świateł), roleta na dwóch przekaźnikach, brak kanału albo zastąpienie urządzenia w istniejącym kanale ([niżej](#zamiana-urządzenia-i-ponowne-parowanie)). Kanał SUPLA jest trwały, więc światło przeznaczone tylko do grupy i podwójny przekaźnik sterujący roletą trzeba wskazać tu, przed parowaniem - z domyślnym wyborem każdy przekaźnik dostanie własny kanał i rolety z nich już nie będzie. Urządzenie sparowane „bez kanału” można zamienić w roletę później, z listy urządzeń bez kanału ([roleta na dwóch przekaźnikach](../informacje/jak-to-dziala.md#roleta-na-dwóch-przekaźnikach)).
+5. Wybierz w polu „Po sparowaniu”, co ma się stać z urządzeniem: osobny kanał SUPLA (domyślnie), dodanie światła do [grupy świateł](../instrukcja/kanaly.md#grupy-świateł), roleta na dwóch przekaźnikach, brak kanału albo zastąpienie urządzenia w istniejącym kanale ([niżej](#zamiana-urządzenia-i-ponowne-parowanie)). Kanał SUPLA jest trwały, więc światło przeznaczone tylko do grupy i podwójny przekaźnik sterujący roletą trzeba wskazać tu, przed parowaniem - z domyślnym wyborem każdy przekaźnik dostanie własny kanał i rolety z nich już nie będzie. Urządzenie sparowane „bez kanału” można zamienić w roletę później, z listy urządzeń bez kanału ([roleta na dwóch przekaźnikach](../informacje/urzadzenia.md#roleta-na-dwóch-przekaźnikach)).
 6. „Sparuj”. Parowanie trwa do kilku minut (limit: 5 minut); wynik pojawi się pod formularzem.
 
 Po udanym parowaniu urządzenie obsługiwanego typu samo pojawia się w „Kanały SUPLA”, a `supla-device` restartuje się z nową konfiguracją. Sprawdź działanie przyciskami Włącz/Wyłącz, potem ustaw funkcję kanału w SUPLA Cloud.
 
 ### Pole „Nazwa”
 
-Pole jest opcjonalne (do 100 znaków, jak przy zmianie nazwy w panelu; spacje na początku i końcu są obcinane). Wpisana nazwa staje się lokalną nazwą nowych kanałów, a przez to ich **nazwą początkową w SUPLA** - serwer SUPLA ustawia ją tylko kanałowi, który nie ma jeszcze nazwy, czyli przy jego pierwszej rejestracji ([nazwy są lokalne](../instrukcja/panel.md#kanały-supla)):
+Pole jest opcjonalne (do 100 znaków, jak przy zmianie nazwy w panelu; spacje na początku i końcu są obcinane). Wpisana nazwa staje się lokalną nazwą nowych kanałów, a przez to ich **nazwą początkową w SUPLA** - serwer SUPLA ustawia ją tylko kanałowi, który nie ma jeszcze nazwy, czyli przy jego pierwszej rejestracji ([nazwy są lokalne](../instrukcja/kanaly.md#nazwy-kanałów)):
 
 - gniazdko lub przekaźnik dostaje samą nazwę, a jego licznik energii tę nazwę z dopiskiem „licznik” (tak samo jak przy późniejszej zmianie nazwy gniazdka);
 - kolejne przekaźniki, światła i rolety tego samego urządzenia dostają numer: „Garaż”, „Garaż 2”;
@@ -67,11 +54,11 @@ Puste pole: kanały dostają nazwę z modelu urządzenia, jak dotąd. Kanały no
 
 ## Zamiana urządzenia i ponowne parowanie
 
-**Nowe urządzenie w miejsce starego** (np. zepsutego gniazdka): w polu „Po sparowaniu” wybierz „Zastąp urządzenie w kanale N” albo - dla kanału wcześniej odłączonego - „Podłącz do odłączonego kanału N”. Po sparowaniu nowe urządzenie przejmuje wszystkie kanały i miejsca w grupach starego, a numery, nazwy i historia w SUPLA zostają. Rodzaj musi się zgadzać (przekaźnik za przekaźnik, światło za takie samo światło, czujnik za taki sam czujnik, roleta za roletę); licznik energii przechodzi, gdy nowe gniazdko go ma, a inaczej zostaje odłączony. Gdy rodzaj się nie zgadza, nic się nie zmienia, a nowe urządzenie zostaje sparowane bez kanału (komunikat pod formularzem). Pole „Nazwa” jest wtedy pomijane - kanały mają już nazwy. Urządzenie sparowane wcześniej bez kanału podpina się tak samo, bez parowania: [panel-www.md](../instrukcja/panel.md#zamiana-i-odłączanie-urządzeń).
+**Nowe urządzenie w miejsce starego** (np. zepsutego gniazdka): w polu „Po sparowaniu” wybierz „Zastąp urządzenie w kanale N” albo - dla kanału wcześniej odłączonego - „Podłącz do odłączonego kanału N”. Po sparowaniu nowe urządzenie przejmuje wszystkie kanały i miejsca w grupach starego, a numery, nazwy i historia w SUPLA zostają. Rodzaj musi się zgadzać (przekaźnik za przekaźnik, światło za takie samo światło, czujnik za taki sam czujnik, roleta za roletę); licznik energii przechodzi, gdy nowe gniazdko go ma, a inaczej zostaje odłączony. Gdy rodzaj się nie zgadza, nic się nie zmienia, a nowe urządzenie zostaje sparowane bez kanału (komunikat pod formularzem). Pole „Nazwa” jest wtedy pomijane - kanały mają już nazwy. Urządzenie sparowane wcześniej bez kanału podpina się tak samo, bez parowania: [Zamiana i odłączanie urządzeń](../instrukcja/kanaly.md#zamiana-i-odłączanie-urządzeń).
 
 **To samo urządzenie sparowane ponownie** (po resecie fabrycznym, zwykłym „Sparuj”): łącznik rozpoznaje je po certyfikacie urządzenia i samo przejmuje swoje dawne kanały, nazwy i miejsca w grupach; komunikat: „To urządzenie było już sparowane jako węzeł N: przejęło swoje dotychczasowe kanały…”. Nowe kanały nie powstają, a wybór z pola „Po sparowaniu” i „Nazwa” są pomijane. Stary numer węzła łącznik usuwa z kontrolera. Działa to tylko dla urządzenia, którego certyfikat łącznik zdążył wcześniej odczytać (w szczegółach kanału: „Po resecie i ponownym parowaniu: rozpozna się samo”) - urządzenia sparowane przed tą funkcją muszą być choć raz dostępne po aktualizacji łącznika. Gdy certyfikatu nie da się odczytać, urządzenie dostaje nowe kanały jak dotąd. Rozpoznanie działa także dla urządzenia sparowanego poza panelem (np. z wiersza poleceń).
 
-Szczegóły i zasady: [jak-to-dziala.md](../informacje/jak-to-dziala.md#zamiana-i-odłączanie-urządzeń).
+Szczegóły i zasady: [Kanały: zamiana i odłączanie](../instrukcja/kanaly.md#zasady-zamiany-i-odłączania).
 
 **Stan:** napisane i sprawdzone testami jednostkowymi; na prawdziwym parowaniu i w SUPLA niesprawdzone. Odczyt certyfikatu z urządzeń IKEA nie był jeszcze próbowany.
 
@@ -133,7 +120,7 @@ Co robić:
 1. **Ponów.** Kliknij „Sparuj” jeszcze raz z tym samym kodem - to zwykle wystarcza.
 2. Sprawdź, czy urządzenie jest nadal w trybie parowania (GRILLPLATS: 15 minut od włożenia do prądu). Jeśli nie - wyjmij i włóż ponownie albo zresetuj.
 3. Zbliż urządzenie do Raspberry Pi na czas parowania.
-4. Jeśli błąd brzmi „No commissionable device was discovered” przy każdej próbie - kontroler w ogóle nie widzi urządzenia przez Bluetooth: [rozwiązywanie problemów](../instrukcja/rozwiazywanie-problemow.md#no-commissionable-device-was-discovered).
+4. Jeśli błąd brzmi „No commissionable device was discovered” przy każdej próbie - kontroler w ogóle nie widzi urządzenia przez Bluetooth: [Rozwiązywanie problemów](../instrukcja/rozwiazywanie-problemow.md#no-commissionable-device-was-discovered).
 
 Komunikat błędu jest w panelu oraz w logach: `docker compose logs bridge matter-server`.
 
