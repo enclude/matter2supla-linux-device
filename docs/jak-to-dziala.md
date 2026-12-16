@@ -92,6 +92,34 @@ Kanał SUPLA to `MatterRelayCover` (własne rozszerzenie `supla-device`, podklas
 
 Sprawdzone: testy jednostkowe łącznika na ręcznie zbudowanych atrybutach (nie ma zrzutu prawdziwego podwójnego przekaźnika), kompilacja rozszerzenia i uruchomienie `supla-device` z lokalnym brokerem, bez serwera SUPLA, z czasami przejazdu wczytanymi z pliku stanu: polecenia `OPEN`/`CLOSE`/pozycja z tematu `cmd` dają właściwe komendy przekaźników, pozycja biegnie zgodnie z czasem, zmiana kierunku czeka na potwierdzenie wyłączenia (bez potwierdzenia ruch jest przerywany po 3 s), oba włączone są wyłączane, przekaźnik włączony z zewnątrz jest traktowany jak ruch, stan `-1 -1 -1` przełącza kanał w offline, a pozycja wraca po restarcie. Niesprawdzone: prawdziwe urządzenie, rejestracja kanału na serwerze SUPLA, czasy i kalibracja ustawiane z SUPLA Cloud oraz sterowanie z aplikacji SUPLA.
 
+## Kanały wirtualne
+
+Kanał wirtualny to kanał SUPLA bez urządzenia: jego stan trzyma łącznik, a zmienia się go z aplikacji SUPLA (także harmonogramem i sceną) albo z panelu ([panel-www.md](panel-www.md#kanały-wirtualne)). Później posłuży też regułom lokalnym jako źródło, warunek i cel. Rodzaje, typy kanałów SUPLA i tematy (`m2s` to domyślny prefiks):
+
+| Rodzaj (`type`) | Kanał w `supla-device` | Stan (`m2s/virtual/<nazwa>/state`, retained) | Polecenie (`m2s/virtual/<nazwa>/set`) |
+| --- | --- | --- | --- |
+| przełącznik (`virtual_switch`) | `CustomRelay` | `{"state": 1}` / `{"state": 0}` | `ON` / `OFF` / `TOGGLE` |
+| ściemniacz (`virtual_dimmer`) | `MatterDimmer` | `S B` - `S`: 1/0, `B`: jasność 1-100 | `B` - 0 = wyłącz, 1-100 = jasność |
+| żarówka z regulacją bieli (`virtual_cct`) | `MatterLight` | `S B T` jak `light_cct` | `B T` jak `light_cct` |
+| żarówka RGB (`virtual_rgb`) | `MatterRgbLight` | `S M B T R G B` jak `light_rgb` | `M B T R G B` jak `light_rgb` |
+
+Zasady:
+
+- Kanał wirtualny nie zależy od kontrolera Matter: jest dostępny zawsze, gdy działa łącznik. Przy zatrzymaniu łącznik publikuje dla niego stan niedostępny (`{"state": -1}`, `-1 ...`), a gdy łącznik padnie, stan wygasa w `supla-device` po `state_expiration_sec`, jak dla każdego kanału.
+- Polecenie z tematu `set` zmienia zapisany stan i od razu wraca jako stan (potwierdzenie dla `supla-device`). Polecenia z flagą retain są ignorowane.
+- Stan jest zapisywany w `config/virtual-state.json` (zapis atomowy przez plik tymczasowy, tylko przy zmianie) i wraca po restarcie łącznika. Wyłączone światło pamięta ostatnią jasność: do niej wraca „włącz”. Żarówka RGB świeci w danej chwili bielą albo kolorem (jak prawdziwa żarówka Matter); wybór koloru przy zgaszonej żarówce jej nie zapala.
+- Najwyżej 16 czynnych kanałów wirtualnych (jak w wersji ESP); wolne kanały się nie liczą.
+
+Typy kanałów są takie same jak w wersji ESP, bo import kopii z bramki ESP ma zachować numery i typy kanałów:
+
+- przełącznik: ESP rejestruje `VirtualRelay`; `CustomRelay` w `supla-device` dla Linuksa to podklasa `VirtualRelay` z tym samym konstruktorem `Relay`, więc kanał ma ten sam typ (`SUPLA_CHANNELTYPE_RELAY`), tę samą listę funkcji (`0xFF` bez sterowania roletą), te same flagi (`COUNTDOWN_TIMER_SUPPORTED`, `RUNTIME_CHANNEL_CONFIG_UPDATE`) i brak funkcji domyślnej (sprawdzone w źródłach `supla-device` z przypiętego commita i z commita używanego przez ESP);
+- ściemniacz: rozszerzenie `MatterDimmer` (tryb klasy `MatterLight` w `supla-device/extensions/matter_light`) powtarza ustawienia ściemniacza wirtualnego ESP: klasa bazowa `LightingPwmBase`, potem typ `SUPLA_CHANNELTYPE_DIMMER` i funkcja domyślna `SUPLA_CHANNELFNC_DIMMER`. Lista funkcji zostaje domyślna z `LightingPwmBase` (ściemniacz, RGB, ściemniacz i RGB, CCT, CCT i RGB) - tak samo jak w ESP, choć zwykły `DimmerBase` z `supla-device` ma listę pustą;
+- żarówki: te same klasy co prawdziwe światła (`MatterLight`: ściemniacz i CCT, domyślnie CCT; `MatterRgbLight`: pięć funkcji, domyślnie CCT i RGB) - ustawione tak samo jak żarówki wirtualne w ESP.
+
+Usunięcie kanału wirtualnego nie usuwa kanału SUPLA (patrz [Trwałość kanałów SUPLA](#trwałość-kanałów-supla)): wpis zostaje w `devices.yaml` z `detached: true`, kanał przechodzi w offline, a jego stan jest kasowany. Następny kanał wirtualny **tego samego rodzaju** przejmuje najniższy taki wolny numer (inny rodzaj dostaje nowy kanał na końcu, bo typu kanału nie wolno zmienić) i zaczyna jako wyłączony. Usunięcie i przejęcie nie zmieniają konfiguracji `supla-device` (ten sam kanał, te same tematy), więc nie restartują go. Nazwa nowego kanału trafia do SUPLA tylko jako nazwa początkowa, czyli serwer zostawia nazwę nadaną wcześniej w Cloud.
+
+Sprawdzone: testy jednostkowe (stan, trwałość po restarcie, polecenia z MQTT i panelu, wolny kanał i jego przejęcie, konfiguracja `supla-device` i blokada kanałów), kompilacja rozszerzenia oraz uruchomienie łącznika i `supla-device` z lokalnym brokerem, bez kontrolera Matter i bez serwera SUPLA: kanały wirtualne przechodzą w `supla-device` w online, polecenia na tematach `set` wracają jako stan i są przyjmowane przez `MatterDimmer`, `MatterLight` i `MatterRgbLight`, wolny kanał zostaje offline i odrzuca polecenia, zatrzymanie łącznika przełącza kanały w offline, a po ponownym starcie stan wraca z pliku. Niesprawdzone: rejestracja kanałów na serwerze SUPLA (w tym to, czy serwer przyjmie je bez konfliktu przy imporcie kopii ESP), sterowanie z aplikacji SUPLA, harmonogramy i sceny.
+
 ## Dostępność (offline)
 
 Kanał SUPLA przechodzi w offline, gdy:
@@ -139,6 +167,7 @@ Zabezpieczenia:
 
 - łącznik zapisuje `config/supla/channels.lock.json` i odmawia wygenerowania konfiguracji, w której kanał zniknął albo zmienił typ;
 - urządzenie wyparowane z Matter zostaje jako kanał offline - nie usuwaj go z `devices.yaml`;
+- kanał bez źródła oznacza `detached: true` w `devices.yaml`: wpis bez węzła, z tym samym typem i numerem kanału, zawsze offline. Dziś tak zostaje usunięty kanał wirtualny; ten sam znacznik opisze kanał odłączonego urządzenia;
 - typy nieobsługiwane nie dostają kanału „na zapas”, żeby nie zająć numeru niewłaściwym typem.
 
 Reset - **wyłącznie po świadomym usunięciu urządzenia z SUPLA Cloud**:
@@ -167,7 +196,7 @@ Wzór: `config/devices.example.yaml`. Jeśli pliku nie ma, łącznik startuje z 
 | `web.enabled`, `web.host`, `web.port` | `true`, `127.0.0.1`, `8099` | panel WWW ([panel-www.md](panel-www.md)) |
 | `devices` | `[]` | lista urządzeń; wypełnia ją łącznik |
 
-Wpis na liście `devices`: `name` (litery, cyfry, `_`, `-`), opcjonalny `caption`, `node_id`, `endpoint`, `type`, `supla_channel`. Ręcznie wolno tylko dopisywać na końcu. Plik jest nadpisywany przez łącznik - komentarze dodane ręcznie nie przetrwają.
+Wpis na liście `devices`: `name` (litery, cyfry, `_`, `-`), opcjonalny `caption`, `node_id`, `endpoint`, `type`, `supla_channel`. Kanał wirtualny (`virtual_switch`, `virtual_dimmer`, `virtual_cct`, `virtual_rgb`) i kanał bez źródła (`detached: true`) nie mają `node_id` ani `endpoint`. Ręcznie wolno tylko dopisywać na końcu. Plik jest nadpisywany przez łącznik - komentarze dodane ręcznie nie przetrwają.
 
 ## Pliki instalacji
 
@@ -178,6 +207,7 @@ Wpis na liście `devices`: `name` (litery, cyfry, `_`, `-`), opcjonalny `caption
 | `config/supla/account.json` | serwer i e-mail konta SUPLA (z panelu) | nie |
 | `config/supla/supla-device.yaml` | wygenerowana konfiguracja `supla-device` - nie edytuj ręcznie | nie |
 | `config/supla/channels.lock.json` | zapis trwałych kanałów | nie |
+| `config/virtual-state.json` | stan kanałów wirtualnych | nie |
 | `config/mosquitto/mosquitto.conf` | konfiguracja brokera | tak |
 | `data/otbr` | sieć Thread | nie |
 | `data/matter` | tożsamość kontrolera Matter i parowania | nie |

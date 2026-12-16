@@ -127,11 +127,28 @@ Na komputerze lista ma układ kolumn (kanał, nazwa i stan, informacje, przycisk
 
 Pod urządzeniem, z wcięciem, stoją kanały i urządzenia od niego zależne: licznik energii pod swoim gniazdkiem, a pod grupą wszystkie jej światła (także te bez własnego kanału - można nimi sterować pojedynczo, a w szczegółach dodać im osobny kanał).
 
-Gdy kanałów jest więcej, nad listą pojawia się pole „Szukaj”: zawęża ją po nazwie, modelu, numerze węzła lub kanału i stanie (np. `niedostępne`).
+Gdy kanałów jest więcej, nad listą pojawia się pole „Szukaj”: zawęża ją po nazwie, modelu, numerze węzła lub kanału i stanie (np. `niedostępne`, `wirtualny`, `wolny`).
 
 Nowo sparowane urządzenie obsługiwanego typu pojawia się tu **samo** jako kolejny kanał, a `supla-device` restartuje się z nową konfiguracją. Automat można wyłączyć (`auto_add: false` w `config/devices.yaml`) - wtedy kanał dodaje się przyciskiem „Dodaj kanał” na liście urządzeń bez kanału.
 
 > **Kanału nie da się usunąć ani zmienić jego typu** bez usunięcia całego urządzenia z SUPLA Cloud razem z historią. Wyjaśnienie: [jak-to-dziala.md](jak-to-dziala.md#trwałość-kanałów-supla).
+
+## Kanały wirtualne
+
+Pod listą kanałów jest sekcja „Kanały wirtualne”. Kanał wirtualny to kanał SUPLA bez urządzenia - stan trzyma bramka i przetrwa on restart; zmienia się go z aplikacji SUPLA, harmonogramem, sceną albo z panelu. Działa także wtedy, gdy kontroler Matter nie odpowiada. Rodzaje:
+
+- **Przełącznik** - włącz / wyłącz (kanał przekaźnika w SUPLA);
+- **Ściemniacz** - sama jasność;
+- **Żarówka z regulacją bieli** - jasność i biel (kanał „ściemniacz CCT”);
+- **Żarówka RGB** - jasność, biel i kolor (kanał „ściemniacz CCT + RGB”); jak prawdziwa żarówka świeci w danej chwili bielą albo kolorem.
+
+Obsługa:
+
+- **Utwórz kanał wirtualny** - wybór rodzaju i nazwy (puste pole: nazwa z rodzaju i numeru, np. „Przełącznik wirtualny 1”). Licznik przy nagłówku pokazuje czynne kanały wirtualne; limit to 16, po jego osiągnięciu przycisk jest nieaktywny.
+- Na liście kanałów kanał wirtualny ma etykietę **wirtualny**, a w kolumnie informacji swój rodzaj zamiast modelu i węzła. Steruje się nim jak prawdziwym urządzeniem: przełącznikiem w wierszu, a w szczegółach suwakami jasności i bieli oraz kołem kolorów (te same elementy co dla świateł Matter). „Zmień nazwę” i „Ustaw odnośnik do SUPLA” działają jak dla innych kanałów.
+- **Usuń kanał wirtualny** (w szczegółach) - kanał SUPLA zostaje jako **wolny kanał (offline)**, bo kanału nie da się usunąć. Następny kanał wirtualny tego samego rodzaju przejmie jego numer; przed utworzeniem panel mówi, czy powstanie nowy kanał, czy zostanie przejęty wolny. Przejęty kanał zaczyna jako wyłączony, a SUPLA zachowuje nazwę nadaną mu wcześniej w Cloud.
+
+Szczegóły (tematy MQTT, typy kanałów, plik stanu): [jak-to-dziala.md](jak-to-dziala.md#kanały-wirtualne). Panel sprawdzony wyrenderowaniem na przykładowych danych; sterowanie z aplikacji SUPLA niesprawdzone.
 
 ## Grupy świateł
 

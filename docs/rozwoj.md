@@ -21,6 +21,7 @@ Własnym kodem projektu jest łącznik w `bridge/` (Python ≥ 3.11, asyncio) or
 | `meter.py` | licznik energii: wykrywanie pomiarów i przeliczenia jednostek |
 | `cover.py` | rolety (WindowCovering): rozpoznanie endpointu, pozycja, kierunek, kalibracja, format tematów |
 | `relay_cover.py` | roleta na dwóch przekaźnikach: format tematów (stan przekaźników, komendy, polecenia z panelu, raport pozycji), wybór endpointów |
+| `virtual.py` | kanały wirtualne: rodzaje, stan i jego zapis w `config/virtual-state.json`, format tematów |
 | `version.py` | wersja wbudowana w obraz i sprawdzanie najnowszego wydania na GitHubie |
 
 ## Testy jednostkowe
