@@ -54,6 +54,11 @@
   .meta { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
   .state { font-size: 12px; font-weight: 600; }
   .state.on, .state.measuring, .state.ready { color: var(--on); } .state.off, .state.free { color: var(--off); } .state.unavailable { color: var(--bad); }
+  .badge.detached { border-style: dashed; }
+  .item.detached .title { color: var(--muted); }
+  .replace { display: grid; gap: 6px; }
+  .replace .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .replace select { flex: 1 1 220px; width: auto; }
   .badge { display: inline-block; margin-left: 8px; padding: 0 7px; border: 1px solid var(--line); border-radius: 99px; font-size: 11px; font-weight: 600; color: var(--muted); vertical-align: 1px; }
   .inline-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
   .inline-form .field { margin: 0; flex: 1 1 200px; }
@@ -61,6 +66,7 @@
   a.button { text-decoration: none; display: inline-block; }
   button, a.button { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 7px; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; }
   button:hover:not(:disabled), a.button:hover { border-color: var(--accent); }
+  button.danger { color: var(--bad); border-color: currentColor; }
   button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
   button:disabled { opacity: 0.45; cursor: default; }
   button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -256,7 +262,7 @@
       <div class="field">
         <label for="commission-target">Po sparowaniu</label>
         <select id="commission-target"><option value="channel">Osobny kanał SUPLA</option></select>
-        <p class="hint">Kanał SUPLA jest trwały. Światło, które ma działać tylko w grupie, wskaż tutaj przed parowaniem - inaczej dostanie też własny kanał. Tak samo podwójny przekaźnik sterujący roletą: „Roleta na dwóch przekaźnikach” daje jeden kanał rolety (niższy endpoint = góra) zamiast dwóch kanałów przekaźników.</p>
+        <p class="hint">Kanał SUPLA jest trwały. Światło, które ma działać tylko w grupie, wskaż tutaj przed parowaniem - inaczej dostanie też własny kanał. Tak samo podwójny przekaźnik sterujący roletą: „Roleta na dwóch przekaźnikach” daje jeden kanał rolety (niższy endpoint = góra) zamiast dwóch kanałów przekaźników. „Zastąp urządzenie w kanale…” podpina nowe urządzenie pod istniejące kanały (np. w miejsce zepsutego) - rodzaj musi się zgadzać, inaczej urządzenie zostaje bez kanału. Urządzenie zresetowane i sparowane ponownie łącznik rozpoznaje sam (po certyfikacie urządzenia) i oddaje mu jego dawne kanały.</p>
       </div>
       <button class="primary" id="commission-button">Sparuj</button>
       <p class="hint" id="commission-hint"></p>
@@ -434,6 +440,7 @@ function coverText(c) {
 }
 const isCover = (dev) => dev.type === "cover" || dev.type === "cover_relays";
 function stateText(dev) {
+  if (dev.detached && !dev.virtual) return "odłączony - offline w SUPLA";
   if (dev.type === "cover" && dev.cover) return coverText(dev.cover);
   if (dev.type === "cover_relays" && dev.state !== "unavailable") {
     // Pozycję liczy supla-device (silnik czasowy) - bez jego raportu znamy tylko przekaźniki.
@@ -475,6 +482,12 @@ const VIRTUAL_REMOVE_CONFIRM = "Usunąć kanał wirtualny? Kanał zostanie w SUP
 const RENAME_PROMPT = "Nazwa w panelu (lokalna, nie jest wysyłana do SUPLA Cloud). Kanał dostaje ją w SUPLA tylko przy pierwszej rejestracji, np. po zmianie konta lub serwera - istniejącej nazwy w Cloud nie zmienia:";
 let lastState = { devices: [] };
 const ADD_CHANNEL_CONFIRM = "Dodać kanał SUPLA? Kanału nie da się później usunąć bez usunięcia całego urządzenia z SUPLA Cloud.";
+const DETACH_CONFIRM = (dev, others) => `Odłączyć urządzenie od kanału ${dev.supla_channel}${others.length ? " (i kanałów " + others.join(", ") + " tego samego urządzenia)" : ""}? Kanały zostaną w SUPLA z historią i nazwą, ale będą offline, dopóki nie podłączysz do nich urządzenia („Podłącz urządzenie”). Światło wyjdzie z grup.`;
+const REMOVE_ASK = "Usunąć też to urządzenie z kontrolera Matter? Tak - urządzenie zostanie rozparowane (trzeba je będzie sparować od nowa). Anuluj - zostanie sparowane, na liście urządzeń bez kanału, gotowe do ponownego podłączenia.";
+const REPLACE_CONFIRM = (dev, option) => `${option.same ? "Podłączyć ponownie" : "Podpiąć"} „${option.label}” (węzeł ${option.node_id}) pod kanał ${dev.supla_channel}${dev.caption ? " „" + dev.caption + "”" : ""}? Przejmie wszystkie kanały i miejsca w grupach ${dev.detached ? "odłączonego urządzenia" : "obecnego urządzenia, które zostanie na liście bez kanału"}. Numery, typy, nazwy i historia kanałów w SUPLA się nie zmieniają.`;
+const GROUP_CONFIRM = "Zamienić kanał tego światła w grupę świateł? Numer, typ, nazwa i historia kanału w SUPLA zostają, a za kanałem stanie grupa z tym światłem - potem można do niej dołączać kolejne. Zmiana jest jednokierunkowa.";
+const REMOVE_NODE_CONFIRM = "Usunąć urządzenie z kontrolera Matter? Zostanie rozparowane - żeby go znowu użyć, trzeba je zresetować i sparować od nowa.";
+const replaceChoice = {};  // nazwa kanału -> wybrany węzeł (lista jest przebudowywana co 2 s)
 const RELAY_COVER_CONFIRM = (c) => `Dodać jeden kanał rolety z dwóch przekaźników? Endpoint ${c.endpoint} = góra, endpoint ${c.endpoint_down} = dół (odwrotne podłączenie silnika poprawisz w SUPLA Cloud opcją odwróconego silnika). Pozycję liczy supla-device z czasów otwierania i zamykania ustawionych w SUPLA Cloud. Kanału nie da się później usunąć ani zamienić na dwa przekaźniki bez usunięcia całego urządzenia z SUPLA Cloud.`;
 
 function timeAgo(seconds) {
@@ -678,7 +691,8 @@ function coverSlider(dev) {
 function summary(dev) {
   // Krótki opis w wierszu: najważniejsza wartość dla danego rodzaju urządzenia.
   const parts = [];
-  if (dev.detached) return dev.virtual ? "przejmie go następny kanał wirtualny tego rodzaju" : "kanał bez urządzenia";
+  if (dev.detached) return dev.virtual ? "przejmie go następny kanał wirtualny tego rodzaju"
+    : "kanał bez urządzenia" + (dev.former_node_id ? ` · był: węzeł ${dev.former_node_id}` : "") + " · podłącz urządzenie w szczegółach";
   if (isGroup(dev)) parts.push(`świateł: ${dev.members.length}, dostępnych: ${dev.members_available}`);
   if (isLight(dev) && dev.state === "on" && dev.brightness != null) parts.push(`jasność ${dev.brightness}%`);
   if (dev.virtual) {
@@ -699,7 +713,7 @@ function summary(dev) {
 
 function searchText(dev) {
   return [dev.caption, dev.name, dev.product, dev.vendor, TYPE_LABEL[dev.type], STATE_LABEL[dev.state],
-    dev.virtual ? "wirtualny" : "", dev.detached ? "wolny" : "",
+    dev.virtual ? "wirtualny" : "", dev.detached ? (dev.virtual ? "wolny" : "odłączony") : "",
     isGroup(dev) || dev.virtual || dev.detached ? "" : `węzeł ${dev.node_id}`, dev.supla_channel >= 0 ? `kanał ${dev.supla_channel}` : "bez kanału",
     ...(dev.groups || [])].filter(Boolean).join(" ").toLowerCase();
 }
@@ -711,7 +725,10 @@ function detailsBox(dev, options) {
   if (isCover(dev)) left.append(coverSlider(dev));
   const facts = [["Rodzaj", TYPE_LABEL[dev.type]], ["Nazwa techniczna", dev.name]];
   if (dev.virtual) facts.push(["Źródło", dev.detached ? "brak - wolny kanał, offline w SUPLA" : "kanał wirtualny, stan zapisany w bramce"]);
-  else if (dev.detached) facts.push(["Źródło", "brak - kanał bez urządzenia, offline w SUPLA"]);
+  else if (dev.detached) {
+    facts.push(["Źródło", "brak - urządzenie odłączone, kanał offline w SUPLA"]);
+    if (dev.former_node_id) facts.push(["Poprzednio", `węzeł ${dev.former_node_id}`]);
+  }
   if (!isGroup(dev) && !dev.virtual && !dev.detached) {
     facts.push(["Urządzenie", [dev.vendor, dev.product].filter(Boolean).join(" · ") || "?"]);
     if (dev.firmware) facts.push(["Firmware", dev.firmware]);
@@ -723,6 +740,9 @@ function detailsBox(dev, options) {
   facts.push(["Kanał SUPLA", dev.supla_channel >= 0 ? String(dev.supla_channel) : (isGroup(dev) ? "powstanie po dodaniu pierwszego światła" : "brak (bez osobnego kanału)")]);
   if (dev.groups && dev.groups.length) facts.push(["Grupy", dev.groups.join(", ")]);
   if (!dev.virtual && !dev.detached) facts.push(["Ostatnio widziane", dev.state === "unavailable" ? timeAgo(dev.last_seen) : "teraz dostępne"]);
+  if (dev.can_detach) facts.push(["Po resecie i ponownym parowaniu", dev.fingerprint
+    ? "rozpozna się samo (certyfikat urządzenia odczytany)"
+    : "jeszcze nie rozpozna się samo - certyfikat zostanie odczytany, gdy urządzenie będzie dostępne"]);
   if (dev.startup) {
     // Zachowanie urządzenia po powrocie zasilania - zapisywane w samym urządzeniu (Matter), nie w SUPLA.
     const select = el("select");
@@ -740,7 +760,7 @@ function detailsBox(dev, options) {
   for (const [term, value] of facts) list.append(el("dt", null, term), el("dd", null, value));
 
   const tools = el("div", "actions");
-  if (!options.placeholder && !dev.detached) {
+  if (!options.placeholder && !(dev.detached && dev.virtual)) {
     const rename = el("button", null, "Zmień nazwę");
     rename.disabled = dev.caption_linked;
     if (dev.caption_linked) rename.title = "Nazwa licznika wynika z nazwy gniazdka";
@@ -760,23 +780,79 @@ function detailsBox(dev, options) {
     remove.onclick = () => { if (confirm(VIRTUAL_REMOVE_CONFIRM)) act(() => post(`/api/virtual/${encodeURIComponent(dev.name)}/remove`, {})); };
     tools.append(remove);
   }
+  if (dev.can_group) {
+    const toGroup = el("button", null, "Zamień w grupę");
+    toGroup.title = "Kanał tego światła staje się grupą świateł z tym światłem (ten sam kanał SUPLA)";
+    toGroup.onclick = () => { if (confirm(GROUP_CONFIRM)) act(() => post(`/api/devices/${encodeURIComponent(dev.name)}/to-group`, {})); };
+    tools.append(toGroup);
+  }
+  if (dev.can_detach) {
+    const detach = el("button", "danger", "Odłącz urządzenie");
+    detach.onclick = () => {
+      const others = lastState.devices.filter((d) => d.name !== dev.name && d.can_detach && d.node_id === dev.node_id).map((d) => d.supla_channel);
+      if (!confirm(DETACH_CONFIRM(dev, others))) return;
+      const remove = confirm(REMOVE_ASK);
+      act(async () => { const r = await post(`/api/devices/${encodeURIComponent(dev.name)}/detach`, { remove }); alert(r.message); });
+    };
+    tools.append(detach);
+  }
   if (!isGroup(dev) && !dev.virtual && !dev.detached) tools.append(diagLink(dev.node_id));
   left.append(tools);
+  if (dev.replace_options) left.append(replaceBox(dev));
   box.append(left, list);
+  return box;
+}
+
+function replaceBox(dev) {
+  // Inne sparowane urządzenie (bez kanału) w miejsce obecnego albo do odłączonego kanału.
+  const box = el("div", "replace");
+  box.append(el("label", null, dev.detached ? "Podłącz urządzenie" : "Zamień urządzenie"));
+  const choices = dev.replace_options.filter((o) => o.ok);
+  if (!dev.replace_options.length) {
+    box.append(el("p", "hint", "Brak sparowanych urządzeń bez kanału. Sparuj nowe w zakładce Parowanie, wybierając „Po sparowaniu: zastąp urządzenie w kanale " + dev.supla_channel + "”."));
+    return box;
+  }
+  const rejected = dev.replace_options.filter((o) => !o.ok);
+  const rejectedText = rejected.length
+    ? " Nie pasują rodzajem: " + rejected.map((o) => `${o.label} (węzeł ${o.node_id})`).join(", ") + "." : "";
+  if (!choices.length) {
+    box.append(el("p", "hint", "Żadne sparowane urządzenie bez kanału nie pasuje rodzajem." + rejectedText));
+    return box;
+  }
+  const row = el("div", "row");
+  const select = el("select");
+  select.setAttribute("aria-label", "Urządzenie, które przejmie kanał");
+  for (const o of choices) {
+    const option = el("option", null, `${o.same ? "to samo urządzenie: " : ""}${o.label} · węzeł ${o.node_id}${o.available ? "" : " · niedostępne"}`);
+    option.value = o.node_id;
+    select.append(option);
+  }
+  const remembered = replaceChoice[dev.name];
+  select.value = choices.some((o) => o.node_id === remembered) ? remembered : choices[0].node_id;
+  select.onchange = () => { replaceChoice[dev.name] = select.value; };
+  const go = el("button", "primary", dev.detached ? "Podłącz" : "Zamień");
+  go.onclick = () => {
+    const option = choices.find((o) => o.node_id === select.value);
+    if (!option || !confirm(REPLACE_CONFIRM(dev, option))) return;
+    act(async () => { const r = await post(`/api/devices/${encodeURIComponent(dev.name)}/replace`, { node_id: option.node_id }); alert(r.message); });
+  };
+  row.append(select, go);
+  box.append(row, el("p", "hint", "Rodzaj musi się zgadzać: przekaźnik za przekaźnik, światło za takie samo światło, czujnik za taki sam czujnik. Licznik energii przechodzi, gdy nowe urządzenie go ma." + rejectedText));
   return box;
 }
 
 function deviceItem(dev, options = {}) {
   // Zwarty wiersz: numer kanału, nazwa, stan i najważniejsze przyciski; reszta po rozwinięciu.
   const key = options.key || dev.name;
-  const item = el("div", "item" + (options.child ? " child" : "") + (dev.state === "unavailable" ? " unavailable" : ""));
+  const item = el("div", "item" + (options.child ? " child" : "") + (dev.state === "unavailable" ? " unavailable" : "") + (dev.detached ? " detached" : ""));
   const line = el("div", "line");
   const chan = el("div", "chan", dev.supla_channel < 0 ? "–" : String(dev.supla_channel));
   chan.append(el("small", null, "kanał"));
   const toggleDetails = () => { if (openRows.has(key)) openRows.delete(key); else openRows.add(key); refresh(); };
   const info = el("div", "info");
-  const title = el("div", "title", dev.detached ? "Wolny kanał" : (dev.caption || dev.product || dev.name));
+  const title = el("div", "title", dev.detached && dev.virtual ? "Wolny kanał" : (dev.caption || dev.product || (dev.detached ? "Odłączone urządzenie" : dev.name)));
   if (dev.virtual) title.append(el("span", "badge", "wirtualny"));
+  if (dev.detached && !dev.virtual) title.append(el("span", "badge detached", "odłączony"));
   title.onclick = toggleDetails;
   info.append(title, el("div", "state " + dev.state, stateText(dev)));
   const sum = el("div", "sum", summary(dev));
@@ -854,6 +930,11 @@ function renderCandidates(state) {
       if (caption !== null) act(() => post("/api/names", { node_id: c.node_id, endpoint: c.endpoint || 0, caption }));
     };
     actions.append(rename, diagLink(c.node_id));
+    if (c.can_remove && c.type !== "cover_relays") {
+      const remove = el("button", "danger", "Usuń z kontrolera");
+      remove.onclick = () => { if (confirm(REMOVE_NODE_CONFIRM)) act(() => post(`/api/nodes/${encodeURIComponent(c.node_id)}/remove`, {})); };
+      actions.append(remove);
+    }
     line.append(info, sum, actions);
     item.append(line);
     return item;
@@ -908,7 +989,8 @@ function renderGroups(state) {
   // Skład grup i lista wyboru przy parowaniu; bez przebudowy co 2 s, żeby nie gubić zaznaczeń.
   const groups = state.devices.filter(isGroup);
   const lights = state.lights || [];
-  const key = JSON.stringify([groups.map((g) => [g.name, g.caption, g.members]), lights]);
+  const replaceable = state.devices.filter((d) => d.replace_options);
+  const key = JSON.stringify([groups.map((g) => [g.name, g.caption, g.members]), lights, replaceable.map((d) => [d.name, d.caption, d.detached])]);
   if (key === shownGroups || groupsDirty) return;
   shownGroups = key;
 
@@ -916,7 +998,8 @@ function renderGroups(state) {
   const chosen = select.value;
   select.replaceChildren();
   const options = [["channel", "Osobny kanał SUPLA"], ...groups.map((g) => ["group:" + g.name, "Do grupy: " + (g.caption || g.name)]),
-    ["cover_relays", "Roleta na dwóch przekaźnikach (góra/dół)"], ["none", "Bez kanału SUPLA"]];
+    ["cover_relays", "Roleta na dwóch przekaźnikach (góra/dół)"], ["none", "Bez kanału SUPLA"],
+    ...replaceable.map((d) => ["replace:" + d.name, `${d.detached ? "Podłącz do odłączonego kanału" : "Zastąp urządzenie w kanale"} ${d.supla_channel}: ${d.caption || d.name}`])];
   for (const [value, label] of options) { const o = el("option", null, label); o.value = value; select.append(o); }
   select.value = options.some(([value]) => value === chosen) ? chosen : "channel";
 
@@ -1017,7 +1100,7 @@ function render(state) {
   const c = state.commission;
   $("commission-button").disabled = c.running || !state.matter_connected;
   $("commission-button").textContent = c.running ? "Parowanie trwa…" : "Sparuj";
-  notice($("commission-status"), c.error ? "bad" : "ok", c.error ? "Parowanie nie powiodło się: " + c.error : c.message);
+  notice($("commission-status"), c.error ? "bad" : "ok", c.error ? "Parowanie nie powiodło się: " + c.error : (c.message || state.identity_message));
   $("commission-hint").textContent = state.server.bluetooth ? "" :
     "Bluetooth w kontrolerze jest wyłączony — dostępne tylko parowanie urządzeń będących już w sieci.";
   if (!state.server.bluetooth && !$("network-only").dataset.touched) $("network-only").checked = true;

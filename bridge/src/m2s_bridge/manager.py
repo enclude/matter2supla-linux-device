@@ -1006,7 +1006,7 @@ class Manager:
                 self._plan_replace(old, node_id, only)
                 ok, reason = True, None
             except ManagerError as err:
-                ok, reason = False, str(err)
+                ok, reason = False, str(err).removesuffix(" Nic nie zmieniono.")
             options.append(
                 {
                     "node_id": str(node_id),
