@@ -46,7 +46,7 @@ Dla innych urządzeń sposób wejścia w tryb parowania i resetu podaje instrukc
 2. Podaj kod: wpisz `MT:…` / kod numeryczny albo użyj „Zrób zdjęcie kodu QR” (telefon; panel musi być dostępny z LAN - [panel-www.md](panel-www.md#z-sieci-lan---z-hasłem)). Kod QR jest na naklejce urządzenia.
 3. Opcjonalnie wpisz **„Nazwa”** (np. „Lampa salon”) - [niżej](#pole-nazwa).
 4. Pole „Urządzenie jest już w sieci…” zostaw **odznaczone** (parowanie przez Bluetooth).
-5. Wybierz w polu „Po sparowaniu”, co ma się stać z urządzeniem: osobny kanał SUPLA (domyślnie), dodanie światła do [grupy świateł](panel-www.md#grupy-świateł), roleta na dwóch przekaźnikach albo brak kanału. Kanał SUPLA jest trwały, więc światło przeznaczone tylko do grupy i podwójny przekaźnik sterujący roletą trzeba wskazać tu, przed parowaniem - z domyślnym wyborem każdy przekaźnik dostanie własny kanał i rolety z nich już nie będzie. Urządzenie sparowane „bez kanału” można zamienić w roletę później, z listy urządzeń bez kanału ([roleta na dwóch przekaźnikach](jak-to-dziala.md#roleta-na-dwóch-przekaźnikach)).
+5. Wybierz w polu „Po sparowaniu”, co ma się stać z urządzeniem: osobny kanał SUPLA (domyślnie), dodanie światła do [grupy świateł](panel-www.md#grupy-świateł), roleta na dwóch przekaźnikach, brak kanału albo zastąpienie urządzenia w istniejącym kanale ([niżej](#zamiana-urządzenia-i-ponowne-parowanie)). Kanał SUPLA jest trwały, więc światło przeznaczone tylko do grupy i podwójny przekaźnik sterujący roletą trzeba wskazać tu, przed parowaniem - z domyślnym wyborem każdy przekaźnik dostanie własny kanał i rolety z nich już nie będzie. Urządzenie sparowane „bez kanału” można zamienić w roletę później, z listy urządzeń bez kanału ([roleta na dwóch przekaźnikach](jak-to-dziala.md#roleta-na-dwóch-przekaźnikach)).
 6. „Sparuj”. Parowanie trwa do kilku minut (limit: 5 minut); wynik pojawi się pod formularzem.
 
 Po udanym parowaniu urządzenie obsługiwanego typu samo pojawia się w „Kanały SUPLA”, a `supla-device` restartuje się z nową konfiguracją. Sprawdź działanie przyciskami Włącz/Wyłącz, potem ustaw funkcję kanału w SUPLA Cloud.
@@ -64,6 +64,16 @@ Pole jest opcjonalne (do 100 znaków, jak przy zmianie nazwy w panelu; spacje na
 Puste pole: kanały dostają nazwę z modelu urządzenia, jak dotąd. Kanały nowego urządzenia powstają dopiero po zapisaniu nazwy, więc nazwa trafia do SUPLA już przy pierwszej rejestracji. Nazwę zmienia się potem w panelu; kanału, który już jest w SUPLA, to nie przemianuje - wtedy zmień nazwę w aplikacji SUPLA.
 
 **Stan:** napisane i sprawdzone testami jednostkowymi oraz wyglądem formularza; na prawdziwym parowaniu i w SUPLA niesprawdzone.
+
+## Zamiana urządzenia i ponowne parowanie
+
+**Nowe urządzenie w miejsce starego** (np. zepsutego gniazdka): w polu „Po sparowaniu” wybierz „Zastąp urządzenie w kanale N” albo - dla kanału wcześniej odłączonego - „Podłącz do odłączonego kanału N”. Po sparowaniu nowe urządzenie przejmuje wszystkie kanały i miejsca w grupach starego, a numery, nazwy i historia w SUPLA zostają. Rodzaj musi się zgadzać (przekaźnik za przekaźnik, światło za takie samo światło, czujnik za taki sam czujnik, roleta za roletę); licznik energii przechodzi, gdy nowe gniazdko go ma, a inaczej zostaje odłączony. Gdy rodzaj się nie zgadza, nic się nie zmienia, a nowe urządzenie zostaje sparowane bez kanału (komunikat pod formularzem). Pole „Nazwa” jest wtedy pomijane - kanały mają już nazwy. Urządzenie sparowane wcześniej bez kanału podpina się tak samo, bez parowania: [panel-www.md](panel-www.md#zamiana-i-odłączanie-urządzeń).
+
+**To samo urządzenie sparowane ponownie** (po resecie fabrycznym, zwykłym „Sparuj”): łącznik rozpoznaje je po certyfikacie urządzenia i samo przejmuje swoje dawne kanały, nazwy i miejsca w grupach; komunikat: „To urządzenie było już sparowane jako węzeł N: przejęło swoje dotychczasowe kanały…”. Nowe kanały nie powstają, a wybór z pola „Po sparowaniu” i „Nazwa” są pomijane. Stary numer węzła łącznik usuwa z kontrolera. Działa to tylko dla urządzenia, którego certyfikat łącznik zdążył wcześniej odczytać (w szczegółach kanału: „Po resecie i ponownym parowaniu: rozpozna się samo”) - urządzenia sparowane przed tą funkcją muszą być choć raz dostępne po aktualizacji łącznika. Gdy certyfikatu nie da się odczytać, urządzenie dostaje nowe kanały jak dotąd. Rozpoznanie działa także dla urządzenia sparowanego poza panelem (np. z wiersza poleceń).
+
+Szczegóły i zasady: [jak-to-dziala.md](jak-to-dziala.md#zamiana-i-odłączanie-urządzeń).
+
+**Stan:** napisane i sprawdzone testami jednostkowymi; na prawdziwym parowaniu i w SUPLA niesprawdzone. Odczyt certyfikatu z urządzeń IKEA nie był jeszcze próbowany.
 
 ## Urządzenia Matter na Wi-Fi
 

@@ -126,11 +126,23 @@ Na komputerze lista ma układ kolumn (kanał, nazwa i stan, informacje, przycisk
 
 Pod urządzeniem, z wcięciem, stoją kanały i urządzenia od niego zależne: licznik energii pod swoim gniazdkiem, a pod grupą wszystkie jej światła (także te bez własnego kanału - można nimi sterować pojedynczo, a w szczegółach dodać im osobny kanał).
 
-Gdy kanałów jest więcej, nad listą pojawia się pole „Szukaj”: zawęża ją po nazwie, modelu, numerze węzła lub kanału i stanie (np. `niedostępne`, `wirtualny`, `wolny`).
+Gdy kanałów jest więcej, nad listą pojawia się pole „Szukaj”: zawęża ją po nazwie, modelu, numerze węzła lub kanału i stanie (np. `niedostępne`, `wirtualny`, `wolny`, `odłączony`).
 
 Nowo sparowane urządzenie obsługiwanego typu pojawia się tu **samo** jako kolejny kanał, a `supla-device` restartuje się z nową konfiguracją. Automat można wyłączyć (`auto_add: false` w `config/devices.yaml`) - wtedy kanał dodaje się przyciskiem „Dodaj kanał” na liście urządzeń bez kanału.
 
 > **Kanału nie da się usunąć ani zmienić jego typu** bez usunięcia całego urządzenia z SUPLA Cloud razem z historią. Wyjaśnienie: [jak-to-dziala.md](jak-to-dziala.md#trwałość-kanałów-supla).
+
+### Zamiana i odłączanie urządzeń
+
+Urządzenie za kanałem można wymienić (np. gniazdko po awarii) albo odłączyć, a kanał w SUPLA zostaje z numerem, nazwą, historią i harmonogramami. Przyciski są w szczegółach kanału urządzenia Matter; każda zmiana pyta o potwierdzenie i kończy się komunikatem z wynikiem. Zasady dopasowania i rozpoznawania: [jak-to-dziala.md](jak-to-dziala.md#zamiana-i-odłączanie-urządzeń).
+
+- **Odłącz urządzenie** - wszystkie kanały urządzenia (gniazdko razem z licznikiem) zostają w SUPLA jako offline, a światło wychodzi z grup. Drugie pytanie: „Usunąć też to urządzenie z kontrolera Matter?” - „Anuluj” zostawia je sparowane na liście urządzeń bez kanału (gotowe do ponownego podłączenia), „OK” je rozparowuje.
+- **Odłączony kanał** ma na liście znacznik „odłączony”, stan „odłączony - offline w SUPLA”, zachowaną nazwę (można ją zmienić) i numer węzła, który go obsługiwał („był: węzeł N”). Nie ma przełącznika.
+- **Zamień urządzenie / Podłącz urządzenie** - lista sparowanych urządzeń bez kanału, które pasują rodzajem (przekaźnik za przekaźnik, światło za takie samo światło, czujnik za taki sam czujnik); pozostałe są wymienione pod listą jako „nie pasują rodzajem”. Przy odłączonym kanale na liście jest też „to samo urządzenie”, jeśli nadal jest sparowane - to ponowne podłączenie. Wybrane urządzenie przejmuje wszystkie kanały i miejsca w grupach dotychczasowego; licznik energii przechodzi, gdy nowe urządzenie go ma, a inaczej zostaje odłączony. Dotychczasowe urządzenie trafia na listę bez kanału. Nowe urządzenie można też sparować od razu na miejsce starego: w zakładce Parowanie „Po sparowaniu: zastąp urządzenie w kanale N” ([parowanie.md](parowanie.md#zamiana-urządzenia-i-ponowne-parowanie)).
+- **Zamień w grupę** (kanał pojedynczego światła) - kanał staje się grupą świateł z tym światłem; numer, typ, nazwa i historia w SUPLA zostają, a do grupy można potem dołączać kolejne światła. Zmiana jest jednokierunkowa.
+- **Po resecie i ponownym parowaniu** (informacja w szczegółach) - czy łącznik zna już certyfikat urządzenia. Jeśli tak, urządzenie zresetowane i sparowane ponownie samo wraca do swoich kanałów, nazw i grup.
+
+**Stan:** napisane, sprawdzone testami jednostkowymi i wyrenderowaniem panelu z atrapą kontrolera (lista, szczegóły, ponowne podłączenie przyciskiem); na prawdziwych urządzeniach i w SUPLA niesprawdzone.
 
 ## Kanały wirtualne
 
@@ -183,6 +195,8 @@ Sekcja pojawia się, gdy sparowane są urządzenia, które nie mają kanału SUP
 
 - urządzenia sparowane z wyborem „Bez kanału SUPLA” - mają przycisk „Dodaj kanał”, a światła także suwaki w szczegółach;
 - dwa przekaźniki jednego urządzenia, z których żaden nie ma kanału - oprócz wierszy obu przekaźników jest wiersz „dwa przekaźniki jako roleta” z przyciskiem „Dodaj jako roletę” (jeden kanał rolety zamiast dwóch kanałów przekaźników). Ten wiersz nie liczy się do `+N` przy zakładce.
+
+Przycisk **Usuń z kontrolera** rozparowuje urządzenie bez kanału (kontroler wysyła do niego RemoveFabric, a gdy nie odpowiada - usuwa je tylko u siebie). Żeby użyć go ponownie, trzeba je zresetować i sparować od nowa. Urządzenia z kanałem albo w grupie najpierw się odłącza.
 
 Światła należące do grupy nie są tu powtarzane - stoją pod swoją grupą w sekcji kanałów.
 

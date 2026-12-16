@@ -167,7 +167,7 @@ Zabezpieczenia:
 
 - łącznik zapisuje `config/supla/channels.lock.json` i odmawia wygenerowania konfiguracji, w której kanał zniknął albo zmienił typ;
 - urządzenie wyparowane z Matter zostaje jako kanał offline - nie usuwaj go z `devices.yaml`;
-- kanał bez źródła oznacza `detached: true` w `devices.yaml`: wpis bez węzła, z tym samym typem i numerem kanału, zawsze offline. Dziś tak zostaje usunięty kanał wirtualny; ten sam znacznik opisze kanał odłączonego urządzenia;
+- kanał bez źródła oznacza `detached: true` w `devices.yaml`: wpis bez węzła, z tym samym typem i numerem kanału, zawsze offline. Tak zostaje usunięty kanał wirtualny i kanał odłączonego urządzenia ([niżej](#zamiana-i-odłączanie-urządzeń));
 - typy nieobsługiwane nie dostają kanału „na zapas”, żeby nie zająć numeru niewłaściwym typem.
 
 Reset - **wyłącznie po świadomym usunięciu urządzenia z SUPLA Cloud**:
@@ -177,6 +177,34 @@ docker compose run --rm bridge gen-supla-config --force --server svrXX.supla.org
 ```
 
 (`gen-supla-config` bierze serwer i e-mail z opcji albo ze zmiennych `SUPLA_SERVER` / `SUPLA_MAIL`; nie czyta konta zapisanego w panelu.) Procedura resetu nie była wykonywana na sprzęcie.
+
+## Zamiana i odłączanie urządzeń
+
+Kanału nie wolno usunąć ani zmienić jego typu, ale **urządzenie za kanałem można wymienić**: numer kanału, typ, nazwa, historia i ustawienia w SUPLA zostają, zmienia się tylko węzeł Matter, z którego kanał bierze stan. Zasady są przeniesione z wersji ESP. Obsługa w panelu: [panel-www.md](panel-www.md#zamiana-i-odłączanie-urządzeń).
+
+**Odłączenie** dotyczy całego urządzenia (węzła), nie pojedynczego kanału: wszystkie jego kanały (np. gniazdko i licznik) dostają `detached: true` i zapamiętany węzeł (`former_node_id`, `former_endpoint`), są offline w SUPLA, nie przyjmują poleceń i zachowują nazwę. Światło wychodzi ze wszystkich grup. Węzeł domyślnie zostaje w kontrolerze jako urządzenie bez kanału (endpointy trafiają na listę `no_channel`, żeby automat nie założył mu nowych kanałów) - jak w wersji ESP, która urządzeń nie rozparowuje. Na życzenie kontroler usuwa go też ze swojej sieci (`remove_node`: polecenie RemoveFabric do urządzenia, a gdy nie odpowiada - usunięcie tylko po stronie kontrolera).
+
+**Zamiana** (także ponowne podłączenie tego samego węzła do jego odłączonych kanałów) też działa na całe urządzenie: nowy węzeł przejmuje wszystkie kanały i miejsca w grupach starego. Warunki:
+
+- nowy węzeł nie może mieć kanału ani być w grupie (wybiera się spośród urządzeń bez kanału albo paruje nowe z wyborem „zastąp urządzenie w kanale…”);
+- rodzaje muszą się zgadzać, bo typ kanału SUPLA się nie zmienia: przekaźnik za przekaźnik, światło z regulacją bieli za takie samo, światło kolorowe za kolorowe, czujnik za taki sam czujnik, roleta za roletę, roleta na dwóch przekaźnikach za urządzenie z dwoma wolnymi przekaźnikami. Najpierw szukana jest funkcja na tym samym numerze endpointu, potem na dowolnym;
+- brak którejkolwiek funkcji odrzuca całą zamianę (komunikat mówi, której brakuje; nic się nie zmienia). Wyjątek: **licznik energii** - gdy nowe gniazdko nie mierzy energii, kanał licznika zostaje odłączony (offline) i trzyma się nowego węzła, więc przy następnej zamianie na gniazdko z pomiarem wróci razem z resztą;
+- pozostałe funkcje nowego urządzenia trafiają na listę bez kanału (można je dodać ręcznie), a stare urządzenie, jeśli nadal jest w kontrolerze, zostaje tam jako zapasowe, bez kanału;
+- licznik i czujnik dostają listę pomiarów z nowego urządzenia (zmieniają się parametry kanału w `supla-device`, typ zostaje).
+
+Tematy MQTT zależą od numeru węzła, więc po zamianie łącznik generuje nową konfigurację `supla-device`, a ten się restartuje. Zgodność typów pilnuje jak zawsze `channels.lock.json`.
+
+**Światło w grupę:** kanał pojedynczego światła może stać się grupą świateł z tym jednym światłem (`light_cct` → `light_group`, `light_rgb` → `light_rgb_group`). Obie strony mają w SUPLA ten sam typ kanału (`MatterLight` albo `MatterRgbLight`), więc numer, nazwa i historia zostają; zmieniają się tylko tematy MQTT (`<prefix>/group/<nazwa>/...`). Zmiana jest jednokierunkowa.
+
+**Rozpoznanie urządzenia sparowanego ponownie.** Po resecie fabrycznym urządzenie dostaje przy parowaniu nowy numer węzła. Łącznik rozpoznaje je po certyfikacie atestacji urządzenia (DAC): każdy egzemplarz ma własny, a reset go nie zmienia. Certyfikat pobiera polecenie `CertificateChainRequest` (klaster Operational Credentials 0x003E, endpoint 0, `certificateType` 1), wysyłane przez `device_command` kontrolera; zapisywany jest tylko odcisk - pierwsze 8 bajtów SHA-256 certyfikatu (jak w wersji ESP) - w `config/fingerprints.json`, nigdy sam certyfikat.
+
+- Odciski urządzeń sparowanych wcześniej zbiera zadanie w tle: co 30 s sprawdza dostępne węzły bez odcisku; po nieudanym odczycie węzeł czeka 10 minut. Urządzenie sparowane przed tą funkcją rozpozna się więc dopiero wtedy, gdy choć raz było dostępne po aktualizacji łącznika (w panelu: „Po resecie i ponownym parowaniu: rozpozna się samo”).
+- Nowy węzeł, którego odcisk zgadza się z odciskiem węzła mającego kanały, miejsca w grupach albo odłączone kanały, przejmuje je jak przy zamianie. Nowe kanały nie powstają, a wybór z formularza parowania (kanał, grupa, bez kanału) i pole „Nazwa” są wtedy pomijane. Stary węzeł nie może już wrócić (reset skasował jego wpis, a ten sam egzemplarz nie może być w jednej sieci Matter dwa razy), więc łącznik usuwa go z kontrolera, a jego odcisk z pliku.
+- Żeby nowe kanały nie powstały przed rozpoznaniem, automat czeka z kanałami nowego węzła, dopóki trwa odczyt (3 próby po najwyżej 10 s, co 3 s) - ale tylko wtedy, gdy jest w ogóle co przejąć (znany odcisk innego węzła z kanałami).
+- **Bezpieczny powrót:** gdy odcisku nie da się odczytać (urządzenie nie odpowiada, kontroler odrzuca polecenie, odpowiedź bez certyfikatu), łącznik zachowuje się jak dotąd - nowe urządzenie dostaje nowe kanały. Gdy odcisk się zgadza, ale funkcje nie pasują do starych kanałów, urządzenie zostaje bez kanału (nic się nie zmienia), a komunikat podpowiada przypisanie w panelu.
+- Identyfikator BasicInformation UniqueID (`0/40/18`) nie jest używany: specyfikacja pozwala na jego zmianę przy resecie fabrycznym. Numeru seryjnego (`0/40/15`) urządzenia IKEA w ogóle nie podają (sprawdzone w zrzutach z `bridge/tests/fixtures/`).
+
+**Stan sprawdzenia:** napisane i sprawdzone testami jednostkowymi (odłączanie, zamiana, licznik za gniazdkiem, odrzucanie niezgodnych, grupy, światło w grupę, przejęcie po odcisku i powrót bez odcisku, spójność `channels.lock.json` po każdej operacji) oraz wyrenderowaniem panelu z atrapą kontrolera. Nazwy polecenia, pola zapytania (`certificateType`) i odpowiedzi (`certificate`, oddawane jako base64) sprawdzone w źródłach i modelu danych obrazu `matterjs-server` 1.6.1; uruchomiony lokalnie bez radia kontroler przyjmuje `device_command` z tymi argumentami i `remove_node` (odpowiada „węzeł nie istnieje”). **Na prawdziwych urządzeniach niesprawdzone:** odczyt certyfikatu z urządzeń IKEA, przejęcie po resecie i ponownym parowaniu, zamiana, odłączenie i usunięcie z kontrolera, zachowanie kanałów w SUPLA po zmianie tematów.
 
 ## Plik `config/devices.yaml`
 
@@ -196,7 +224,7 @@ Wzór: `config/devices.example.yaml`. Jeśli pliku nie ma, łącznik startuje z 
 | `web.enabled`, `web.host`, `web.port` | `true`, `127.0.0.1`, `8099` | panel WWW ([panel-www.md](panel-www.md)) |
 | `devices` | `[]` | lista urządzeń; wypełnia ją łącznik |
 
-Wpis na liście `devices`: `name` (litery, cyfry, `_`, `-`), opcjonalny `caption`, `node_id`, `endpoint`, `type`, `supla_channel`. Kanał wirtualny (`virtual_switch`, `virtual_dimmer`, `virtual_cct`, `virtual_rgb`) i kanał bez źródła (`detached: true`) nie mają `node_id` ani `endpoint`. Ręcznie wolno tylko dopisywać na końcu. Plik jest nadpisywany przez łącznik - komentarze dodane ręcznie nie przetrwają.
+Wpis na liście `devices`: `name` (litery, cyfry, `_`, `-`), opcjonalny `caption`, `node_id`, `endpoint`, `type`, `supla_channel`. Kanał wirtualny (`virtual_switch`, `virtual_dimmer`, `virtual_cct`, `virtual_rgb`) i kanał bez źródła (`detached: true`) nie mają `node_id` ani `endpoint`; kanał odłączonego urządzenia ma zamiast nich `former_node_id` i `former_endpoint` (węzeł, który go obsługiwał - nie jest celem poleceń). Ręcznie wolno tylko dopisywać na końcu. Plik jest nadpisywany przez łącznik - komentarze dodane ręcznie nie przetrwają.
 
 ## Pliki instalacji
 
@@ -208,6 +236,7 @@ Wpis na liście `devices`: `name` (litery, cyfry, `_`, `-`), opcjonalny `caption
 | `config/supla/supla-device.yaml` | wygenerowana konfiguracja `supla-device` - nie edytuj ręcznie | nie |
 | `config/supla/channels.lock.json` | zapis trwałych kanałów | nie |
 | `config/virtual-state.json` | stan kanałów wirtualnych | nie |
+| `config/fingerprints.json` | odciski certyfikatów urządzeń (rozpoznanie po ponownym parowaniu) | nie |
 | `config/mosquitto/mosquitto.conf` | konfiguracja brokera | tak |
 | `data/otbr` | sieć Thread | nie |
 | `data/matter` | tożsamość kontrolera Matter i parowania | nie |
