@@ -59,7 +59,7 @@ Co obsługuje łącznik:
 | Funkcja | Stan |
 | --- | --- |
 | Gniazdko / przekaźnik (klaster OnOff): stan, sterowanie, dostępność | działa na sprzęcie (GRILLPLATS) |
-| Panel WWW: konto SUPLA, parowanie kodem i zdjęciem QR, kanały ze szczegółami i identyfikacją urządzenia („Znajdź”), lokalne nazwy, odnośniki do SUPLA Cloud, logi, diagnostyka, kopie | działa na sprzęcie |
+| Panel WWW: konto SUPLA, parowanie kodem i zdjęciem QR, kanały ze szczegółami i identyfikacją urządzenia („Znajdź”), lokalne nazwy, logi, diagnostyka, kopie | działa na sprzęcie |
 | Wersjonowane wydania i ręczna aktualizacja `host/update.sh` z kopią i wycofaniem | działa na sprzęcie; wycofanie sprawdzone tylko na atrapach |
 | Światła z regulacją bieli (KAJPLATS) jako kanał SUPLA „ściemniacz CCT”: jasność i temperatura bieli | działa na sprzęcie (GU10 i E27, w tym E27 G60 clear 470 lm jako osobny kanał - reaguje na polecenia, potwierdzone przez użytkownika); wymaga protokołu SUPLA 28 na serwerze |
 | Światła kolorowe (KAJPLATS CWS) jako kanał SUPLA „ściemniacz CCT + RGB”: jasność, biel i kolor | kanał rejestruje się w SUPLA i działa jako „ściemniacz CCT i RGB”, kolory z panelu docierają do żarówki, stan wraca do Cloud ([zrzuty](docs/widok-w-supla.md)); sterowanie bielą i kolorem z aplikacji SUPLA działa (potwierdzone przez użytkownika) |

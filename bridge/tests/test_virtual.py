@@ -353,15 +353,15 @@ async def test_remove_frees_slot_and_same_kind_reuses_it(paths):
     assert other.supla_channel == 1
 
 
-async def test_reuse_takes_lowest_free_slot_and_keeps_cloud_link(paths):
+async def test_reuse_takes_lowest_free_slot(paths):
     devices = [
         {"name": "wirtualny_1", "type": "virtual_switch", "supla_channel": 0},
-        {"name": "wirtualny_2", "type": "virtual_switch", "supla_channel": 1, "detached": True, "cloud_id": 501},
+        {"name": "wirtualny_2", "type": "virtual_switch", "supla_channel": 1, "detached": True},
         {"name": "wirtualny_3", "type": "virtual_switch", "supla_channel": 2, "detached": True},
     ]
     manager = await make_manager(paths, devices)
     dev, reused = await manager.create_virtual("virtual_switch")
-    assert reused and dev.supla_channel == 1 and dev.cloud_id == 501 and dev.caption == "Przełącznik wirtualny 2"
+    assert reused and dev.supla_channel == 1 and dev.caption == "Przełącznik wirtualny 2"
 
 
 async def test_limit_and_bad_kind(paths):

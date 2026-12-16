@@ -81,9 +81,6 @@ class Device:
     members: tuple[tuple[int, int], ...] = ()
     # Tylko typ `cover_relays`: endpoint przekaźnika "dół" (przekaźnik "góra" to `endpoint`).
     endpoint_down: int | None = None
-    # Identyfikator kanału w SUPLA Cloud (z adresu .../channels/<id>) - tylko do odnośnika w panelu.
-    # Urządzenie go nie zna, więc wpisuje się go w panelu; po zmianie konta jest kasowany.
-    cloud_id: int | None = None
     # Kanał bez źródła: trwały kanał SUPLA zostaje (offline), ale nic za nim nie stoi - wolne miejsce po
     # usuniętym kanale wirtualnym albo kanał odłączonego urządzenia. Wpis nie ma węzła (node_id = 0).
     detached: bool = False
@@ -276,6 +273,8 @@ def parse_config(raw: Any) -> Config:
                 f"{where}.type: nieznany typ {dev_type!r} (obsługiwane: {', '.join(DEVICE_TYPES)})"
             )
         caption = item.get("caption")
+        # `cloud_id` (odnośnik do kanału w SUPLA Cloud ze starszych wersji panelu) jest pomijany;
+        # pliki z tym kluczem nadal się wczytują, a przy zapisie klucz znika.
         if detached and is_group:
             raise ConfigError(f"{where}.detached: grupy nie odłącza się - grupa bez świateł i tak jest niedostępna")
         if nodeless and not is_group:
@@ -307,9 +306,6 @@ def parse_config(raw: Any) -> Config:
                 measurements=_measurements(item, dev_type, where),
                 members=_targets(item.get("members"), f"{where}.members") if is_group else (),
                 endpoint_down=endpoint_down,
-                cloud_id=None
-                if item.get("cloud_id") is None
-                else _require_int(item["cloud_id"], f"{where}.cloud_id", 1),
                 detached=detached,
             )
         )
@@ -369,8 +365,6 @@ def config_to_raw(config: Config) -> dict[str, Any]:
             item.update(type=dev.type, supla_channel=dev.supla_channel)
         if dev.measurements:
             item["measurements"] = list(dev.measurements)
-        if dev.cloud_id is not None:
-            item["cloud_id"] = dev.cloud_id
         devices.append(item)
     raw: dict[str, Any] = {
         "matter": {"url": config.matter.url},

@@ -4,9 +4,10 @@
 import base64
 
 import pytest
+import yaml
 from aiohttp.test_utils import TestClient, TestServer
 
-from m2s_bridge.config import ConfigError, WebConfig, load_config, parse_config
+from m2s_bridge.config import ConfigError, WebConfig, load_config, parse_config, save_config
 from m2s_bridge.manager import Manager
 from m2s_bridge.web import check_web_security, create_app
 
@@ -331,22 +332,18 @@ async def test_logs_endpoint(tmp_path, monkeypatch):
     await client.close()
 
 
-async def test_cloud_link_ids(tmp_path):
+async def test_cloud_link_removed(tmp_path):
+    """Odnośnik do kanału w SUPLA Cloud usunięty z panelu: brak API i pola w stanie, stary klucz pliku jest pomijany."""
     manager, client = await make(tmp_path)
     plug = manager.config.devices[0].name
-    supla_file = (tmp_path / "supla.yaml").read_text(encoding="utf-8")
-    # wklejony adres kanału; pozostałe kanały dostają kolejne numery
-    response = await client.post(
-        f"/api/devices/{plug}/cloud-id", json={"id": "https://cloud.supla.org/channels/12345", "fill_others": True}
-    )
-    assert response.status == 200
-    assert (await (await client.get("/api/state")).json())["devices"][0]["cloud_id"] == 12345
-    assert load_config(tmp_path / "devices.yaml").devices[0].cloud_id == 12345
-    assert (tmp_path / "supla.yaml").read_text(encoding="utf-8") == supla_file  # SUPLA nie jest ruszana
-    assert (await client.post(f"/api/devices/{plug}/cloud-id", json={"id": "abc"})).status == 400
-    # zmiana konta kasuje identyfikatory - na nowym koncie będą inne
-    await manager.set_supla_account("svr2.supla.org", "nowe@example.org")
-    assert manager.config.devices[0].cloud_id is None
+    assert (await client.post(f"/api/devices/{plug}/cloud-id", json={"id": "12345"})).status in (404, 405)
+    assert "cloud_id" not in (await (await client.get("/api/state")).json())["devices"][0]
+    raw = yaml.safe_load((tmp_path / "devices.yaml").read_text(encoding="utf-8"))
+    raw["devices"][0]["cloud_id"] = 12345  # plik ze starszej wersji
+    (tmp_path / "devices.yaml").write_text(yaml.safe_dump(raw), encoding="utf-8")
+    config = load_config(tmp_path / "devices.yaml")
+    save_config(config, tmp_path / "devices.yaml")
+    assert "cloud_id" not in (tmp_path / "devices.yaml").read_text(encoding="utf-8")
     await client.close()
 
 
