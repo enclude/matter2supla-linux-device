@@ -908,7 +908,8 @@ def build_plan(
                 if e.kind in EXPECTED_SUPLA and got != EXPECTED_SUPLA[e.kind]:
                     problems.append(f"kanał {e.index}: Linux zarejestrowałby {got}, a bramka ESP ma "
                                     f"{EXPECTED_SUPLA[e.kind]} - SUPLA zgłosiłaby konflikt kanałów")
-            supla_text = ("# Plik wygenerowany przez `m2s-bridge import-esp` z devices.yaml - nie edytuj ręcznie.\n"
+            # Nagłówek jak w write_supla_config: łącznik po starcie nie przepisuje pliku bez potrzeby.
+            supla_text = ("# Plik wygenerowany przez `m2s-bridge gen-supla-config` z devices.yaml - nie edytuj ręcznie.\n"
                           "# Zawiera e-mail konta SUPLA: nie umieszczaj go w repozytorium.\n"
                           + yaml.safe_dump(document, sort_keys=False, allow_unicode=True))
             lock_text = json.dumps({"channels": locked}, indent=2, ensure_ascii=False) + "\n"
