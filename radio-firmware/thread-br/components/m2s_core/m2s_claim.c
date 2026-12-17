@@ -21,6 +21,16 @@ static void expire_pending(m2s_claim_t *c, int64_t now_ms)
     }
 }
 
+// Ten sam klient = ten sam adres IPv4 albo ta sama sieć /64 IPv6. Host z IPv6 może bez końca
+// zmieniać adres w swojej /64 (adresy tymczasowe), więc liczenie po pełnym adresie pozwoliłoby
+// jednemu hostowi zająć wszystkie miejsca.
+static bool same_client(const uint8_t a[M2S_ADDR_LEN], const uint8_t b[M2S_ADDR_LEN])
+{
+    static const uint8_t v4_prefix[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff};
+    bool v4 = memcmp(a, v4_prefix, sizeof(v4_prefix)) == 0;
+    return memcmp(a, b, v4 ? M2S_ADDR_LEN : 8) == 0;
+}
+
 static bool any_pending(const m2s_claim_t *c, int64_t now_ms)
 {
     for (int i = 0; i < M2S_CLAIM_SLOTS; i++) {
@@ -82,7 +92,7 @@ m2s_claim_result_t m2s_claim_begin(m2s_claim_t *c, int64_t now_ms, const uint8_t
     }
     m2s_claim_slot_t *slot = NULL;
     for (int i = 0; i < M2S_CLAIM_SLOTS; i++) {
-        if (c->slots[i].used && memcmp(c->slots[i].peer, peer, M2S_ADDR_LEN) == 0) {
+        if (c->slots[i].used && same_client(c->slots[i].peer, peer)) {
             if (now_ms - c->slots[i].issued_ms < M2S_CLAIM_MIN_INTERVAL_MS) {
                 return M2S_CLAIM_RATE_LIMITED;
             }

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // Testy na komputerze dla czystego C z components/m2s_core (Improv, hex, argumenty, przejęcie,
-// Host/Origin, SHA-256/HMAC, dowód tokenu, potwierdzanie OTA).
+// Host/Origin, SHA-256/HMAC, potwierdzanie OTA).
 // Uruchomienie: ./test/run-host-tests.sh
 
 #include <stdio.h>
@@ -13,7 +13,6 @@
 #include "m2s_claim.h"
 #include "m2s_improv.h"
 #include "m2s_net.h"
-#include "m2s_prove.h"
 #include "m2s_sha256.h"
 #include "m2s_util.h"
 
@@ -236,6 +235,9 @@ static void test_claim(void)
     memset(h2, 0x22, sizeof(h2));
     memset(h3, 0x33, sizeof(h3));
     uint8_t pa[M2S_ADDR_LEN] = {0}, pb[M2S_ADDR_LEN] = {0}, pc[M2S_ADDR_LEN] = {0};
+    // Adresy IPv4 klientów (::ffff:10.0.0.x)
+    pa[10] = pa[11] = pb[10] = pb[11] = pc[10] = pc[11] = 0xff;
+    pa[12] = pb[12] = pc[12] = 10;
     pa[15] = 1;
     pb[15] = 2;
     pc[15] = 3;
@@ -266,6 +268,8 @@ static void test_claim(void)
     // Inne adresy dostają własne miejsca - jeden host nie blokuje okna
     CHECK(m2s_claim_begin(&c, 7002, h3, 60000, pb, false) == M2S_CLAIM_OK);
     uint8_t px[M2S_ADDR_LEN] = {0};
+    px[10] = px[11] = 0xff;
+    px[12] = 10;
     px[15] = 9;
     CHECK(m2s_claim_begin(&c, 7003, h1, 60000, pc, false) == M2S_CLAIM_OK);
     CHECK(m2s_claim_begin(&c, 7004, h1, 60000, px, false) == M2S_CLAIM_OK);
@@ -292,6 +296,20 @@ static void test_claim(void)
     CHECK(m2s_claim_begin(&c, 200, h2, 60000, pa, false) == M2S_CLAIM_BUSY);
     CHECK(m2s_claim_begin(&c, 60100, h2, 60000, pa, false) == M2S_CLAIM_OK);
     CHECK(m2s_claim_check(&c, 60101, h1) == M2S_AUTH_DENIED);  // stare tokeny wygasły
+
+    // IPv6: adresy z tej samej /64 to jeden klient (adresy tymczasowe nie zajmą wszystkich miejsc)
+    m2s_claim_init(&c, false, NULL, 0, 600000);
+    uint8_t v6a[M2S_ADDR_LEN] = {0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1};
+    uint8_t v6b[M2S_ADDR_LEN] = {0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 1, 0xaa, 0xbb, 0, 0, 0, 0, 0, 2};
+    uint8_t v6c[M2S_ADDR_LEN] = {0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 1};
+    CHECK(m2s_claim_begin(&c, 100, h1, 60000, v6a, false) == M2S_CLAIM_OK);
+    CHECK(m2s_claim_begin(&c, 200, h2, 60000, v6b, false) == M2S_CLAIM_RATE_LIMITED);
+    CHECK(m2s_claim_begin(&c, 300, h2, 60000, v6c, false) == M2S_CLAIM_OK);
+    // IPv4 (::ffff:a.b.c.d): liczy się pełny adres, nie /64
+    uint8_t v4a[M2S_ADDR_LEN] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 192, 168, 1, 10};
+    uint8_t v4b[M2S_ADDR_LEN] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 192, 168, 1, 11};
+    CHECK(m2s_claim_begin(&c, 400, h1, 60000, v4a, false) == M2S_CLAIM_OK);
+    CHECK(m2s_claim_begin(&c, 500, h1, 60000, v4b, false) == M2S_CLAIM_OK);
     // Przejęcie wstępne nie przedłuża okna: okno zamknięte, ale wydany token da się potwierdzić
     m2s_claim_init(&c, false, NULL, 0, 10000);
     CHECK(m2s_claim_begin(&c, 9000, h1, 60000, pa, false) == M2S_CLAIM_OK);
@@ -362,32 +380,6 @@ static void test_sha256(void)
     CHECK(hex_eq(d, 32, "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"));
 }
 
-static void test_prove(void)
-{
-    char n[M2S_PROVE_NONCE_MAX + 1];
-    CHECK(m2s_prove_nonce("000102030405060708090a0b0c0d0e0f", n, sizeof(n)));
-    CHECK(m2s_prove_nonce("FFEEDDCCBBAA99887766554433221100ffeeddccbbaa99887766554433221100", n, sizeof(n)));
-    CHECK(strcmp(n, "ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100") == 0);
-    CHECK(!m2s_prove_nonce("000102030405060708090a0b0c0d0e", n, sizeof(n)));    // 30 znaków
-    CHECK(!m2s_prove_nonce("000102030405060708090a0b0c0d0e0f0", n, sizeof(n)));  // nieparzysta
-    CHECK(!m2s_prove_nonce("000102030405060708090a0b0c0d0e0g", n, sizeof(n)));
-    CHECK(!m2s_prove_nonce("00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff00", n, sizeof(n)));
-    CHECK(!m2s_prove_nonce(NULL, n, sizeof(n)));
-    CHECK(!m2s_prove_nonce("000102030405060708090a0b0c0d0e0f", n, 10));
-
-    // Wektor kontrolny (ten sam w README): skrót tokenu jak w NVS, potem HMAC
-    const char *tok = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
-    uint8_t key[32];
-    m2s_sha256(tok, strlen(tok), key);
-    CHECK(hex_eq(key, 32, "2a8abfa8cb9906290437854193ca6bca41d4d4e26d1d454bd66a35158095e737"));
-    char proof[M2S_PROVE_HEX_LEN + 1];
-    m2s_prove_compute(key, "a1b2c3d4e5f6", "000102030405060708090a0b0c0d0e0f", proof);
-    CHECK(strcmp(proof, "d2f4aa15096ca721ce14d8bc14ab4c6618e1a4e3f2ff83395940bc708c847556") == 0);
-    CHECK(m2s_prove_nonce("FFEEDDCCBBAA99887766554433221100ffeeddccbbaa99887766554433221100", n, sizeof(n)));
-    m2s_prove_compute(key, "a1b2c3d4e5f6", n, proof);
-    CHECK(strcmp(proof, "7bf09a8a3474bb5dc0ce51bba5abbc7be8535df3a407448062957ddbf7a88fa4") == 0);
-}
-
 static void test_net(void)
 {
     uint8_t a[16];
@@ -456,17 +448,21 @@ static void test_net(void)
     CHECK(!m2s_host_ok("0.0.0.0", &ids));
     ids.has_ip4 = true;
 
-    CHECK(m2s_origin_ok("http://192.168.1.5", &ids));
-    CHECK(m2s_origin_ok("HTTP://m2s-radio-a1b2c3.local", &ids));
-    CHECK(m2s_origin_ok("http://[fd00::5]:80", &ids));
-    CHECK(m2s_origin_ok("http://192.168.1.5/", &ids));
-    CHECK(!m2s_origin_ok("https://192.168.1.5", &ids));
-    CHECK(!m2s_origin_ok("http://evil.com", &ids));
-    CHECK(!m2s_origin_ok("http://192.168.1.5.evil.com", &ids));
-    CHECK(!m2s_origin_ok("http://evil.com@192.168.1.5", &ids));
-    CHECK(!m2s_origin_ok("http://192.168.1.5/x", &ids));
+    ids.port = 443;
+    CHECK(m2s_host_ok("192.168.1.5:443", &ids));
+    CHECK(!m2s_host_ok("192.168.1.5:80", &ids));
+    CHECK(m2s_origin_ok("https://192.168.1.5", &ids));
+    CHECK(m2s_origin_ok("HTTPS://m2s-radio-a1b2c3.local", &ids));
+    CHECK(m2s_origin_ok("https://[fd00::5]:443", &ids));
+    CHECK(m2s_origin_ok("https://192.168.1.5/", &ids));
+    CHECK(!m2s_origin_ok("http://192.168.1.5", &ids));
+    CHECK(!m2s_origin_ok("https://evil.com", &ids));
+    CHECK(!m2s_origin_ok("https://192.168.1.5.evil.com", &ids));
+    CHECK(!m2s_origin_ok("https://evil.com@192.168.1.5", &ids));
+    CHECK(!m2s_origin_ok("https://192.168.1.5/x", &ids));
+    CHECK(!m2s_origin_ok("https://192.168.1.5:80", &ids));
     CHECK(!m2s_origin_ok("null", &ids));
-    CHECK(!m2s_origin_ok("http://", &ids));
+    CHECK(!m2s_origin_ok("https://", &ids));
     CHECK(!m2s_origin_ok(NULL, &ids));
 }
 
@@ -483,21 +479,6 @@ static void test_guards(void)
     char deep[1024];
     memset(deep, '[', sizeof(deep));
     CHECK(!m2s_json_depth_ok(deep, sizeof(deep), 4));
-
-    m2s_rate_t r = {0};
-    int ok = 0;
-    for (int i = 0; i < 20; i++) {
-        ok += m2s_rate_take(&r, 1000, 10, 500);
-    }
-    CHECK(ok == 10);
-    CHECK(!m2s_rate_take(&r, 1499, 10, 500));
-    CHECK(m2s_rate_take(&r, 1500, 10, 500));
-    CHECK(!m2s_rate_take(&r, 1600, 10, 500));
-    ok = 0;
-    for (int i = 0; i < 20; i++) {
-        ok += m2s_rate_take(&r, 100000, 10, 500);
-    }
-    CHECK(ok == 10);  // nie więcej niż pojemność po długiej przerwie
 
     // Potwierdzanie OTA: min 60 s, próba 180 s, termin 600 s
     const int64_t MU = 60000, SOAK = 180000, DL = 600000;
@@ -581,7 +562,6 @@ int main(void)
     test_claim();
     test_api();
     test_sha256();
-    test_prove();
     test_net();
     test_guards();
     printf("%d sprawdzeń, %d błędów\n", s_checks, s_failed);

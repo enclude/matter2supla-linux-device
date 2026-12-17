@@ -11,7 +11,8 @@
 //     do pierwszego zapytania z tym tokenem w ciągu `pending_ms`.
 //  3. Pierwsze poprawne zapytanie z tokenem zatwierdza przejęcie: wołający zapisuje skrót do NVS
 //     i dopiero po udanym zapisie woła m2s_claim_confirm(); okno się zamyka.
-//  4. Przejęć wstępnych może być kilka naraz (M2S_CLAIM_SLOTS), najwyżej jedno na adres klienta.
+//  4. Przejęć wstępnych może być kilka naraz (M2S_CLAIM_SLOTS), najwyżej jedno na klienta
+//     (adres IPv4 albo sieć /64 IPv6 - adresy tymczasowe IPv6 z jednej /64 to jeden klient).
 //     Wygrywa pierwsze potwierdzone, pozostałe przepadają. Dzięki temu jeden host w LAN, który
 //     wysyła POST /api/claim co chwilę, nie blokuje okna innym. Nowe przejęcie z tego samego
 //     adresu zastępuje poprzednie, ale nie częściej niż co M2S_CLAIM_MIN_INTERVAL_MS.

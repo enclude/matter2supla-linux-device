@@ -222,7 +222,7 @@ bool m2s_host_ok(const char *host, const m2s_net_ids_t *ids)
 
 bool m2s_origin_ok(const char *origin, const m2s_net_ids_t *ids)
 {
-    static const char scheme[] = "http://";
+    static const char scheme[] = "https://";
     if (!origin) {
         return false;
     }

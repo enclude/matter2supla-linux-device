@@ -37,7 +37,7 @@ bool m2s_parse_ip6(const char *s, size_t len, uint8_t out[16]);
  */
 bool m2s_host_ok(const char *host, const m2s_net_ids_t *ids);
 
-/** Wartość nagłówka Origin: tylko „http://<to, co przyjmuje m2s_host_ok>”. „null” = odrzucone. */
+/** Wartość nagłówka Origin: tylko „https://<to, co przyjmuje m2s_host_ok>”. „null” = odrzucone. */
 bool m2s_origin_ok(const char *origin, const m2s_net_ids_t *ids);
 
 #ifdef __cplusplus

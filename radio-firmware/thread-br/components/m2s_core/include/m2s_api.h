@@ -48,16 +48,6 @@ const char *m2s_http_status_line(int status);
  */
 bool m2s_json_depth_ok(const char *s, size_t len, int max_depth);
 
-/** Prosty kubełek żetonów: `capacity` zapytań naraz, jeden żeton co `refill_ms`. */
-typedef struct {
-    int tokens;
-    int64_t last_ms;
-    bool started;
-} m2s_rate_t;
-
-/** true = zapytanie przyjęte (zużywa żeton). */
-bool m2s_rate_take(m2s_rate_t *r, int64_t now_ms, int capacity, int64_t refill_ms);
-
 /**
  * Potwierdzenie nowego firmware po OTA (obraz w stanie „czeka na sprawdzenie”).
  * Reguła (szczegóły w README, „Nadzór”):
