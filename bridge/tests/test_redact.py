@@ -56,6 +56,7 @@ LOG = f"""2026-12-17 21:10:01,123 INFO m2s_bridge.runner: połączono z matter-s
 2026-12-17 21:10:05,500 INFO matter: commission_with_code {{"code": "{MANUAL}", "network_only": false}}
 2026-12-17 21:10:06,000 INFO notify: klucze {{'token': '{PUSHOVER}', 'user': 'u0123456789abcdefghijABCDEFGH'}}
 2026-12-17 21:10:06,500 INFO matter: fabric ipk: {FABRIC_KEY_B64}
+2026-12-17 21:10:06,800 WARN PeerConnection @1:9 udp://[fd1c:9680:4a73:1:d4a:14d3:ad8b:5ac4]:5540 error: send ENETUNREACH fd1c:9680:4a73:1:d4a:14d3:ad8b:5ac4:5540 i fd1c:9680:4a73:1::5:5540
 2026-12-17 21:10:07,000 INFO zigpy: Device {IEEE} (0x1a2b) joined the network, MAC b8:27:eb:12:34:56
 2026-12-17 21:10:07,100 INFO m2s_bridge.zigbee: węzeł {ZIGBEE_NODE} i zigbee-00124b001ca1b2c3.json, kanał zbek_5_zba1b2c3, inny zbeeeeee, border router "Matter2Supla Radio fb6d04"
 2026-12-17 21:10:08,000 INFO m2s_bridge.web: panel: logowanie z fe80::1c2d:3e4f:5a6b:7c8d%eth0 i {HOSTNAME}.local, cookie m2s_session=abcDEF123456789xyz
@@ -100,7 +101,7 @@ def test_secrets_never_appear(redactor_secrets, anonymize):
     assert "Authorization: Bearer [ukryte]" in out
     assert "m2s_session=[ukryte]" in out
     assert "[ec private key PEM - ukryte]" in out
-    assert "]]" not in out                       # wartość już ukryta nie jest ukrywana drugi raz
+    assert "]]" not in out.replace("[[adres IPv6]]", "")   # wartość już ukryta nie jest ukrywana drugi raz
 
 
 def test_without_anonymization_private_data_stays(redactor_secrets):
@@ -112,7 +113,7 @@ def test_without_anonymization_private_data_stays(redactor_secrets):
 def test_anonymization_hides_private_data(redactor_secrets):
     out = make(True).text(LOG)
     for value in (SSID, SUPLA_SERVER, SUPLA_MAIL, HOSTNAME, THREAD_NAME, IEEE, SERIAL, CAPTION, "192.0.2.159",
-                  "192.0.2.77", "fd12:3456:789a:1::5", "fe80::1c2d", "dead00beef00cafe", "00124b001ca1b2c3",
+                  "192.0.2.77", "fd12:3456:789a:1::5", "fd1c:9680", "ad8b:5ac4", "fe80::1c2d", "dead00beef00cafe", "00124b001ca1b2c3",
                   ZIGBEE_NODE, "a1b2c3", "fb6d04", "b8:27:eb:12:34:56", "m2s-radio-a1b2c3", "OpenThread-1a2b", "0x1234",
                   "AB:CD:EF:01:23:45:67:89:AB"):
         assert value not in out, value

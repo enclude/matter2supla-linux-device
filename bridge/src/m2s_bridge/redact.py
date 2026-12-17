@@ -68,7 +68,8 @@ _FINGERPRINT = re.compile(r"(?<![0-9A-Fa-f:])((?:[0-9A-Fa-f]{2}:){4})(?:[0-9A-Fa
 _EUI64 = re.compile(r"(?<![0-9A-Fa-f:])((?:[0-9A-Fa-f]{2}[:-]){7}[0-9A-Fa-f]{2})(?![0-9A-Fa-f:])")
 _MAC = re.compile(r"(?<![0-9A-Fa-f:-])([0-9A-Fa-f]{2}([:-])[0-9A-Fa-f]{2}\2[0-9A-Fa-f]{2})\2[0-9A-Fa-f]{2}\2[0-9A-Fa-f]{2}\2"
                   r"[0-9A-Fa-f]{2}(?![0-9A-Fa-f:-])")
-_IPV6_FULL = re.compile(r"(?<![0-9A-Za-z:.])(?:[0-9A-Fa-f]{1,4}:){3,7}[0-9A-Fa-f]{1,4}(?:/\d{1,3})?(?:%[\w.-]+)?(?![0-9A-Za-z:])")
+# Do 9 grup: pełny adres z portem bez nawiasów (np. „ENETUNREACH fd00:...:5ac4:5540” w dzienniku kontrolera).
+_IPV6_FULL = re.compile(r"(?<![0-9A-Za-z:.])(?:[0-9A-Fa-f]{1,4}:){3,8}[0-9A-Fa-f]{1,4}(?:/\d{1,3})?(?:%[\w.-]+)?(?![0-9A-Za-z:])")
 _IPV6_SHORT = re.compile(r"(?<![0-9A-Za-z:.])(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4})*)?::(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4})*)?"
                          r"(?:/\d{1,3})?(?:%[\w.-]+)?(?![0-9A-Za-z:])")
 # Bez numerów wersji w rodzaju „Linux 6.6.87.2-microsoft” (litera przed albo myślnik/litera po).
