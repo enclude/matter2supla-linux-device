@@ -27,6 +27,7 @@ from . import logs
 from .config import ConfigError, WebConfig, ieee_of, is_zigbee
 from .manager import Manager, ManagerError
 from .qr import QrError, decode_matter_qr
+from .radios import ConfirmRequired, RadioError
 from .zigbee_model import ZigbeeError, z2m_names
 
 log = logging.getLogger(__name__)
@@ -44,7 +45,8 @@ BACKUP_RESULT_NAME = "backup-result"
 BACKUP_STALE_SEC = 120      # po tym czasie uznajemy, że host nie obsługuje zleceń
 BACKUP_MIN_GAP_SEC = 60     # odstęp między kopiami ręcznymi (kopia zatrzymuje na chwilę kontroler)
 MANUAL_BACKUP_DAYS = 3
-MAX_UPLOAD_BYTES = 12 * 1024 * 1024  # zdjęcie kodu QR z telefonu
+MAX_UPLOAD_BYTES = 12 * 1024 * 1024  # zdjęcie kodu QR z telefonu, plik firmware pudełka radiowego
+RADIO_OTA_PATH = re.compile(r"/api/radios/[0-9a-f]{12}/ota")
 LOOPBACK_HOSTS = ("127.0.0.1", "::1", "localhost")
 
 
@@ -230,11 +232,15 @@ def create_app(
             raise web.HTTPFound("/login")
         if request.method != "GET":
             is_photo = request.path == "/api/qr" and request.content_type.startswith("image/")
-            if request.content_type != "application/json" and not is_photo:
+            is_firmware = bool(RADIO_OTA_PATH.fullmatch(request.path)) and request.content_type == "application/octet-stream"
+            if request.content_type != "application/json" and not is_photo and not is_firmware:
                 return web.json_response({"error": "wymagany JSON"}, status=415)
         try:
             return await handler(request)
-        except (ManagerError, QrError) as err:
+        except ConfirmRequired as err:
+            # Zmiana sieci Thread wymaga potwierdzenia: panel pyta i ponawia z `force`.
+            return web.json_response({"error": str(err), "confirm": True}, status=409)
+        except (ManagerError, QrError, RadioError) as err:
             return web.json_response({"error": str(err)}, status=400)
         except (ConfigError, ValueError, KeyError, TypeError) as err:
             return web.json_response({"error": f"błędne dane: {err}"}, status=400)
@@ -551,6 +557,59 @@ def create_app(
         data = await manager.zigbee_map_view(refresh=True)
         return web.json_response(data, headers={"Cache-Control": "no-store"})
 
+    def radio_id(request: web.Request) -> str:
+        box_id = request.match_info["box_id"]
+        if not re.fullmatch(r"[0-9a-f]{12}", box_id):
+            raise ValueError("niepoprawny identyfikator pudełka")
+        return box_id
+
+    async def radios_view(request: web.Request) -> web.Response:
+        return web.json_response(manager.radios.view(), headers={"Cache-Control": "no-store"})
+
+    async def radio_adopt(request: web.Request) -> web.Response:
+        await body(request)
+        return web.json_response({"ok": True, "message": await manager.radios.adopt(radio_id(request))})
+
+    async def radio_release(request: web.Request) -> web.Response:
+        await body(request)
+        return web.json_response({"ok": True, "message": await manager.radios.release(radio_id(request))})
+
+    async def radio_reboot(request: web.Request) -> web.Response:
+        await body(request)
+        await manager.radios.reboot(radio_id(request))
+        return web.json_response({"ok": True, "message": "Pudełko uruchamia się ponownie."})
+
+    async def radio_ota(request: web.Request) -> web.Response:
+        box_id = radio_id(request)
+        image = await request.read()
+        return web.json_response({"ok": True, "message": await manager.radios.ota(box_id, image)})
+
+    async def radio_thread(request: web.Request) -> web.Response:
+        data = await body(request)
+        channel, name, dataset = data.get("channel"), data.get("network_name"), data.get("dataset")
+        if channel is not None and (isinstance(channel, bool) or not isinstance(channel, int)):
+            raise ValueError("channel musi być liczbą 11-26")
+        if name is not None and not isinstance(name, str):
+            raise ValueError("network_name musi być tekstem")
+        if dataset is not None and not isinstance(dataset, str):
+            raise ValueError("dataset musi być tekstem (hex)")
+        plan = await manager.radios.prepare_thread(
+            radio_id(request), str(data.get("mode", "")), channel or None, (name or "").strip() or None,
+            (dataset or "").strip() or None, bool(data.get("force")),
+        )
+        manager.radios.start_switch(plan)
+        return web.json_response({"ok": True})
+
+    async def radio_diagnostics(request: web.Request) -> web.Response:
+        box_id = radio_id(request)
+        data = await manager.radios.refresh_diagnostics(box_id)
+        if data is None:
+            raise ManagerError("nie udało się odczytać diagnostyki pudełka")
+        return web.json_response(data, headers={
+            "Content-Disposition": f'attachment; filename="m2s-radio-{box_id}-diagnostyka.json"',
+            "Cache-Control": "no-store",
+        })
+
     async def diagnostics(request: web.Request) -> web.Response:
         node_id = int(request.match_info["node_id"])
         dump = manager.diagnostics(node_id, full=request.query.get("full") == "1")
@@ -584,6 +643,13 @@ def create_app(
             web.post("/api/zigbee/energy-scan", zigbee_energy_scan),
             web.post("/api/zigbee/channel", zigbee_channel),
             web.get("/api/nodes/{node_id}/diagnostics", diagnostics),
+            web.get("/api/radios", radios_view),
+            web.get("/api/radios/{box_id}/diagnostics", radio_diagnostics),
+            web.post("/api/radios/{box_id}/adopt", radio_adopt),
+            web.post("/api/radios/{box_id}/release", radio_release),
+            web.post("/api/radios/{box_id}/reboot", radio_reboot),
+            web.post("/api/radios/{box_id}/ota", radio_ota),
+            web.post("/api/radios/{box_id}/thread", radio_thread),
             web.get("/api/backups/{name}", backup_download),
             web.post("/api/commission", commission),
             web.post("/api/backups", backup_create),

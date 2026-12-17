@@ -18,7 +18,7 @@ from typing import Any
 
 import aiomqtt
 
-from . import cover, energy, identity, light, logs, meter, relay_cover, sensor, thread_map, virtual, wifi
+from . import cover, energy, identity, light, logs, meter, radios, relay_cover, sensor, thread_map, virtual, wifi
 from . import replace as replacing
 from .config import (
     GROUP_MEMBER_TYPE,
@@ -253,6 +253,14 @@ class Manager:
         # Historia liczników energii (energy.py): baza w katalogu danych łącznika, bez niego tylko w pamięci.
         self.energy = energy.EnergyStore(data_dir / energy.DB_NAME if data_dir else None)
         self.thread_map = thread_map.ThreadMapService()  # mapa sieci Thread (thread_map.py)
+        # Pudełka radiowe w sieci (radios.py): token w config/radios.json; nasłuch mDNS startuje runner.py.
+        mdns = None if os.environ.get("M2S_RADIOS_MDNS", "1") == "0" else radios.MdnsDiscovery
+        self.radios = radios.RadioService(
+            radios.RadioStore(config_path.parent / radios.FILE_NAME if config_path else None), discovery_factory=mdns
+        )
+        self.radios.set_controller_dataset = self.set_thread_dataset
+        self.radios.thread_node_count = self.thread_node_count
+        self.thread_map.box_provider = self.radios.border_router_diagnostics
         # Sieć Zigbee (zigbee.py) - None, gdy łącznik działa bez niej; ustawiana w cli.py.
         self.zigbee: Any = None
         # Otwarta sieć Zigbee z wyborem „po sparowaniu”: urządzenia spoza `known` czekają na ten wybór.
@@ -1527,6 +1535,13 @@ class Manager:
         except (MatterError, MatterConnectionError) as err:
             raise ManagerError(str(err)) from err
 
+    def thread_node_count(self) -> int:
+        """Sparowane urządzenia Matter w sieci Thread - zostałyby bez łączności przy zmianie sieci."""
+        return sum(
+            1 for node_id, node in self.core.nodes.items()
+            if not is_zigbee(node_id) and thread_map.is_thread(node.get("attributes") or {})
+        )
+
     def start_commission(self, code: str, network_only: bool, target: str = TARGET_CHANNEL, name: str = "") -> None:
         """Paruje urządzenie w tle; `name` (opcjonalna) to nazwa lokalna nowych kanałów i endpointów."""
         code = code.strip()
@@ -1949,7 +1964,8 @@ class Manager:
         data["refresh"] = self.thread_map.last_refresh
         data["matter_connected"] = self.core.matter is not None
         data["border_router"] = {
-            "configured": bool(self.thread_map.otbr_url),
+            "configured": bool(self.thread_map.otbr_url) or self.radios.store.thread_radio is not None,
+            "source": (border_router or {}).get("source", "otbr" if border_router else None),
             "found": border_router is not None,
             "error": self.thread_map.border_router_error,
         }
@@ -2104,4 +2120,5 @@ class Manager:
             "commission": self.commission_state,
             "identity_message": self.identity_message,
             "zigbee": self.zigbee_view(),
+            "radios": self.radios.view(),
         }

@@ -148,6 +148,64 @@ async def _set_wifi(url: str, path: Path, ssid: str | None, remove: bool) -> Non
     print(f"Sieć Wi-Fi „{creds.ssid}” zapisana w łączniku ({path}) i w matter-server.")
 
 
+def _radio_service(config_path: str) -> Any:
+    from . import radios
+
+    store = radios.RadioStore(Path(config_path).parent / radios.FILE_NAME)
+    if store.error:
+        raise radios.RadioError(store.error)
+    return radios.RadioService(store, discovery_factory=None)
+
+
+async def _radio_dataset_get(config_path: str) -> None:
+    """Dataset sieci Thread z pudełka (dla host/backup.sh): sam ciąg hex na standardowym wyjściu."""
+    print(await _radio_service(config_path).thread_dataset())
+
+
+async def _radio_dataset_set(config_path: str, url: str, dataset: str) -> None:
+    """Wysyła dataset (np. z kopii zapasowej) do pudełka będącego radiem Thread, czeka na dołączenie
+    do sieci i przekazuje ten sam dataset kontrolerowi Matter."""
+    from . import radios
+
+    service = _radio_service(config_path)
+    box_id = service.store.thread_radio
+    if box_id is None:
+        raise radios.RadioError("żadne pudełko nie jest radiem Thread - wybierz je w panelu (zakładka Radia)")
+    info = radios.parse_dataset(dataset)
+    if not info.complete:
+        raise radios.RadioError(radios.ERRORS["incomplete_dataset"])
+    result = await service.client(box_id).set_dataset(dataset.lower())
+    print(f"Dataset wysłany do {service.name_of(box_id)} ({'zmieniony' if result.get('changed') else 'bez zmian'}).")
+    role = await service._wait_attached(box_id, info.ext_panid)
+    print(f"Pudełko w sieci {radios.describe_dataset(info)}, rola {role}.")
+    async with MatterClient(url) as client:
+        await client.command("set_thread_dataset", dataset=dataset.lower())
+    print("Dataset Thread zapisany w matter-server.")
+
+
+async def _radio_status(config_path: str) -> int:
+    """Stan radia Thread (pudełka) i trasy hosta do sieci Thread; kod 0 = pudełko w sieci i trasa jest."""
+    service = _radio_service(config_path)
+    box_id = service.store.thread_radio
+    if box_id is None:
+        print("Radio Thread: brak pudełka (bramka używa dongla USB z otbr albo jeszcze nie wybrano radia).")
+        return 3
+    status = await service.refresh_status(box_id) or {}
+    thread = status.get("thread") or {}
+    print(f"Radio Thread: {service.name_of(box_id)} ({box_id}), adres {(service.address_of(box_id) or ('?',))[0]}")
+    if not status:
+        print(f"  nie odpowiada: {service.status_error.get(box_id)}")
+        return 1
+    print(f"  firmware {status.get('fw')} ({status.get('chip')}), rola {thread.get('role')}, "
+          f"sieć „{thread.get('network_name')}” kanał {thread.get('channel')}, OMR {thread.get('omr_prefix') or '-'}")
+    route = service.route_check() or {}
+    print(f"  trasa hosta: {route.get('message')}")
+    for fix in route.get("fix") or []:
+        print(f"    - {fix}")
+    attached = thread.get("role") in ("child", "router", "leader")
+    return 0 if attached and route.get("level") in ("ok", "warn") else 2
+
+
 async def _commission(url: str, code: str, network_only: bool) -> None:
     # Parowanie przez Thread trwa długo - osobny, dłuższy limit czasu.
     async with MatterClient(url, command_timeout=300) as client:
@@ -222,6 +280,15 @@ def build_parser() -> argparse.ArgumentParser:
     serial_cmd.add_argument("--listen", default="127.0.0.1:6638", help="host:port (domyślnie 127.0.0.1:6638)")
     serial_cmd.add_argument("--no-reset", action="store_true", help="bez impulsu resetu radia po otwarciu portu")
 
+    radio_ds = sub.add_parser(
+        "radio-dataset", help="dataset Thread pudełka radiowego: wypisz (dla host/backup.sh) albo wyślij (--set)"
+    )
+    radio_ds.add_argument(
+        "--set", action="store_true",
+        help="czytaj dataset (hex) ze standardowego wejścia, wyślij do pudełka i do matter-server",
+    )
+    sub.add_parser("radio-status", help="stan pudełka - radia Thread i trasy hosta do sieci Thread")
+
     commission = sub.add_parser("commission", help="sparuj urządzenie kodem (MT:… albo numerycznym)")
     commission.add_argument("code", nargs="?", help="bez argumentu - pytanie (kod nie trafi do historii powłoki)")
     commission.add_argument(
@@ -289,6 +356,20 @@ def main(argv: list[str] | None = None) -> int:
             from .serial_tcp import main as serial_main
 
             return serial_main(args.device, args.baudrate, args.listen, not args.no_reset)
+        elif command in ("radio-dataset", "radio-status"):
+            from .radios import RadioError
+
+            try:
+                if command == "radio-status":
+                    return asyncio.run(_radio_status(args.config))
+                if args.set:
+                    value = sys.stdin.readline().strip() if not sys.stdin.isatty() else getpass.getpass("Dataset Thread (hex): ")
+                    asyncio.run(_radio_dataset_set(args.config, _matter_url(args), value.strip()))
+                else:
+                    asyncio.run(_radio_dataset_get(args.config))
+            except RadioError as err:
+                print(f"Błąd: {err}", file=sys.stderr)
+                return 1
         elif command == "commission":
             code = args.code or getpass.getpass("Kod parowania: ")
             asyncio.run(_commission(_matter_url(args), code.strip(), args.network_only))

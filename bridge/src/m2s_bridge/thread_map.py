@@ -9,9 +9,10 @@
   urządzenia), a własny adres rozszerzony (EUI-64) z GeneralDiagnostics `0/51/0` (pole 4 interfejsu
   typu 4 = Thread). Kontroler odczytuje tablice sąsiadów i tras raz na dobę; przycisk „Odśwież” w
   panelu czyta je od razu (`read_attribute`) z urządzeń zasilanych z sieci,
-- opcjonalnie REST border routera OpenThread (`GET /node`, domyślnie http://127.0.0.1:8081): adres
-  i rola samego border routera, żeby pokazać go w środku mapy z nazwą. Bez REST border router
-  i tak jest na mapie, jako router spoza kontrolera (zwykle lider sieci).
+- border router: pudełko radiowe (radios.py, `GET /api/thread/diagnostics` - adres, rola oraz jego
+  własne tablice sąsiadów, dzieci i routerów), a bez pudełka opcjonalnie REST border routera OpenThread
+  (`GET /node`, domyślnie http://127.0.0.1:8081: tylko adres i rola). Bez obu border router i tak jest
+  na mapie, jako router spoza kontrolera (zwykle lider sieci).
 
 Model wyniku nie zależy od rodzaju sieci (ten sam widok posłuży mapie Zigbee):
   nodes: id, label, detail, kind (border_router | router | end_device | sleepy | unknown), role,
@@ -28,7 +29,7 @@ import binascii
 import logging
 import os
 import time
-from typing import Any
+from typing import Any, Awaitable, Callable
 
 log = logging.getLogger(__name__)
 
@@ -208,11 +209,13 @@ def build(
         }
     if border_router and border_router.get("ext_address"):
         info[BORDER_ROUTER_ID] = {
-            "id": BORDER_ROUTER_ID, "node_id": None, "label": "Border router (ten serwer)",
-            "detail": "OpenThread Border Router", "available": True,
+            "id": BORDER_ROUTER_ID, "node_id": None,
+            "label": border_router.get("label") or "Border router (ten serwer)",
+            "detail": border_router.get("detail") or "OpenThread Border Router", "available": True,
             "ext": border_router["ext_address"], "rloc16": border_router.get("rloc16"),
-            "role": border_router.get("role"), "neighbors": [], "routes": [], "leader_id": None,
-            "channel": None, "external": False,
+            "role": border_router.get("role"), "neighbors": list(border_router.get("neighbors") or []),
+            "routes": list(border_router.get("routes") or []), "leader_id": border_router.get("leader_id"),
+            "channel": border_router.get("channel"), "external": False,
         }
     by_ext = {item["ext"]: key for key, item in info.items() if item["ext"]}
     by_rloc = {item["rloc16"]: key for key, item in info.items() if item["rloc16"] is not None}
@@ -408,6 +411,67 @@ def parse_otbr_node(data: Any) -> dict[str, Any] | None:
     return {"ext_address": ext, "rloc16": _int(rloc), "role": role}
 
 
+def parse_box_diagnostics(data: Any, name: str = "", detail: str = "") -> dict[str, Any] | None:
+    """`GET /api/thread/diagnostics` pudełka radiowego (radio-firmware/README.md) -> border router
+    w modelu mapy: adres i rola oraz tablice sąsiadów (z dziećmi) i routerów w tej samej postaci co
+    z klastra ThreadNetworkDiagnostics (`parse_neighbors`, `parse_routes`)."""
+    if not isinstance(data, dict) or not isinstance(data.get("self"), dict):
+        return None
+    me = data["self"]
+    ext = ext_address(me.get("ext_addr"))
+    if ext is None:
+        return None
+    role = {"leader": "leader", "router": "router", "child": "end_device"}.get(str(me.get("role")))
+    neighbors: dict[str, dict[str, Any]] = {}
+
+    def add(entry: Any, child: bool) -> None:
+        if not isinstance(entry, dict):
+            return
+        other, rloc = ext_address(entry.get("ext_addr")), _int(entry.get("rloc16"))
+        if other is None and rloc is None:
+            return
+        rssi = _int(entry.get("avg_rssi"))
+        if rssi is None or rssi == 0 or rssi < -128:
+            rssi = _int(entry.get("last_rssi"))
+        lqi = _int(entry.get("link_quality_in"))
+        neighbors[other or f"r{rloc}"] = {
+            "ext": other, "rloc16": rloc, "age": _int(entry.get("age_s")),
+            "lqi": lqi if lqi is not None and 0 <= lqi <= 3 else None,
+            "rssi": rssi if rssi is not None and -128 <= rssi < 0 else None,
+            "rx_on": entry.get("rx_on_when_idle") is True, "ftd": entry.get("full_thread_device") is True,
+            "child": child or entry.get("is_child") is True,
+        }
+
+    for entry in data.get("neighbors") or []:
+        add(entry, False)
+    for entry in data.get("children") or []:
+        add(entry, True)  # dzieci uśpione mogą nie być w tablicy sąsiadów
+    routes = []
+    for entry in data.get("routers") or []:
+        if not isinstance(entry, dict) or entry.get("link_established") is not True:
+            continue
+        other, rloc = ext_address(entry.get("ext_addr")), _int(entry.get("rloc16"))
+        if other == ext or (other is None and rloc is None):
+            continue
+        lqi_in, lqi_out = _int(entry.get("link_quality_in")), _int(entry.get("link_quality_out"))
+        routes.append({
+            "ext": other, "rloc16": rloc,
+            "lqi_in": lqi_in if lqi_in is not None and 0 <= lqi_in <= 3 else None,
+            "lqi_out": lqi_out if lqi_out is not None and 0 <= lqi_out <= 3 else None,
+            "age": _int(entry.get("age_s")),
+        })
+    return {
+        "ext_address": ext, "rloc16": _int(me.get("rloc16")), "role": role,
+        "leader_id": _int(me.get("leader_router_id")), "channel": _int(me.get("channel")),
+        "neighbors": list(neighbors.values()), "routes": routes,
+        "label": name or "Pudełko radiowe (border router)", "detail": detail or "pudełko radiowe Thread",
+        "source": "box",
+    }
+
+
+BoxProvider = Callable[[float], Awaitable["dict[str, Any] | None"]]
+
+
 class ThreadMapService:
     """Odświeżanie tablic sąsiadów na żądanie i zapytanie o border router (z pamięcią podręczną)."""
 
@@ -420,13 +484,28 @@ class ThreadMapService:
         self._br: dict[str, Any] | None = None
         self._br_at = 0.0
         self._br_error: str | None = None
+        # Pudełko radiowe jako border router (radios.py); ma pierwszeństwo przed REST OTBR.
+        self.box_provider: BoxProvider | None = None
 
     async def border_router(self) -> dict[str, Any] | None:
-        if not self.otbr_url:
-            return None
         if time.monotonic() - self._br_at < OTBR_CACHE_SEC:
             return self._br
         self._br_at = time.monotonic()
+        if self.box_provider is not None:
+            try:
+                box = await self.box_provider(0.0)  # pamięć podręczna jest tutaj (OTBR_CACHE_SEC)
+            except Exception as err:  # pudełko nie może zatrzymać mapy
+                log.info("mapa Thread: diagnostyka pudełka niedostępna (%s)", err)
+                box = None
+            if box is not None:
+                detail = " · ".join(p for p in ("pudełko radiowe", box.get("chip"), box.get("fw")) if p)
+                self._br = parse_box_diagnostics(box.get("diagnostics"), str(box.get("name") or ""), detail)
+                self._br_error = None if self._br else "nieznany format diagnostyki pudełka"
+                if self._br is not None:
+                    return self._br
+        if not self.otbr_url:
+            self._br = None
+            return None
         import aiohttp
 
         try:

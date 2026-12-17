@@ -13,6 +13,8 @@ config/virtual-state.json
 config/virtual-state.json.tmp
 config/fingerprints.json
 config/fingerprints.json.tmp
+config/radios.json
+config/radios.json.tmp
 
 # Python
 __pycache__/
