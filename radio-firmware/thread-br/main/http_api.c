@@ -16,11 +16,12 @@
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
+#include "m2s_api.h"
 #include "m2s_util.h"
 #include "sdkconfig.h"
 
 #define TAG "m2s_http"
-#define BODY_MAX 1024
+#define BODY_MAX 1024  // największa treść JSON (PUT dataset, POST form); więcej = 413 body_too_large
 #define DATASET_HEX_MAX (254 * 2 + 1)
 
 static httpd_handle_t s_server;
@@ -132,7 +133,10 @@ static const char *reset_reason_str(void)
 static esp_err_t h_status(httpd_req_t *req)
 {
     thread_status_t ts;
-    thread_get_status(&ts);
+    if (!thread_get_status(&ts)) {
+        // Stos Thread nie oddał blokady - nie wolno zgłosić „brak sieci” (has_dataset:false).
+        return send_error(req, "503 Service Unavailable", "busy");
+    }
     char ip[16];
     wifi_ip4_str(ip, sizeof(ip));
 
@@ -146,6 +150,7 @@ static esp_err_t h_status(httpd_req_t *req)
     cJSON_AddNumberToObject(o, "uptime_s", (double)(box_now_ms() / 1000));
     cJSON_AddStringToObject(o, "reset_reason", reset_reason_str());
     cJSON_AddBoolToObject(o, "claimed", auth_is_claimed());
+    cJSON_AddBoolToObject(o, "claim_pending", auth_is_pending());
     cJSON_AddNumberToObject(o, "claim_window_s", (double)auth_window_left_s());
 
     cJSON *w = cJSON_AddObjectToObject(o, "wifi");
@@ -198,6 +203,7 @@ static esp_err_t h_claim_get(httpd_req_t *req)
     }
     memset(hdr, 0, sizeof(hdr));
     cJSON_AddBoolToObject(o, "claimed", auth_is_claimed());
+    cJSON_AddBoolToObject(o, "claim_pending", auth_is_pending());
     cJSON_AddNumberToObject(o, "claim_window_s", (double)auth_window_left_s());
     return send_cjson(req, "200 OK", o);
 }
@@ -251,6 +257,9 @@ static const char *err_status(const char *code)
     if (!strcmp(code, "busy")) {
         return "503 Service Unavailable";
     }
+    if (!strcmp(code, "dataset_exists")) {
+        return "409 Conflict";
+    }
     if (!strcmp(code, "ot_error") || !strcmp(code, "internal")) {
         return "500 Internal Server Error";
     }
@@ -289,17 +298,33 @@ static esp_err_t h_dataset_put(httpd_req_t *req)
     }
     bool changed = false;
     const char *err = NULL;
-    esp_err_t e = thread_set_dataset(tlvs, (size_t)len, &changed, &err);
+    const char *role = "unknown";
+    esp_err_t e = thread_set_dataset(tlvs, (size_t)len, &changed, &role, &err);
     memset(tlvs, 0, sizeof(tlvs));
     if (e != ESP_OK) {
         return send_error(req, err_status(err ? err : "internal"), err ? err : "internal");
     }
-    thread_status_t ts;
-    thread_get_status(&ts);
     cJSON *o = cJSON_CreateObject();
     cJSON_AddBoolToObject(o, "changed", changed);
-    cJSON_AddStringToObject(o, "role", ts.role);
+    cJSON_AddStringToObject(o, "role", role);
     return send_cjson(req, "200 OK", o);
+}
+
+static m2s_field_kind_t field_kind(const cJSON *v)
+{
+    if (!v) {
+        return M2S_FIELD_ABSENT;
+    }
+    if (cJSON_IsNull(v)) {
+        return M2S_FIELD_NULL;
+    }
+    if (cJSON_IsNumber(v)) {
+        return M2S_FIELD_NUMBER;
+    }
+    if (cJSON_IsString(v)) {
+        return M2S_FIELD_STRING;
+    }
+    return M2S_FIELD_OTHER;
 }
 
 static esp_err_t h_form(httpd_req_t *req)
@@ -307,51 +332,59 @@ static esp_err_t h_form(httpd_req_t *req)
     if (!require_auth(req)) {
         return ESP_OK;
     }
-    char body[256];
-    int n = read_body(req, body, sizeof(body));
+    char *body = malloc(BODY_MAX);
+    if (!body) {
+        return send_error(req, "500 Internal Server Error", "no_memory");
+    }
+    int n = read_body(req, body, BODY_MAX);
     if (n < 0) {
-        return send_error(req, "400 Bad Request", n == -1 ? "body_too_large" : "receive_failed");
+        free(body);
+        return send_error(req, n == -1 ? "413 Payload Too Large" : "400 Bad Request",
+                          n == -1 ? "body_too_large" : "receive_failed");
     }
     int channel = 0;
     bool replace = false;
-    char name[17] = {0};
+    char name[M2S_NETWORK_NAME_MAX + 1] = {0};
     bool has_name = false;
+    const char *bad = NULL;
     if (n > 0) {
         cJSON *j = cJSON_Parse(body);
         if (!j || !cJSON_IsObject(j)) {
-            cJSON_Delete(j);
-            return send_error(req, "400 Bad Request", "invalid_json");
-        }
-        const cJSON *c = cJSON_GetObjectItemCaseSensitive(j, "channel");
-        const cJSON *nm = cJSON_GetObjectItemCaseSensitive(j, "network_name");
-        const cJSON *rp = cJSON_GetObjectItemCaseSensitive(j, "replace");
-        if (cJSON_IsNumber(c)) {
-            channel = c->valueint;
-        }
-        if (cJSON_IsString(nm)) {
-            if (strlen(nm->valuestring) >= sizeof(name) || nm->valuestring[0] == '\0') {
-                cJSON_Delete(j);
-                return send_error(req, "400 Bad Request", "invalid_network_name");
+            bad = "invalid_json";
+        } else {
+            const cJSON *c = cJSON_GetObjectItemCaseSensitive(j, "channel");
+            const cJSON *nm = cJSON_GetObjectItemCaseSensitive(j, "network_name");
+            const cJSON *rp = cJSON_GetObjectItemCaseSensitive(j, "replace");
+            m2s_field_kind_t nk = field_kind(nm);
+            if (!m2s_form_channel(field_kind(c), cJSON_IsNumber(c) ? c->valuedouble : 0, &channel)) {
+                bad = "invalid_channel";
+            } else if (!m2s_form_network_name(nk, nk == M2S_FIELD_STRING ? nm->valuestring : NULL, &has_name)) {
+                bad = "invalid_network_name";
+            } else if (rp && !cJSON_IsBool(rp) && !cJSON_IsNull(rp)) {
+                bad = "invalid_replace";
+            } else {
+                if (has_name) {
+                    strlcpy(name, nm->valuestring, sizeof(name));
+                }
+                replace = cJSON_IsTrue(rp);
             }
-            strlcpy(name, nm->valuestring, sizeof(name));
-            has_name = true;
         }
-        replace = cJSON_IsTrue(rp);
         cJSON_Delete(j);
     }
-    thread_status_t ts;
-    thread_get_status(&ts);
-    if (ts.has_dataset && !replace) {
-        return send_error(req, "409 Conflict", "dataset_exists");
+    free(body);
+    if (bad) {
+        return send_error(req, "400 Bad Request", bad);
     }
+    // Czy sieć już jest - rozstrzyga thread_form pod blokadą stosu (nie osobny odczyt stanu).
     char hex[DATASET_HEX_MAX];
     const char *err = NULL;
-    esp_err_t e = thread_form(channel, has_name ? name : NULL, hex, sizeof(hex), &err);
+    const char *role = "unknown";
+    esp_err_t e = thread_form(channel, has_name ? name : NULL, replace, hex, sizeof(hex), &role, &err);
     if (e != ESP_OK) {
         return send_error(req, err_status(err ? err : "internal"), err ? err : "internal");
     }
-    char out[DATASET_HEX_MAX + 32];
-    snprintf(out, sizeof(out), "{\"active_tlvs\":\"%s\"}", hex);
+    char out[DATASET_HEX_MAX + 64];
+    snprintf(out, sizeof(out), "{\"active_tlvs\":\"%s\",\"role\":\"%s\"}", hex, role);
     memset(hex, 0, sizeof(hex));
     e = send_json(req, "200 OK", out);
     memset(out, 0, sizeof(out));
@@ -405,7 +438,9 @@ static esp_err_t h_root(httpd_req_t *req)
 {
     char html[640];
     thread_status_t ts;
-    thread_get_status(&ts);
+    if (!thread_get_status(&ts)) {
+        ts.role = "zajęty - odśwież za chwilę";
+    }
     snprintf(html, sizeof(html),
              "<!doctype html><html lang=\"pl\"><meta charset=\"utf-8\"><title>%s</title>"
              "<body style=\"font-family:sans-serif\"><h1>%s</h1>"
@@ -419,9 +454,30 @@ static esp_err_t h_root(httpd_req_t *req)
     return httpd_resp_sendstr(req, html);
 }
 
-static esp_err_t h_404(httpd_req_t *req, httpd_err_code_t code)
+/** Błędy zgłaszane przez sam serwer (zła metoda, za długi nagłówek...) też jako JSON {"error":...}. */
+static const struct {
+    httpd_err_code_t code;
+    int status;
+} k_server_errors[] = {
+    {HTTPD_400_BAD_REQUEST, 400},       {HTTPD_404_NOT_FOUND, 404},
+    {HTTPD_405_METHOD_NOT_ALLOWED, 405}, {HTTPD_408_REQ_TIMEOUT, 408},
+    {HTTPD_411_LENGTH_REQUIRED, 411},   {HTTPD_414_URI_TOO_LONG, 414},
+    {HTTPD_431_REQ_HDR_FIELDS_TOO_LARGE, 431}, {HTTPD_500_INTERNAL_SERVER_ERROR, 500},
+    {HTTPD_501_METHOD_NOT_IMPLEMENTED, 501}, {HTTPD_505_VERSION_NOT_SUPPORTED, 505},
+};
+
+static esp_err_t h_server_error(httpd_req_t *req, httpd_err_code_t code)
 {
-    return send_error(req, "404 Not Found", "not_found");
+    int status = 500;
+    for (size_t i = 0; i < sizeof(k_server_errors) / sizeof(k_server_errors[0]); i++) {
+        if (k_server_errors[i].code == code) {
+            status = k_server_errors[i].status;
+        }
+    }
+    send_error(req, m2s_http_status_line(status), m2s_http_error_code(status));
+    // 404 i 405: zapytanie odczytane w całości (resztę treści serwer pomija), połączenie może trwać.
+    // Pozostałe błędy przerywają odczyt w połowie - zamykamy połączenie jak domyślny obsługujący.
+    return (status == 404 || status == 405) ? ESP_OK : ESP_FAIL;
 }
 
 esp_err_t http_api_start(void)
@@ -454,7 +510,9 @@ esp_err_t http_api_start(void)
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) {
         httpd_register_uri_handler(s_server, &uris[i]);
     }
-    httpd_register_err_handler(s_server, HTTPD_404_NOT_FOUND, h_404);
+    for (size_t i = 0; i < sizeof(k_server_errors) / sizeof(k_server_errors[0]); i++) {
+        httpd_register_err_handler(s_server, k_server_errors[i].code, h_server_error);
+    }
     s_running = true;
     ESP_LOGI(TAG, "API HTTP na porcie %d", CONFIG_M2S_HTTP_PORT);
     return ESP_OK;

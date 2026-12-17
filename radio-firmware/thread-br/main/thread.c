@@ -146,13 +146,14 @@ static void ext_to_hex(const uint8_t *b, size_t n, char *out, size_t cap)
     m2s_hex_encode(b, n, out, cap);
 }
 
-void thread_get_status(thread_status_t *s)
+bool thread_get_status(thread_status_t *s)
 {
     memset(s, 0, sizeof(*s));
     s->role = "unknown";
     s->br_started = s_br_started;
     if (!esp_openthread_lock_acquire(pdMS_TO_TICKS(LOCK_MS))) {
-        return;
+        // Brak blokady to NIE jest „brak sieci” - wołający zgłasza 503 albo zostawia stare wartości.
+        return false;
     }
     otInstance *in = inst();
     s->has_dataset = otDatasetIsCommissioned(in);
@@ -193,6 +194,7 @@ void thread_get_status(thread_status_t *s)
         otIp6PrefixToString(&omr, s->omr_prefix, sizeof(s->omr_prefix));
     }
     esp_openthread_lock_release();
+    return true;
 }
 
 esp_err_t thread_get_dataset_hex(char *out, size_t cap)
@@ -211,22 +213,22 @@ esp_err_t thread_get_dataset_hex(char *out, size_t cap)
     return ok ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
-static esp_err_t apply_tlvs(const otOperationalDatasetTlvs *tlvs, bool *changed, const char **err)
+/**
+ * Podmienia aktywny dataset i (re)startuje Thread. Wołać z blokadą OpenThread - decyzja
+ * „czy podmieniać” i sama podmiana muszą zapaść pod tą samą blokadą.
+ */
+static esp_err_t apply_tlvs_locked(otInstance *in, const otOperationalDatasetTlvs *tlvs, bool *changed,
+                                   const char **role, const char **err)
 {
-    if (!esp_openthread_lock_acquire(pdMS_TO_TICKS(LOCK_MS))) {
-        *err = "busy";
-        return ESP_ERR_TIMEOUT;
-    }
-    otInstance *in = inst();
     otOperationalDatasetTlvs cur;
     if (otDatasetGetActiveTlvs(in, &cur) == OT_ERROR_NONE && cur.mLength == tlvs->mLength &&
         memcmp(cur.mTlvs, tlvs->mTlvs, tlvs->mLength) == 0) {
         // Ten sam dataset - tylko upewniamy się, że Thread działa.
+        memset(&cur, 0, sizeof(cur));
         *changed = false;
         otIp6SetEnabled(in, true);
         otThreadSetEnabled(in, true);
-        esp_openthread_lock_release();
-        memset(&cur, 0, sizeof(cur));
+        *role = otThreadDeviceRoleToString(otThreadGetDeviceRole(in));
         return ESP_OK;
     }
     memset(&cur, 0, sizeof(cur));
@@ -237,7 +239,7 @@ static esp_err_t apply_tlvs(const otOperationalDatasetTlvs *tlvs, bool *changed,
         otIp6SetEnabled(in, true);
         e = otThreadSetEnabled(in, true);
     }
-    esp_openthread_lock_release();
+    *role = otThreadDeviceRoleToString(otThreadGetDeviceRole(in));
     if (e != OT_ERROR_NONE) {
         ESP_LOGE(TAG, "zmiana datasetu nie powiodła się: %s", otThreadErrorToString(e));
         *err = "ot_error";
@@ -247,7 +249,7 @@ static esp_err_t apply_tlvs(const otOperationalDatasetTlvs *tlvs, bool *changed,
     return ESP_OK;
 }
 
-esp_err_t thread_set_dataset(const uint8_t *data, size_t len, bool *changed, const char **err)
+esp_err_t thread_set_dataset(const uint8_t *data, size_t len, bool *changed, const char **role, const char **err)
 {
     otOperationalDatasetTlvs tlvs = {0};
     if (len == 0 || len > OT_OPERATIONAL_DATASET_MAX_LENGTH) {
@@ -269,12 +271,19 @@ esp_err_t thread_set_dataset(const uint8_t *data, size_t len, bool *changed, con
         *err = "incomplete_dataset";
         return ESP_ERR_INVALID_ARG;
     }
-    esp_err_t r = apply_tlvs(&tlvs, changed, err);
+    if (!esp_openthread_lock_acquire(pdMS_TO_TICKS(LOCK_MS))) {
+        memset(&tlvs, 0, sizeof(tlvs));
+        *err = "busy";
+        return ESP_ERR_TIMEOUT;
+    }
+    esp_err_t r = apply_tlvs_locked(inst(), &tlvs, changed, role, err);
+    esp_openthread_lock_release();
     memset(&tlvs, 0, sizeof(tlvs));
     return r;
 }
 
-esp_err_t thread_form(int channel, const char *name, char *hex_out, size_t cap, const char **err)
+esp_err_t thread_form(int channel, const char *name, bool replace, char *hex_out, size_t cap, const char **role,
+                      const char **err)
 {
     if (channel != 0 && (channel < 11 || channel > 26)) {
         *err = "invalid_channel";
@@ -290,10 +299,18 @@ esp_err_t thread_form(int channel, const char *name, char *hex_out, size_t cap, 
         *err = "busy";
         return ESP_ERR_TIMEOUT;
     }
+    otInstance *in = inst();
+    // Sprawdzenie istniejącej sieci pod tą samą blokadą co podmiana - przejściowy brak
+    // odpowiedzi stosu nie może skończyć się nadpisaniem sieci bez `replace`.
+    if (otDatasetIsCommissioned(in) && !replace) {
+        esp_openthread_lock_release();
+        *err = "dataset_exists";
+        return ESP_ERR_INVALID_STATE;
+    }
     // Losowy klucz sieci, PAN ID, rozszerzony PAN ID, prefiks mesh-local i PSKc - z OpenThread.
-    otError e = otDatasetCreateNewNetwork(inst(), &ds);
-    esp_openthread_lock_release();
+    otError e = otDatasetCreateNewNetwork(in, &ds);
     if (e != OT_ERROR_NONE) {
+        esp_openthread_lock_release();
         *err = "ot_error";
         return ESP_FAIL;
     }
@@ -309,7 +326,8 @@ esp_err_t thread_form(int channel, const char *name, char *hex_out, size_t cap, 
     otDatasetConvertToTlvs(&ds, &tlvs);
     memset(&ds, 0, sizeof(ds));
     bool changed = false;
-    esp_err_t r = apply_tlvs(&tlvs, &changed, err);
+    esp_err_t r = apply_tlvs_locked(in, &tlvs, &changed, role, err);
+    esp_openthread_lock_release();
     if (r == ESP_OK && !m2s_hex_encode(tlvs.mTlvs, tlvs.mLength, hex_out, cap)) {
         r = ESP_ERR_NO_MEM;
         *err = "internal";

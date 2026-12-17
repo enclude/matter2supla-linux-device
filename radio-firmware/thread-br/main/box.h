@@ -48,6 +48,7 @@ m2s_auth_result_t auth_check_header(const char *authorization);
 void auth_reset(void);
 void auth_open_window(void);
 bool auth_is_claimed(void);
+bool auth_is_pending(void);
 bool auth_window_open(void);
 int64_t auth_window_left_s(void);
 
@@ -85,13 +86,18 @@ typedef struct {
 
 void thread_init(void);
 void thread_backbone_up(void);
-void thread_get_status(thread_status_t *s);
+/** false = stos nie oddał blokady w 3 s; pola są wtedy niewiarygodne (rola unknown). */
+bool thread_get_status(thread_status_t *s);
 /** Aktywny dataset jako hex; ESP_ERR_NOT_FOUND, gdy brak. */
 esp_err_t thread_get_dataset_hex(char *out, size_t cap);
-/** Podmienia aktywny dataset i restartuje Thread. `err` = krótki kod błędu dla API. */
-esp_err_t thread_set_dataset(const uint8_t *tlvs, size_t len, bool *changed, const char **err);
-/** Tworzy nową sieć (kanał 0 = wybór automatyczny, name NULL = domyślna) i zwraca jej dataset hex. */
-esp_err_t thread_form(int channel, const char *name, char *hex_out, size_t cap, const char **err);
+/** Podmienia aktywny dataset i restartuje Thread. `role` = rola zaraz po zmianie, `err` = kod błędu dla API. */
+esp_err_t thread_set_dataset(const uint8_t *tlvs, size_t len, bool *changed, const char **role, const char **err);
+/**
+ * Tworzy nową sieć (kanał 0 = wybór automatyczny, name NULL = domyślna) i zwraca jej dataset hex.
+ * Bez `replace` odmawia (err dataset_exists), jeśli pudełko ma już sieć - sprawdzane pod blokadą.
+ */
+esp_err_t thread_form(int channel, const char *name, bool replace, char *hex_out, size_t cap, const char **role,
+                      const char **err);
 /** Diagnostyka jako tekst JSON (malloc - zwolnić free()). */
 char *thread_diagnostics_json(void);
 bool thread_lock_probe(int timeout_ms);

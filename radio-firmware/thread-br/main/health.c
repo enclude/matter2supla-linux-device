@@ -47,15 +47,18 @@ static void health_task(void *arg)
             }
             esp_task_wdt_reset();
             thread_status_t ts;
-            thread_get_status(&ts);
-            mdns_svc_update(&ts);
+            // Bez blokady stosu TXT i dioda zostają przy ostatnich wiarygodnych wartościach.
+            bool ts_ok = thread_get_status(&ts);
+            if (ts_ok) {
+                mdns_svc_update(&ts);
+            }
             if (!wifi_has_credentials()) {
                 status_led_set(LED_NO_WIFI_CONFIG);
             } else if (!wifi_is_connected()) {
                 status_led_set(LED_WIFI_CONNECTING);
-            } else if (!thread_attached(&ts)) {
+            } else if (ts_ok && !thread_attached(&ts)) {
                 status_led_set(LED_NO_THREAD);
-            } else {
+            } else if (ts_ok) {
                 status_led_set(LED_OK);
             }
             ota_check_pending(wifi_is_connected() && http_api_running());

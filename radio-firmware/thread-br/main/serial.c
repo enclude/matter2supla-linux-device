@@ -222,16 +222,20 @@ static void cmd_help(void)
 static void cmd_status(void)
 {
     thread_status_t ts;
-    thread_get_status(&ts);
+    bool ts_ok = thread_get_status(&ts);
     char ip[16];
     wifi_ip4_str(ip, sizeof(ip));
     printf("%s %s (%s), id %s, %s.local\n", M2S_FW_NAME, g_box.version, g_box.chip_family, g_box.id, g_box.hostname);
     const char *ws = !wifi_has_credentials() ? "nieustawione" : wifi_is_connected() ? "połączone" : "brak połączenia";
     printf("Wi-Fi: %s %s, RSSI %d\n", ws, ip, wifi_rssi());
-    printf("Thread: rola %s, sieć %s, kanał %u, ext PAN %s, router graniczny %s\n", ts.role,
-           ts.has_dataset ? ts.network_name : "(brak)", ts.channel, ts.ext_panid, ts.br_started ? "działa" : "nie");
-    printf("Sąsiedzi %d, dzieci %d, routery %d, OMR %s\n", ts.neighbors, ts.children, ts.routers,
-           ts.omr_prefix[0] ? ts.omr_prefix : "-");
+    if (!ts_ok) {
+        printf("Thread: stos nie odpowiedział w 3 s (zajęty) - spróbuj ponownie\n");
+    } else {
+        printf("Thread: rola %s, sieć %s, kanał %u, ext PAN %s, router graniczny %s\n", ts.role,
+               ts.has_dataset ? ts.network_name : "(brak)", ts.channel, ts.ext_panid, ts.br_started ? "działa" : "nie");
+        printf("Sąsiedzi %d, dzieci %d, routery %d, OMR %s\n", ts.neighbors, ts.children, ts.routers,
+               ts.omr_prefix[0] ? ts.omr_prefix : "-");
+    }
     printf("Właściciel: %s, okno przejęcia: %lld s\n", auth_is_claimed() ? "tak" : "brak",
            (long long)auth_window_left_s());
 }

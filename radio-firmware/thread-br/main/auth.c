@@ -121,6 +121,14 @@ bool auth_is_claimed(void)
     return r;
 }
 
+bool auth_is_pending(void)
+{
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    bool r = m2s_claim_is_pending(&s_claim, box_now_ms());
+    xSemaphoreGive(s_lock);
+    return r;
+}
+
 bool auth_window_open(void)
 {
     xSemaphoreTake(s_lock, portMAX_DELAY);
