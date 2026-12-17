@@ -6,7 +6,7 @@
 # NIGDY nie tworzy od nowa (nowa sieć odcięłaby wszystkie sparowane urządzenia).
 # Z pudełkiem radiowym zamiast dongla USB (COMPOSE_PROFILES bez usb-thread w .env) tylko uruchamia
 # usługi - sieć Thread tworzy się wtedy w panelu, w zakładce „Radia”.
-# Użycie: sudo ./host/init-thread.sh
+# Użycie: sudo ./host/init-thread.sh   (M2S_NO_PULL=1 - bez pobierania i budowy obrazów)
 set -euo pipefail
 cd "$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=host/lib-thread-mode.sh
@@ -17,6 +17,8 @@ otctl() { docker exec otbr ot-ctl "$@" 2>&1 | tr -d '\r'; }
 pull_or_build() {
   # Gotowe obrazy z GHCR, jeśli są dostępne; w przeciwnym razie budowa na miejscu (trwa dłużej).
   # Pobierane są tylko obrazy tego projektu - wersje pozostałych usług zostają bez zmian.
+  # M2S_NO_PULL=1 (host/factory-reset.sh): obrazy zostają takie, jakie są.
+  [ "${M2S_NO_PULL:-0}" = 1 ] && return 0
   if [ "${M2S_BUILD:-0}" = 1 ] || ! docker compose pull --quiet bridge supla 2>/dev/null; then
     echo "Buduję obrazy lokalnie (pierwszy raz trwa to kilka-kilkanaście minut)."
     docker compose build --quiet bridge supla

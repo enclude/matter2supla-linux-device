@@ -13,7 +13,11 @@
 #         sudo ./host/backup.sh --prune   tylko usuwa przeterminowane kopie ręczne
 # Zmienne: M2S_BACKUP_DIR (domyślnie ./backups), M2S_BACKUP_KEEP (ile kopii zostawić, domyślnie 14),
 #          M2S_BACKUP_KIND=manual - kopia ręczna (zlecana z panelu WWW): pliki m2s-manual-*,
-#          zostają najwyżej M2S_MANUAL_KEEP (3) i znikają po M2S_MANUAL_DAYS (3) dniach.
+#          zostają najwyżej M2S_MANUAL_KEEP (3) i znikają po M2S_MANUAL_DAYS (3) dniach;
+#          M2S_BACKUP_KIND=reset - kopia przed stanem początkowym (host/factory-reset.sh): pliki
+#          m2s-reset-*, zostaje najwyżej M2S_RESET_KEEP (5).
+#          Kopie wysłane z przeglądarki do odtworzenia (m2s-upload-*, host/maintenance.sh) znikają
+#          tak jak ręczne, po M2S_MANUAL_DAYS dniach.
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -23,12 +27,16 @@ KEEP="${M2S_BACKUP_KEEP:-14}"
 MANUAL_KEEP="${M2S_MANUAL_KEEP:-3}"
 MANUAL_DAYS="${M2S_MANUAL_DAYS:-3}"
 PREFIX="m2s-backup"
-if [ "${M2S_BACKUP_KIND:-}" = manual ]; then PREFIX="m2s-manual"; KEEP="$MANUAL_KEEP"; fi
+case "${M2S_BACKUP_KIND:-}" in
+  manual) PREFIX="m2s-manual"; KEEP="$MANUAL_KEEP" ;;
+  reset)  PREFIX="m2s-reset"; KEEP="${M2S_RESET_KEEP:-5}" ;;
+esac
 OUT="$DEST/$PREFIX-$(date +%Y%m%d-%H%M%S).tar.gz"
 
 prune_manual() {  # kopie ręczne są tymczasowe: znikają same po kilku dniach
   [ -d "$DEST" ] || return 0
-  find "$DEST" -maxdepth 1 -type f -name 'm2s-manual-*.tar.gz' -mmin "+$((MANUAL_DAYS * 1440))" -delete
+  find "$DEST" -maxdepth 1 -type f \( -name 'm2s-manual-*.tar.gz' -o -name 'm2s-upload-*.tar.gz' \) \
+    -mmin "+$((MANUAL_DAYS * 1440))" -delete
 }
 if [ "${1:-}" = --prune ]; then prune_manual; exit 0; fi
 
@@ -91,7 +99,9 @@ INCLUDE="data config"
 [ -f .env ] && INCLUDE="$INCLUDE .env"
 # Bez dziennika kontrolera Matter (data/matter/logs): duży, a do odtworzenia niepotrzebny.
 ( umask 077; tar --numeric-owner --exclude=data/matter/logs "${ENERGY_TAR[@]}" \
-    --exclude=config/backup-request --exclude=config/backup-result -czpf "$OUT.tmp" $INCLUDE )
+    --exclude=config/backup-request --exclude=config/backup-result --exclude=config/maintenance-request \
+    --exclude=config/maintenance-result.json --exclude=config/maintenance.log --exclude='config/restore-upload.tar.gz*' \
+    --exclude=config/host-units -czpf "$OUT.tmp" $INCLUDE )
 rm -f "$SNAP" "$ZIGBEE_SNAP"
 restart; STOPPED=""; trap - EXIT
 

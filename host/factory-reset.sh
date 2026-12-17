@@ -1,0 +1,140 @@
+#!/bin/bash
+# SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Stan początkowy bramki: usuwa sieć Matter (fabric kontrolera i parowania), urządzenia, sieć Zigbee,
+# reguły, piloty, powiadomienia, historię energii, dane Wi-Fi i pudełka radiowe. Kod projektu,
+# .env (interfejs, hasło panelu, profile) i kopie zapasowe zostają.
+#
+# Użycie: sudo ./host/factory-reset.sh [--drop-identity] [--new-thread] [--yes] [--start]
+#   domyślnie          tożsamość SUPLA ZOSTAJE (GUID/AuthKey, konto): w SUPLA Cloud to nadal to samo
+#                      urządzenie, a jego kanały zostają jako wolne - nowe urządzenia podłącza się do nich
+#                      przy parowaniu albo dostają kolejne numery (SUPLA nie pozwala usuwać kanałów)
+#   --drop-identity    usuń też tożsamość SUPLA i konto: po starcie powstanie NOWE urządzenie w SUPLA
+#                      Cloud (stare trzeba usunąć w Cloud ręcznie, razem z historią)
+#   --new-thread       usuń też sieć Thread (dataset); domyślnie sieć Thread zostaje
+#   --yes              bez pytania (panel WWW); w terminalu skrypt prosi o wpisanie słowa RESET
+#   --start            po wyczyszczeniu uruchom usługi (dongle USB: host/init-thread.sh)
+#
+# Przed czyszczeniem ZAWSZE powstaje kopia zapasowa w backups-update/ (pliki m2s-reset-*, osobna
+# rotacja - codzienne kopie jej nie usuną). Bez udanej kopii skrypt niczego nie usuwa.
+#
+# Urządzenia Matter i Zigbee zostają sparowane po swojej stronie (pamiętają starą sieć): przed
+# ponownym parowaniem każde trzeba zresetować fabrycznie według instrukcji producenta.
+set -euo pipefail
+
+DROP_IDENTITY=0; NEW_THREAD=0; YES=0; START=0
+for arg in "$@"; do
+  case "$arg" in
+    --drop-identity) DROP_IDENTITY=1 ;;
+    --new-thread) NEW_THREAD=1 ;;
+    --yes) YES=1 ;;
+    --start) START=1 ;;
+    *) echo "Nieznana opcja: $arg" >&2
+       echo "Użycie: sudo ./host/factory-reset.sh [--drop-identity] [--new-thread] [--yes] [--start]" >&2; exit 2 ;;
+  esac
+done
+[ "$(id -u)" -eq 0 ] || { echo "Uruchom przez sudo" >&2; exit 1; }
+DIR="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$DIR"
+# shellcheck source=host/lib-thread-mode.sh
+. host/lib-thread-mode.sh
+MODE="$(thread_mode)"
+[ "$MODE" = unknown ] && MODE="$(usb_thread_detected && echo usb || echo box)"
+
+echo "Stan początkowy bramki w $DIR:"
+echo "  usuwane: sieć Matter i parowania, urządzenia, sieć Zigbee, reguły, piloty, powiadomienia,"
+echo "           historia energii, dane Wi-Fi, pudełka radiowe"
+if [ "$DROP_IDENTITY" = 1 ]; then
+  echo "  tożsamość SUPLA: USUWANA - powstanie nowe urządzenie w SUPLA Cloud"
+else
+  echo "  tożsamość SUPLA: zostaje (to samo urządzenie w SUPLA Cloud, kanały jako wolne)"
+fi
+if [ "$NEW_THREAD" = 1 ]; then echo "  sieć Thread: USUWANA"; else echo "  sieć Thread: zostaje"; fi
+if [ "$YES" != 1 ]; then
+  [ -t 0 ] || { echo "Bez terminala dodaj --yes." >&2; exit 1; }
+  read -r -p "Wpisz RESET, aby kontynuować: " answer
+  [ "$answer" = RESET ] || { echo "Przerwano - niczego nie zmieniono."; exit 1; }
+fi
+
+# 1. Kopia zapasowa - bez niej nic nie jest usuwane.
+RESET_DIR="$(readlink -m "${M2S_UPDATE_BACKUP_DIR:-$DIR/backups-update}")"
+if ! M2S_BACKUP_KIND=reset M2S_BACKUP_DIR="$RESET_DIR" "$DIR/host/backup.sh"; then
+  echo "BŁĄD: kopia zapasowa się nie udała - stan początkowy przerwany, niczego nie usunięto." >&2
+  exit 1
+fi
+BACKUP="$(ls -1t "$RESET_DIR"/m2s-reset-*.tar.gz 2>/dev/null | head -1 || true)"
+[ -n "$BACKUP" ] || { echo "BŁĄD: nie widzę kopii w $RESET_DIR - przerwano." >&2; exit 1; }
+echo "Kopia sprzed resetu: $BACKUP"
+
+# 2. Zatrzymanie wszystkiego (z profilem dongla, żeby zatrzymać też otbr).
+docker compose --profile "$THREAD_PROFILE" down
+
+# 3. Dane.
+wipe_dir() {  # wipe_dir <katalog>: pusty katalog z właścicielem uid 1000
+  rm -rf -- "$1"
+  mkdir -p "$1"
+  chown 1000:1000 "$1"
+}
+wipe_dir data/matter
+wipe_dir data/bridge
+wipe_dir data/zigbee
+if [ "$NEW_THREAD" = 1 ]; then
+  rm -rf -- data/otbr
+  mkdir -p data/otbr
+fi
+[ "$DROP_IDENTITY" = 1 ] && wipe_dir data/supla
+for entry in data/* data/.[!.]*; do   # inne katalogi w data/ (np. po starszych wersjach) - usuwane
+  [ -e "$entry" ] || [ -L "$entry" ] || continue
+  case "${entry#data/}" in matter|bridge|zigbee|otbr|supla) ;; *) rm -rf -- "$entry" ;; esac
+done
+
+# 4. Konfiguracja: zostają pliki z repozytorium, ustawienia tego hosta i - zależnie od wyboru -
+# tożsamość SUPLA z listą kanałów oraz pudełko radiowe z siecią Thread.
+KEEP=(mosquitto devices.example.yaml web-sessions.json host-units maintenance-request maintenance-result.json maintenance.log)
+if [ "$DROP_IDENTITY" != 1 ]; then
+  KEEP+=(supla devices.yaml)
+fi
+[ "$NEW_THREAD" != 1 ] && [ "$MODE" = box ] && KEEP+=(radios.json)
+for entry in config/* config/.[!.]*; do
+  [ -e "$entry" ] || [ -L "$entry" ] || continue
+  name="${entry#config/}"
+  keep=0
+  for k in "${KEEP[@]}"; do [ "$name" = "$k" ] && keep=1; done
+  [ "$keep" = 1 ] || rm -rf -- "$entry"
+done
+rm -f config/supla/identity-status.json config/supla/new-identity
+if [ "$DROP_IDENTITY" = 1 ] && [ -f .env ]; then
+  sed -i -e 's/^SUPLA_SERVER=.*/SUPLA_SERVER=/' -e 's/^SUPLA_MAIL=.*/SUPLA_MAIL=/' .env
+fi
+
+# 5. Zachowana tożsamość: kanały jako wolne miejsca (bez urządzeń), ta sama lista i te same typy.
+if [ "$DROP_IDENTITY" != 1 ] && [ -f config/devices.yaml ]; then
+  if ! docker compose run --rm --no-deps -T bridge factory-channels; then
+    echo "UWAGA: nie udało się przekształcić config/devices.yaml - przywracam go z kopii, kanały wskazują stare urządzenia." >&2
+    tar -xzf "$BACKUP" -C "$DIR" config/devices.yaml || true
+  fi
+fi
+echo "Stan początkowy gotowy."
+
+# 6. Start.
+if [ "$START" = 1 ]; then
+  if [ "$MODE" = usb ]; then
+    M2S_NO_PULL=1 "$DIR/host/init-thread.sh"
+  else
+    docker compose up -d
+    if [ "$NEW_THREAD" != 1 ] && [ -s data/otbr/dataset-active.txt ]; then
+      DATASET="$(head -1 data/otbr/dataset-active.txt | tr -d '\r\n')"
+      for _ in $(seq 1 40); do
+        docker compose run --rm -T bridge set-thread-dataset "$DATASET" >/dev/null 2>&1 && { echo "Dane sieci Thread przekazane kontrolerowi Matter."; break; }
+        sleep 3
+      done
+    fi
+  fi
+else
+  echo "Uruchom usługi: sudo ./host/init-thread.sh (albo docker compose up -d)."
+fi
+cat <<MSG
+Urządzenia Matter i Zigbee nadal pamiętają starą sieć. Przed ponownym parowaniem zresetuj każde
+fabrycznie (instrukcja producenta), potem paruj w panelu jak nowe.
+Cofnięcie resetu: sudo ./host/restore.sh $BACKUP --force --keep-env --start
+MSG

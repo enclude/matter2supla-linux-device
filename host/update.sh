@@ -348,6 +348,11 @@ main() {
   step "6/6 Sprawdzenie"
   verify
   CHANGED=0
+  # Zadania nowej wersji na hoście (np. nowe jednostki systemd). Plik pochodzi już z nowej wersji;
+  # błąd nie wycofuje aktualizacji, tylko jest zgłaszany.
+  if [ -f host/post-update.sh ]; then
+    bash host/post-update.sh || echo "UWAGA: host/post-update.sh zakończył się błędem - uruchom go ręcznie: sudo ./host/post-update.sh" >&2
+  fi
 
   echo
   echo "Aktualizacja zakończona."
