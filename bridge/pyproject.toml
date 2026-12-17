@@ -12,6 +12,9 @@ authors = [{ name = "Zjawa.IT - Jarosław Zjawiński", email = "kontakt@zjawa.it
 dependencies = [
     "aiohttp>=3.10,<4",
     "aiomqtt>=2.3,<3",
+    # HTTPS panelu: lokalny urząd certyfikacji i certyfikat serwera (tls.py). W obrazie i tak był - ciągnie
+    # go zigpy z dodatku zigbee; koła abi3 dla amd64 i arm64.
+    "cryptography>=42",
     "Pillow>=10",
     "PyYAML>=6,<7",
     "tzdata",  # strefy czasowe dla wykresów energii także w obrazie bez systemowej bazy stref

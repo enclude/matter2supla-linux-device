@@ -84,6 +84,11 @@ services:
       SUPLA_MAIL: "${SUPLA_MAIL:-}"
       M2S_WEB_PASSWORD: "${M2S_WEB_PASSWORD:-}"   # wymagane, gdy panel WWW ma być dostępny z LAN
       M2S_WEB_HOSTS: "${M2S_WEB_HOSTS:-}"         # dodatkowe nazwy panelu (adresy IP, localhost i nazwa hosta - zawsze)
+      # HTTPS panelu (domyślnie włączone, lokalny urząd w data/bridge/tls); off = tylko HTTP.
+      # Własny certyfikat (np. Let's Encrypt): ścieżki w kontenerze, pliki np. w config/certs/ (= /config/certs/).
+      M2S_WEB_TLS: "${M2S_WEB_TLS:-on}"
+      M2S_WEB_TLS_CERT: "${M2S_WEB_TLS_CERT:-}"
+      M2S_WEB_TLS_KEY: "${M2S_WEB_TLS_KEY:-}"
       TZ: "${TZ:-Europe/Warsaw}"                 # granice dni i godzin na wykresach energii
       M2S_DATA_DIR: "/data"
       M2S_INFRA_IF: "${INFRA_IF}"                # trasa do sieci Thread za pudełkiem radiowym (panel, „Radia”)

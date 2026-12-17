@@ -30,8 +30,10 @@ from . import logs
 from . import maintenance as mt
 from .config import ConfigError, WebConfig, ieee_of, is_zigbee
 from .manager import Manager, ManagerError
+from .panel_listener import PanelListener
 from .qr import QrError, decode_matter_qr
 from .radios import ConfirmRequired, RadioError
+from .tls import PanelTls, TlsError, TlsSettings
 from .zigbee_model import ZigbeeError, z2m_names
 
 log = logging.getLogger(__name__)
@@ -58,6 +60,10 @@ UPLOAD_CHUNK = 256 * 1024
 UPLOAD_FREE_MARGIN = 200 * 1024 * 1024   # tyle miejsca musi zostać na dysku po zapisaniu kopii
 LOOPBACK_HOSTS = ("127.0.0.1", "::1", "localhost")
 NEW_IDENTITY_WORD = "NOWA"   # słowo potwierdzenia nowej tożsamości SUPLA (nowe urządzenie w SUPLA Cloud)
+# Certyfikat urzędu bramki (tylko publiczny certyfikat, bez klucza) - do pobrania także przed logowaniem:
+# telefon instaluje go, zanim ktokolwiek wpisze hasło na stronie z ostrzeżeniem przeglądarki.
+CA_DOWNLOAD_PATHS = {"/api/tls/ca.crt": "der", "/api/tls/ca.pem": "pem"}
+TLS_REFRESH_SEC = 3600       # sprawdzanie ważności certyfikatu i zmian adresów hosta
 
 
 def web_host_names(configured: str) -> set[str]:
@@ -464,6 +470,7 @@ def create_app(
     session_file: Path | None = None,
     update_dir: Path | None = None,
     upload_limit: int = mt.MAX_UPLOAD_BYTES,
+    tls: PanelTls | None = None,
 ) -> web.Application:
     config_dir = manager.config_path.parent if manager.config_path else None
     auth = PanelPassword(password, config_dir / PASSWORD_FILE_NAME if config_dir else None)
@@ -474,8 +481,11 @@ def create_app(
     def backup_folder(source: str) -> Path | None:
         return {"backups": backup_dir, "update": update_dir}.get(source)
 
-    def set_session_cookie(response: web.StreamResponse, token: str) -> None:
-        response.set_cookie(SESSION_COOKIE, token, max_age=SESSION_TTL_SEC, httponly=True, samesite="Strict")
+    def set_session_cookie(request: web.Request, response: web.StreamResponse, token: str) -> None:
+        # Secure po HTTPS: przeglądarka nie wyśle ciasteczka otwartym tekstem (np. po wyłączeniu HTTPS
+        # albo na stronę podstawioną pod http:// w sieci). Po HTTP (pętla zwrotna, tunel SSH) bez Secure.
+        response.set_cookie(SESSION_COOKIE, token, max_age=SESSION_TTL_SEC, httponly=True, samesite="Strict",
+                            secure=request.secure)
 
     def logged_in(request: web.Request) -> bool:
         return not auth.configured or sessions.valid(request.cookies.get(SESSION_COOKIE, ""))
@@ -511,8 +521,13 @@ def create_app(
     def login_page(error: str = "", status: int = 200) -> web.Response:
         html = resources.files("m2s_bridge").joinpath("web_login.html").read_text(encoding="utf-8")
         block = f'<div class="error" role="alert">{error}</div>' if error else ""
+        ca = ""
+        if tls is not None and tls.settings.mode == "local-ca" and tls.context is not None:
+            ca = ('<p class="ca">Ostrzeżenie przeglądarki o certyfikacie? '
+                  '<a href="/api/tls/ca.crt">Pobierz certyfikat urzędu bramki</a> i zainstaluj go '
+                  '(instrukcja w dokumentacji: Panel WWW, HTTPS).</p>')
         return web.Response(
-            text=html.replace("<!--ERROR-->", block),
+            text=html.replace("<!--ERROR-->", block).replace("<!--CA-->", ca),
             status=status,
             content_type="text/html",
             headers={"Cache-Control": "no-store"},
@@ -529,7 +544,7 @@ def create_app(
             origin = request.headers.get("Origin")
             if origin and urlsplit(origin).netloc != request.host:
                 return web.json_response({"error": "żądanie z obcej strony"}, status=403)
-        if request.path == "/login":
+        if request.path == "/login" or (request.method == "GET" and request.path in CA_DOWNLOAD_PATHS):
             return await handler(request)
         if not logged_in(request) and not await basic_login(request):
             if "Authorization" in request.headers and (wait := too_many(request)):
@@ -575,7 +590,7 @@ def create_app(
         response = web.Response(text=html, content_type="text/html", headers={"Cache-Control": "no-store"})
         token = request.cookies.get(SESSION_COOKIE, "")
         if password and sessions.renew(token):
-            set_session_cookie(response, token)
+            set_session_cookie(request, response, token)
         return response
 
     async def login_form(request: web.Request) -> web.StreamResponse:
@@ -605,7 +620,7 @@ def create_app(
             return login_page("Nieprawidłowe hasło.", status=401)
         limiter.success(request.remote)
         response = web.Response(status=303, headers={"Location": "/"})
-        set_session_cookie(response, sessions.create())
+        set_session_cookie(request, response, sessions.create())
         return response
 
     async def logout(request: web.Request) -> web.Response:
@@ -622,7 +637,20 @@ def create_app(
         data["backups"] = list_backups(backup_dir, update_dir, config_dir)
         data["backup_request"] = backup_request_state(config_dir)
         data["maintenance"] = {**mt.request_state(config_dir), "upload_limit": upload_limit}
+        data["tls"] = {**(tls.info() if tls is not None else {"mode": "off", "active": False}),
+                       "secure": request.secure}
         return web.json_response(data, headers={"Cache-Control": "no-store"})
+
+    async def ca_download(request: web.Request) -> web.Response:
+        if tls is None or tls.ca is None or tls.ca.ca_cert is None:
+            raise web.HTTPNotFound()
+        if CA_DOWNLOAD_PATHS[request.path] == "der":
+            # DER z rozszerzeniem .crt: Android, iOS i Windows rozpoznają go jako certyfikat urzędu.
+            body, kind, name = tls.ca.ca_der, "application/x-x509-ca-cert", "matter2supla-ca.crt"
+        else:
+            body, kind, name = tls.ca.ca_pem, "application/x-pem-file", "matter2supla-ca.pem"
+        return web.Response(body=body, content_type=kind, headers={
+            "Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
 
     async def setup_password(request: web.Request) -> web.Response:
         if auth.configured:
@@ -634,7 +662,7 @@ def create_app(
         sessions.rekey(auth.secret)
         log.warning("panel: ustawiono hasło panelu (pierwsze uruchomienie)")
         response = web.json_response({"ok": True})
-        set_session_cookie(response, sessions.create())
+        set_session_cookie(request, response, sessions.create())
         return response
 
     async def body(request: web.Request) -> dict[str, Any]:
@@ -1201,6 +1229,8 @@ def create_app(
             web.post(SETUP_PASSWORD_PATH, setup_password),
             web.post("/api/logout", logout),
             web.get("/api/state", state),
+            web.get("/api/tls/ca.crt", ca_download),
+            web.get("/api/tls/ca.pem", ca_download),
             web.get("/api/logs", log_view),
             web.get("/api/energy", energy_list),
             web.get("/api/energy/{channel}", energy_view),
@@ -1277,7 +1307,40 @@ def create_app(
     return app
 
 
-async def start_web(manager: Manager, password: str | None) -> web.AppRunner:
+class PanelServer:
+    """Działający panel: serwer aiohttp, gniazdo HTTP/HTTPS i okresowe odnawianie certyfikatu."""
+
+    def __init__(self, runner: web.AppRunner, listener: PanelListener, tls: PanelTls | None) -> None:
+        self.runner, self.listener, self.tls = runner, listener, tls
+        self._task: asyncio.Task[None] | None = None
+        if tls is not None and tls.enabled:
+            self._task = asyncio.create_task(self._refresh_loop())
+
+    async def _refresh_loop(self) -> None:
+        assert self.tls is not None
+        while True:
+            await asyncio.sleep(TLS_REFRESH_SEC if self.tls.context is not None else 60)
+            await asyncio.to_thread(self.tls.refresh)
+
+    async def cleanup(self) -> None:
+        if self._task is not None:
+            self._task.cancel()
+        await self.listener.close()
+        await self.runner.cleanup()
+
+
+def panel_tls_from_env(manager: Manager) -> PanelTls | None:
+    config_dir = manager.config_path.parent if manager.config_path else None
+    try:
+        settings = TlsSettings.from_env(fallback_dir=config_dir)
+    except TlsError as err:
+        # Błędna wartość w .env: panel ma ruszyć (inaczej nie byłoby jak tego poprawić), ale głośno.
+        log.error("https: %s - panel działa tylko po HTTP", err)
+        return None
+    return PanelTls(settings)
+
+
+async def start_web(manager: Manager, password: str | None) -> PanelServer:
     config = manager.config.web
     check_web_security(config, password)
     backup_dir = Path(os.environ.get("M2S_BACKUP_DIR", "/backups"))
@@ -1288,10 +1351,23 @@ async def start_web(manager: Manager, password: str | None) -> web.AppRunner:
         upload_limit = mt.MAX_UPLOAD_BYTES
     # Obok devices.yaml: katalog konfiguracji jest trwały i zapisywalny dla łącznika.
     session_file = manager.config_path.parent / SESSION_FILE_NAME if manager.config_path else None
+    tls = panel_tls_from_env(manager)
+    if tls is not None:
+        await asyncio.to_thread(tls.refresh)
     runner = web.AppRunner(
-        create_app(manager, password, backup_dir, session_file, update_dir, upload_limit), access_log=None
+        create_app(manager, password, backup_dir, session_file, update_dir, upload_limit, tls), access_log=None
     )
     await runner.setup()
-    await web.TCPSite(runner, config.host, config.port).start()
-    log.info("panel WWW: http://%s:%d", config.host, config.port)
-    return runner
+    names = web_host_names(config.host)
+    listener = PanelListener(runner.server, tls, lambda host: host_allowed(host, names))
+    try:
+        await listener.start(config.host, config.port)
+    except BaseException:
+        await runner.cleanup()
+        raise
+    scheme = "https" if tls is not None and tls.context is not None else "http"
+    log.info("panel WWW: %s://%s:%d%s", scheme, config.host, config.port,
+             " (http:// z sieci przekierowuje na https://)" if scheme == "https" else "")
+    if tls is not None and tls.ca is not None and tls.ca.ca_cert is not None:
+        log.info("panel WWW: odcisk SHA-256 urzędu certyfikacji bramki: %s", tls.ca.ca_fingerprint)
+    return PanelServer(runner, listener, tls)
