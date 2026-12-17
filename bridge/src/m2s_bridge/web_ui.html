@@ -73,7 +73,19 @@
   .state.on, .state.measuring, .state.ready { color: var(--on); } .state.off, .state.free { color: var(--off); } .state.unavailable { color: var(--bad); }
   .badge { display: inline-block; margin-left: 8px; padding: 0 7px; border: 1px solid var(--field-line); border-radius: 99px; font-size: 11px; font-weight: 600; color: var(--muted); vertical-align: 1px; }
   .badge.detached { border-style: dashed; }
-  .badge.zigbee { color: var(--accent); border-color: currentColor; }
+  /* Rodzaj radia w barwach znaków (same słowa, bez logo). Matter - dwa kolory marki, Night #131926 i Day #F3FFFF,
+     tekst Night na Day albo Day na Night (Matter Brand Guidelines, CSA:
+     https://csa-iot.org/wp-content/uploads/2022/11/Matter_Brand-Guidelines_v1.6a.pdf). Zigbee - Zigbee Red #E50E46
+     (Zigbee Brand Guidelines v2.7, CSA: https://csa-iot.org/wp-content/uploads/2022/11/Zigbee_Brand_Guidelines_November_2025.pdf);
+     biały tekst na nim ma kontrast 4,7:1. */
+  :root { --matter-night: #131926; --matter-day: #f3ffff; --zigbee-red: #e50e46; --matter-fill: var(--matter-night); --matter-text: var(--matter-day); }
+  @media (prefers-color-scheme: dark) { :root { --matter-fill: var(--matter-day); --matter-text: var(--matter-night); } }
+  .badge.matter { background: var(--matter-fill); color: var(--matter-text); border-color: var(--matter-fill); }
+  .badge.zigbee { background: var(--zigbee-red); color: #ffffff; border-color: var(--zigbee-red); }
+  .badge.role { color: var(--accent); border-color: currentColor; }
+  .tr-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: 0; }
+  .tr-dot.matter { background: var(--matter-fill); }
+  .tr-dot.zigbee { background: var(--zigbee-red); }
   .join-list { margin: 8px 0 0; padding-left: 18px; font-size: 13px; }
   .channels { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 4px; margin: 8px 0; }
   .channels div { border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; font-size: 12px; text-align: center; }
@@ -175,6 +187,7 @@
   .chips button .n { margin-left: 6px; color: var(--muted); font-size: 12px; }
   .chips button[aria-pressed=true], .chips button[aria-pressed=true]:hover { background: var(--btn); color: var(--btn-ink); filter: none; }
   .chips button[aria-pressed=true] .n { color: inherit; opacity: 0.75; }
+  .chips button[aria-pressed=true] .tr-dot.matter { background: var(--matter-text); }
   .chips button.offline:not([aria-pressed=true]) { color: var(--bad); }
   #device-filter { flex: 0 1 260px; margin-left: auto; padding: 5px 10px; border-radius: 14px; font-size: 13px; }
   .item { border-top: 1px solid var(--line); padding: 7px 4px; }
@@ -1187,6 +1200,16 @@ function ieeeOf(nodeId) {
   if (key < ZIGBEE_BASE) return null;
   return (key - ZIGBEE_BASE).toString(16).padStart(16, "0").match(/../g).join(":");
 }
+const TRANSPORTS = [["matter", "Matter"], ["zigbee", "Zigbee"]];
+function transportsOf(dev) {
+  // Rodzaj radia: kanał urządzenia ma jeden, grupa - rodzaje swoich świateł (mieszana oba), kanał wirtualny i wolny żadnego.
+  if (dev.virtual) return [];
+  const kinds = isGroup(dev)
+    ? (dev.members || []).map((m) => (m.device && m.device.transport) || (ieeeOf(m.node_id) ? "zigbee" : "matter"))
+    : [dev.transport];
+  return TRANSPORTS.map(([kind]) => kind).filter((kind) => kinds.includes(kind));
+}
+const transportBadges = (kinds) => kinds.map((kind) => el("span", "badge " + kind, TRANSPORTS.find(([k]) => k === kind)[1]));
 const nodeName = (nodeId) => (ieeeOf(nodeId) ? `Zigbee ${ieeeOf(nodeId)}` : `węzeł ${nodeId}`);
 const isLight = (dev) => LIGHT_KINDS.includes(dev.type) || isGroup(dev);
 const $ = (id) => document.getElementById(id);
@@ -1619,7 +1642,7 @@ function richState(dev) {
 function searchText(dev) {
   return [dev.caption, dev.name, dev.product, dev.vendor, TYPE_LABEL[dev.type], STATE_LABEL[dev.state],
     dev.virtual ? "wirtualny" : "", dev.detached ? (dev.virtual ? "wolny" : "odłączony") : "",
-    isGroup(dev) || dev.virtual || dev.detached ? "" : nodeName(dev.node_id), dev.transport === "zigbee" ? "zigbee" : "", dev.supla_channel >= 0 ? `kanał ${dev.supla_channel}` : "bez kanału",
+    isGroup(dev) || dev.virtual || dev.detached ? "" : nodeName(dev.node_id), ...transportsOf(dev), dev.supla_channel >= 0 ? `kanał ${dev.supla_channel}` : "bez kanału",
     ...(dev.groups || [])].filter(Boolean).join(" ").toLowerCase();
 }
 
@@ -1987,7 +2010,7 @@ function deviceItem(dev, options = {}) {
   if (sub) title.title = dev.caption || "";
   if (dev.virtual) title.append(el("span", "badge", "wirtualny"));
   if (dev.detached && !dev.virtual) title.append(el("span", "badge detached", "odłączony"));
-  if (dev.transport === "zigbee" && !sub) title.append(el("span", "badge zigbee", "Zigbee"));
+  if (!sub && !options.sameTransport) title.append(...transportBadges(transportsOf(dev)));   // światło jednorodnej grupy: oznaczenie przy grupie
   title.onclick = toggleDetails;
   info.append(title);
   if (!sub) for (const text of metaLines(dev)) info.append(el("div", "meta", text));
@@ -2038,19 +2061,20 @@ function membersBox(group, children, force) {
   const summaryLine = el("summary", null, `Żarówki w grupie (${children.length})`);
   summaryLine.id = "mb-" + group.name;
   const inner = el("div");
-  inner.append(...children.map((c) => deviceItem(c.dev, { child: true, key: c.key, canAdd: c.canAdd, placeholder: c.placeholder })));
+  const sameTransport = transportsOf(group).length < 2;
+  inner.append(...children.map((c) => deviceItem(c.dev, { child: true, key: c.key, canAdd: c.canAdd, placeholder: c.placeholder, sameTransport })));
   box.append(summaryLine, inner);
   return box;
 }
 
 // Pigułki filtrów nad listą (wybór zapamiętany w przeglądarce); „Offline” obejmuje też kanały bez urządzenia.
 const CHIPS = [["all", "Wszystkie"], ["lights", "Światła"], ["relays", "Gniazdka i przekaźniki"], ["covers", "Rolety"],
-  ["sensors", "Czujniki"], ["virtual", "Wirtualne"], ["zigbee", "Zigbee"], ["offline", "Offline"]];
+  ["sensors", "Czujniki"], ["virtual", "Wirtualne"], ["matter", "Matter"], ["zigbee", "Zigbee"], ["offline", "Offline"]];
 let chosenChip = (() => { try { return localStorage.getItem("m2s-chip") || "all"; } catch (err) { return "all"; } })();
 const isOffline = (dev) => dev.state === "unavailable" || dev.state === "free" || Boolean(dev.detached);
 function chipMatch(dev, chip) {
   if (chip === "offline") return isOffline(dev);
-  if (chip === "zigbee") return dev.transport === "zigbee";
+  if (chip === "matter" || chip === "zigbee") return transportsOf(dev).includes(chip);
   if (chip === "virtual") return Boolean(dev.virtual);
   if (chip === "lights") return !dev.virtual && isLight(dev);
   if (chip === "covers") return isCover(dev);
@@ -2071,10 +2095,14 @@ function keepFocus(container, build) {
 function renderChips(top) {
   const box = $("device-chips");
   const counts = Object.fromEntries(CHIPS.map(([chip]) => [chip, top.filter((d) => chipMatch(d, chip)).length]));
-  const shown = CHIPS.filter(([chip]) => chip === "all" || chip === chosenChip || (counts[chip] && (chip !== "zigbee" || counts.zigbee < counts.all)));
+  // „Matter” i „Zigbee” tylko wtedy, gdy są kanały obu rodzajów - przy jednym rodzaju filtr niczego nie zawęża.
+  const isTransport = (chip) => TRANSPORTS.some(([kind]) => kind === chip);
+  const shown = CHIPS.filter(([chip]) => chip === "all" || chip === chosenChip || (counts[chip] && (!isTransport(chip) || (counts.matter && counts.zigbee))));
   box.hidden = !top.length;
   keepFocus(box, () => box.replaceChildren(...shown.map(([chip, label]) => {
-    const button = el("button", chip === "offline" ? "offline" : null, label);
+    const button = el("button", chip === "offline" ? "offline" : null);
+    if (isTransport(chip)) button.append(el("span", "tr-dot " + chip));
+    button.append(label);
     button.type = "button"; button.id = "chip-" + chip;
     button.setAttribute("aria-pressed", String(chip === chosenChip));
     button.append(el("span", "n", String(counts[chip])));
@@ -2139,7 +2167,7 @@ function renderCandidates(state) {
     chan.title = "bez kanału SUPLA";
     const info = el("div", "info");
     const title = el("div", "title", c.caption || c.product || (c.transport === "zigbee" ? "Urządzenie Zigbee" : "Urządzenie Matter"));
-    if (c.transport === "zigbee") title.append(el("span", "badge zigbee", "Zigbee"));
+    title.append(...transportBadges(transportsOf(c)));
     info.append(title);
     const where = c.endpoint_down != null ? `, ep ${c.endpoint} i ${c.endpoint_down}` : (c.endpoint != null ? `, ep ${c.endpoint}` : "");
     info.append(el("div", "meta", [c.type === "cover_relays" ? TYPE_LABEL.cover_relays : null, nodeName(c.node_id) + where].filter(Boolean).join(", ")));
@@ -2328,13 +2356,21 @@ function renderVersion(state) {
   box.replaceChildren(note);
 }
 
+function statusPill(text, ok, kind) {
+  // Pigułka stanu w nagłówku: kolor mówi o stanie (czerwona = problem), kropka w barwie znaku - o rodzaju radia.
+  const pill = el("span", "pill " + (ok ? "ok" : "bad"));
+  if (ok && kind) pill.append(el("span", "tr-dot " + kind));
+  pill.append(text);
+  return pill;
+}
+
 function render(state) {
   lastState = state;
   const pills = [
     ["MQTT", state.mqtt_connected],
-    ["Matter" + (state.server.version ? " · " + state.server.version.split(" ")[0] : ""), state.matter_connected],
+    ["Matter" + (state.server.version ? " · " + state.server.version.split(" ")[0] : ""), state.matter_connected, "matter"],
   ];
-  $("pills").replaceChildren(...pills.map(([text, ok]) => el("span", "pill " + (ok ? "ok" : "bad"), text + (ok ? "" : " - brak połączenia"))));
+  $("pills").replaceChildren(...pills.map(([text, ok, kind]) => statusPill(text + (ok ? "" : " - brak połączenia"), ok, kind)));
   notice($("notices"), "warn", state.supla_error);
   $("logout").hidden = !state.auth;
   renderPasswordSetup(state);
@@ -2517,8 +2553,8 @@ function radioCard(b, data) {
   const card = el("div", "radio-card");
   const title = el("h3", null, b.name);
   if (b.ours) title.append(el("span", "badge", "przejęte"));
-  if (b.thread_radio) title.append(el("span", "badge zigbee", "radio Thread bramki"));
-  if (b.zigbee_radio) title.append(el("span", "badge zigbee", "radio Zigbee bramki"));
+  if (b.thread_radio) title.append(el("span", "badge role", "radio Thread bramki"));
+  if (b.zigbee_radio) title.append(el("span", "badge role", "radio Zigbee bramki"));
   if (!b.supported) title.append(el("span", "badge", b.kind || "nieznany rodzaj"));
   card.append(title);
   const statusBox = el("div");
@@ -2706,8 +2742,7 @@ function renderZigbee(z) {
   $("zigbee-section").hidden = !on;
   $("map-net").hidden = !on;
   if (!on) return;
-  const pill = el("span", "pill " + (z.state === "running" ? "ok" : "bad"), "Zigbee" + (z.state === "running" ? "" : " - " + (ZB_STATE[z.state] || z.state)));
-  $("pills").append(pill);
+  $("pills").append(statusPill("Zigbee" + (z.state === "running" ? "" : " - " + (ZB_STATE[z.state] || z.state)), z.state === "running", "zigbee"));
   if (!zbChannelsFilled) {
     zbChannelsFilled = true;
     for (const id of ["zb-new-channel", "zb-channel"]) {
@@ -4394,7 +4429,7 @@ function remoteCard(r, data) {
   const key = "remote/" + r.node_id;
   const card = el("div", "act-card" + (r.online ? "" : " off"));
   const head = el("h3", null, r.name || (r.transport === "zigbee" ? "Pilot Zigbee" : "Pilot Matter"));
-  if (r.transport === "zigbee") head.append(el("span", "badge zigbee", "Zigbee"));
+  head.append(...transportBadges(transportsOf(r)));
   card.append(head);
   const facts = [r.layout_label, nodeName(r.node_id), r.online ? "dostępny" : (r.known ? "niedostępny (śpi albo poza zasięgiem)" : "brak w kontrolerze")];
   if (r.battery != null) facts.push(`bateria ${r.battery}%`);
