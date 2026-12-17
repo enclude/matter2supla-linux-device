@@ -6,11 +6,11 @@ To realizacja punktu 4.1 planu (`docs/plan-esp-import-zigbee.md`). Dongle USB z 
 
 ## Stan: co uruchomiono, a co tylko napisano
 
-Uruchomione (2026-12-16, ponownie 2026-12-17 po poprawkach API):
+Uruchomione (2026-12-16, ponownie 2026-12-17 po poprawkach API i przeglądzie bezpieczeństwa):
 
 - budowa obu celów (`esp32c6`, `esp32c5`) skryptem `build-docker.sh` w obrazie `espressif/idf:release-v5.5` (ESP-IDF v5.5.6 z gałęzi release/v5.5): kompilacja i linkowanie bez ostrzeżeń w naszym kodzie, tabela partycji i rozmiary sprawdzone przez ESP-IDF, scalone obrazy i manifest powstają;
-- dodatkowe kompilacje sprawdzające (poza wydaniem): dioda WS2812 + przycisk na ESP32-C6, zwykła dioda na ESP32-C5, wariant dwuukładowy na ESP32-S3 z radiem RCP przez UART;
-- testy na komputerze czystego C (`thread-br/test/run-host-tests.sh`, gcc z ASan/UBSan): parser i budowanie ramek Improv (m.in. przykład z opisu protokołu i dekodowanie tak, jak robi to klient `sdk-serial-js`), hex, dzielenie argumentów konsoli, nagłówek `Authorization`, logika przejęcia tokenem (w tym stan przejęcia wstępnego), walidacja pól `POST /api/thread/form` (kanał, nazwa sieci w bajtach UTF-8), kody i linie statusu błędów serwera HTTP - 155 sprawdzeń. Obsługa HTTP i decyzje pod blokadą OpenThread (503 `busy`, `dataset_exists`) są w kodzie zależnym od ESP-IDF i nie mają testów na komputerze.
+- dodatkowe kompilacje sprawdzające (poza wydaniem): dioda WS2812 + przycisk na ESP32-C6 (ponownie 2026-12-17, z przejęciem tylko przyciskiem), zwykła dioda na ESP32-C5, wariant dwuukładowy na ESP32-S3 z radiem RCP przez UART;
+- testy na komputerze czystego C (`thread-br/test/run-host-tests.sh`, gcc z ASan/UBSan): parser i budowanie ramek Improv (m.in. przykład z opisu protokołu i dekodowanie tak, jak robi to klient `sdk-serial-js`), hex, dzielenie argumentów konsoli, nagłówek `Authorization`, logika przejęcia tokenem (w tym stan przejęcia wstępnego), walidacja pól `POST /api/thread/form` (kanał, nazwa sieci w bajtach UTF-8), kody i linie statusu błędów serwera HTTP, kilka przejęć wstępnych z limitem na adres, odmowa przejęcia pudełka z siecią, zatwierdzenie dopiero po zapisie, nagłówki Host i Origin (IPv4, IPv6 ze strefą, nazwa `.local`, port), SHA-256 i HMAC-SHA256 (wektory FIPS 180 i RFC 4231), dowód tokenu (wektor kontrolny niżej), limit zagnieżdżenia JSON, kubełek żetonów, reguła potwierdzania OTA - 282 sprawdzenia. Obsługa HTTP, decyzje pod blokadą OpenThread (503 `busy`, `dataset_exists`, `has_network`), kasowanie sieci przy `unclaim` i odczyt adresów gniazda są w kodzie zależnym od ESP-IDF i nie mają testów na komputerze.
 
 **Nic nie było uruchomione na układzie.** Niesprawdzone są więc: start firmware, praca Wi-Fi i Thread na jednym radiu, ustawienie Wi-Fi przez Improv i konsolę, mDNS, API HTTP, OTA i wycofanie, dioda, watchdog, przeniesienie sieci z dongla USB, osiągalność urządzeń Thread z kontrolera Matter na Linuksie. Lista kroków pierwszego testu jest na końcu.
 
@@ -70,14 +70,14 @@ Układ partycji (ten sam dla obu celów, flash 4 MB):
 | `ota_0` | 0x20000 | 1920 KB | aplikacja |
 | `ota_1` | 0x200000 | 1920 KB | aplikacja (druga kopia na OTA) |
 
-Rozmiary z budowy 2026-12-17:
+Rozmiary z budowy 2026-12-17 (po przeglądzie bezpieczeństwa):
 
 | | ESP32-C6 | ESP32-C5 |
 | --- | --- | --- |
-| aplikacja (`-ota.bin`) | 1 533 184 B (22% wolnego w partycji) | 1 583 248 B (19% wolnego) |
-| scalony obraz | 1 664 256 B | 1 714 320 B |
+| aplikacja (`-ota.bin`) | 1 541 280 B (22% wolnego w partycji) | 1 591 344 B (19% wolnego) |
+| scalony obraz | 1 672 352 B | 1 722 416 B |
 | bootloader | 0x56c0 B (32% wolnego) | 0x5680 B (10% wolnego - na C5 bootloader stoi pod 0x2000) |
-| statycznie zajęta wewnętrzna RAM | 44% DIRAM (ok. 245 KB zostaje na stertę) | 60% HP SRAM (ok. 126 KB na stertę) |
+| statycznie zajęta wewnętrzna RAM | 44,5% DIRAM (ok. 245 KB zostaje na stertę) | 59,9% HP SRAM (ok. 126 KB na stertę) |
 
 4 MB flash wystarcza na dwie kopie aplikacji. Skrypt budowy przerywa pracę, jeśli statyczne zajęcie wewnętrznej RAM przekroczy 75%. Ile sterty zostaje po starcie Wi-Fi i Thread, pokaże dopiero `heap.min_free` na sprzęcie - na ESP32-C5 zapas jest wyraźnie mniejszy.
 
@@ -125,6 +125,7 @@ Wszystko poniżej jest stabilne w ramach `api=1`. Zmiany niezgodne wstecz podnio
 | `id` | 12 cyfr hex (małe litery) bazowego adresu MAC | stały identyfikator pudełka - po nim (a nie po IP) łącznik zapamiętuje pudełko |
 | `api` | `1` | wersja API HTTP |
 | `port` | `80` | port API (to samo co w SRV) |
+| `prove` | `1` | jest `GET /api/prove` (dowód tokenu); brak klucza = starszy firmware bez tej funkcji |
 | `claimed` | `0` / `1` | `1` = pudełko ma właściciela **albo trwa przejęcie wstępne** (patrz „Przejęcie”) |
 | `role` | `disabled` / `detached` / `child` / `router` / `leader`; `unknown` tylko przez pierwsze sekundy po starcie | rola w sieci Thread |
 | `net` | nazwa sieci Thread | tylko gdy pudełko ma dataset |
@@ -135,13 +136,18 @@ TXT odświeża się co 5 s, jeśli coś się zmieniło. Gdy stos OpenThread jest
 
 ### HTTP
 
-Zwykły HTTP na porcie z TXT. Wszystkie odpowiedzi poza `GET /` to JSON (`Content-Type: application/json`, `Cache-Control: no-store`), błędy jako `{"error": "<kod>"}` - także błędy zgłaszane przez sam serwer HTTP (niżej). Token w nagłówku `Authorization: Bearer <token>`; token = 64 małe cyfry hex. `Content-Type` zapytań nie jest sprawdzany: treść `PUT`/`POST` z JSON-em jest zawsze czytana jako JSON, a treść `POST /api/ota` jako obraz - zalecane nagłówki podano w tabeli.
+Zwykły HTTP na porcie z TXT.
+
+**Host i Origin.** Każde zapytanie (także bez tokenu i `GET /`) musi mieć nagłówek `Host` równy adresowi, na który przyszło połączenie (IPv4 `a.b.c.d`, IPv6 w nawiasach `[...]`, strefa `%eth0` / `%25eth0` jest pomijana), albo nazwie pudełka `m2s-radio-xxxxxx` / `m2s-radio-xxxxxx.local` (wielkość liter dowolna, dozwolona kropka na końcu). Port w `Host`, jeśli jest, musi być portem API. Inaczej 421 `bad_host`. Nagłówek `Origin`, jeśli jest, musi mieć postać `http://<to samo, co dozwolone w Host>` (bez ścieżki), inaczej 403 `bad_origin`; `Origin: null` i `https://` są odrzucane. Łącznik (aiohttp, `curl`) wysyła `Host` z adresu w URL i nie wysyła `Origin`, więc nic nie musi zmieniać, o ile łączy się adresem z mDNS albo nazwą `.local`. Nazwa DNS inna niż `.local` (np. wpis w routerze) i dostęp przez przekierowanie portu nie zadziałają - to celowe.
+
+Wszystkie odpowiedzi poza `GET /` to JSON (`Content-Type: application/json`, `Cache-Control: no-store`), błędy jako `{"error": "<kod>"}` - także błędy zgłaszane przez sam serwer HTTP (niżej). Token w nagłówku `Authorization: Bearer <token>`; token = 64 małe cyfry hex. `Content-Type` zapytań nie jest sprawdzany: treść `PUT`/`POST` z JSON-em jest zawsze czytana jako JSON, a treść `POST /api/ota` jako obraz - zalecane nagłówki podano w tabeli.
 
 | Metoda i ścieżka | Token | Treść zapytania | Odpowiedź |
 | --- | --- | --- | --- |
 | `GET /api/status` | nie | - | 200, stan (niżej); 503 `busy` |
 | `GET /api/claim` | opcjonalnie | - | 200 `{"claimed": bool, "claim_pending": bool, "claim_window_s": int, "token_valid": bool \| null}` - `null`, gdy nie podano tokenu |
-| `POST /api/claim` | nie | - (pusta) | 200 `{"token": "<64 hex>", "confirm_within_s": 60}`; 409 `already_claimed`; 409 `claim_pending`; 403 `claim_window_closed` |
+| `POST /api/claim` | nie | - (pusta) | 200 `{"token": "<64 hex>", "confirm_within_s": 60}`; 409 `already_claimed`; 409 `claim_pending` (4 przejęcia wstępne z innych adresów naraz); 409 `has_network` (pudełko ma sieć Thread - patrz „Przejęcie”); 429 `rate_limited` (ten sam adres ponawia przejęcie szybciej niż co 5 s); 403 `claim_window_closed`; 503 `busy` |
+| `GET /api/prove?nonce=<hex>` | nie | - | 200 `{"id": "<id>", "nonce": "<nonce małymi literami>", "proof": "<64 hex>"}`; 400 `invalid_nonce`; 403 `unclaimed` (brak zatwierdzonego właściciela - także w czasie przejęcia wstępnego); 429 `rate_limited`. Szczegóły niżej („Dowód tokenu”) |
 | `GET /api/thread/dataset` | tak | - | 200 `{"active_tlvs": "<hex>"}`; 404 `no_dataset`; 503 `busy` |
 | `PUT /api/thread/dataset` | tak | `{"active_tlvs": "<hex>"}`, najwyżej 1023 B | 200 `{"changed": bool, "role": "<rola>"}`; 400 `invalid_json` / `invalid_hex` / `invalid_tlvs` / `incomplete_dataset` / `receive_failed`; 413 `body_too_large`; 503 `busy`; 500 `ot_error` |
 | `POST /api/thread/form` | tak | pusta albo obiekt JSON (niżej), najwyżej 1023 B | 200 `{"active_tlvs": "<hex>", "role": "<rola>"}`; 409 `dataset_exists`; 400 `invalid_json` / `invalid_channel` / `invalid_network_name` / `invalid_replace` / `receive_failed`; 413 `body_too_large`; 503 `busy`; 500 `ot_error` |
@@ -150,7 +156,7 @@ Zwykły HTTP na porcie z TXT. Wszystkie odpowiedzi poza `GET /` to JSON (`Conten
 | `POST /api/reboot` | tak | - | 200 `{"rebooting": true}` |
 | `GET /` | nie | - | prosta strona HTML ze stanem (dla ludzi) |
 
-Wspólne błędy ścieżek z tokenem: **401** `unauthorized` (brak albo zły token; nagłówek `WWW-Authenticate: Bearer`), **403** `unclaimed` - tylko gdy pudełko nie ma właściciela **ani przejęcia wstępnego**. W czasie przejęcia wstępnego (60 s po `POST /api/claim`) pudełko ma już „prawie właściciela”: zły albo brakujący token dostaje 401 `unauthorized`, nie 403. 503 `busy` - stos OpenThread nie oddał blokady w 3 s (ponowić po chwili); dotyczy też `GET /api/status`, który **nigdy nie zgłasza `has_dataset: false` tylko dlatego, że stos był zajęty**.
+Wspólne błędy ścieżek z tokenem: **500** `storage_failed` - token z przejęcia wstępnego był poprawny, ale zapis jego skrótu do NVS się nie udał; pudełko **nie** ma właściciela (przejęcie wstępne trwa do wygaśnięcia, można ponowić zapytanie). **401** `unauthorized` (brak albo zły token; nagłówek `WWW-Authenticate: Bearer`), **403** `unclaimed` - tylko gdy pudełko nie ma właściciela **ani przejęcia wstępnego**. W czasie przejęcia wstępnego (60 s po `POST /api/claim`) pudełko ma już „prawie właściciela”: zły albo brakujący token dostaje 401 `unauthorized`, nie 403. 503 `busy` - stos OpenThread nie oddał blokady w 3 s (ponowić po chwili); dotyczy też `GET /api/status`, który **nigdy nie zgłasza `has_dataset: false` tylko dlatego, że stos był zajęty**.
 
 Błędy zgłaszane przez sam serwer HTTP, zanim zapytanie dotrze do obsługi: 404 `not_found` (nieznana ścieżka), 405 `method_not_allowed` (znana ścieżka, inna metoda, np. `GET /api/thread/form`), a także 400 `bad_request`, 408 `request_timeout`, 411 `length_required`, 414 `uri_too_long`, 431 `header_too_large` (nagłówki ponad 1024 B), 500 `internal`, 501 `not_implemented`, 505 `http_version_not_supported`. Po 404 i 405 połączenie zostaje otwarte, po pozostałych serwer je zamyka.
 
@@ -164,6 +170,8 @@ Błędy zgłaszane przez sam serwer HTTP, zanim zapytanie dotrze do obsługi: 40
 
 Pudełko z datasetem bez `"replace": true` odpowiada 409 `dataset_exists`. Sprawdzenie, czy dataset jest, i jego podmiana zachodzą pod tą samą blokadą stosu OpenThread - zajęty stos daje 503 `busy`, nigdy nadpisanie istniejącej sieci. `role` w odpowiedziach `form` i `PUT` to rola tuż po (re)starcie Thread, zwykle jeszcze `detached` - na `leader`/`router`/`child` trzeba poczekać, odpytując `GET /api/status`.
 
+Treści JSON (`PUT /api/thread/dataset`, `POST /api/thread/form`) o zagnieżdżeniu tablic i obiektów większym niż 4 są odrzucane jako 400 `invalid_json` przed parsowaniem (ochrona stosu zadania HTTP przed rekurencją cJSON).
+
 `active_tlvs` to dataset w postaci TLV zapisany szesnastkowo - **ten sam format co `ot-ctl dataset active -x`** i to, co łącznik przekazuje kontrolerowi (`set_thread_dataset`). `PUT` przyjmuje tylko pełny dataset (klucz sieci, kanał, PAN ID, rozszerzony PAN ID, prefiks mesh-local, znacznik czasu); ten sam dataset co obecny daje `changed: false` i tylko upewnia się, że Thread działa. Inny dataset: Thread jest zatrzymywany, dataset podmieniany, Thread uruchamiany ponownie. `POST /api/thread/form` tworzy losowy dataset (OpenThread `otDatasetCreateNewNetwork`: losowy klucz, PAN ID, rozszerzony PAN ID, prefiks mesh-local; nazwa domyślnie `OpenThread-xxxx`, kanał wybrany przez stos, jeśli nie podano).
 
 `GET /api/status` (przykład wartości):
@@ -172,7 +180,7 @@ Pudełko z datasetem bez `"replace": true` odpowiada 409 `dataset_exists`. Spraw
 {
   "api": 1, "kind": "thread-br", "fw": "v0.6.0-12-gabc1234", "chip": "esp32c6",
   "id": "a1b2c3d4e5f6", "hostname": "m2s-radio-d4e5f6", "uptime_s": 3600,
-  "reset_reason": "poweron", "claimed": true, "claim_pending": false, "claim_window_s": 0,
+  "reset_reason": "poweron", "claimed": true, "claim_pending": false, "claim_window_s": 0, "prove": true,
   "wifi": {"configured": true, "connected": true, "rssi": -58, "ip": "<adres IPv4>"},
   "thread": {"role": "leader", "has_dataset": true, "br_started": true, "channel": 15, "panid": 4660,
              "ext_panid": "1122334455667788", "network_name": "OpenThread-1234", "rloc16": 1024,
@@ -183,7 +191,7 @@ Pudełko z datasetem bez `"replace": true` odpowiada 409 `dataset_exists`. Spraw
 }
 ```
 
-`channel`, `panid`, `ext_panid`, `network_name` są tylko przy `has_dataset: true`. `omr_prefix` jest **zawsze** obecny - pusty tekst `""`, gdy pudełko nie ogłasza prefiksu OMR (np. przed dołączeniem do sieci). `claimed` jest `true` także w czasie przejęcia wstępnego; wtedy `claim_pending: true` (`claim_pending` dodano w tej wersji `api=1` - starsze kopie firmware go nie mają, brak pola = `false`). `reset_reason`: `poweron`, `external`, `software`, `panic`, `int_wdt`, `task_wdt`, `wdt`, `deepsleep`, `brownout`, `other`. Gdy stos nie oddał blokady w 3 s, zamiast tej odpowiedzi jest 503 `busy`.
+`channel`, `panid`, `ext_panid`, `network_name` są tylko przy `has_dataset: true`. `omr_prefix` jest **zawsze** obecny - pusty tekst `""`, gdy pudełko nie ogłasza prefiksu OMR (np. przed dołączeniem do sieci). `claimed` jest `true` także w czasie przejęcia wstępnego; wtedy `claim_pending: true` (`claim_pending` dodano w tej wersji `api=1` - starsze kopie firmware go nie mają, brak pola = `false`). `prove: true` = jest `GET /api/prove` (starszy firmware nie ma pola). `reset_reason`: `poweron`, `external`, `software`, `panic`, `int_wdt`, `task_wdt`, `wdt`, `deepsleep`, `brownout`, `other`. Gdy stos nie oddał blokady w 3 s, zamiast tej odpowiedzi jest 503 `busy`.
 
 `GET /api/thread/diagnostics`:
 
@@ -217,24 +225,56 @@ Pudełko z datasetem bez `"replace": true` odpowiada 409 `dataset_exists`. Spraw
 
 Dataset zawiera klucz sieci Thread, więc odczyt i zapis datasetu (oraz OTA, restart, diagnostyka) wymagają tokenu. Przejęcie nie wymaga przepisywania niczego ręcznie:
 
-1. Pudełko bez właściciela otwiera **okno przejęcia na 15 minut od startu** (`claim_window_s` w `GET /api/status` i `GET /api/claim`; `claimed=0` w TXT). Okno otwiera też polecenie `unclaim` w konsoli albo przytrzymanie przycisku (jeśli włączony).
-2. Łącznik wysyła `POST /api/claim` i dostaje token. To **przejęcie wstępne** - trzymane tylko w RAM.
-3. Łącznik w ciągu 60 s wykonuje dowolne zapytanie z tokenem (zalecane `GET /api/claim` i sprawdzenie `token_valid: true`). Pierwsze takie zapytanie zatwierdza przejęcie: skrót SHA-256 tokenu trafia do NVS, okno się zamyka.
-4. Jeśli łącznik nie potwierdzi (zgubiona odpowiedź, restart), przejęcie wstępne wygasa po 60 s i można je powtórzyć, dopóki okno jest otwarte. W czasie przejęcia wstępnego: `claimed` jest `true` (w TXT `claimed=1`), `claim_pending` jest `true`, inne `POST /api/claim` dostają 409 `claim_pending`, a zapytania ze złym tokenem 401 `unauthorized` (nie 403 `unclaimed`). Łącznik, który dostał 401 przy `claimed: true` i `claim_pending: true`, nie powinien uznawać tokenu za odrzucony na stałe - po 60 s przejęcie cudze wygasa albo zostaje zatwierdzone (wtedy `claim_pending: false`).
-5. Token jest ważny do `unclaim`, `factory-reset` albo wgrania z kasowaniem pamięci. Restart i OTA go nie usuwają. Łącznik powinien trzymać token w swojej kopii zapasowej - bez niego odzyskanie dostępu wymaga fizycznego dostępu do pudełka (`unclaim`).
+1. Pudełko bez właściciela otwiera **okno przejęcia na 15 minut od startu** (`claim_window_s` w `GET /api/status` i `GET /api/claim`; `claimed=0` w TXT). Okno otwiera też `unclaim yes` w konsoli (po restarcie), `claim-window` w konsoli i przycisk (jeśli włączony). Z przyciskiem i opcją `CONFIG_M2S_CLAIM_BUTTON_REQUIRED` (domyślna przy przycisku) okno **nie** otwiera się samo po starcie - trzeba krótko nacisnąć przycisk (fizyczne potwierdzenie).
+2. **Pudełko, które ma sieć Thread (dataset), nie daje się przejąć**: `POST /api/claim` = 409 `has_network`. Przez API dataset może zapisać tylko właściciel, więc taki stan powstaje tylko przez konsolę (`ot dataset ...`), uszkodzenie wpisu z tokenem w NVS albo `unclaim` w starszym firmware. Wyjście: `unclaim yes` albo `factory-reset yes` w konsoli.
+3. Łącznik wysyła `POST /api/claim` i dostaje token. To **przejęcie wstępne** - trzymane tylko w RAM.
+4. Łącznik w ciągu 60 s wykonuje dowolne zapytanie z tokenem (zalecane `GET /api/claim` i sprawdzenie `token_valid: true`). Pierwsze takie zapytanie zapisuje skrót SHA-256 tokenu w NVS i **dopiero po udanym zapisie** zatwierdza przejęcie; okno się zamyka. Nieudany zapis = 500 `storage_failed`, pudełko zostaje bez właściciela.
+5. Przejęć wstępnych może być naraz 4, najwyżej jedno na adres klienta; nowe `POST /api/claim` z tego samego adresu zastępuje jego poprzedni token (nie częściej niż co 5 s, inaczej 429 `rate_limited`). Wygrywa pierwsze zatwierdzone, pozostałe tokeny przepadają. Jeden host w LAN, który co chwilę wysyła `POST /api/claim`, nie zablokuje więc okna innym. Przejęcie wstępne wygasa po 60 s i nie przedłuża okna (token wydany tuż przed końcem okna da się jeszcze zatwierdzić w swoich 60 s). W czasie przejęcia wstępnego: `claimed` jest `true` (w TXT `claimed=1`), `claim_pending` jest `true`, a zapytania ze złym tokenem dostają 401 `unauthorized` (nie 403 `unclaimed`). Łącznik, który dostał 401 przy `claimed: true` i `claim_pending: true`, nie powinien uznawać tokenu za odrzucony na stałe - po 60 s przejęcie cudze wygasa albo zostaje zatwierdzone (wtedy `claim_pending: false`).
+6. Token jest ważny do `unclaim yes`, przytrzymania przycisku, `factory-reset yes` albo wgrania z kasowaniem pamięci. Restart i OTA go nie usuwają. Łącznik powinien trzymać token w swojej kopii zapasowej - bez niego odzyskanie dostępu wymaga fizycznego dostępu do pudełka.
 
-Gdy łącznik dostanie 409 `already_claimed` dla pudełka, którego nie zna, powinien pokazać w panelu: „pudełko ma innego właściciela - podłącz je do komputera i wpisz `unclaim` w konsoli”.
+**Zwolnienie pudełka kasuje jego sieć Thread.** `unclaim yes` w konsoli i przytrzymanie przycisku przez 5 s zatrzymują Thread, kasują trwałe dane OpenThread (dataset z kluczem sieci, tablice), usuwają token i restartują pudełko z otwartym oknem przejęcia. Bez tego nowy właściciel (albo ktokolwiek w LAN w czasie okna) dostałby klucz sieci przez `GET /api/thread/dataset`. Skutek dla użytkownika: urządzenia Thread działają dalej tylko wtedy, gdy w sieci jest inny router graniczny albo router Thread; jeśli pudełko było jedynym, po zwolnieniu urządzenia zostają bez sieci, dopóki łącznik nie przejmie pudełka ponownie i nie wgra datasetu z kopii (`PUT /api/thread/dataset`, ten sam dataset = ta sama sieć, bez ponownego parowania). Łącznik trzyma dataset w swojej kopii zapasowej. Gdy stos Thread jest zajęty, zwolnienie nic nie zmienia i trzeba je powtórzyć. `factory-reset yes` kasuje całą partycję NVS (w niej także dane OpenThread), więc daje ten sam skutek plus utratę Wi-Fi.
 
-Przeniesienie sieci z dongla USB **bez ponownego parowania urządzeń**: przejąć pudełko, `PUT /api/thread/dataset` z datasetem z `otbr` (`data/otbr/dataset-active.txt` albo `ot-ctl dataset active -x`), poczekać na rolę `child`/`router`/`leader`, zatrzymać `otbr`. Pudełko z tym samym datasetem dołącza do istniejącej sieci jako kolejny router (dwa routery graniczne w jednej sieci Thread to normalna sytuacja), a po zatrzymaniu `otbr` przejmuje jego rolę. Nowa sieć: `POST /api/thread/form`, a zwrócony dataset przekazać kontrolerowi.
+Gdy łącznik dostanie 409 `already_claimed` dla pudełka, którego nie zna, powinien pokazać w panelu: „pudełko ma innego właściciela - podłącz je do komputera i wpisz `unclaim yes` w konsoli (to skasuje też jego sieć Thread)”.
+
+### Dowód tokenu (GET /api/prove)
+
+Służy łącznikowi do sprawdzenia, że pod danym adresem odpowiada **jego** pudełko, zanim wyśle tam token (ogłoszenie mDNS z cudzym `id` mogłoby wskazać inny adres). Dostępny bez tokenu.
+
+- Zapytanie: `GET /api/prove?nonce=<N>`, gdzie `N` to 32-64 cyfr szesnastkowych (16-32 bajty losowe), parzysta liczba znaków, wielkość liter dowolna. Pudełko zamienia `N` na małe litery (`n`).
+- `key = SHA-256(token)` - 32 bajty; `token` to 64 małe cyfry hex jako ASCII (dokładnie to, co pudełko trzyma w NVS jako skrót).
+- `msg` = bajty ASCII `"m2s-prove-v1\n" + id + "\n" + n`, gdzie `id` to 12 małych cyfr hex z TXT, a `\n` to bajt 0x0A.
+- `proof` = HMAC-SHA256(`key`, `msg`) zapisany jako 64 małe cyfry hex.
+- Odpowiedź 200: `{"id": "<id>", "nonce": "<n>", "proof": "<proof>"}`. Łącznik liczy to samo ze swojego tokenu i porównuje w stałym czasie; sprawdza też, czy `id` i `nonce` są te, których oczekuje. Dopiero po zgodności wysyła zapytania z `Authorization`.
+- Błędy: 400 `invalid_nonce`; 403 `unclaimed`, gdy pudełko nie ma **zatwierdzonego** właściciela (także w czasie przejęcia wstępnego - wtedy łącznik po prostu kończy przejęcie); 429 `rate_limited` (kubełek 10 zapytań, jeden żeton co 0,5 s, wspólny dla wszystkich klientów); 421/403 przy złym `Host`/`Origin`.
+- Dostępność: TXT `prove=1` i `"prove": true` w `GET /api/status`. Wersja `api` się nie zmienia (dodatek zgodny wstecz).
+
+Wektor kontrolny (ten sam jest w testach `thread-br/test/test_core.c`):
+
+| | wartość |
+| --- | --- |
+| token | `00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff` |
+| `key` = SHA-256(token) | `2a8abfa8cb9906290437854193ca6bca41d4d4e26d1d454bd66a35158095e737` |
+| `id` | `a1b2c3d4e5f6` |
+| nonce | `000102030405060708090a0b0c0d0e0f` |
+| `proof` | `d2f4aa15096ca721ce14d8bc14ab4c6618e1a4e3f2ff83395940bc708c847556` |
+| nonce (wielkie litery w zapytaniu) | `FFEEDDCCBBAA99887766554433221100ffeeddccbbaa99887766554433221100` |
+| `proof` (z nonce małymi literami) | `7bf09a8a3474bb5dc0ce51bba5abbc7be8535df3a407448062957ddbf7a88fa4` |
+
+W Pythonie: `hmac.new(hashlib.sha256(token.encode()).digest(), f"m2s-prove-v1\n{box_id}\n{nonce.lower()}".encode(), hashlib.sha256).hexdigest()`.
+
+Przeniesienie sieci z dongla USB **bez ponownego parowania urządzeń**: przejąć pudełko (świeże albo zwolnione - bez sieci), `PUT /api/thread/dataset` z datasetem z `otbr` (`data/otbr/dataset-active.txt` albo `ot-ctl dataset active -x`), poczekać na rolę `child`/`router`/`leader`, zatrzymać `otbr`. Pudełko z tym samym datasetem dołącza do istniejącej sieci jako kolejny router (dwa routery graniczne w jednej sieci Thread to normalna sytuacja), a po zatrzymaniu `otbr` przejmuje jego rolę. Nowa sieć: `POST /api/thread/form`, a zwrócony dataset przekazać kontrolerowi.
 
 ### Model zagrożeń
 
 - **Transport to zwykły HTTP w sieci lokalnej.** Ktoś, kto podsłuchuje ruch w LAN (np. zna hasło Wi-Fi i przechwyci ruch, albo ma dostęp do portu przełącznika z kopią ruchu), zobaczy token i dataset przy każdym zapytaniu, które je przenosi. Szyfrowania (HTTPS) nie ma - na ESP32 wymagałoby certyfikatu i zarządzania nim, a nie chroniłoby przed kimś, kto już przejął LAN. Zakładamy, że sieć domowa jest zaufana w zakresie podsłuchu.
-- **Ktoś w LAN bez tokenu** może: czytać `GET /api/status` i TXT (nazwa sieci Thread, rozszerzony PAN ID, kanał, rola - te dane i tak rozgłasza `_meshcop._udp` i sama sieć Thread), wysyłać zapytania (atak na dostępność: zalewanie serwera HTTP z 4 gniazdami). **Nie może**: odczytać klucza sieci Thread, zmienić datasetu, utworzyć nowej sieci, wgrać firmware, zrestartować pudełka.
-- **Wyścig o przejęcie:** przez 15 minut po starcie pudełka bez właściciela (albo po `unclaim`) każdy w LAN może je przejąć jako pierwszy. Skutek jest widoczny (łącznik dostaje `already_claimed` / `claim_pending` i to zgłasza), a świeże pudełko nie ma jeszcze datasetu, więc napastnik nie dostaje klucza istniejącej sieci. Ryzykowny jest scenariusz „pudełko z datasetem po `unclaim`” - wtedy `unclaim` robić, gdy łącznik jest gotowy do natychmiastowego przejęcia. Okno można skrócić albo wyłączyć (`CONFIG_M2S_CLAIM_WINDOW_MIN=0`: tylko `unclaim` z konsoli otwiera okno).
-- **Fizyczny dostęp do pudełka = pełny dostęp:** konsola szeregowa ma `unclaim`, `factory-reset` i polecenia OpenThread (`ot networkkey`, `ot dataset active -x` wypisują klucz). Flash nie jest szyfrowany; NVS zawiera hasło Wi-Fi i dataset w postaci jawnej.
-- Token jest losowy (256 bitów z generatora sprzętowego `esp_fill_random`), w NVS jest tylko jego skrót SHA-256, porównanie skrótów w stałym czasie.
-- OTA sprawdza nagłówek obrazu (układ, nazwa projektu) i poprawność obrazu (`esp_ota_end`), ale **nie** podpis - kto ma token, może wgrać dowolny firmware tego projektu. Bootloader wraca do poprzedniej wersji, jeśli nowa nie połączy się z Wi-Fi i nie uruchomi API w 10 minut.
+- **Ktoś w LAN bez tokenu** może: czytać `GET /api/status` i TXT (nazwa sieci Thread, rozszerzony PAN ID, kanał, rola - te dane i tak rozgłasza `_meshcop._udp` i sama sieć Thread), prosić o dowód tokenu (`GET /api/prove` - HMAC z losowym nonce nie zdradza klucza, limit zapytań), wysyłać zapytania (atak na dostępność: zalewanie serwera HTTP z 4 gniazdami). **Nie może**: odczytać klucza sieci Thread, zmienić datasetu, utworzyć nowej sieci, wgrać firmware, zrestartować pudełka.
+- **Strony w przeglądarce (DNS rebinding, CSRF):** strona z Internetu otwarta na komputerze w LAN mogłaby wysyłać zapytania do pudełka. Przy DNS rebinding przeglądarka wysyła `Host` z nazwą domeny napastnika - pudełko odrzuca to (421 `bad_host`), bo przyjmuje tylko swój adres IP i nazwę `.local`. Zapytanie z obcej strony bez rebindingu (np. formularz `POST /api/claim` na adres IP) niesie `Origin` tej strony - odrzucane (403 `bad_origin`). Odpowiedzi nie mają nagłówków CORS, więc przeglądarka i tak nie pokaże ich obcej stronie.
+- **Wyścig o przejęcie:** w oknie przejęcia każdy w LAN może przejąć pudełko bez właściciela jako pierwszy. Skutek jest widoczny (łącznik dostaje `already_claimed` i to zgłasza), a pudełko w oknie **nigdy nie ma sieci Thread** (świeże albo zwolnione - zwolnienie kasuje sieć; pudełko z siecią odmawia przejęcia, 409 `has_network`), więc napastnik nie dostaje klucza istniejącej sieci. Zablokowanie okna wieloma `POST /api/claim` z jednego hosta nie działa (osobne miejsca na adres, limit 5 s, przejęcie wstępne nie przedłuża okna); napastnik z wieloma adresami w LAN może zająć 4 miejsca - wtedy pomaga ponowienie po 60 s albo przycisk. Okno można skrócić albo wyłączyć (`CONFIG_M2S_CLAIM_WINDOW_MIN=0`: okno otwiera tylko konsola albo przycisk), a z przyciskiem wymagać fizycznego potwierdzenia (`CONFIG_M2S_CLAIM_BUTTON_REQUIRED`).
+- **Podszycie się pod pudełko:** ktoś w LAN może ogłosić w mDNS `_m2s-radio._tcp` z cudzym `id` i swoim adresem. Łącznik przed wysłaniem tokenu sprawdza `GET /api/prove` - podszywający się nie zna skrótu tokenu, więc nie poda poprawnego `proof`.
+- **Fizyczny dostęp do pudełka = pełny dostęp (poza zakresem ochrony):** konsola szeregowa ma `unclaim`, `factory-reset` i polecenia OpenThread (`ot networkkey`, `ot dataset active -x` wypisują klucz, `ot dataset ...` może zapisać dataset bez właściciela - przejęcie przez sieć i tak jest wtedy zablokowane). Flash nie jest szyfrowany; NVS zawiera hasło Wi-Fi, skrót tokenu i dataset w postaci jawnej.
+- Token jest losowy (256 bitów z generatora sprzętowego `esp_fill_random`), w NVS jest tylko jego skrót SHA-256, porównanie skrótów w stałym czasie (także ze wszystkimi przejęciami wstępnymi naraz, bez wczesnego wyjścia). Skrót jest jednocześnie kluczem HMAC dowodu tokenu - kto odczyta flash, może podać poprawny dowód, ale to i tak fizyczny dostęp.
+- OTA sprawdza nagłówek obrazu (układ, nazwa projektu) i poprawność obrazu (`esp_ota_end`), ale **nie** podpis - kto ma token, może wgrać dowolny firmware tego projektu. Powrót do poprzedniej wersji: patrz „Nadzór”.
+- Treść JSON jest ograniczona do 1023 B i zagnieżdżenia 4 przed parsowaniem, więc nawet właściciel tokenu nie przepełni stosu zadania HTTP (8 KB) rekurencją cJSON.
 
 ## Konsola szeregowa
 
@@ -246,8 +286,8 @@ Przeniesienie sieci z dongla USB **bez ponownego parowania urządzeń**: przeją
 | `status` | wersja, id, Wi-Fi, Thread, właściciel, okno przejęcia |
 | `wifi "nazwa" ["hasło"]` | ustawia Wi-Fi (zapis po udanym połączeniu) |
 | `wifi-forget` | usuwa dane Wi-Fi |
-| `unclaim` | usuwa właściciela (token) i otwiera okno przejęcia |
-| `claim-window` | ponownie otwiera okno (gdy pudełko nie ma właściciela, a okno minęło) |
+| `unclaim yes` | zwalnia pudełko: kasuje sieć Thread (dataset z kluczem) i token, restart z otwartym oknem przejęcia; samo `unclaim` tylko pyta o potwierdzenie |
+| `claim-window` | otwiera okno (gdy pudełko nie ma właściciela); ostrzega, jeśli pudełko ma sieć Thread - wtedy przejęcie i tak jest zablokowane |
 | `reboot` | restart |
 | `factory-reset yes` | kasuje partycję NVS (Wi-Fi, token, sieć Thread) i restartuje |
 | `ot <polecenie>` | polecenie OpenThread CLI, np. `ot state`, `ot dataset active`, `ot router table` |
@@ -260,7 +300,14 @@ Ten sam port obsługuje ramki Improv - rozpoznawane po nagłówku `IMPROV`, wię
 - Co 5 s sprawdzenie, czy zadanie OpenThread oddaje blokadę; dwa kolejne braki (po 8 s) = restart.
 - Wi-Fi: ponawianie połączenia z odstępem do 60 s; Thread nie zależy od Wi-Fi.
 - Dioda (jeśli włączona): szybkie miganie / czerwony - brak danych Wi-Fi; wolne miganie / żółty - łączenie z Wi-Fi; podwójne mignięcie / niebieski - Wi-Fi działa, pudełko poza siecią Thread; świeci / zielony - wszystko działa.
-- Po OTA: potwierdzenie nowej wersji, gdy działa Wi-Fi i API; brak potwierdzenia w 10 min = powrót do poprzedniej.
+- Przycisk (jeśli włączony, `CONFIG_M2S_CLAIM_BUTTON`, wciśnięty = stan niski, próbkowanie co 100 ms): krótkie naciśnięcie (do 3 s) otwiera okno przejęcia pudełka bez właściciela; przytrzymanie 5 s = `unclaim yes`. Na płytkach DevKit przycisk BOOT (C6: GPIO9, C5: GPIO28) nadaje się, byle nie trzymać go przy włączaniu zasilania (tryb programowania).
+- Po OTA nowy obraz jest w stanie „czeka na sprawdzenie”. Awaria, watchdog albo restart w tym stanie = bootloader wraca do poprzedniej wersji. Reguła potwierdzenia (sprawdzana co 5 s, `m2s_ota_decide`, testy na komputerze):
+  - nic przed upływem `CONFIG_M2S_OTA_MIN_UPTIME_S` (60 s) od startu;
+  - zawsze wymagane: stos OpenThread oddał blokadę w ostatniej próbie i serwer HTTP działa;
+  - Wi-Fi ustawione: potwierdzenie, gdy Wi-Fi ma adres IPv4 i (od startu było zapytanie z poprawnym tokenem właściciela albo Wi-Fi jest połączone bez przerwy od `CONFIG_M2S_OTA_SOAK_S`, 180 s). Bez tego po `CONFIG_M2S_OTA_VERIFY_MIN` (10 min) od startu - powrót do poprzedniej wersji (np. nowy firmware nie łączy się z Wi-Fi). Jeśli w tym czasie po prostu nie działa punkt dostępowy, pudełko wraca do poprzedniej wersji, która jest już potwierdzona - pętli nie ma, a aktualizację można powtórzyć;
+  - Wi-Fi nieustawione: potwierdzenie po 180 s pracy (sieci nie ma, więc nie ma na co czekać - takie pudełko nie wraca w kółko do starego obrazu);
+  - brak poprawnej poprzedniej wersji (np. pierwsza partycja wyczyszczona): obecna zostaje i jest potwierdzana.
+  Łącznik po OTA powinien wykonać zapytanie z tokenem (np. `GET /api/claim`), żeby potwierdzenie przyszło po 60 s, a nie po 180 s.
 
 ## Pośrednik Bluetooth do parowania - ocena (nie zaimplementowano)
 
@@ -292,11 +339,12 @@ Po kolei; każdy krok zapisać jako „sprawdzone” albo z opisem błędu.
 2. Improv: stroną z ESP Web Tools (manifest z tego katalogu) albo stroną `improv-wifi.com` - lista sieci, podanie hasła, wynik „połączono” i adres. Sprawdzić też złe hasło: błąd, a po restarcie pudełko nie ma zapisanych złych danych.
 3. Konsola: `status`, `wifi "..." "..."`, `ot state`. Echo nie pokazuje hasła; w dzienniku nie ma hasła ani nazwy sieci.
 4. mDNS z serwera: `avahi-browse -rt _m2s-radio._tcp` - TXT jak w tabeli; `getent hosts m2s-radio-xxxxxx.local` albo `avahi-resolve`.
-5. API bez tokenu: `curl http://<pudełko>/api/status`; `GET /api/thread/dataset` = 403 `unclaimed`.
-6. Przejęcie: `POST /api/claim` → token; `GET /api/claim` z tokenem → `token_valid: true`; TXT `claimed=1`; drugie `POST /api/claim` = 409; po restarcie pudełka token nadal działa, okno zamknięte. `unclaim` w konsoli → okno otwarte.
+5. API bez tokenu: `curl http://<pudełko>/api/status`; `GET /api/thread/dataset` = 403 `unclaimed`. Host i Origin: `curl -H "Host: example.com" http://<pudełko>/api/status` = 421 `bad_host`; `curl -H "Origin: http://example.com" ...` = 403 `bad_origin`; `curl http://m2s-radio-xxxxxx.local/api/status` = 200; to samo przez adres IPv6 link-local (`curl -g "http://[fe80::...%eth0]/api/status"`).
+6. Przejęcie: `POST /api/claim` → token; drugie `POST /api/claim` z tego samego hosta przed 5 s = 429, po 5 s nowy token (stary przestaje działać); `GET /api/claim` z tokenem → `token_valid: true`; TXT `claimed=1`; kolejne `POST /api/claim` = 409 `already_claimed`; `GET /api/prove?nonce=<32 hex>` → `proof` zgodny z obliczonym w Pythonie (wzór wyżej); po restarcie pudełka token nadal działa, okno zamknięte.
+6a. Zwolnienie: po utworzeniu sieci (krok 7) `unclaim yes` w konsoli → restart, `ot dataset active` pusty, `ot state` = `disabled`, okno otwarte, TXT bez `net`/`xp`/`ch`; `POST /api/claim` działa. Sieć wgrana z konsoli (`ot dataset init new`, `ot dataset commit active`) na pudełku bez właściciela → `POST /api/claim` = 409 `has_network`. Wariant z przyciskiem: krótkie naciśnięcie otwiera okno, przytrzymanie 5 s zwalnia pudełko.
 7. Wariant A (próba, bez ruszania działającej sieci): `POST /api/thread/form` z kanałem innym niż sieć domowa; rola `leader` w ok. 10 s; `_meshcop._udp` widoczne w `avahi-browse`. Na serwerze: `ip -6 route` pokazuje trasę do prefiksu OMR przez adres link-local pudełka (wymaga `accept_ra=2` i `accept_ra_rt_info_max_plen=64`; przy NetworkManagerze sprawdzić, czy on przyjmuje opcję trasy z RA). `ping` adresu OMR pudełka z serwera.
 8. Wariant B (przeniesienie, gdy A działa): `PUT /api/thread/dataset` z datasetem z `otbr`, rola `router`/`child`, potem zatrzymanie `otbr` i sterowanie gniazdkiem z panelu. Kontroler Matter na Linuksie bez `otbr` musi odnowić sesje z urządzeniami (CASE przez trasę z RA).
 9. Wi-Fi off: wyłączyć AP na 2-3 min - pudełko zostaje w roli w sieci Thread (konsola `ot state`), po powrocie AP łączy się samo, urządzenia znów osiągalne z serwera.
 10. Stabilność jednego radia (punkt 4.0 planu): kilka godzin pracy z 2-3 urządzeniami, co kilka minut `GET /api/thread/diagnostics` - przyrost `tx_retry`, `tx_direct_max_retry_expiry`, `rx_err_*`, zmiany ról w `mle_counters`, `heap.min_free`; porównać czasy odpowiedzi gniazdka z donglem USB.
-11. OTA: zbudować drugą wersję, `curl -X POST -H "Authorization: Bearer <token>" -H "Content-Type: application/octet-stream" --data-binary @m2s-thread-br-esp32c6-ota.bin http://<pudełko>/api/ota` → nowa `fw` w TXT, `ota.running` zmienia partycję, po potwierdzeniu `pending_verify: false`. Próba wgrania obrazu dla złego układu → 400 `wrong_chip`.
+11. OTA: zbudować drugą wersję, `curl -X POST -H "Authorization: Bearer <token>" -H "Content-Type: application/octet-stream" --data-binary @m2s-thread-br-esp32c6-ota.bin http://<pudełko>/api/ota` → nowa `fw` w TXT, `ota.running` zmienia partycję, `pending_verify: true` przez co najmniej 60 s; po zapytaniu z tokenem potwierdzenie ok. 60 s od startu, bez zapytań po 180 s, potem `pending_verify: false`. Restart (`reboot` w konsoli) przed potwierdzeniem → pudełko wraca do poprzedniej wersji. Próba wgrania obrazu dla złego układu → 400 `wrong_chip`.
 12. Restart zasilania: Wi-Fi, rola Thread, token i dataset wracają bez ingerencji.
