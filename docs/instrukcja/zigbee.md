@@ -2,8 +2,8 @@
 
 Bramka może obsługiwać także urządzenia Zigbee: gniazdka, żarówki, czujniki. Kontrolerem sieci Zigbee jest sam łącznik (`bridge`) - parowanie, sterowanie, grupy i mapa sieci są w tym samym panelu co urządzenia Matter, bez Zigbee2MQTT ani innego programu. Urządzenie Zigbee dostaje w SUPLA kanał tego samego typu co odpowiadające mu urządzenie Matter (gniazdko - przekaźnik, żarówka z regulacją bieli - ściemniacz CCT itd.).
 
-!!! warning "Stan sprawdzenia: tylko testy, bez sprzętu"
-    Obsługa Zigbee jest napisana i sprawdzona testami jednostkowymi (atrapa sieci i urządzeń), testami z prawdziwymi bibliotekami `zha` i `zigpy` bez radia, budową obrazu łącznika oraz wyrenderowaniem panelu na przykładowych danych. **Na prawdziwym radiu i z prawdziwymi urządzeniami Zigbee łącznik nie był uruchamiany**, a przejęcie sieci z Zigbee2MQTT nie było próbowane. Osobna próba na sprzęcie (2026-12-16, poza łącznikiem) potwierdziła tylko drogę radiową płytki ESP: utworzenie sieci, otwarcie parowania i odtworzenie sieci po restarcie.
+!!! warning "Stan sprawdzenia: sieć na sprzęcie, bez urządzeń"
+    Obsługa Zigbee jest napisana i sprawdzona testami jednostkowymi (atrapa sieci i urządzeń), testami z prawdziwymi bibliotekami `zha` i `zigpy` bez radia, budową obrazu łącznika oraz wyrenderowaniem panelu na przykładowych danych. Na sprzęcie (2026-12-17, Raspberry Pi, płytka ESP32-C5 z `ot_rcp`, dodatek `docker-compose.zigbee-esp.yml`) sprawdzone: nowa sieć z kreatora w panelu, skan zakłóceń, otwarcie sieci na 60 s, kopia w `host/backup.sh`, powrót tej samej sieci po restarcie łącznika i usług radia, praca obok Thread i urządzeń Matter. **Żadne urządzenie Zigbee nie było jeszcze sparowane**, dongle Sonoff (`znp`) i przejęcie sieci z Zigbee2MQTT nie były próbowane.
 
 Zigbee jest dodatkiem: bez niego bramka działa jak dotąd, a gdy radio Zigbee nie odpowiada, część Matter pracuje normalnie (łącznik ponawia start radia w tle).
 
@@ -15,7 +15,7 @@ Do wyboru są dwa rodzaje radia. Oba podłącza się do hosta przez USB; radio Z
 | --- | --- | --- |
 | dongle **Sonoff ZBDongle-P** (CC2652P, Z-Stack), radio `znp` | `docker-compose.zigbee-usb.yml` | wybór dla przechodzących z Zigbee2MQTT (ten sam dongle, przejęcie sieci); niesprawdzone z łącznikiem |
 | dongle z układem Silicon Labs (np. ZBDongle-E), radio `ezsp` | `docker-compose.zigbee-usb.yml` z `M2S_ZIGBEE_RADIO=ezsp` | biblioteka jest w obrazie; niesprawdzone |
-| druga płytka **ESP32-C5 albo ESP32-C6** z tym samym firmware `ot_rcp` co radio Thread, stos radiowy [Ziggurat](https://github.com/zigpy/ziggurat) | `docker-compose.zigbee-esp.yml` | droga radiowa sprawdzona próbą 2026-12-16 (ESP32-C5); z łącznikiem niesprawdzone |
+| druga płytka **ESP32-C5 albo ESP32-C6** z tym samym firmware `ot_rcp` co radio Thread, stos radiowy [Ziggurat](https://github.com/zigpy/ziggurat) | `docker-compose.zigbee-esp.yml` | z łącznikiem sprawdzone na ESP32-C5 (2026-12-17): sieć, skan, otwarcie sieci, restart; parowanie urządzenia niesprawdzone |
 
 Wariant z płytką ESP dodaje do stosu dwie małe usługi:
 
@@ -30,6 +30,7 @@ Firmware płytki wgrywa się tak samo jak dla radia Thread: [Radio Thread](../pi
 2. Ustaw stałą nazwę portu regułą udev według [`host/99-zigbee.rules.example`](https://github.com/enclude/matter2supla-linux-device/blob/main/host/99-zigbee.rules.example):
     - dongle Sonoff: `/dev/zigbee`, reguła po nazwie produktu (nie po numerze seryjnym),
     - płytka ESP: `/dev/zigbee-rcp`. Dwie **jednakowe** płytki (Thread i Zigbee) różnią się tylko gniazdem USB - wtedy obie reguły (`thread-rcp` i `zigbee-rcp`) pisze się po ścieżce gniazda (`ID_PATH`), a regułę `99-thread-rcp.rules` po identyfikatorach usuwa. Zamiana gniazd zamienia wtedy role płytek.
+    - zamiast reguły można wpisać w `.env` stałą ścieżkę z `/dev/serial/by-id/`, np. `ZIGBEE_RCP_DEVICE=/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0` - gdy płytki mają różne mostki USB (np. Zigbee na CH340, Thread na CH343). Mostek CH340 nie ma numeru seryjnego, więc ta nazwa jest jednoznaczna tylko przy jednej takiej płytce. Stara reguła `99-thread-rcp.rules` dla CH340 (`1a86:7523`) nie przeszkadza, dopóki `RCP_DEVICE` nie wskazuje `/dev/thread-rcp`.
 3. Dopisz dodatek do `COMPOSE_FILE` w `.env`, np.:
 
     ```bash
