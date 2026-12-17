@@ -75,9 +75,13 @@ _IPV6_SHORT = re.compile(r"(?<![0-9A-Za-z:.])(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{
 _IPV4 = re.compile(r"(?<![\w.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\w-]|\.\d)")
 _HEX16 = re.compile(r"(?<![0-9A-Za-z])(?:0x)?([0-9A-Fa-f]{16})(?![0-9A-Za-z])")
 _ZIGBEE_KEY = re.compile(r"(?<!\d)([1-3][0-9]{19})(?!\d)")
+# Końcówka nazwy technicznej urządzenia Zigbee: `zb` + 6 ostatnich cyfr adresu IEEE (config.node_token).
+_ZB_TOKEN = re.compile(r"(?<![0-9A-Za-z])zb([0-9a-f]{6})(?![0-9A-Za-z])")
 _LOCAL_NAME = re.compile(r"(?<![\w.-])[A-Za-z0-9][A-Za-z0-9-]*\.local\b\.?")
 _THREAD_NAME = re.compile(r"\bOpenThread-[0-9A-Fa-f]{4}\b")
 _RADIO_HOST = re.compile(r"\bm2s-radio-[0-9A-Fa-f]{6}\b", re.I)
+# Nazwa pudełka w ogłoszeniach mDNS i na liście border routerów: „Matter2Supla Radio” + koniec adresu MAC.
+_RADIO_NAME = re.compile(r"\b(Matter2Supla Radio )[0-9A-Fa-f]{6}\b")
 _SUPLA_SERVER = re.compile(r"\b(?:svr|beta-svr|cloud)\d*\.supla\.org\b", re.I)
 _PRIVATE_KEYS = (r"ssid|wifi_?ssid|network[ _]?name|networkname|pan[ _]?id|panid|ext(?:ended)?[ _]?pan[ _]?id|extpanid"
                  r"|hostname|serial[ _]?number|serialnumber|mail|e-?mail")
@@ -260,6 +264,7 @@ class Redactor:
         text = _EMAIL.sub("[e-mail]", text)
         text = _SUPLA_SERVER.sub("[serwer SUPLA]", text)
         text = _RADIO_HOST.sub("m2s-radio-xxxxxx", text)
+        text = _RADIO_NAME.sub(r"\1xxxxxx", text)
         text = _THREAD_NAME.sub("[sieć Thread]", text)
         text = _LOCAL_NAME.sub("[host].local", text)
         text = _EUI64.sub(lambda m: self.ieee_pseudonym(m.group(1)), text)
@@ -269,6 +274,7 @@ class Redactor:
         text = _IPV4.sub(_ipv4, text)
         text = _ZIGBEE_KEY.sub(self._zigbee_key, text)
         text = _HEX16.sub(lambda m: self._ieee.get(m.group(1).lower(), "[id]"), text)
+        text = _ZB_TOKEN.sub(self._zb_token, text)
         return re.sub("\x01(\\d+)\x01", lambda m: prints[int(m.group(1))], text)
 
     def _zigbee_key(self, match: re.Match[str]) -> str:
@@ -276,6 +282,12 @@ class Redactor:
         if ZIGBEE_KEY_BASE <= value < 2 * ZIGBEE_KEY_BASE:
             return self.ieee_pseudonym(f"{value - ZIGBEE_KEY_BASE:016x}")
         return match.group(0)
+
+    def _zb_token(self, match: re.Match[str]) -> str:
+        for key, pseudonym in self._ieee.items():
+            if key.endswith(match.group(1)):
+                return "zb" + pseudonym
+        return "zb[id]"
 
     def text(self, text: str) -> str:
         """Tekst do pokazania, zapisania albo wysłania: zawsze `scrub`, przy anonimizacji także reszta."""

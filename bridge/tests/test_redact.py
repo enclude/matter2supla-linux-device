@@ -57,7 +57,7 @@ LOG = f"""2026-12-17 21:10:01,123 INFO m2s_bridge.runner: połączono z matter-s
 2026-12-17 21:10:06,000 INFO notify: klucze {{'token': '{PUSHOVER}', 'user': 'u0123456789abcdefghijABCDEFGH'}}
 2026-12-17 21:10:06,500 INFO matter: fabric ipk: {FABRIC_KEY_B64}
 2026-12-17 21:10:07,000 INFO zigpy: Device {IEEE} (0x1a2b) joined the network, MAC b8:27:eb:12:34:56
-2026-12-17 21:10:07,100 INFO m2s_bridge.zigbee: węzeł {ZIGBEE_NODE} i zigbee-00124b001ca1b2c3.json
+2026-12-17 21:10:07,100 INFO m2s_bridge.zigbee: węzeł {ZIGBEE_NODE} i zigbee-00124b001ca1b2c3.json, kanał zbek_5_zba1b2c3, inny zbeeeeee, border router "Matter2Supla Radio fb6d04"
 2026-12-17 21:10:08,000 INFO m2s_bridge.web: panel: logowanie z fe80::1c2d:3e4f:5a6b:7c8d%eth0 i {HOSTNAME}.local, cookie m2s_session=abcDEF123456789xyz
 2026-12-17 21:10:09,000 INFO m2s_bridge.manager: węzeł 5: nr seryjny {SERIAL}, kanał 3 „{CAPTION}”
 2026-12-17 21:10:09,500 WARNING m2s_bridge.tls: klucz:
@@ -113,7 +113,7 @@ def test_anonymization_hides_private_data(redactor_secrets):
     out = make(True).text(LOG)
     for value in (SSID, SUPLA_SERVER, SUPLA_MAIL, HOSTNAME, THREAD_NAME, IEEE, SERIAL, CAPTION, "192.0.2.159",
                   "192.0.2.77", "fd12:3456:789a:1::5", "fe80::1c2d", "dead00beef00cafe", "00124b001ca1b2c3",
-                  ZIGBEE_NODE, "b8:27:eb:12:34:56", "m2s-radio-a1b2c3", "OpenThread-1a2b", "0x1234",
+                  ZIGBEE_NODE, "a1b2c3", "fb6d04", "b8:27:eb:12:34:56", "m2s-radio-a1b2c3", "OpenThread-1a2b", "0x1234",
                   "AB:CD:EF:01:23:45:67:89:AB"):
         assert value not in out, value
     assert "192.0.x.x" in out                    # zostaje informacja, że to adres w sieci (dwie pierwsze liczby)
@@ -121,7 +121,9 @@ def test_anonymization_hides_private_data(redactor_secrets):
     assert "AB:CD:EF:01:[...]" in out            # 4 bajty odcisku
     assert "[sieć Wi-Fi]" in out and "[serwer SUPLA]" in out and "[e-mail]" in out
     # ten sam adres IEEE w trzech postaciach ma jeden pseudonim
-    assert out.count("[IEEE 1]") == 3 and "[IEEE 2]" not in out
+    # (także końcówka nazwy technicznej `zb` + 6 cyfr adresu)
+    assert out.count("[IEEE 1]") == 4 and "[IEEE 2]" not in out
+    assert "zbek_5_zb[IEEE 1]" in out and "inny zb[id]" in out and "Matter2Supla Radio xxxxxx" in out
     assert "[nazwa 1]" in out and "[nr seryjny 1]" in out
     # zwykłe treści zostają
     assert "połączono z matter-server" in out and "węzłów: 4" in out and "kanał 3" in out

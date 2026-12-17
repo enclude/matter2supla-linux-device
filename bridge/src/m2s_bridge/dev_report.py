@@ -266,7 +266,7 @@ def overview(manager: Any, panel: dict[str, Any]) -> list[dict[str, Any]]:
     sections.append({"title": "Łącznik", "rows": [
         ["wersja", describe()],
         ["wydanie obrazu", current_version()],
-        ["rewizja", current_revision() or "(budowa lokalna)"],
+        ["rewizja", (current_revision() or "")[:12] or "(budowa lokalna)"],   # pełne 40 znaków wyglądałoby jak klucz
         ["najnowsze wydanie na GitHubie", updates.get("latest") or "nie sprawdzono"],
         ["uruchomiony", f"{_when(STARTED)}, czas pracy {_duration(time.monotonic() - _STARTED_MONO)}"],
         ["Python", f"{platform.python_version()} ({platform.python_implementation()})"],
@@ -349,7 +349,8 @@ def overview(manager: Any, panel: dict[str, Any]) -> list[dict[str, Any]]:
          + (f", błąd: {zigbee.get('error')}" if zigbee.get("error") else "")],
     ]})
 
-    env = sorted((k, v) for k, v in os.environ.items() if k.startswith("M2S_") and not ENV_HIDDEN.search(k))
+    env = sorted((k, v[:12] if k == "M2S_BUILD_REVISION" else v) for k, v in os.environ.items()
+                 if k.startswith("M2S_") and not ENV_HIDDEN.search(k))
     sections.append({"title": "Ustawienia", "rows": [
         ["panel", f"{manager.config.web.host}:{manager.config.web.port}, HTTPS: {panel.get('tls') or 'wyłączone'}, "
                   f"hasło: {_yes(panel.get('password'))}{'' if panel.get('password') else ' (tylko podgląd)'}"],
@@ -445,8 +446,8 @@ async def _thread_map_text(manager: Any) -> list[str]:
     out = []
     refresh = data.get("refresh") or {}
     br = data.get("border_router") or {}
-    out.append(f"ostatnie odświeżenie: {_when(refresh.get('at')) or 'brak'} (odczytane {refresh.get('read')}, "
-               f"nieudane {refresh.get('failed')}); border router: "
+    counts = f" (odczytane {refresh.get('read')}, nieudane {refresh.get('failed')})" if refresh.get("at") else ""
+    out.append(f"ostatnie odświeżenie: {_when(refresh.get('at')) or 'brak'}{counts}; border router: "
                f"{'znaleziony' if br.get('found') else 'nie znaleziony'} ({br.get('source') or '-'})"
                + (f", błąd: {br['error']}" if br.get("error") else ""))
     for node in data.get("nodes") or []:
