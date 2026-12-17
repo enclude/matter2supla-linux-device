@@ -326,6 +326,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub.add_parser("radio-status", help="stan pudełka - radia Thread i trasy hosta do sieci Thread")
 
+    sub.add_parser(
+        "factory-channels",
+        help="stan początkowy z zachowaną tożsamością SUPLA: kanały devices.yaml jako wolne (dla host/factory-reset.sh)",
+    )
+
     imp = sub.add_parser(
         "import-esp", help="przenieś kopię bramki ESP (.m2s): kanały i tożsamość SUPLA, kontroler Matter, sieć Thread"
     )
@@ -424,6 +429,16 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
         elif command == "import-esp":
             return _import_esp(args)
+        elif command == "factory-channels":
+            from .config import save_config
+            from .maintenance import factory_channels
+
+            if not Path(args.config).exists():
+                print(f"Brak {args.config} - nic do zmiany")
+                return 0
+            config = factory_channels(load_config(args.config))
+            save_config(config, args.config)
+            print(f"Zapisano {args.config}: kanałów zostało {len(config.devices)}, wszystkie bez urządzeń")
         elif command == "commission":
             code = args.code or getpass.getpass("Kod parowania: ")
             asyncio.run(_commission(_matter_url(args), code.strip(), args.network_only))
