@@ -1155,6 +1155,12 @@ def _rules(ctx: _Context, by_channel: dict[int, Device]) -> dict[str, list[dict[
             problems.append(f"{what}: {err}")
             continue
         sensor_rules.append(data)
+    # Pętla reguł (kanał steruje sam sobą przez inne reguły): panel by jej nie przyjął - reguła trafia jako wyłączona.
+    parsed = [rules.parse_sensor_rule(d) for d in sensor_rules]
+    for rule_id in rules.loop_rules(parsed):
+        data = next(d for d in sensor_rules if d["id"] == rule_id)
+        data["enabled"] = False
+        notes.append(f"reguła czujnika (kanał {data['source']} -> {data['target']}) {rules.LOOP_DISABLED}")
     for i, r in enumerate(_records(ctx.backup, "lrules", problems)):
         src, what_code, direction, minutes, level, dst, action_code, flags, cond, cond_state, win = struct.unpack_from(
             "<BBBBibBBBBB", r)

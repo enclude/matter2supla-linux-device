@@ -287,6 +287,45 @@ def parse_level_rule(data: dict[str, Any]) -> LevelRule:
     )
 
 
+LOOP_TEXT = "reguły tworzyłyby pętlę (kanał steruje sam sobą przez inne reguły)"
+LOOP_DISABLED = "wyłączona: tworzyła pętlę z innymi regułami (kanał sterowałby sam sobą)"
+
+
+def _reaches(edges: dict[int, set[int]], start: int, goal: int) -> bool:
+    seen, todo = set(), [start]
+    while todo:
+        channel = todo.pop()
+        if channel == goal:
+            return True
+        if channel not in seen:
+            seen.add(channel)
+            todo.extend(edges.get(channel, ()))
+    return False
+
+
+def closes_loop(rule: SensorRule, others: list[SensorRule]) -> bool:
+    """Czy reguła (źródło -> cel) zamyka cykl z regułami `others`."""
+    edges: dict[int, set[int]] = {}
+    for other in others:
+        edges.setdefault(other.source, set()).add(other.target)
+    return rule.source == rule.target or _reaches(edges, rule.target, rule.source)
+
+
+def loop_rules(sensor_rules: list[SensorRule]) -> list[str]:
+    """Identyfikatory włączonych reguł czujników, które zamykają cykl z wcześniejszymi włączonymi (w kolejności
+    z pliku). Dla reguł spoza panelu: plik zmieniony ręcznie, import kopii ESP, odtworzenie kopii."""
+    accepted: list[SensorRule] = []
+    looping: list[str] = []
+    for rule in sensor_rules:
+        if not rule.enabled:
+            continue
+        if closes_loop(rule, accepted):
+            looping.append(rule.id)
+        else:
+            accepted.append(rule)
+    return looping
+
+
 def new_id() -> str:
     return "r" + secrets.token_hex(4)
 
@@ -357,6 +396,13 @@ class RuleEngine:
         self._local_time = local_time
         self._wall = wall
         self.rules, self.level_rules = store.load()
+        # Reguły wyłączone przy wczytaniu, bo tworzyły pętlę: id -> powód (panel). Bez zapisu pliku przy starcie.
+        self.blocked: dict[str, str] = {}
+        for rule_id in loop_rules(self.rules):
+            rule = self._find(rule_id)
+            rule.enabled = False
+            self.blocked[rule_id] = LOOP_DISABLED
+            log.warning("reguła %s (kanał %d -> %d) %s", rule_id, rule.source, rule.target, LOOP_DISABLED)
         self._prev: dict[int, int] = {}  # kanał -> ostatnia znana wartość dwustanowa (punkt odniesienia)
         self._rt: dict[str, _Runtime] = {}
         self._last_level_poll = -1e9
@@ -394,17 +440,8 @@ class RuleEngine:
         if any(o.key() == rule.key() for o in others):
             raise ValueError("taka reguła już jest")
         # Ochrona przed pętlą: akcja reguły zmienia cel, a cel bywa źródłem innej reguły - bez cyklu A -> B -> A.
-        edges: dict[int, set[int]] = {}
-        for other in [*others, rule]:
-            edges.setdefault(other.source, set()).add(other.target)
-        seen, todo = set(), [rule.target]
-        while todo:
-            channel = todo.pop()
-            if channel == rule.source:
-                raise ValueError("reguły tworzyłyby pętlę (kanał steruje sam sobą przez inne reguły)")
-            if channel not in seen:
-                seen.add(channel)
-                todo.extend(edges.get(channel, ()))
+        if closes_loop(rule, others):
+            raise ValueError(LOOP_TEXT)
         return rule
 
     def _check_level(self, rule: LevelRule, others: list[LevelRule]) -> LevelRule:
@@ -425,6 +462,7 @@ class RuleEngine:
         self._check_sensor(rule, others)
         self.rules = self._replace(self.rules, rule)
         self._rt.pop(rule.id, None)
+        self.blocked.pop(rule.id, None)
         self._save()
         return rule
 
@@ -452,11 +490,17 @@ class RuleEngine:
         if len(self.rules) + len(self.level_rules) == before:
             raise ValueError("nie ma takiej reguły")
         self._rt.pop(rule_id, None)
+        self.blocked.pop(rule_id, None)
         self._save()
 
     def set_enabled(self, rule_id: str, enabled: bool) -> None:
         rule = self._find(rule_id)
+        if enabled and isinstance(rule, SensorRule) and closes_loop(
+                rule, [r for r in self.rules if r.enabled and r.id != rule_id]):
+            raise ValueError(LOOP_TEXT)
         rule.enabled = bool(enabled)
+        if enabled:
+            self.blocked.pop(rule_id, None)
         self._rt.pop(rule_id, None)  # włączona ponownie: zaczyna od punktu odniesienia
         self._save()
 
@@ -680,6 +724,7 @@ class RuleEngine:
                 "last_fired": rt.last_fired if rt else None,
                 "paused": bool(rt and rt.paused_until > self._clock()),
                 "waiting": bool(rt and isinstance(rule, LevelRule) and rt.level.state == TIMING),
+                "blocked": self.blocked.get(rule.id),
             }
 
         return {

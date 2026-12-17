@@ -3131,6 +3131,7 @@ function ruleLine(r, data, kind) {
   const meta = [...r.extra];
   if (!r.usable) meta.push("kanał niedostępny");
   if (r.paused) meta.push("wstrzymana na 10 min (zbyt częste uruchomienia)");
+  if (r.blocked) meta.push(r.blocked);
   if (r.waiting) meta.push("odliczanie czasu trwania");
   if (r.last_fired) meta.push(`ostatnio: ${timeAgo(r.last_fired)}`);
   if (meta.length) info.append(el("div", "meta", meta.join(" · ")));

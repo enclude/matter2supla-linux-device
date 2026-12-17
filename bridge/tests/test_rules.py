@@ -335,6 +335,30 @@ async def test_flood_protection_pauses_rule(env):
     assert any("wstrzymana" in e["text"] for e in env.engine.log.view())
 
 
+async def test_loop_from_file_is_disabled_at_load_with_reason(env, tmp_path):
+    """L4: pętla w pliku (edycja ręczna, import, odtworzenie kopii) nie zatrzymuje startu - reguła zamykająca
+    pętlę jest wyłączona z widocznym powodem, a włączenie jej z panelu jest odrzucane."""
+    path = tmp_path / "loop.json"
+    path.write_text(json.dumps({"version": 1, "rules": [
+        {"id": "ra", "source": 3, "event": "on", "target": 4, "action": "on"},
+        {"id": "rb", "source": 4, "event": "on", "target": 3, "action": "off"},
+        {"id": "rc", "source": 1, "event": "on", "target": 1, "action": "off"},
+        {"id": "rd", "source": 4, "event": "on", "target": 1, "action": "on"},
+    ]}), encoding="utf-8")
+    before = path.read_bytes()
+    engine = RuleEngine(env.engine.runner, RuleStore(path), clock=env.clock)
+    assert [(r.id, r.enabled) for r in engine.rules] == [("ra", True), ("rb", False), ("rc", False), ("rd", True)]
+    view = {r["id"]: r for r in engine.view()["rules"]}
+    assert "pętlę" in view["rb"]["blocked"] and "pętlę" in view["rc"]["blocked"] and view["ra"]["blocked"] is None
+    assert path.read_bytes() == before                                  # start nie zapisuje pliku
+    with pytest.raises(ValueError, match="pętlę"):
+        engine.set_enabled("rb", True)
+    assert not engine._find("rb").enabled
+    engine.set_enabled("ra", False)
+    engine.set_enabled("rb", True)                                       # bez „ra” pętli już nie ma
+    assert engine._find("rb").enabled and engine.view()["rules"][1]["blocked"] is None
+
+
 async def test_store_roundtrip_enable_test_remove(env, tmp_path):
     rule = env.engine.save_rule({"source": 0, "event": "on", "target": 1, "action": "on", "window": {"from": 60, "to": 120, "days": 3}})
     level = env.engine.save_level_rule({"source": 5, "measure": "temperature", "direction": "below", "level": 18, "target": 3, "action": "on"})

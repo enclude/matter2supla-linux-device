@@ -409,6 +409,16 @@ def test_rule_with_unknown_action_refuses_and_dead_rules_are_skipped():
     assert any("kanał 60 nie istnieje" in n for n in plan.notes)
 
 
+def test_rule_loop_from_esp_is_imported_disabled():
+    """L4: pętla reguł z kopii ESP nie blokuje importu - reguła zamykająca pętlę przychodzi wyłączona."""
+    b = eb.full().blob("m2s", "rules", eb.sensor_rule(8, 1, 0, 2) + eb.sensor_rule(0, 1, 8, 1))
+    plan = plan_of(b)
+    assert plan.ok, plan.problems
+    data = file_json(plan, "config/rules.json")
+    assert [(r["source"], r["target"], r["enabled"]) for r in data["rules"]] == [(8, 0, True), (0, 8, False)]
+    assert any("pętlę" in n for n in plan.notes)
+
+
 def test_existing_devices_yaml_settings_are_kept_but_devices_refuse():
     fresh = "web:\n  host: 0.0.0.0\n  port: 8099\nupdate_check: false\n"
     plan = plan_of(eb.minimal(), existing_devices_yaml=fresh)
