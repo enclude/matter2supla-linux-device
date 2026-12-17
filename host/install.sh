@@ -4,13 +4,17 @@
 # Instalacja bramki jednym poleceniem. Bezpieczna do ponownego uruchomienia: niczego, co już
 # istnieje (plik .env, sieć Thread, dane parowań), nie nadpisuje.
 #
-# Użycie (w katalogu projektu, z podłączonym donglem):
-#   sudo ./host/install.sh [--lan] [--zigbee=usb|esp] [interfejs]
+# Użycie (w katalogu projektu, z podłączonym donglem albo z pudełkiem radiowym w sieci):
+#   sudo ./host/install.sh [--lan] [--thread=usb|box] [--zigbee=usb|esp] [interfejs]
 #     --lan       panel WWW dostępny z sieci lokalnej, z wylosowanym hasłem
 #                 (bez tej opcji panel działa tylko na tym urządzeniu: 127.0.0.1:8099)
 #     --zigbee=usb  także Zigbee z donglem USB (Sonoff ZBDongle-P) - reguła udev /dev/zigbee po nazwie produktu
 #     --zigbee=esp  także Zigbee z drugą płytką ESP (ot_rcp + Ziggurat) - wymaga gotowych reguł udev
 #                 /dev/thread-rcp i /dev/zigbee-rcp (host/99-zigbee.rules.example: płytki po gnieździe USB)
+#     --thread=usb  radio Thread: dongle USB z firmware ot_rcp i kontener otbr
+#     --thread=box  radio Thread: pudełko radiowe w sieci (ESP32 z Wi-Fi), bez dongla i bez otbr
+#                 Domyślnie: dongle, jeśli jest podłączony (albo /dev/thread-rcp istnieje), w przeciwnym razie pudełko.
+#                 W istniejącej instalacji tryb zostaje bez zmian (przełączenie: host/use-radio-box.sh).
 #     interfejs   interfejs LAN; domyślnie ten z trasy domyślnej
 set -euo pipefail
 
@@ -18,16 +22,19 @@ set -euo pipefail
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$DIR"
 
-LAN=0; IFACE=""; ZIGBEE=""
+LAN=0; IFACE=""; ZIGBEE=""; THREAD=""
 for arg in "$@"; do
   case "$arg" in
     --lan) LAN=1 ;;
+    --thread=usb|--thread=box) THREAD="${arg#--thread=}" ;;
     --zigbee=usb|--zigbee=esp) ZIGBEE="${arg#--zigbee=}" ;;
     -*) echo "Nieznana opcja: $arg" >&2; exit 1 ;;
     *) IFACE="$arg" ;;
   esac
 done
 step() { echo; echo "== $*"; }
+# shellcheck source=host/lib-thread-mode.sh
+. host/lib-thread-mode.sh
 
 step "1/7 Interfejs sieciowy"
 if [ -z "$IFACE" ] && [ -f .env ]; then IFACE="$(grep -E '^INFRA_IF=' .env | cut -d= -f2 || true)"; fi
@@ -48,8 +55,30 @@ if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1 ||
 fi
 docker --version
 
-step "3/7 Ustawienia systemu"
-./host/setup-host.sh "$IFACE" >/dev/null && echo "Przekazywanie pakietów włączone (/etc/sysctl.d/60-otbr.conf)."
+step "3/7 Radio Thread i ustawienia systemu"
+if [ -f .env ]; then
+  CURRENT_MODE="$(ensure_thread_profile)"
+  if [ -n "$THREAD" ] && [ "$THREAD" != "$CURRENT_MODE" ]; then
+    echo "Ta instalacja używa radia Thread w trybie „$CURRENT_MODE”; zmiana: sudo ./host/use-radio-box.sh (opis w skrypcie)." >&2
+    exit 1
+  fi
+  THREAD="$CURRENT_MODE"
+fi
+if [ -z "$THREAD" ]; then
+  ZIGBEE_PORT="$(readlink -f /dev/zigbee 2>/dev/null || true)"
+  if [ -e /dev/thread-rcp ] || { ls /dev/ttyUSB* /dev/ttyACM* 2>/dev/null || true; } | grep -vxF "${ZIGBEE_PORT:-/brak}" | grep -q .; then
+    THREAD=usb
+  else
+    THREAD=box
+  fi
+fi
+if [ "$THREAD" = box ]; then
+  echo "Radio Thread: pudełko radiowe w sieci (bez dongla USB i bez otbr)."
+  ./host/setup-host.sh --box "$IFACE" >/dev/null && echo "Przyjmowanie tras do sieci Thread włączone (/etc/sysctl.d/60-otbr.conf)."
+else
+  echo "Radio Thread: dongle USB z otbr."
+  ./host/setup-host.sh "$IFACE" >/dev/null && echo "Przekazywanie pakietów włączone (/etc/sysctl.d/60-otbr.conf)."
+fi
 
 step "4/7 Dongle Thread"
 if [ "$ZIGBEE" = usb ] && [ ! -e /dev/zigbee ]; then
@@ -70,7 +99,9 @@ if [ "$ZIGBEE" = esp ] && [ "$(readlink -f /dev/thread-rcp)" = "$(readlink -f /d
 fi
 [ "$ZIGBEE" = usb ] && echo "Dongle Zigbee: /dev/zigbee -> $(readlink /dev/zigbee)"
 [ "$ZIGBEE" = esp ] && echo "Płytka Zigbee: /dev/zigbee-rcp -> $(readlink /dev/zigbee-rcp)"
-if [ ! -e /dev/thread-rcp ]; then
+if [ "$THREAD" = box ]; then
+  echo "Pominięte - radiem Thread jest pudełko w sieci."
+elif [ ! -e /dev/thread-rcp ]; then
   # Porty z nazwą Zigbee nie są kandydatami na dongle Thread.
   ZIGBEE_PORT="$(readlink -f /dev/zigbee 2>/dev/null || true)"
   mapfile -t PORTS < <(ls /dev/ttyUSB* /dev/ttyACM* 2>/dev/null | grep -vxF "${ZIGBEE_PORT:-/brak}" || true)
@@ -86,8 +117,10 @@ if [ ! -e /dev/thread-rcp ]; then
     > /etc/udev/rules.d/99-thread-rcp.rules
   udevadm control --reload && udevadm trigger --subsystem-match=tty && sleep 1
 fi
-[ -e /dev/thread-rcp ] || { echo "Brak /dev/thread-rcp mimo reguły udev." >&2; exit 1; }
-echo "Dongle: /dev/thread-rcp -> $(readlink /dev/thread-rcp)"
+if [ "$THREAD" = usb ]; then
+  [ -e /dev/thread-rcp ] || { echo "Brak /dev/thread-rcp mimo reguły udev." >&2; exit 1; }
+  echo "Dongle: /dev/thread-rcp -> $(readlink /dev/thread-rcp)"
+fi
 
 step "5/7 Bluetooth (potrzebny do parowania nowych urządzeń)"
 BLUETOOTH=0
@@ -107,6 +140,7 @@ step "6/7 Konfiguracja"
 if [ ! -f .env ]; then
   cp .env.example .env
   sed -i "s|^INFRA_IF=.*|INFRA_IF=$IFACE|" .env
+  set_thread_mode "$THREAD"
   ADDONS="docker-compose.yml"
   [ "$BLUETOOTH" = 1 ] && ADDONS="$ADDONS:docker-compose.bluetooth.yml"
   [ -n "$ZIGBEE" ] && ADDONS="$ADDONS:docker-compose.zigbee-$ZIGBEE.yml"
@@ -156,4 +190,8 @@ if [ -n "$PASSWORD" ]; then
 elif [ "${WEB_HOST:-127.0.0.1}" = "127.0.0.1" ]; then
   echo "Panel działa tylko lokalnie; z innego komputera: ssh -L 8099:127.0.0.1:8099 <ten-host>"
 fi
-echo "W panelu: wpisz konto SUPLA, potem sparuj urządzenia."
+if [ "$THREAD" = box ]; then
+  echo "W panelu: zakładka „Radia” - przejmij pudełko i utwórz sieć Thread; potem wpisz konto SUPLA i sparuj urządzenia."
+else
+  echo "W panelu: wpisz konto SUPLA, potem sparuj urządzenia."
+fi

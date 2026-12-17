@@ -4,11 +4,36 @@
 # Uruchamia border router i tworzy sieć Thread, jeśli jeszcze jej nie ma, a potem przekazuje
 # jej dane kontrolerowi Matter. Bezpieczny do wielokrotnego uruchamiania: istniejącej sieci
 # NIGDY nie tworzy od nowa (nowa sieć odcięłaby wszystkie sparowane urządzenia).
+# Z pudełkiem radiowym zamiast dongla USB (COMPOSE_PROFILES bez usb-thread w .env) tylko uruchamia
+# usługi - sieć Thread tworzy się wtedy w panelu, w zakładce „Radia”.
 # Użycie: sudo ./host/init-thread.sh
 set -euo pipefail
 cd "$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=host/lib-thread-mode.sh
+. host/lib-thread-mode.sh
 
 otctl() { docker exec otbr ot-ctl "$@" 2>&1 | tr -d '\r'; }
+
+pull_or_build() {
+  # Gotowe obrazy z GHCR, jeśli są dostępne; w przeciwnym razie budowa na miejscu (trwa dłużej).
+  # Pobierane są tylko obrazy tego projektu - wersje pozostałych usług zostają bez zmian.
+  if [ "${M2S_BUILD:-0}" = 1 ] || ! docker compose pull --quiet bridge supla 2>/dev/null; then
+    echo "Buduję obrazy lokalnie (pierwszy raz trwa to kilka-kilkanaście minut)."
+    docker compose build --quiet bridge supla
+  fi
+}
+
+if [ "$(ensure_thread_profile)" = box ]; then
+  pull_or_build
+  docker compose up -d
+  echo "Radio Thread: pudełko w sieci (bez dongla USB i bez kontenera otbr)."
+  if docker compose exec -T bridge m2s-bridge radio-status 2>/dev/null; then
+    exit 0
+  fi
+  echo "Otwórz panel, zakładka „Radia”: przejmij pudełko i wybierz „Nowa sieć Thread” (albo przenieś"
+  echo "istniejącą sieć). Pudełko musi być w tej samej sieci lokalnej co ten host."
+  exit 0
+fi
 
 docker compose up -d otbr >/dev/null
 echo -n "Czekam na border router"
@@ -46,12 +71,7 @@ echo " $STATE"
 case "$STATE" in leader|router|child) ;; *) echo "Sieć Thread nie wystartowała (stan: $STATE)." >&2; exit 1 ;; esac
 
 DATASET="$(otctl dataset active -x | head -1)"
-# Gotowe obrazy z GHCR, jeśli są dostępne; w przeciwnym razie budowa na miejscu (trwa dłużej).
-# Pobierane są tylko obrazy tego projektu - wersje pozostałych usług zostają bez zmian.
-if [ "${M2S_BUILD:-0}" = 1 ] || ! docker compose pull --quiet bridge supla 2>/dev/null; then
-  echo "Buduję obrazy lokalnie (pierwszy raz trwa to kilka-kilkanaście minut)."
-  docker compose build --quiet bridge supla
-fi
+pull_or_build
 docker compose up -d
 echo -n "Czekam na kontroler Matter"
 for _ in $(seq 1 40); do

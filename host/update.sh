@@ -16,7 +16,7 @@
 # stabilnie, a łącznik zgłasza nową wersję. Gdy coś zawiedzie po rozpoczęciu zmian, skrypt
 # przywraca poprzednie pliki, .env i obrazy i uruchamia usługi ponownie.
 #
-# Nie są zmieniane: .env (poza linią M2S_VERSION), data/, config/devices.yaml, config/supla/,
+# Nie są zmieniane: .env (poza linią M2S_VERSION i dopisaniem brakującej COMPOSE_PROFILES), data/, config/devices.yaml, config/supla/,
 # katalogi kopii oraz obrazy obcych usług (otbr, matter-server, mqtt).
 #
 # Zmienne:
@@ -335,6 +335,13 @@ main() {
   # Katalogi historii energii i sieci Zigbee łącznika: gdy ich brak, Docker utworzyłby je jako root.
   mkdir -p data/bridge data/zigbee && chown 1000:1000 data/bridge data/zigbee
   set_env_version "$TARGET"
+  # Od wersji z pudełkami radiowymi otbr jest w profilu usb-thread: dotychczasowe instalacje z donglem
+  # dostają COMPOSE_PROFILES=usb-thread w .env (wycofanie przywraca .env sprzed aktualizacji).
+  if [ -f host/lib-thread-mode.sh ]; then
+    # shellcheck source=host/lib-thread-mode.sh
+    . host/lib-thread-mode.sh
+    ensure_thread_profile >/dev/null
+  fi
   docker compose pull --quiet "${OWN_SERVICES[@]}"
   docker compose up -d --no-build
 

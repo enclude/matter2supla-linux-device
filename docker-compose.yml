@@ -10,9 +10,14 @@ x-logging: &logging
     max-file: "2"
 
 services:
+  # Router graniczny Thread z donglem USB (firmware ot_rcp). Tylko z profilem usb-thread
+  # (COMPOSE_PROFILES=usb-thread w .env); bez niego radiem Thread jest pudełko w sieci (zakładka
+  # „Radia” w panelu, host/use-radio-box.sh). Działający kontener otbr bez profilu nie jest
+  # zatrzymywany przez `docker compose up -d` - zatrzymuje go dopiero host/use-radio-box.sh.
   otbr:
     image: openthread/border-router:latest
     container_name: otbr
+    profiles: ["usb-thread"]
     network_mode: host
     cap_add: [NET_ADMIN, NET_RAW]
     devices:
@@ -68,6 +73,7 @@ services:
       M2S_WEB_PASSWORD: "${M2S_WEB_PASSWORD:-}"   # wymagane, gdy panel WWW ma być dostępny z LAN
       TZ: "${TZ:-Europe/Warsaw}"                 # granice dni i godzin na wykresach energii
       M2S_DATA_DIR: "/data"
+      M2S_INFRA_IF: "${INFRA_IF}"                # trasa do sieci Thread za pudełkiem radiowym (panel, „Radia”)
     volumes:
       - "./config:/config"                    # łącznik zapisuje tu devices.yaml i supla/ (uid 1000)
       - "./data/bridge:/data"                 # historia liczników energii energy.db (uid 1000, zapis paczkami)
