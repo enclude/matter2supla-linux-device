@@ -15,6 +15,20 @@ W panelu znaczniki „MQTT” i „Matter” w nagłówku pokazują, czy łączn
 
 ![Panel WWW - widok całości](../img/panel.png)
 
+## `docker compose logs` kończy się błędem `invalid character '\x00'`
+
+**Objaw:** po odcięciu zasilania (bez zamknięcia systemu) `docker compose logs bridge` (albo innej usługi) przerywa się z błędem `invalid character '\x00' looking for beginning of value` albo pokazuje tylko wpisy sprzed awarii. Zaobserwowane dwa razy na Raspberry Pi.
+
+**Przyczyna:** system plików nie zdążył zapisać końca pliku dziennika Dockera - zostaje blok zer, a nowe wpisy trafiają za niego. Bramka działa normalnie; to tylko dziennik Dockera. Zakładka „Logi” panelu go nie używa (dziennik łącznika jest w pamięci, a kontrolera w pliku `data/matter/logs/`).
+
+**Rozwiązanie:** utworzyć kontener na nowo (nowy plik dziennika, dane zostają):
+
+```bash
+cd /opt/matter2supla && sudo docker compose up -d --force-recreate bridge   # albo inna usługa
+```
+
+Sterownik dziennika `local` zamiast `json-file` nie pomaga: w próbie z blokiem zer w środku pliku (Docker 29) oba sterowniki pokazały tylko wpisy sprzed bloku, więc konfiguracja zostaje bez zmian.
+
 ## Border router nie widzi dongla: `spinel_driver … Init() Failure`
 
 **Objaw:** `otbr` kończy pracę i restartuje się, w logach `spinel_driver … Init() Failure`.

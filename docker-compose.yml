@@ -30,7 +30,11 @@ services:
       OT_INFRA_IF: "${INFRA_IF:?ustaw INFRA_IF w pliku .env}"
       OT_THREAD_IF: "wpan0"
       OT_LOG_LEVEL: "5"
-      # REST (8081) i panel WWW (8080) nasłuchują domyślnie tylko na 127.0.0.1 - tak ma zostać.
+      # REST (8081) i panel WWW (8080) tylko na 127.0.0.1 (bez hasła). Domyślne obrazu też to 127.0.0.1
+      # (skrypty s6 w etc/docker/border-router ot-br-posix), ale jawnie - na wypadek zmiany w obrazie.
+      # Obraz `latest` bez przypiętej wersji - decyzja właściciela (docs/informacje/bezpieczenstwo.md).
+      OT_REST_LISTEN_ADDR: "127.0.0.1"
+      OT_WEB_LISTEN_ADDR: "127.0.0.1"
     volumes:
       - "./data/otbr:/data"
     logging: *logging
@@ -122,8 +126,10 @@ services:
     volumes:
       # Cały config/, a nie config/supla: wpis „supla” należy do łącznika i mógłby wskazywać (dowiązanie)
       # dowolny katalog hosta, który Docker podłączyłby jako root. Wpis „config” leży w katalogu roota.
-      # Zapis tylko dla ochrony tożsamości SUPLA: odcisk GUID (supla/identity.json) i stan dla panelu
-      # (supla/identity-status.json) - patrz supla-device/entrypoint.sh.
+      # Podłączony do zapisu, więc kontener może zmienić cały config/ (to samo, co łącznik). Sam zapisuje:
+      # odcisk GUID i stan tożsamości (supla/identity.json, supla/identity-status.json - entrypoint.sh)
+      # oraz stan rejestracji i raport konfliktu kanałów (supla/supla-status.json, supla/conflict-report.json
+      # - rozszerzenie m2s_device); łącznik czyta je jak dane z zewnątrz.
       - "./config:/m2s-config"
       - "./data/supla:/var/lib/supla-device"   # GUID/AUTHKEY - sekret, kopia zapasowa! (uid 1000)
     depends_on: [mqtt, bridge]
