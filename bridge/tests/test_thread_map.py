@@ -216,6 +216,30 @@ def test_child_rssi_is_measured_by_the_child_not_by_the_border_router():
     assert by_id(data)["n20"]["parent"] == "br"
 
 
+def test_border_router_child_table_wins_over_stale_sleepy_neighbor_table():
+    """Sytuacja z przeniesienia sieci z dongla na pudełko radiowe (2026-12-17): czujniki uśpione dołączyły
+    do pudełka, ale ich tablica sąsiadów w pamięci kontrolera wciąż wskazywała dawny border router (OTBR),
+    a mapa rysowała go jako „Router spoza kontrolera” z dziećmi. Adresy zmyślone."""
+    old_br = "1A6B189405CDF841"
+    sensor = thread_node(20, SENSOR_EXT, 2, [
+        {"0": int(old_br, 16), "1": 57, "2": 0x5400, "5": 3, "6": -13, "7": -13, "10": True, "11": True,
+         "13": False},
+    ], product="MYGGSPRAY")
+    box = thread_map.parse_box_diagnostics({
+        "self": {"ext_addr": BR_EXT, "rloc16": 0xCC00, "role": "leader", "leader_router_id": 51, "channel": 16},
+        "neighbors": [{"ext_addr": SENSOR_EXT, "rloc16": 0xCC01, "is_child": True, "rx_on_when_idle": False,
+                       "avg_rssi": -58, "link_quality_in": 3, "age_s": 0}],
+        "children": [{"ext_addr": SENSOR_EXT, "rloc16": 0xCC01, "avg_rssi": -58, "link_quality_in": 3}],
+    }, "Matter2Supla Radio fb6d04")
+    data = build({20: sensor}, border_router=box)
+    assert by_id(data)["n20"]["parent"] == "br"
+    assert link(data, "br", "n20")["child"] is True
+    assert f"x{old_br}" not in by_id(data) and link(data, "n20", f"x{old_br}") is None
+    # bez border routera (albo gdy go nie zgłasza jako dziecka) tablica czujnika nadal się liczy
+    data = build({20: sensor})
+    assert by_id(data)["n20"]["parent"] == f"x{old_br}"
+
+
 def test_rssi_falls_back_to_last_when_average_is_missing_or_invalid():
     assert parse_neighbors([nb(BR_EXT, 0x5400, 3, None) | {"7": -66}])[0]["rssi"] == -66   # null w Matter
     assert parse_neighbors([nb(BR_EXT, 0x5400, 3, None) | {"6": 127, "7": -66}])[0]["rssi"] == -66  # brak pomiaru OT

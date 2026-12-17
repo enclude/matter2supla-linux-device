@@ -258,6 +258,10 @@ def build(
 
     observations: dict[tuple[str, str], dict[str, Any]] = {}
     parent: dict[str, str] = {}
+    # Dzieci w tablicy border routera: to dane z tej chwili (REST OTBR albo diagnostyka pudełka).
+    # Tablica sąsiadów urządzenia uśpionego jest z pamięci kontrolera i bywa sprzed godzin - odświeżanie
+    # mapy jej nie czyta - więc po przeniesieniu sieci na inny border router wskazywałaby dawnego rodzica.
+    br_children: set[str] = set()
     stale = [key for key, item in info.items() if not item["available"]]
     for key in stale:
         # Rola z pamięci kontrolera jest z czasu, gdy urządzenie odpowiadało (np. dawny lider).
@@ -273,9 +277,12 @@ def build(
                 continue
             observations[(key, other)] = {"lqi": _quality(entry["lqi"]), "rssi": entry["rssi"], "age": entry["age"],
                                           "via": "neighbor"}
-            if entry["child"]:
+            if entry["child"] and key == BORDER_ROUTER_ID:
+                parent[other] = key
+                br_children.add(other)
+            elif entry["child"]:
                 parent.setdefault(other, key)
-            elif end_device and not entry["child"]:
+            elif end_device and key not in br_children:
                 parent[key] = other  # tablica sąsiadów urządzenia końcowego zawiera jego rodzica
         for route in item["routes"]:
             other = resolve(route["ext"], route["rloc16"], {"ftd": True, "rx_on": True, "child": False})
@@ -285,6 +292,18 @@ def build(
                 observations[(key, other)] = {"lqi": route["lqi_in"], "rssi": None, "age": route["age"], "via": "route"}
             if (other, key) not in observations and route["lqi_out"]:
                 observations[(other, key)] = {"lqi": route["lqi_out"], "rssi": None, "age": route["age"], "via": "route"}
+
+    # Urządzenie końcowe ma w tablicy tylko rodzica - gdy border router zgłasza je jako swoje dziecko,
+    # pozostałe łącza z jego tablicy są nieaktualne; dawny rodzic spoza kontrolera znika z mapy.
+    for child in br_children:
+        if info[child]["role"] not in ("end_device", "sleepy_end_device"):
+            continue
+        for pair in [pair for pair in observations if child in pair and BORDER_ROUTER_ID not in pair]:
+            del observations[pair]
+            other = pair[0] if pair[1] == child else pair[1]
+            if info[other]["external"] and parent.get(other) is None and other not in parent.values() and not any(
+                    other in kept_pair for kept_pair in observations):
+                del info[other]
 
     # Rodzic z RLOC16 (dziecko ma numer routera-rodzica w starszych bitach), gdy nie wynika z tablic.
     for key, item in info.items():
