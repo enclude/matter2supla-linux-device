@@ -19,7 +19,8 @@ Zrzuty ekranu pokazują panel na przykładowych danych (skrypt [`docs/img/make_s
 | **Akcje** | piloty (gesty przycisków → akcje na kanałach), reguły czujników i reguły progowe z oknami godzinowymi, powiadomienia Pushover i ostatnie zdarzenia: [Akcje lokalne](akcje-lokalne.md), [Powiadomienia](powiadomienia.md). Napisane i sprawdzone testami, bez prawdziwych pilotów |
 | **Parowanie** | formularz parowania (kod albo zdjęcie kodu QR, nazwa, cel parowania), sieć Wi-Fi dla urządzeń Matter na Wi-Fi, dataset sieci Thread, sieć Zigbee (gdy włączona: stan, kreator, parowanie, kanał radiowy - [Zigbee](zigbee.md)): [niżej](#parowanie-urządzenia) |
 | **Radia** | pudełka radiowe Thread w sieci: przejęcie, wybór radia Thread (nowa sieć, przeniesienie z dongla, kopia), trasa do sieci Thread na serwerze, aktualizacja firmware, inne routery graniczne Thread w domu: [Pudełko radiowe w sieci](../pierwsze-kroki/pudelko-radiowe.md). Wykrzyknik przy zakładce oznacza problem z przejętym pudełkiem (zniknęło z sieci, odrzuca token). Napisane i sprawdzone testami, bez prawdziwego pudełka |
-| **System** | konto SUPLA ([Pierwsze uruchomienie](../pierwsze-kroki/pierwsze-uruchomienie.md#3-wpisz-konto-supla)) i kopie zapasowe ([niżej](#kopie-zapasowe)) |
+| **Aktualizacje** | wersje firmware urządzeń Matter, sprawdzanie i aktualizacja z potwierdzeniem, postęp i wyniki: [Aktualizacje](aktualizacje.md#firmware-urządzeń-matter). Liczba przy zakładce to liczba dostępnych aktualizacji, „…” - aktualizacja w toku |
+| **System** | konto SUPLA ([Pierwsze uruchomienie](../pierwsze-kroki/pierwsze-uruchomienie.md#3-wpisz-konto-supla)), kopie zapasowe, odtworzenie, stan początkowy i tożsamość SUPLA ([niżej](#kopie-zapasowe)) |
 | **Logi** | dziennik kontrolera Matter i łącznika: [niżej](#logi) |
 
 Wybrana zakładka jest zapisana w adresie strony (np. `#grupy`), więc odświeżenie jej nie zmienia. Gdy adres nie wskazuje zakładki, panel wybiera ją sam przy otwarciu: bez wpisanego konta SUPLA „System” (tam jest formularz konta), z kontem na telefonie (ekran dotykowy, wąskie okno) „Parowanie”, a na komputerze „Kanały”. Dopóki konta nie ma, zakładka „Parowanie” pokazuje żółtą informację, że kanały pojawią się w SUPLA dopiero po jego wpisaniu.
@@ -144,7 +145,20 @@ Dziennik kontrolera jest zapisywany do `data/matter/logs/` (rotacja dobowa, 7 pl
 
 Przycisk „Zrób kopię teraz” zleca kopię ręczną: na kilkanaście sekund zatrzymuje się kontroler Matter i połączenie z SUPLA, potem kopia pojawia się na liście. Kopie ręczne są tymczasowe - zostają najwyżej trzy i każda usuwa się sama po 3 dniach; przy każdej widać, kiedy zniknie. Wymaga jednostek systemd na hoście ([Kopia zapasowa](kopia-zapasowa.md#kopia-ręczna-z-panelu)).
 
-Niżej lista kopii (ręcznych i z harmonogramu) z przyciskiem „Pobierz”. Kopie **zawierają sekrety**, a panel nie szyfruje połączenia - pobieraj je tylko w zaufanej sieci. Szczegóły: [Kopia zapasowa](kopia-zapasowa.md).
+Niżej lista kopii z przyciskami „Pobierz” i „Odtwórz…”. Na liście są kopie ręczne, z harmonogramu, sprzed aktualizacji i sprzed resetu lub odtworzenia (`backups-update/`). Kopie **zawierają sekrety**, a panel nie szyfruje połączenia - pobieraj je i wysyłaj tylko w zaufanej sieci. Szczegóły: [Kopia zapasowa](kopia-zapasowa.md).
+
+### Odtworzenie i stan początkowy
+
+![Sekcja „Odtworzenie i stan początkowy”](../img/panel-odtworzenie.png)
+
+- „Odtwórz…” przy kopii albo „Odtwórz z pliku kopii…” (plik z komputera) - zastępuje stan bramki kopią. Wymaga wpisania słowa `ODTWÓRZ`. `.env` tego hosta i zalogowane sesje zostają.
+- „Stan początkowy…” - czyści bramkę. Domyślnie zostają tożsamość SUPLA i sieć Thread. Wymaga wpisania słowa `RESET`.
+
+Przed każdą z tych operacji host robi kopię obecnego stanu. Usługi stoją przez kilka minut, a po powrocie panel pokazuje wynik. Bez jednostek systemd na hoście zamiast przycisków jest polecenie do uruchomienia. Opis: [Odtworzenie z panelu](kopia-zapasowa.md#odtworzenie-z-panelu), [Stan początkowy](kopia-zapasowa.md#stan-początkowy).
+
+### Tożsamość SUPLA
+
+Sekcja pojawia się, gdy kontener `supla` wstrzymał start, bo zniknął plik z identyfikatorem urządzenia SUPLA. Wtedy u góry panelu jest też czerwony komunikat. Wybór: odtworzenie samej tożsamości z kopii albo świadomie nowa tożsamość (słowo `NOWA`). Sekcja pojawia się też przez 7 dni po zmianie tożsamości przez odtworzoną kopię. Opis: [Ochrona tożsamości SUPLA](kopia-zapasowa.md#ochrona-tożsamości-supla).
 
 ## Zrzuty ekranu
 

@@ -61,6 +61,9 @@ Skrypt uruchamia wyłącznie użytkownik - nie ma timera ani wywołania z panelu
 !!! note "Instalacje sprzed wersji 0.2.0"
     Nie mają jeszcze tego skryptu. Jednorazowo trzeba go dograć ręcznie: skopiować `host/update.sh` z repozytorium do katalogu `host/` na urządzeniu i nadać prawo wykonywania (`chmod +x host/update.sh`); w repozytorium git wystarczy `git pull`.
 
+!!! note "Po aktualizacji do wersji z odtworzeniem kopii w panelu"
+    Uruchom raz `sudo ./host/post-update.sh` - odświeża jednostki systemd (z zachowaniem harmonogramu kopii) i dodaje obsługę odtworzenia i stanu początkowego z panelu ([Kopia zapasowa](kopia-zapasowa.md#odtworzenie-z-panelu)). Kolejne aktualizacje robią to same: `host/update.sh` po udanej aktualizacji uruchamia `host/post-update.sh` z nowej wersji.
+
 !!! note "Po aktualizacji z wersji 0.4.0 lub starszej"
     Uruchom raz `sudo ./host/install-backup-timer.sh` - instaluje jednostki systemd potrzebne przyciskowi „Zrób kopię teraz” w panelu ([Kopia zapasowa](kopia-zapasowa.md#kopia-ręczna-z-panelu)). Harmonogram codziennych kopii zostaje bez zmian.
 
@@ -98,7 +101,7 @@ Uwaga: jeśli nowa wersja projektu zmienia w `docker-compose.yml` ustawienia kt�
 | `M2S_UPDATE_KEEP` | `5` | ile kopii sprzed aktualizacji zostawić |
 | `M2S_UPDATE_WAIT` | `45` | ile sekund obserwować usługi po starcie (po 10 s rozruchu) |
 
-Kopie w `backups-update/` zawierają te same sekrety co kopie codzienne ([Kopia zapasowa](kopia-zapasowa.md)); nie są widoczne w panelu.
+Kopie w `backups-update/` zawierają te same sekrety co kopie codzienne ([Kopia zapasowa](kopia-zapasowa.md)). Panel pokazuje je na liście kopii („sprzed aktualizacji”) i pozwala je pobrać albo odtworzyć.
 
 ## Cofanie
 
@@ -128,3 +131,37 @@ Tag `przed-aktualizacja` wskazuje zawsze obrazy sprzed **ostatniej** aktualizacj
 Stan instalacji (parowania, sieć Thread, tożsamość SUPLA) odtwarza się tylko wtedy, gdy rzeczywiście został uszkodzony - z kopii `backups-update/m2s-backup-….tar.gz` skryptem `host/restore.sh` ([Kopia zapasowa](kopia-zapasowa.md)).
 
 Jak wydaje się nową wersję: [Testy i wydania](../dla-rozwijajacych/rozwoj.md#wydawanie-nowej-wersji).
+
+## Firmware urządzeń Matter
+
+Zakładka „Aktualizacje” w panelu pokazuje wersję firmware każdego urządzenia Matter i pozwala je zaktualizować. Korzysta z dostawcy OTA wbudowanego w kontroler `matterjs-server`. Bramka niczego nie pobiera sama: pliki firmware pobiera kontroler z rejestru DCL organizacji CSA, do `data/matter/ota`.
+
+**Stan sprawdzenia:** polecenia `check_node_update` i `update_node` sprawdzone na kontrolerze `matterjs-server` 1.6.1 (schemat 15) w kontenerze testowym, bez urządzeń: są dostępne, a dla nieistniejącego węzła zwracają błąd 5. Ścieżka łącznika sprawdzona testami z atrapą kontrolera. **Aktualizacja prawdziwego urządzenia nie była wykonywana.**
+
+![Panel WWW - aktualizacje urządzeń](../img/panel-aktualizacje.png)
+
+- **Sprawdzanie.** Przycisk „Sprawdź” przy urządzeniu albo „Sprawdź wszystkie”. Łącznik pyta kontroler (`check_node_update`). Wynik to wersja dostępna w DCL, nowsza od zainstalowanej, z odnośnikiem do opisu wersji, jeśli producent go podał. Raz na dobę (pierwszy raz 15 min po starcie) łącznik sprawdza wszystkie urządzenia sam i **tylko informuje**: plakietka na zakładce i powiadomienie „aktualizacje urządzeń” ([Powiadomienia](powiadomienia.md)), raz dla każdej nowej wersji. Wyłącznik jest ten sam co dla wersji bramki: `update_check: false`.
+- **Aktualizacja.** Przycisk „Aktualizuj” i potwierdzenie. Okno ostrzega, że urządzenie może być niedostępne przez kilka minut, a urządzenia na baterii aktualizują się wolno (do kilku godzin) i przy słabej baterii mogą przerwać. Łącznik wysyła `update_node`. Kontroler sam z siebie nie aktualizuje niczego: domyślnie nie ogłasza się urządzeniom jako dostawca i czeka na zgodę.
+
+  ![Panel WWW - potwierdzenie aktualizacji](../img/panel-aktualizacje-potwierdzenie.png)
+- **Postęp.** Kontroler nie wysyła zdarzeń o postępie. Łącznik czyta atrybuty urządzenia z klastra OTA Software Update Requestor: stan `0/42/2` (pobieranie, instalacja, oczekiwanie, wycofanie) i postęp w procentach `0/42/3`. Wersję czyta z `0/40/9` i `0/40/10`. Panel pokazuje etap i pasek postępu.
+- **Wynik.** Sukces, gdy urządzenie zgłosi wersję docelową albo nowszą. Błąd, gdy:
+    - urządzenie przez 15 min nie zaczęło aktualizacji,
+    - po rozpoczęciu wróciło do stanu bezczynności bez nowej wersji (po 3 min),
+    - było niedostępne dłużej niż 30 min,
+    - zostało usunięte,
+    - minęły 3 godziny.
+
+    Wynik trafia do listy „Ostatnie aktualizacje” i do powiadomień.
+- **Jedna naraz.** Łącznik nie zleci drugiej aktualizacji, dopóki trwa pierwsza. Nie zleci jej też, gdy inne urządzenie samo pobiera albo instaluje firmware.
+- **Restart w trakcie.** Bieżąca aktualizacja jest zapisana w `config/device-updates.json`, więc restart łącznika jej nie gubi. Po utracie połączenia z kontrolerem łącznik czeka na powrót i dalej śledzi urządzenie: restart kontrolera nie przerywa aktualizacji po stronie urządzenia.
+
+Pliki z własnego źródła, poza DCL (`initiate_ota_upload`), nie są obsługiwane. Kontroler przyjmuje je tylko z opcją `--enable-test-net-dcl`, która luzuje też sprawdzanie certyfikatów urządzeń.
+
+**Zigbee.** Urządzenia Zigbee nie są jeszcze aktualizowane. Łącznik ma wyłączone OTA w bibliotece `zigpy` (`ota.enabled: false`). Moduł `device_updates.py` ma miejsce na drugie źródło (interfejs `UpdateBackend`). Do obsługi Zigbee trzeba:
+
+- włączyć OTA w `zigpy` z wybranymi dostawcami plików, np. IKEA albo indeks Koenkk,
+- wyłączyć rozgłaszanie obrazów, żeby nic nie aktualizowało się samo,
+- podpiąć obiekt aktualizacji z biblioteki `zha` (wersja zainstalowana, dostępna, postęp, instalacja wybranej wersji).
+
+Do sprawdzenia przed tym jest, czy `zigpy` nie wyśle obrazu urządzeniu bez wyraźnej zgody.

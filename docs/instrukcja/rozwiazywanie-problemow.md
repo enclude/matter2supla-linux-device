@@ -97,6 +97,21 @@ Kontroler nie znalazł urządzenia przez Bluetooth.
 
 To stan normalny do czasu, aż istnieje konto SUPLA **i** pierwszy kanał. Wpisz konto w panelu i sparuj urządzenie obsługiwanego typu.
 
+## `supla` pisze „ODMOWA STARTU - tożsamość SUPLA tej bramki jest zapamiętana”
+
+Kontener `supla` wstrzymał start, bo zniknął albo jest uszkodzony plik `data/supla/guid_auth.yaml`, a bramka miała już tożsamość w SUPLA (odcisk w `config/supla/identity.json`). Start bez pliku utworzyłby nowe urządzenie w SUPLA Cloud. W panelu widać czerwony komunikat „Połączenie z SUPLA wstrzymane”.
+
+- Masz kopię zapasową: zakładka „System” → przycisk „Tylko tożsamość” przy kopii albo „Odtwórz tożsamość z pliku kopii…”. Z konsoli: `sudo ./host/restore.sh backups/m2s-backup-….tar.gz --identity-only`. Kontener sam zauważy plik w ciągu kilku sekund.
+- Nie masz kopii: „Utwórz nową tożsamość…” i słowo `NOWA`. W SUPLA Cloud trzeba będzie dodać nowe urządzenie, a stare usunąć.
+
+Szczegóły: [Ochrona tożsamości SUPLA](kopia-zapasowa.md#ochrona-tożsamości-supla).
+
+## Odtworzenie albo stan początkowy z panelu nie rusza
+
+- Panel pokazuje polecenie zamiast przycisków: brak jednostek systemd. Uruchom na hoście `sudo ./host/post-update.sh` (albo `sudo ./host/install-backup-timer.sh`).
+- „Host nie podjął zlecenia”: sprawdź `systemctl status m2s-maintenance.path m2s-maintenance.service`.
+- Błąd po wykonaniu: dziennik jest w `config/maintenance.log`, a poprzedni stan w katalogu `pre-restore-…` i w kopii `backups-update/m2s-reset-…`.
+
 ## Żółty komunikat w panelu o koncie lub konflikcie kanałów
 
 - „Nie podano konta SUPLA…” - wpisz serwer i e-mail w sekcji „Konto SUPLA”.

@@ -2,7 +2,7 @@
 
 Stanu instalacji nie da się odtworzyć z repozytorium. Utrata katalogu `data/` oznacza ponowne parowanie wszystkich urządzeń, nową sieć Thread i nowe urządzenie w SUPLA Cloud (bez historii starego). Kopia zapasowa pozwala po awarii albo wymianie hosta odtworzyć bramkę bez ponownego parowania.
 
-**Stan sprawdzenia:** na Raspberry Pi sprawdzone są tworzenie kopii, harmonogram, pobieranie z panelu i rozpakowanie kopii z porównaniem zawartości. **Pełne odtworzenie na drugim urządzeniu nie było wykonywane.**
+**Stan sprawdzenia:** na Raspberry Pi sprawdzone są tworzenie kopii, harmonogram, pobieranie z panelu i rozpakowanie kopii z porównaniem zawartości. **Pełne odtworzenie na drugim urządzeniu nie było wykonywane.** Odtworzenie i stan początkowy z panelu, nowe opcje `restore.sh`, `factory-reset.sh` i ochrona tożsamości SUPLA (2026-12-17) są sprawdzone testami skryptów w katalogu tymczasowym z atrapą `docker` oraz próbą kontenera `supla` z lokalnym brokerem MQTT - **na prawdziwym hoście jeszcze nie były uruchamiane**.
 
 ## Co zawiera kopia
 
@@ -61,11 +61,19 @@ sudo ./host/install-backup-timer.sh daily 14     # codziennie o 03:30, 14 ostatn
 sudo ./host/install-backup-timer.sh weekly 8     # albo: w niedzielę o 03:30, 8 kopii
 ```
 
-Skrypt tworzy jednostki systemd `m2s-backup.service` i `m2s-backup.timer` i włącza timer, a także jednostki kopii ręcznej z panelu (`m2s-backup-manual.path`, `m2s-backup-manual.service`, `m2s-backup-prune.timer`). Kontrola:
+Skrypt tworzy jednostki systemd `m2s-backup.service` i `m2s-backup.timer` i włącza timer, a także jednostki kopii ręcznej z panelu (`m2s-backup-manual.path`, `m2s-backup-manual.service`, `m2s-backup-prune.timer`) oraz zleceń odtworzenia i stanu początkowego z panelu (`m2s-maintenance.path`, `m2s-maintenance.service`). Zapisuje też plik `config/host-units` - po nim panel poznaje, że jednostki są zainstalowane. Kontrola:
 
 ```bash
 systemctl list-timers m2s-backup.timer
 ```
+
+Odświeżenie jednostek bez zmiany harmonogramu i liczby kopii (np. po aktualizacji ze starszej wersji):
+
+```bash
+sudo ./host/install-backup-timer.sh --refresh    # albo: sudo ./host/post-update.sh
+```
+
+Od tej wersji `host/update.sh` po udanej aktualizacji sam uruchamia `host/post-update.sh`, więc kolejne wersje dostaną nowe jednostki bez ręcznego kroku. Aktualizacja **do** tej wersji wykonuje się jeszcze starym skryptem - wtedy raz trzeba uruchomić `sudo ./host/post-update.sh` ręcznie (panel pokazuje to polecenie zamiast przycisków). Ponowne `sudo ./host/install.sh` też instaluje jednostki, ale z domyślnym harmonogramem.
 
 ## Wyniesienie kopii poza urządzenie
 
@@ -75,6 +83,62 @@ Kopia leżąca na tej samej karcie SD nie chroni przed jej awarią. Możliwości
 
   ![Panel WWW - kopie zapasowe](../img/panel-kopie.png)
 - skopiowanie pliku z katalogu `backups/` własnym sposobem (np. `scp`). Katalog ma uprawnienia 700 i należy do uid 1000.
+
+## Odtworzenie z panelu
+
+W zakładce „System”:
+
+- przy każdej kopii na liście jest przycisk „Odtwórz…” - lista obejmuje kopie z `backups/` oraz z `backups-update/` (sprzed aktualizacji, sprzed resetu i odtworzenia),
+- sekcja „Odtworzenie i stan początkowy” → „Odtwórz z pliku kopii…” wysyła plik `m2s-…tar.gz` z komputera (z tej albo innej bramki).
+
+![Panel WWW - odtworzenie i stan początkowy](../img/panel-odtworzenie.png)
+
+Przed odtworzeniem panel wyjaśnia, co zostanie zastąpione, i prosi o wpisanie słowa `ODTWÓRZ`:
+
+![Panel WWW - potwierdzenie odtworzenia](../img/panel-odtworzenie-potwierdzenie.png)
+
+Co się dzieje po potwierdzeniu:
+
+1. Łącznik sprawdza archiwum bez rozpakowania (niżej, „Kontrola archiwum”). Wysyłany plik zapisuje strumieniowo do `config/restore-upload.tar.gz`, z limitem 512 MB (zmienna `M2S_RESTORE_MAX_MB` w środowisku łącznika) i kontrolą wolnego miejsca. Naraz można wysyłać jeden plik.
+2. Łącznik zapisuje zlecenie w `config/maintenance-request`, a jednostka `m2s-maintenance.path` uruchamia na hoście `host/maintenance.sh`.
+3. Host sprawdza zlecenie i archiwum jeszcze raz, robi kopię obecnego stanu do `backups-update/` (`m2s-reset-…`), zatrzymuje usługi, odtwarza kopię (`restore.sh --force --keep-env --start`) i uruchamia usługi. Wysłany plik przenosi wcześniej do `backups/m2s-upload-….tar.gz` (usuwa się sam po 3 dniach, jak kopie ręczne).
+4. Panel przez kilka minut jest niedostępny. Po powrocie pokazuje wynik z `config/maintenance-result.json`; szczegóły są w `config/maintenance.log` na hoście.
+
+Odtworzenie z panelu zostawia plik `.env` tego hosta (interfejs sieci, hasło panelu, profile Compose) i zalogowane sesje. `.env` z kopii trafia do katalogu `pre-restore-…/.env.z-kopii`. Z konsoli (bez `--keep-env`) `.env` jest odtwarzany jak dotąd.
+
+Bez zainstalowanych jednostek panel pokazuje polecenie do uruchomienia na hoście zamiast przycisków.
+
+### Protokół zleceń
+
+Plik `config/maintenance-request` to wiersze `klucz=wartość`:
+
+| Zlecenie | Klucze |
+| --- | --- |
+| odtworzenie kopii z listy | `action=restore`, `source=backups` albo `update`, `archive=<nazwa>`, `scope=full` albo `identity` |
+| odtworzenie wysłanego pliku | `action=restore`, `source=upload`, `archive=upload`, `scope=full` albo `identity` |
+| stan początkowy | `action=factory`, `keep_identity=0` albo `1`, `keep_thread=0` albo `1` |
+
+Każde zlecenie ma też `requested=<czas uniksowy>`. `host/maintenance.sh` czyta najwyżej 1 kB i odrzuca zlecenie, gdy:
+
+- wiersz nie pasuje do `klucz=[A-Za-z0-9._-]` albo klucz jest spoza listy,
+- nazwa kopii nie pasuje do wzorca `m2s-(backup|manual|reset|upload)-RRRRMMDD-GGMMSS.tar.gz`,
+- kopii nie ma w `backups/` albo `backups-update/`, jest dowiązaniem albo wskazuje poza katalog kopii,
+- zlecenie jest starsze niż godzina.
+
+Żadna wartość ze zlecenia nie jest wykonywana jako polecenie ani używana jako ścieżka. Zlecenie jest usuwane przed wykonaniem, więc wykonuje się raz.
+
+### Kontrola archiwum
+
+Łącznik (`maintenance.py`) i host (`host/lib-archive.sh`) sprawdzają archiwum tymi samymi regułami, przed rozpakowaniem:
+
+- tylko zwykłe pliki i katalogi - bez dowiązań symbolicznych i twardych, urządzeń i FIFO,
+- tylko `data/…`, `config/…` i plik `.env`,
+- bez ścieżek bezwzględnych, elementów `.` i `..` i pustych elementów. Nazwy mogą mieć tylko drukowalne znaki ASCII,
+- bez bitów setuid, setgid i sticky,
+- najwyżej 200 000 elementów i 4 GB po rozpakowaniu,
+- archiwum musi mieć katalogi `data/` i `config/`.
+
+Z archiwum nic nie jest uruchamiane.
 
 ## Odtworzenie na innym urządzeniu
 
@@ -98,8 +162,83 @@ Kopia leżąca na tej samej karcie SD nie chroni przed jej awarią. Możliwości
 
 ### Zachowanie `restore.sh`
 
-- Jeśli w `data/` są już dane, skrypt odmówi; żeby je zastąpić, dodaj `--force` jako drugi argument.
+```bash
+sudo ./host/restore.sh <kopia.tar.gz> [--force] [--keep-env] [--identity-only] [--start] [--no-check]
+```
+
+| Opcja | Znaczenie |
+| --- | --- |
+| `--force` | zastąp istniejące dane. Bez tej opcji skrypt odmawia, gdy w `data/` coś jest |
+| `--keep-env` | zostaw `.env` tego hosta; `.env` z kopii trafia do `pre-restore-…/.env.z-kopii` |
+| `--identity-only` | odtwórz tylko tożsamość SUPLA (`data/supla/guid_auth.yaml`), patrz [Ochrona tożsamości SUPLA](#ochrona-tożsamości-supla) |
+| `--start` | po odtworzeniu `docker compose up -d` |
+| `--no-check` | pomiń kontrolę archiwum - tylko dla własnych, zaufanych plików |
+
+- Najpierw sprawdza archiwum (jak wyżej, „Kontrola archiwum”). Odrzucona kopia niczego nie zmienia.
 - Przed rozpakowaniem zatrzymuje stos (`docker compose down`) i przenosi dotychczasowy stan (`data/`, kopię `config/` i `.env`) do katalogu `pre-restore-RRRRMMDD-GGMMSS/` - można do niego wrócić ręcznie.
+- Usuwa z `config/` pliki spoza kopii (np. reguły dodane po jej zrobieniu). Zostają tylko: `mosquitto/`, `devices.example.yaml`, `web-sessions.json`, `host-units` i pliki obsługi zleceń panelu. Tych plików nie nadpisuje też rozpakowanie.
+- Zakłada `data/bridge` i `data/zigbee` z właścicielem uid 1000, jeśli kopia ich nie ma.
+
+## Stan początkowy
+
+Stan początkowy usuwa z bramki:
+
+- sieć Matter (kontroler i parowania),
+- urządzenia,
+- sieć Zigbee,
+- reguły, piloty i powiadomienia,
+- historię energii,
+- dane Wi-Fi i pudełka radiowe.
+
+Kod, `.env`, sesje panelu i kopie zapasowe zostają. W panelu: zakładka „System” → „Stan początkowy…” → wpisanie `RESET`. Z konsoli:
+
+```bash
+sudo ./host/factory-reset.sh [--drop-identity] [--new-thread] [--yes] [--start]
+```
+
+![Panel WWW - stan początkowy](../img/panel-stan-poczatkowy.png)
+
+Dwa osobne wybory:
+
+| Wybór | Domyślnie | Skutek |
+| --- | --- | --- |
+| tożsamość SUPLA | **zostaje** | W SUPLA Cloud to nadal to samo urządzenie, z historią. Zostają GUID, AuthKey, konto, `channels.lock.json` i `devices.yaml`, ale wszystkie kanały stają się wolne, czyli odłączone od urządzeń (`m2s-bridge factory-channels`): te same numery i typy, nazwy zostają, grupy są puste. SUPLA nie pozwala usuwać kanałów, więc nowe urządzenia podłącza się do wolnych kanałów przy parowaniu („Podłącz do odłączonego kanału”) albo dostają kolejne numery. Z `--drop-identity` usuwane są `data/supla`, `config/supla/` i `devices.yaml`, a w `.env` czyszczone `SUPLA_SERVER` i `SUPLA_MAIL`. Po starcie powstanie nowe urządzenie w SUPLA Cloud, a stare trzeba tam usunąć ręcznie |
+| sieć Thread | **zostaje** | Zostaje `data/otbr`, a przy pudełku radiowym `config/radios.json`. Po starcie dataset trafia do nowego kontrolera Matter. Z `--new-thread` powstaje nowa sieć: z donglem przez `host/init-thread.sh`, z pudełkiem - w zakładce „Radia” |
+
+Przebieg:
+
+1. Kopia zapasowa do `backups-update/m2s-reset-RRRRMMDD-GGMMSS.tar.gz`. Ma osobną rotację (5 kopii, `M2S_RESET_KEEP`), więc codzienne kopie jej nie usuną. Bez udanej kopii skrypt niczego nie usuwa.
+2. `docker compose down`, wyczyszczenie danych i konfiguracji według wyborów.
+3. Z `--start` uruchomienie: z donglem `host/init-thread.sh` (bez pobierania obrazów), z pudełkiem `docker compose up -d` i przekazanie datasetu.
+
+Cofnięcie: odtworzenie kopii `m2s-reset-…` z listy w panelu albo `sudo ./host/restore.sh backups-update/m2s-reset-….tar.gz --force --keep-env --start`.
+
+!!! warning "Urządzenia pamiętają starą sieć"
+    Stan początkowy czyści tylko bramkę. Urządzenia Matter i Zigbee zostają sparowane po swojej stronie. Przed ponownym parowaniem każde trzeba zresetować fabrycznie według instrukcji producenta. Dongle Zigbee może mieć starą sieć w swojej pamięci; po resecie łącznik czeka na wybór sieci w panelu ([Zigbee](zigbee.md)).
+
+## Ochrona tożsamości SUPLA
+
+Bez pliku `data/supla/guid_auth.yaml` supla-device po cichu tworzy nowy GUID i AuthKey, czyli nowe urządzenie w SUPLA Cloud, bez historii, nazw, scen i powiadomień starego. Plik może zniknąć np. przez utracony wolumen albo nieudane odtworzenie. Dlatego kontener `supla` (`supla-device/entrypoint.sh`) pamięta tożsamość:
+
+- Po pierwszym ustaleniu tożsamości zapisuje jej odcisk w `config/supla/identity.json`: 16 znaków SHA-256 z GUID, bez AuthKey. Plik leży w `config/`, nie w `data/`, więc utrata `data/supla` go nie usuwa. Dlatego `config/supla` jest teraz podłączony do kontenera `supla` do zapisu.
+- Stan dla panelu zapisuje w `config/supla/identity-status.json`.
+
+| Sytuacja | Zachowanie |
+| --- | --- |
+| pierwsze uruchomienie, brak odcisku i brak `guid_auth.yaml` | jak dotąd: supla-device tworzy tożsamość, kontener zapisuje odcisk |
+| `guid_auth.yaml` jest, odcisku brak (dotychczasowe instalacje, odtworzenie starej kopii, [import kopii z ESP](import-z-esp.md)) | plik jest przyjmowany, odcisk zapisany |
+| odcisk zgodny z plikiem | zwykły start |
+| plik z inną tożsamością niż zapamiętana (odtworzona albo zaimportowana kopia) | plik jest przyjmowany, odcisk zmieniony. Panel przez 7 dni przypomina o zmianie |
+| odcisk jest, a `guid_auth.yaml` brak albo jest uszkodzony | **supla-device nie startuje**. W logu kontenera jest `ODMOWA STARTU`, w panelu czerwone ostrzeżenie. Kontener co kilka sekund sprawdza, czy plik wrócił |
+
+![Panel WWW - wstrzymana tożsamość SUPLA](../img/panel-tozsamosc.png)
+
+Wyjścia z odmowy:
+
+- **odtworzenie tożsamości z kopii** - przycisk „Tylko tożsamość” przy kopii na liście, „Odtwórz tożsamość z pliku kopii…” albo `sudo ./host/restore.sh <kopia> --identity-only`. Odtwarzany jest tylko `guid_auth.yaml`, reszta bramki zostaje bez zmian. Gdy w kopii jest inna tożsamość niż zapamiętana, kontener ją przyjmie i oznaczy jako zmienioną.
+- **świadoma nowa tożsamość** - „Utwórz nową tożsamość…” i wpisanie `NOWA`. Panel zapisuje `config/supla/new-identity` z odciskiem porzucanej tożsamości. Kontener przyjmuje to zlecenie tylko w stanie odmowy i tylko z tym odciskiem. Uszkodzony plik zostaje obok jako `guid_auth.yaml.uszkodzony-…`.
+
+Gdy katalog `config/supla` jest tylko do odczytu (stary `docker-compose.yml` z `:ro`), kontener startuje jak dawniej i wypisuje ostrzeżenie, że ochrona nie działa.
 
 ### Inny dongle niż przy tworzeniu kopii
 
