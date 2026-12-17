@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // Testy na komputerze dla czystego C z components/m2s_core (Improv, hex, argumenty, przejęcie,
-// Host/Origin, SHA-256/HMAC, potwierdzanie OTA).
+// Host/Origin, SHA-256/HMAC, potwierdzanie OTA, strumień Spinel pudełka Zigbee).
 // Uruchomienie: ./test/run-host-tests.sh
 
 #include <stdio.h>
@@ -15,6 +15,7 @@
 #include "m2s_improv.h"
 #include "m2s_net.h"
 #include "m2s_sha256.h"
+#include "m2s_spinel.h"
 #include "m2s_util.h"
 
 static int s_failed;
@@ -764,6 +765,148 @@ static void test_api(void)
     CHECK(strcmp(m2s_http_status_line(999), "500 Internal Server Error") == 0);
 }
 
+// Dekoder HDLC jak w OpenThread (src/lib/hdlc/hdlc.cpp): FCS liczone po treści i polu FCS ma dać 0xF0B8.
+static size_t hdlc_decode(const uint8_t *in, size_t n, uint8_t *out, size_t cap, int *fcs_ok)
+{
+    size_t pos = 0;
+    int esc = 0;
+    uint16_t fcs = 0xffff;
+    *fcs_ok = 0;
+    for (size_t i = 1; i < n; i++) {
+        uint8_t b = in[i];
+        if (b == 0x7e) {
+            *fcs_ok = (fcs == 0xf0b8) && pos >= 2;
+            return pos >= 2 ? pos - 2 : 0;
+        }
+        if (b == 0x7d) {
+            esc = 1;
+            continue;
+        }
+        if (esc) {
+            b ^= 0x20;
+            esc = 0;
+        }
+        if (pos < cap) {
+            out[pos++] = b;
+        }
+        fcs ^= b;
+        for (int k = 0; k < 8; k++) {
+            fcs = (fcs & 1) ? (uint16_t)((fcs >> 1) ^ 0x8408) : (uint16_t)(fcs >> 1);
+        }
+    }
+    return 0;
+}
+
+static void test_spinel(void)
+{
+    // FCS: wektor CRC-16/X.25 „123456789” = 0x906E.
+    CHECK(m2s_hdlc_fcs((const uint8_t *)"123456789", 9) == 0x906e);
+
+    uint8_t out[64];
+    size_t n = m2s_spinel_reset_stack_frame(out, sizeof(out));
+    static const uint8_t reset[] = {0x7e, 0x80, 0x01, 0x02, 0xea, 0xf0, 0x7e};
+    CHECK(n == sizeof(reset) && memcmp(out, reset, n) == 0);
+    CHECK(m2s_spinel_reset_stack_frame(out, 6) == 0);
+
+    // Znaki ucieczki: wszystkie pięć i dekodowanie z poprawnym FCS.
+    static const uint8_t raw[] = {0x7e, 0x7d, 0x11, 0x13, 0xf8, 0x00, 0xff, 0x20};
+    n = m2s_hdlc_encode(raw, sizeof(raw), out, sizeof(out));
+    CHECK(n > sizeof(raw) + 4);
+    int escapes = 0;
+    for (size_t i = 1; i + 1 < n; i++) {
+        CHECK(out[i] != 0x7e);
+        escapes += out[i] == 0x7d;
+    }
+    CHECK(escapes >= 5);
+    uint8_t back[64];
+    int ok = 0;
+    size_t m = hdlc_decode(out, n, back, sizeof(back), &ok);
+    CHECK(ok && m == sizeof(raw) && memcmp(back, raw, m) == 0);
+    for (size_t cap = 0; cap < n; cap++) {
+        CHECK(m2s_hdlc_encode(raw, sizeof(raw), out, cap) == 0);
+    }
+
+    // Bufor cykliczny: wszystko albo nic, zawijanie, ciągłe fragmenty.
+    uint8_t store[8];
+    m2s_ring_t r;
+    m2s_ring_init(&r, store, sizeof(store));
+    const uint8_t *p = NULL;
+    CHECK(m2s_ring_peek(&r, &p) == 0 && p == NULL);
+    CHECK(m2s_ring_put(&r, (const uint8_t *)"abcdef", 6));
+    CHECK(!m2s_ring_put(&r, (const uint8_t *)"xyz", 3) && r.len == 6);
+    CHECK(m2s_ring_peek(&r, &p) == 6 && memcmp(p, "abcdef", 6) == 0);
+    m2s_ring_consume(&r, 4);
+    CHECK(m2s_ring_free(&r) == 6);
+    CHECK(m2s_ring_put(&r, (const uint8_t *)"ghijkl", 6));
+    CHECK(r.len == 8 && m2s_ring_free(&r) == 0);
+    size_t k = m2s_ring_peek(&r, &p);
+    CHECK(k == 4 && memcmp(p, "efgh", 4) == 0);
+    m2s_ring_consume(&r, k);
+    k = m2s_ring_peek(&r, &p);
+    CHECK(k == 4 && memcmp(p, "ijkl", 4) == 0);
+    m2s_ring_consume(&r, 100);
+    CHECK(r.len == 0 && m2s_ring_peek(&r, &p) == 0);
+    CHECK(m2s_ring_put(&r, (const uint8_t *)"", 0));
+    // Długi przebieg: losowe porcje, kolejność bajtów zachowana.
+    uint8_t big[257];
+    m2s_ring_init(&r, big, sizeof(big));
+    unsigned seed = 7, wrote = 0, readn = 0, bad = 0;
+    for (int it = 0; it < 20000; it++) {
+        seed = seed * 1103515245u + 12345u;
+        uint8_t chunk[64];
+        size_t c = (seed >> 16) % sizeof(chunk);
+        for (size_t i = 0; i < c; i++) {
+            chunk[i] = (uint8_t)(wrote + i);
+        }
+        if (m2s_ring_put(&r, chunk, c)) {
+            wrote += (unsigned)c;
+        }
+        size_t take = (seed >> 8) % 80;
+        while (take && r.len) {
+            size_t got = m2s_ring_peek(&r, &p);
+            size_t use = got < take ? got : take;
+            for (size_t i = 0; i < use; i++) {
+                bad += p[i] != (uint8_t)(readn + i);
+            }
+            readn += (unsigned)use;
+            m2s_ring_consume(&r, use);
+            take -= use;
+        }
+    }
+    CHECK(bad == 0 && wrote - readn == r.len);
+
+    // Pierwsza linia klienta.
+    char tok[M2S_SPINEL_TOKEN_LEN + 1];
+    size_t line = 0;
+    char hello[160];
+    const char *t64 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    snprintf(hello, sizeof(hello), "M2S-SPINEL 1 %s\n\x7e\x80", t64);
+    CHECK(m2s_spinel_hello_parse(hello, strlen(hello), tok, &line) == M2S_HELLO_OK);
+    CHECK(strcmp(tok, t64) == 0 && line == 13 + 64 + 1 && hello[line] == 0x7e);
+    snprintf(hello, sizeof(hello), "M2S-SPINEL 1 %s\r\n", t64);
+    CHECK(m2s_spinel_hello_parse(hello, strlen(hello), tok, &line) == M2S_HELLO_OK && line == strlen(hello));
+    // Niepełna linia: czekać dalej; już widoczne śmieci: od razu odmowa.
+    CHECK(m2s_spinel_hello_parse("M2S-SP", 6, tok, &line) == M2S_HELLO_INCOMPLETE);
+    snprintf(hello, sizeof(hello), "M2S-SPINEL 1 %s", t64);
+    CHECK(m2s_spinel_hello_parse(hello, strlen(hello), tok, &line) == M2S_HELLO_INCOMPLETE);
+    CHECK(m2s_spinel_hello_parse("GET / HTTP/1.1\r\n", 16, tok, &line) == M2S_HELLO_BAD);
+    CHECK(m2s_spinel_hello_parse("\x7e\x80\x01", 3, tok, &line) == M2S_HELLO_BAD);
+    snprintf(hello, sizeof(hello), "M2S-SPINEL 2 %s\n", t64);
+    CHECK(m2s_spinel_hello_parse(hello, strlen(hello), tok, &line) == M2S_HELLO_BAD);
+    snprintf(hello, sizeof(hello), "M2S-SPINEL 1 %.63s\n", t64);
+    CHECK(m2s_spinel_hello_parse(hello, strlen(hello), tok, &line) == M2S_HELLO_BAD);
+    snprintf(hello, sizeof(hello), "M2S-SPINEL 1 %sa\n", t64);
+    CHECK(m2s_spinel_hello_parse(hello, strlen(hello), tok, &line) == M2S_HELLO_BAD);
+    snprintf(hello, sizeof(hello), "M2S-SPINEL 1 %.63sA\n", t64);  // wielka litera
+    CHECK(m2s_spinel_hello_parse(hello, strlen(hello), tok, &line) == M2S_HELLO_BAD && tok[0] == '\0');
+    char longline[200];
+    memset(longline, 'a', sizeof(longline));
+    memcpy(longline, "M2S-SPINEL 1 ", 13);
+    CHECK(m2s_spinel_hello_parse(longline, M2S_SPINEL_HELLO_MAX, tok, &line) == M2S_HELLO_BAD);
+    CHECK(m2s_spinel_hello_parse(longline, M2S_SPINEL_HELLO_MAX - 1, tok, &line) == M2S_HELLO_INCOMPLETE);
+    CHECK(m2s_spinel_hello_parse("", 0, tok, &line) == M2S_HELLO_INCOMPLETE);
+}
+
 int main(void)
 {
     test_improv_wifi_settings();
@@ -780,6 +923,7 @@ int main(void)
     test_sha256();
     test_net();
     test_guards();
+    test_spinel();
     printf("%d sprawdzeń, %d błędów\n", s_checks, s_failed);
     return s_failed ? 1 : 0;
 }
