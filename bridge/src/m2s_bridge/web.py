@@ -10,12 +10,14 @@ import base64
 import binascii
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import os
 import re
 import secrets
 import shutil
+import socket
 import time
 from importlib import resources
 from pathlib import Path
@@ -56,6 +58,31 @@ LOOPBACK_HOSTS = ("127.0.0.1", "::1", "localhost")
 NEW_IDENTITY_WORD = "NOWA"   # słowo potwierdzenia nowej tożsamości SUPLA (nowe urządzenie w SUPLA Cloud)
 
 
+def web_host_names(configured: str) -> set[str]:
+    """Nazwy hosta, pod którymi panel odpowiada: pętla zwrotna, web.host, nazwa maszyny (także .local)
+    i dodatkowe z M2S_WEB_HOSTS (po przecinku). Adresy IP są przyjmowane zawsze (host_allowed)."""
+    names = {"localhost", configured.lower()}
+    for name in (socket.gethostname(), socket.getfqdn()):
+        if name:
+            names |= {name.lower(), name.lower().split(".")[0] + ".local"}
+    names |= {n.strip().lower() for n in os.environ.get("M2S_WEB_HOSTS", "").split(",") if n.strip()}
+    return {n.rstrip(".") for n in names if n}
+
+
+def host_allowed(host: str, names: set[str]) -> bool:
+    """Nagłówek Host: adres IP (DNS rebinding wymaga nazwy) albo nazwa z listy; port nie ma znaczenia."""
+    value = host.strip().lower()
+    if value.startswith("["):
+        value = value[1:value.find("]")] if "]" in value else value
+    elif value.count(":") == 1:
+        value = value.rsplit(":", 1)[0]
+    try:
+        ipaddress.ip_address(value.split("%")[0])
+        return True
+    except ValueError:
+        return bool(value) and value.rstrip(".") in names
+
+
 def check_web_security(config: WebConfig, password: str | None) -> None:
     """Panel pozwala parować i sterować - poza localhostem tylko z hasłem."""
     if config.enabled and config.host not in LOOPBACK_HOSTS and not password:
@@ -76,14 +103,30 @@ def _authorized(request: web.Request, password: str) -> bool:
     return hmac.compare_digest(given.encode(), password.encode())
 
 
+def address_key(address: str | None) -> str:
+    """Klucz limitu prób: adres IPv4, a dla IPv6 cała sieć /64 (jeden host ma ich zwykle tysiące)."""
+    try:
+        ip = ipaddress.ip_address((address or "").split("%")[0])
+    except ValueError:
+        return address or "?"
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None:
+            return str(ip.ipv4_mapped)
+        return str(ipaddress.IPv6Network((ip, 64), strict=False))
+    return str(ip)
+
+
 class LoginLimiter:
     """Ograniczenie prób logowania (formularz i nagłówek Basic), w pamięci.
 
-    - Na adres: po `FREE` nieudanych próbach blokada na `BASE_SEC`, potem dwa razy dłużej przy każdej
-      kolejnej (najwyżej `MAX_SEC`); udane logowanie zeruje licznik adresu, wpis wygasa po `FORGET_SEC`
-      bez prób. Najwyżej `MAX_ADDRESSES` adresów (wypada najstarszy wpis).
-    - Razem: więcej niż `GLOBAL_LIMIT` nieudanych prób w `GLOBAL_WINDOW_SEC` z dowolnych adresów
-      blokuje logowanie na `GLOBAL_LOCK_SEC` (zgadywanie z wielu adresów). Zalogowane sesje działają dalej.
+    - Na adres (IPv6: na sieć /64): po `FREE` nieudanych próbach blokada na `BASE_SEC`, potem dwa razy
+      dłużej przy każdej kolejnej (najwyżej `MAX_SEC`); udane logowanie zeruje licznik adresu, wpis wygasa
+      po `FORGET_SEC` bez prób. Najwyżej `MAX_ADDRESSES` adresów (wypada najdawniej używany wpis).
+    - Próba jest liczona jako nieudana, zanim panel przeczyta hasło (`attempt`), a udana ją cofa
+      (`success`) - przerwane połączenie albo wyjątek nie omija limitu.
+    - Razem: więcej niż `GLOBAL_LIMIT` nieudanych prób w `GLOBAL_WINDOW_SEC` z dowolnych adresów nie blokuje
+      logowania (ktokolwiek mógłby wtedy odciąć właściciela), tylko je spowalnia: próby idą po jednej,
+      co `GLOBAL_DELAY_SEC` (`overloaded`). Zalogowane sesje działają bez zmian.
 
     Adres to adres połączenia TCP (`request.remote`), nie nagłówek `X-Forwarded-For` - nagłówek może
     wpisać każdy. Za odwrotnym pośrednikiem wszystkie próby mają jego adres; wtedy działa to jak limit
@@ -96,24 +139,32 @@ class LoginLimiter:
     MAX_ADDRESSES = 1024
     GLOBAL_LIMIT = 50
     GLOBAL_WINDOW_SEC = 600.0
-    GLOBAL_LOCK_SEC = 300.0
+    GLOBAL_DELAY_SEC = 2.0
+    MAX_EXPONENT = 16   # 30 s * 2**16 i tak przekracza MAX_SEC; bez limitu 2**n przepełnia float
 
     def __init__(self, clock: Any = time.monotonic):
         self._clock = clock
-        self._by_address: dict[str, list[float]] = {}   # adres -> [nieudane próby, zablokowany do, ostatnia próba]
+        self._by_address: dict[str, list[float]] = {}   # klucz -> [nieudane próby, zablokowany do, ostatnia próba]
         self._recent: list[float] = []                  # czasy nieudanych prób (wszystkie adresy)
-        self._global_until = 0.0
+        self.slow_lock = asyncio.Lock()                 # przy przeciążeniu próby idą po jednej
 
     def retry_after(self, address: str | None) -> float:
-        """Ile sekund do końca blokady (0 = można próbować)."""
+        """Ile sekund do końca blokady adresu (0 = można próbować)."""
+        entry = self._by_address.get(address_key(address))
+        return max(0.0, (entry[1] if entry else 0.0) - self._clock())
+
+    def overloaded(self) -> bool:
         now = self._clock()
-        entry = self._by_address.get(address or "?")
-        until = max(self._global_until, entry[1] if entry else 0.0)
-        return max(0.0, until - now)
+        self._recent = [t for t in self._recent if now - t < self.GLOBAL_WINDOW_SEC]
+        return len(self._recent) > self.GLOBAL_LIMIT
+
+    def attempt(self, address: str | None) -> None:
+        """Próba logowania przed sprawdzeniem hasła: liczona jak nieudana do czasu `success`."""
+        self.failure(address)
 
     def failure(self, address: str | None) -> None:
         now = self._clock()
-        key = address or "?"
+        key = address_key(address)
         self._forget_old(now)
         entry = self._by_address.get(key)
         if entry is None:
@@ -123,15 +174,15 @@ class LoginLimiter:
         entry[0] += 1
         entry[2] = now
         if entry[0] >= self.FREE:
-            entry[1] = now + min(self.BASE_SEC * 2 ** (entry[0] - self.FREE), self.MAX_SEC)
-        self._recent = [t for t in self._recent if now - t < self.GLOBAL_WINDOW_SEC]
+            exponent = min(entry[0] - self.FREE, self.MAX_EXPONENT)
+            entry[1] = now + min(self.BASE_SEC * 2.0 ** exponent, self.MAX_SEC)
+        self._recent = [t for t in self._recent if now - t < self.GLOBAL_WINDOW_SEC][-10 * self.GLOBAL_LIMIT:]
         self._recent.append(now)
-        if len(self._recent) > self.GLOBAL_LIMIT:
-            self._global_until = now + self.GLOBAL_LOCK_SEC
-            self._recent.clear()
 
     def success(self, address: str | None) -> None:
-        self._by_address.pop(address or "?", None)
+        self._by_address.pop(address_key(address), None)
+        if self._recent:
+            self._recent.pop()   # próba z `attempt` okazała się udana
 
     def _forget_old(self, now: float) -> None:
         for key in [k for k, e in self._by_address.items() if now - e[2] > self.FORGET_SEC and e[1] <= now]:
@@ -283,19 +334,29 @@ def create_app(
         response.set_cookie(SESSION_COOKIE, token, max_age=SESSION_TTL_SEC, httponly=True, samesite="Strict")
 
     def logged_in(request: web.Request) -> bool:
-        if not password:
-            return True
-        if sessions.valid(request.cookies.get(SESSION_COOKIE, "")):
-            return True
+        return not password or sessions.valid(request.cookies.get(SESSION_COOKIE, ""))
+
+    async def basic_login(request: web.Request) -> bool:
+        """Nagłówek Basic - dla skryptów i curl; liczy się do limitu prób jak formularz."""
+        assert password
         if "Authorization" not in request.headers or limiter.retry_after(request.remote) > 0:
             return False
-        # nagłówek Basic - dla skryptów i curl; liczy się do limitu prób jak formularz
+        if limiter.overloaded():
+            async with limiter.slow_lock:
+                await asyncio.sleep(limiter.GLOBAL_DELAY_SEC)
+        limiter.attempt(request.remote)
         if _authorized(request, password):
             limiter.success(request.remote)
             return True
-        limiter.failure(request.remote)
         log.warning("panel: nieudane logowanie (Basic) z %s", request.remote)
         return False
+
+    allowed_hosts = web_host_names(manager.config.web.host)
+
+    def sensitive(request: web.Request) -> bool:
+        """Działania równoważne uprawnieniom roota na hoście albo ujawniające wszystkie sekrety."""
+        return (request.method == "GET" and request.path.startswith("/api/backups/")) or (
+            request.method == "POST" and request.path.startswith("/api/maintenance/"))
 
     def too_many(request: web.Request) -> float:
         wait = limiter.retry_after(request.remote)
@@ -315,6 +376,10 @@ def create_app(
 
     @web.middleware
     async def guard(request: web.Request, handler: Any) -> web.StreamResponse:
+        # Ochrona przed DNS rebinding: obca nazwa wskazująca na ten host nie dostaje panelu (każda trasa).
+        if not host_allowed(request.host, allowed_hosts):
+            log.warning("panel: odrzucone żądanie z nagłówkiem Host %r (dozwolone nazwy: M2S_WEB_HOSTS)", request.host[:80])
+            return web.json_response({"error": "nieznana nazwa hosta - dopisz ją do M2S_WEB_HOSTS"}, status=421)
         if request.method != "GET":
             # Ochrona przed żądaniami wysłanymi z obcej strony otwartej w tej samej przeglądarce.
             origin = request.headers.get("Origin")
@@ -322,14 +387,16 @@ def create_app(
                 return web.json_response({"error": "żądanie z obcej strony"}, status=403)
         if request.path == "/login":
             return await handler(request)
-        if not logged_in(request):
-            if (password and "Authorization" in request.headers
-                    and not sessions.valid(request.cookies.get(SESSION_COOKIE, "")) and (wait := too_many(request))):
+        if not logged_in(request) and not await basic_login(request):
+            if "Authorization" in request.headers and (wait := too_many(request)):
                 return web.json_response({"error": "za dużo nieudanych prób logowania - spróbuj później"},
                                          status=429, headers={"Retry-After": str(int(wait) + 1)})
             if request.path.startswith("/api/"):
                 return web.json_response({"error": "wymagane logowanie"}, status=401)
             raise web.HTTPFound("/login")
+        if not password and sensitive(request):
+            return web.json_response({"error": "kopie zapasowe, odtwarzanie i stan początkowy wymagają hasła panelu "
+                                      "(M2S_WEB_PASSWORD w .env) - dają pełny dostęp do hosta i jego sekretów"}, status=403)
         if request.method != "GET":
             is_photo = request.path == "/api/qr" and request.content_type.startswith("image/")
             is_firmware = bool(RADIO_OTA_PATH.fullmatch(request.path)) and request.content_type == "application/octet-stream"
@@ -375,10 +442,13 @@ def create_app(
             page = login_page(f"Za dużo nieudanych prób logowania. Spróbuj ponownie za ok. {minutes} min.", status=429)
             page.headers["Retry-After"] = str(int(wait) + 1)
             return page
+        if limiter.overloaded():
+            async with limiter.slow_lock:
+                await asyncio.sleep(limiter.GLOBAL_DELAY_SEC)
+        limiter.attempt(request.remote)   # liczona przed odczytem treści: przerwane żądanie też się liczy
         form = await request.post()
         given = str(form.get("password", ""))
         if not hmac.compare_digest(given.encode(), password.encode()):
-            limiter.failure(request.remote)
             await asyncio.sleep(1)  # spowalnia zgadywanie hasła
             log.warning("panel: nieudane logowanie z %s", request.remote)
             return login_page("Nieprawidłowe hasło.", status=401)

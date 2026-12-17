@@ -75,6 +75,7 @@ services:
       SUPLA_SERVER: "${SUPLA_SERVER:-}"
       SUPLA_MAIL: "${SUPLA_MAIL:-}"
       M2S_WEB_PASSWORD: "${M2S_WEB_PASSWORD:-}"   # wymagane, gdy panel WWW ma być dostępny z LAN
+      M2S_WEB_HOSTS: "${M2S_WEB_HOSTS:-}"         # dodatkowe nazwy panelu (adresy IP, localhost i nazwa hosta - zawsze)
       TZ: "${TZ:-Europe/Warsaw}"                 # granice dni i godzin na wykresach energii
       M2S_DATA_DIR: "/data"
       M2S_INFRA_IF: "${INFRA_IF}"                # trasa do sieci Thread za pudełkiem radiowym (panel, „Radia”)

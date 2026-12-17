@@ -240,7 +240,10 @@ def test_factory_channels_command(tmp_path):
 # --- panel: trasy odtworzenia i stanu początkowego ------------------------------------------------------
 
 
-async def panel(tmp_path, password=None, limit=mt.MAX_UPLOAD_BYTES, units=True):
+async def panel(tmp_path, password="tajne", limit=mt.MAX_UPLOAD_BYTES, units=True, login=True):
+    """Panel z hasłem (odtwarzanie i stan początkowy bez hasła są odrzucane); `login` - nagłówek Basic."""
+    import base64
+
     from aiohttp.test_utils import TestClient, TestServer
 
     from m2s_bridge.manager import Manager
@@ -254,7 +257,8 @@ async def panel(tmp_path, password=None, limit=mt.MAX_UPLOAD_BYTES, units=True):
     backups, update = tmp_path / "backups", tmp_path / "backups-update"
     backups.mkdir(exist_ok=True)
     update.mkdir(exist_ok=True)
-    client = TestClient(TestServer(create_app(manager, password, backups, None, update, limit)))
+    headers = {"Authorization": "Basic " + base64.b64encode(f"a:{password}".encode()).decode()} if login else {}
+    client = TestClient(TestServer(create_app(manager, password, backups, None, update, limit)), headers=headers)
     await client.start_server()
     return client, config_dir, backups, update
 
@@ -352,7 +356,7 @@ async def test_panel_restore_from_list_and_factory(tmp_path):
 
 
 async def test_panel_maintenance_requires_login(tmp_path):
-    client, config_dir, _, _ = await panel(tmp_path, password="tajne")
+    client, config_dir, _, _ = await panel(tmp_path, login=False)
     try:
         for path in ("/api/maintenance/factory", "/api/maintenance/restore"):
             assert (await client.post(path, json={"confirm": "RESET"})).status == 401

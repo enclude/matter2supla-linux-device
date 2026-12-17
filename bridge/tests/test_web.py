@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
 
+import asyncio
 import base64
 
 import pytest
@@ -384,7 +385,8 @@ async def test_manual_backup_request(tmp_path):
     names = [b["name"] for b in (await (await client.get("/api/state")).json())["backups"]]
     assert names == sorted(names, key=lambda n: n.split("-", 2)[2], reverse=True) and names[0].endswith("210000.tar.gz")
     (backups / "m2s-manual-20261126-205900.tar.gz").unlink()
-    assert (await client.get("/api/backups/m2s-manual-20261126-210000.tar.gz")).status == 200
+    # M3: bez hasła panelu pobranie kopii (wszystkie sekrety hosta) jest odrzucane
+    assert (await client.get("/api/backups/m2s-manual-20261126-210000.tar.gz")).status == 403
     assert (await client.post("/api/backups", json={})).status == 400  # dopiero co była kopia
 
     # zlecenie, którego host nie podjął (brak jednostki systemd): po 2 minutach można zlecić ponownie
@@ -447,11 +449,11 @@ def test_login_limiter_backoff_and_global_limit():
     assert limiter.retry_after("192.0.2.1") == LoginLimiter.MAX_SEC
     limiter.success("192.0.2.1")
     assert limiter.retry_after("192.0.2.1") == 0
-    # wiele adresów: limit wspólny
+    # wiele adresów: limit wspólny spowalnia (próby po jednej), ale nie blokuje nowego adresu na stałe
     fresh = LoginLimiter(clock=lambda: now[0])
     for i in range(LoginLimiter.GLOBAL_LIMIT + 1):
         fresh.failure(f"10.0.{i // 250}.{i % 250}")
-    assert fresh.retry_after("198.51.100.7") == LoginLimiter.GLOBAL_LOCK_SEC
+    assert fresh.overloaded() and fresh.retry_after("198.51.100.7") == 0
     # pamięć ograniczona
     many = LoginLimiter(clock=lambda: now[0])
     for i in range(LoginLimiter.MAX_ADDRESSES + 50):
@@ -478,5 +480,75 @@ async def test_login_attempts_are_limited(tmp_path):
                               allow_redirects=False)
         assert r.status == 429 and "Za dużo nieudanych prób" in await r.text()
         assert "m2s_session" not in r.cookies
+    finally:
+        await client.close()
+
+
+def test_login_limiter_survives_100k_attempts_and_ipv6_rotation():
+    """M2: 2**n przepełniał float od ok. 1029. próby (od tej chwili brak limitu); adresy z jednej sieci /64
+    dostawały osobne limity; limit globalny nie może odciąć właściciela."""
+    now = [1000.0]
+    limiter = LoginLimiter(clock=lambda: now[0])
+    for i in range(100_000):
+        limiter.attempt("192.0.2.1")
+        if i >= LoginLimiter.FREE:
+            assert limiter.retry_after("192.0.2.1") > 0
+        now[0] += 0.01
+    assert limiter.retry_after("192.0.2.1") == pytest.approx(LoginLimiter.MAX_SEC, abs=0.1)
+    for i in range(LoginLimiter.FREE + 1):
+        limiter.failure(f"2001:db8:1:2::{i:x}")                           # inny adres w tej samej /64
+    assert limiter.retry_after("2001:db8:1:2:ffff::1") > 0 and limiter.retry_after("2001:db8:1:3::1") == 0
+    assert limiter.retry_after("::ffff:192.0.2.1") > 0                    # IPv4 zapisany jako IPv6
+    assert len(limiter._recent) <= 10 * LoginLimiter.GLOBAL_LIMIT + 1   # pamięć ograniczona
+
+
+async def test_login_attempt_counted_before_body(tmp_path):
+    """M2: próba liczy się przed odczytem treści - połączenia zerwane po nagłówkach nie omijają limitu."""
+    manager = Manager(parse_config({}), None, None, "s", "m")
+    client = TestClient(TestServer(create_app(manager, "tajne")))
+    await client.start_server()
+    try:
+        for _ in range(LoginLimiter.FREE):
+            reader, writer = await asyncio.open_connection(client.host, client.port)
+            writer.write(b"POST /login HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                         b"Content-Type: application/x-www-form-urlencoded\r\nContent-Length: 999\r\n\r\npassword=")
+            await writer.drain()
+            await asyncio.sleep(0.05)
+            writer.close()
+        await asyncio.sleep(0.1)
+        r = await client.post("/login", data={"password": "tajne"}, allow_redirects=False)
+        assert r.status == 429
+    finally:
+        await client.close()
+
+
+@pytest.mark.parametrize("host,status", [("127.0.0.1:8099", 200), ("[::1]:8099", 200), ("localhost:8099", 200),
+                                         ("192.0.2.10", 200), ("panel.example:8099", 200),
+                                         ("atak.example:8099", 421), ("rebind.attacker.test", 421)])
+async def test_host_allow_list(tmp_path, monkeypatch, host, status):
+    """M3: DNS rebinding - obca nazwa wskazująca na ten host nie dostaje żadnej trasy panelu."""
+    monkeypatch.setenv("M2S_WEB_HOSTS", "panel.example")
+    manager = Manager(parse_config({}), None, None, "s", "m")
+    client = TestClient(TestServer(create_app(manager, None)))
+    await client.start_server()
+    try:
+        for path in ("/api/state", "/login", "/"):
+            r = await client.get(path, headers={"Host": host}, allow_redirects=False)
+            assert (r.status == 421) == (status == 421), (path, r.status)
+    finally:
+        await client.close()
+
+
+async def test_sensitive_actions_need_password(tmp_path):
+    """M3: bez hasła panelu odtwarzanie, wysyłanie kopii, stan początkowy i pobieranie kopii są odrzucane."""
+    manager = Manager(parse_config({}), tmp_path / "config" / "devices.yaml", tmp_path / "config" / "supla.yaml", "s", "m")
+    (tmp_path / "config").mkdir()
+    client = TestClient(TestServer(create_app(manager, None, tmp_path)))
+    await client.start_server()
+    try:
+        for method, path in (("post", "/api/maintenance/restore"), ("post", "/api/maintenance/factory"),
+                             ("post", "/api/maintenance/upload"), ("get", "/api/backups/m2s-backup-20261126-033000.tar.gz")):
+            r = await getattr(client, method)(path, json={}) if method == "post" else await client.get(path)
+            assert r.status == 403 and "hasła" in (await r.json())["error"], path
     finally:
         await client.close()
