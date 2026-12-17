@@ -68,6 +68,9 @@ m2s_auth_result_t m2s_claim_check(m2s_claim_t *c, int64_t now_ms, const uint8_t 
 /** Czy pudełko ma właściciela albo przejęcie wstępne (do TXT mDNS: claimed=1). */
 bool m2s_claim_is_claimed(const m2s_claim_t *c, int64_t now_ms);
 
+/** Czy trwa przejęcie wstępne (token wydany, czeka na pierwsze zapytanie z nim). */
+bool m2s_claim_is_pending(const m2s_claim_t *c, int64_t now_ms);
+
 #ifdef __cplusplus
 }
 #endif

@@ -96,3 +96,8 @@ bool m2s_claim_is_claimed(const m2s_claim_t *c, int64_t now_ms)
 {
     return c->claimed || (c->pending && now_ms < c->pending_until_ms);
 }
+
+bool m2s_claim_is_pending(const m2s_claim_t *c, int64_t now_ms)
+{
+    return !c->claimed && c->pending && now_ms < c->pending_until_ms;
+}

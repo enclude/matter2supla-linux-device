@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "m2s_api.h"
 #include "m2s_claim.h"
 #include "m2s_improv.h"
 #include "m2s_util.h"
@@ -239,8 +240,13 @@ static void test_claim(void)
     CHECK(!m2s_claim_is_claimed(&c, 2000));
 
     // Pierwsze przejęcie wstępne, drugie odrzucone do czasu wygaśnięcia
+    CHECK(!m2s_claim_is_pending(&c, 1999));
     CHECK(m2s_claim_begin(&c, 2000, h1, 60000) == M2S_CLAIM_OK);
     CHECK(m2s_claim_is_claimed(&c, 2001));
+    CHECK(m2s_claim_is_pending(&c, 2001));
+    // W czasie przejęcia wstępnego okno nadal jest otwarte (zamyka je dopiero potwierdzenie)
+    CHECK(m2s_claim_window_open(&c, 2001));
+    CHECK(!m2s_claim_is_pending(&c, 62000));
     CHECK(m2s_claim_begin(&c, 3000, h2, 60000) == M2S_CLAIM_BUSY);
     CHECK(m2s_claim_check(&c, 3000, h2) == M2S_AUTH_DENIED);
     CHECK(m2s_claim_check(&c, 3000, NULL) == M2S_AUTH_DENIED);
@@ -250,6 +256,7 @@ static void test_claim(void)
     CHECK(m2s_claim_check(&c, 62002, h1) == M2S_AUTH_DENIED);
     CHECK(m2s_claim_check(&c, 62003, h2) == M2S_AUTH_OK_COMMIT);
     CHECK(c.claimed);
+    CHECK(!m2s_claim_is_pending(&c, 62003));
     CHECK(!m2s_claim_window_open(&c, 62004));
     CHECK(m2s_claim_check(&c, 62005, h2) == M2S_AUTH_OK);
     CHECK(m2s_claim_check(&c, 62005, h1) == M2S_AUTH_DENIED);
@@ -277,6 +284,41 @@ static void test_claim(void)
     CHECK(!m2s_claim_window_open(&e, 0));
 }
 
+static void test_api(void)
+{
+    int ch = -1;
+    CHECK(m2s_form_channel(M2S_FIELD_ABSENT, 0, &ch) && ch == 0);
+    CHECK(m2s_form_channel(M2S_FIELD_NULL, 0, &ch) && ch == 0);
+    CHECK(m2s_form_channel(M2S_FIELD_NUMBER, 11, &ch) && ch == 11);
+    CHECK(m2s_form_channel(M2S_FIELD_NUMBER, 26, &ch) && ch == 26);
+    CHECK(!m2s_form_channel(M2S_FIELD_NUMBER, 10, &ch));
+    CHECK(!m2s_form_channel(M2S_FIELD_NUMBER, 27, &ch));
+    CHECK(!m2s_form_channel(M2S_FIELD_NUMBER, 0, &ch));
+    CHECK(!m2s_form_channel(M2S_FIELD_NUMBER, 15.5, &ch));
+    CHECK(!m2s_form_channel(M2S_FIELD_STRING, 0, &ch));   // "15" jako tekst
+    CHECK(!m2s_form_channel(M2S_FIELD_OTHER, 0, &ch));
+
+    bool use = true;
+    CHECK(m2s_form_network_name(M2S_FIELD_ABSENT, NULL, &use) && !use);
+    CHECK(m2s_form_network_name(M2S_FIELD_NULL, NULL, &use) && !use);
+    CHECK(m2s_form_network_name(M2S_FIELD_STRING, "Dom", &use) && use);
+    CHECK(m2s_form_network_name(M2S_FIELD_STRING, "1234567890123456", &use));
+    CHECK(!m2s_form_network_name(M2S_FIELD_STRING, "12345678901234567", &use));
+    CHECK(!m2s_form_network_name(M2S_FIELD_STRING, "", &use));
+    // 8 znaków po 2 bajty = 16 bajtów - mieści się; 9 znaków (18 bajtów) - nie
+    CHECK(m2s_form_network_name(M2S_FIELD_STRING, "żżżżżżżż", &use));
+    CHECK(!m2s_form_network_name(M2S_FIELD_STRING, "żżżżżżżżż", &use));
+    CHECK(!m2s_form_network_name(M2S_FIELD_NUMBER, NULL, &use));
+    CHECK(!m2s_form_network_name(M2S_FIELD_OTHER, NULL, &use));
+
+    CHECK(strcmp(m2s_http_error_code(405), "method_not_allowed") == 0);
+    CHECK(strcmp(m2s_http_status_line(405), "405 Method Not Allowed") == 0);
+    CHECK(strcmp(m2s_http_error_code(413), "body_too_large") == 0);
+    CHECK(strcmp(m2s_http_error_code(503), "busy") == 0);
+    CHECK(strcmp(m2s_http_error_code(999), "internal") == 0);
+    CHECK(strcmp(m2s_http_status_line(999), "500 Internal Server Error") == 0);
+}
+
 int main(void)
 {
     test_improv_wifi_settings();
@@ -287,6 +329,7 @@ int main(void)
     test_args();
     test_bearer();
     test_claim();
+    test_api();
     printf("%d sprawdzeń, %d błędów\n", s_checks, s_failed);
     return s_failed ? 1 : 0;
 }
