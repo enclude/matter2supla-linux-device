@@ -83,7 +83,8 @@ build_version() {   # wersja wbudowana w obraz działającego kontenera; stare o
   local id value
   id="$(container "$1")"
   [ -n "$id" ] || { echo "$UNKNOWN"; return; }
-  value="$(docker exec "$id" printenv M2S_BUILD_VERSION 2>/dev/null | tr -d '\r\n' || true)"
+  # Z kontenera, na terminal roota: tylko znaki wersji (bez sekwencji sterujących terminala).
+  value="$(docker exec "$id" printenv M2S_BUILD_VERSION 2>/dev/null | LC_ALL=C tr -cd 'A-Za-z0-9._+-' | head -c 64 || true)"
   echo "${value:-$UNKNOWN}"
 }
 

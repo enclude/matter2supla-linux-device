@@ -33,7 +33,7 @@ if [ "$(ensure_thread_profile)" = box ]; then
   pull_or_build
   docker compose up -d
   echo "Radio Thread: pudełko w sieci (bez dongla USB i bez kontenera otbr)."
-  if docker compose exec -T bridge m2s-bridge radio-status 2>/dev/null; then
+  if docker compose exec -T bridge m2s-bridge radio-status 2>/dev/null | m2s_term_text; then
     exit 0
   fi
   echo "Otwórz panel, zakładka „Radia”: przejmij pudełko i wybierz „Nowa sieć Thread” (albo przenieś"

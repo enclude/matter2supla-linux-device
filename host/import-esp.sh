@@ -207,7 +207,7 @@ fi
 m2s_chown_bridge "$WORK/root"
 set +e
 docker compose run --rm --no-deps -T -v "$WORK:/import:ro" bridge \
-  import-esp /import/kopia.m2s --output-root /import/root --dry-run "${IMPORT_ARGS[@]}"
+  import-esp /import/kopia.m2s --output-root /import/root --dry-run "${IMPORT_ARGS[@]}" 2>&1 | m2s_term_text
 STATUS=$?
 set -e
 [ "$STATUS" = 0 ] || die "import niemożliwy (powody wyżej) - niczego nie zmieniono"
@@ -222,7 +222,7 @@ if [ -n "$MATTER_DATA" ]; then
   if [ -n "$(docker compose ps -q --status running matter-server 2>/dev/null)" ] \
      && NODES="$(docker compose run --rm --no-deps -T bridge nodes 2>/dev/null)"; then
     if grep -q 'node_id=' <<<"$NODES"; then
-      echo "$NODES" | grep 'node_id='
+      echo "$NODES" | grep 'node_id=' | m2s_term_text
       die "kontroler Matter ma już sparowane urządzenia - import jest tylko do świeżej instalacji"
     fi
     echo "Kontroler Matter działa i nie ma sparowanych urządzeń - jego dane trafią do kopii i na bok."
@@ -291,7 +291,8 @@ chown -h 1000:1000 "$WORK/otbr"
 docker compose run --rm --no-deps -T -v "$DIR/config:/m2s/config" -v "$DIR/data/matter:/m2s/data/matter" \
   -v "$DIR/data/supla:/m2s/data/supla" -v "$DIR/data/esp-import:/m2s/data/esp-import" \
   -v "$WORK/otbr:/m2s/data/otbr" -v "$WORK/kopia.m2s:/import/kopia.m2s:ro" bridge \
-  import-esp /import/kopia.m2s --output-root /m2s --replace "${IMPORT_ARGS[@]}" || fail "import nie powiódł się"
+  import-esp /import/kopia.m2s --output-root /m2s --replace "${IMPORT_ARGS[@]}" 2>&1 | m2s_term_text \
+  || fail "import nie powiódł się"
 IMPORT_ENV="$(m2s_bridge_read data/esp-import/import.env 65536)" || fail "import nie zapisał data/esp-import/import.env"
 IMPORTED_DATASET="$(m2s_io "$WORK/otbr" read dataset-active.txt 4096 2>/dev/null | head -1 | tr -d '\r\n ' || true)"
 [[ "$IMPORTED_DATASET" =~ ^[0-9a-fA-F]{20,510}$ ]] || fail "import nie zapisał poprawnego datasetu sieci Thread"
@@ -339,7 +340,7 @@ echo "Kontroler Matter przejął kontroler z kopii: węzłów $NODES_FOUND z $NO
 
 if [ "$MODE" = box ]; then
   say "Sieć Thread z kopii na pudełku radiowym"
-  if printf '%s\n' "$DATASET" | docker compose exec -T bridge m2s-bridge radio-dataset --set; then
+  if printf '%s\n' "$DATASET" | docker compose exec -T bridge m2s-bridge radio-dataset --set 2>&1 | m2s_term_text; then
     THREAD_OK=1
   else
     echo "UWAGA: nie udało się wysłać datasetu do pudełka. Przejmij pudełko w panelu (zakładka „Radia”), wybierz"

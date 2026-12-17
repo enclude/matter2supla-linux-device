@@ -870,6 +870,23 @@ def test_import_esp_runs_unprivileged_with_narrow_mounts(tree):
     assert oct(failed.stat().st_mode & 0o777) == "0o700"
 
 
+def test_term_text_strips_terminal_control_sequences(tree):
+    """R4 L7: tekst od łącznika (nazwy urządzeń, odpowiedzi pudełka) na terminal roota - bez ESC, CSI i C1."""
+    r = lib(tree, r"printf 'Pude\302\233\033[2Jłko\033]0;tytuł\007 ok\r\nżółw\tx\n' | m2s_term_text")
+    assert r.returncode == 0 and r.stdout == "Pude[2Jłko]0;tytuł ok\nżółw\tx\n", repr(r.stdout)
+
+
+def test_import_esp_output_is_filtered(tree):
+    """R4 L7: wyjście importu (treść z kopii ESP) nie trafia na terminal roota ze znakami sterującymi."""
+    source = import_tree(tree)
+    (tree.bin / "docker").write_text(FAKE_DOCKER_IMPORT.replace(
+        '*"import-esp --help"*|*--dry-run*) exit 0 ;;',
+        '*"import-esp --help"*) exit 0 ;;\n  *--dry-run*) printf "Gniazdko\\033]0;przejete\\007 kuchnia\\n" ;;'))
+    r = tree.run("import-esp.sh", str(source), "--dry-run")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "Gniazdko]0;przejete kuchnia" in r.stdout and "\x1b" not in r.stdout + r.stderr
+
+
 @needs_userns
 def test_import_esp_rollback_does_not_follow_symlinks(tree, private):
     """C2: przywracanie plików config/ po nieudanym imporcie pisało jako root przez ścieżkę (cp -a)."""

@@ -78,12 +78,12 @@ if [ "$PUSH" = 1 ]; then
   [[ "$DATASET" =~ ^[0-9a-fA-F]{20,}$ ]] || { echo "Brak datasetu: otbr nie działa, a data/otbr/dataset-active.txt nie istnieje." >&2; exit 1; }
   confirm "Wysłać dataset sieci Thread do pudełka (radia Thread wybranego w panelu)?"
   # Dataset przez standardowe wejście - nie trafia na listę procesów.
-  printf '%s\n' "$DATASET" | docker compose exec -T bridge m2s-bridge radio-dataset --set
+  printf '%s\n' "$DATASET" | docker compose exec -T bridge m2s-bridge radio-dataset --set 2>&1 | m2s_term_text
 fi
 
 echo "Sprawdzam pudełko i trasę do sieci Thread…"
 set +e
-docker compose exec -T bridge m2s-bridge radio-status
+docker compose exec -T bridge m2s-bridge radio-status 2>&1 | m2s_term_text   # odpowiedzi pudełka: bez znaków sterujących
 STATUS=$?
 set -e
 case "$STATUS" in

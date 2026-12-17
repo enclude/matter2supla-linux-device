@@ -161,6 +161,11 @@ m2s_safe_text() {   # m2s_safe_text <tekst> [długość]: tekst z archiwum/zlece
   printf '%s' "$1" | LC_ALL=C tr -c 'A-Za-z0-9._/:=+ -' '?' | head -c "${2:-120}"
 }
 
+m2s_term_text() {   # filtr: wyjście łącznika albo kontenera (nazwy urządzeń, odpowiedzi pudełek) na terminal roota -
+  # bez znaków sterujących (sekwencje ESC i CSI mogłyby zmieniać terminal); polskie litery zostają.
+  LC_ALL=C tr -d '\000-\010\013-\037\177' | LC_ALL=C sed 's/\xc2[\x80-\x9f]//g'
+}
+
 # --- układ katalogu projektu -------------------------------------------------------------------------
 
 # Wpisy katalogu projektu, które nie są kodem: dane, kopie, dzienniki, katalogi robocze skryptów.
