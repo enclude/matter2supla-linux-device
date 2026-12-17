@@ -116,7 +116,9 @@ config_aside() {   # config_aside <plik w config/> <cel>: treść pliku łączni
 restore_from() {   # restore_from <katalog pre-import>: przywraca stan sprzed importu (bez kopii zapasowej)
   local safe="$1" failed item mode
   failed="failed-import-$(date +%Y%m%d-%H%M%S)"
-  mkdir -p "$failed/data/otbr" "$failed/config/supla"
+  # Od razu tylko dla roota: przeniesione tu drzewa łącznika nie są potem zmieniane rekurencyjnie (chmod -R).
+  ( umask 077; mkdir -p "$failed/data/otbr" "$failed/config/supla" )
+  chown -h 0:0 "$failed"; chmod 700 "$failed"
   for item in matter supla esp-import; do
     [ -e "data/$item" ] && mv "data/$item" "$failed/data/"
   done
@@ -139,7 +141,6 @@ restore_from() {   # restore_from <katalog pre-import>: przywraca stan sprzed im
     m2s_root_write data/otbr/dataset-active.txt 600 < "$safe/data/otbr/dataset-active.txt" || true
   fi
   [ -f "$safe/.env" ] && cp -a "$safe/.env" .env
-  chmod -R go-rwx "$failed"
   echo "Stan po imporcie przeniesiony do $DIR/$failed (zawiera sekrety)."
 }
 
@@ -352,7 +353,7 @@ fi
 # --- 7. kontrola konfiguracji SUPLA, supla na końcu ---
 say "Sprawdzam konfigurację SUPLA"
 sleep 5
-LOCKED="$(grep -c '"type"' config/supla/channels.lock.json 2>/dev/null || true)"
+LOCKED="$(m2s_bridge_read config/supla/channels.lock.json 16777216 2>/dev/null | grep -c '"type"' || true)"
 [ "$LOCKED" = "$CHANNELS" ] || fail "config/supla/channels.lock.json ma $LOCKED kanałów zamiast $CHANNELS"
 if docker logs bridge 2>&1 | grep -q 'konfiguracja SUPLA:'; then
   docker logs bridge 2>&1 | grep 'konfiguracja SUPLA:' | tail -3 >&2

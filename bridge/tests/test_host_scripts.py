@@ -383,6 +383,16 @@ def test_maintenance_upload_identity_only(tree):
     assert len(uploads) == 1 and result(tree)["archive"] == uploads[0].name
     assert not list((tree.root / "backups").glob("m2s-upload-*"))
     assert tree.text("data/matter/server.json") == "{}"
+    # LOW: kolejne wysyłki nie zapełniają dysku - zostają najwyżej 2 najnowsze
+    for i, stamp in enumerate(("20261201-000000", "20261202-000000", "20261203-000000")):
+        old = tree.root / "backups-upload" / f"m2s-upload-{stamp}.tar.gz"
+        old.write_bytes(b"x")
+        os.utime(old, (1000 + i, 1000 + i))
+    archive(tree.root / "config" / "restore-upload.tar.gz", BACKUP_FILES)
+    request(tree, action="restore", source="upload", archive="upload", scope="identity")
+    assert tree.run("maintenance.sh").returncode == 0
+    left = sorted(x.name for x in (tree.root / "backups-upload").glob("m2s-upload-*.tar.gz"))
+    assert 1 <= len(left) <= 2 and not any(name.startswith("m2s-upload-2026120") for name in left), left
 
 
 def test_maintenance_upload_malicious_archive(tree):
@@ -842,6 +852,8 @@ def test_import_esp_runs_unprivileged_with_narrow_mounts(tree):
     # Po błędzie stan sprzed importu wraca (atrapa kontrolera nie zgłasza przejęcia fabric).
     assert tree.text("data/supla/guid_auth.yaml") == GUID_OLD
     assert tree.text("config/supla/account.json") == '{"server": "svr0.example"}'
+    failed = next(tree.root.glob("failed-import-*"))                   # LOW: od razu 0700, bez chmod -R po drzewach łącznika
+    assert oct(failed.stat().st_mode & 0o777) == "0o700"
 
 
 @needs_userns

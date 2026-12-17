@@ -162,6 +162,13 @@ if ! REASON="$(m2s_check_archive "$COPY" 2>&1)"; then
 fi
 if [ "$SOURCE" = upload ]; then
   # Wysłana kopia zostaje kilka dni w katalogu tylko dla roota (host/backup.sh --prune), osobno od kopii bramki.
+  # Najwyżej M2S_UPLOAD_KEEP (2) najnowszych - kolejne wysyłki nie zapełnią dysku.
+  if m2s_root_only_dir "$BASE"; then
+    find "$BASE" -maxdepth 1 -type f -name 'm2s-upload-*.tar.gz' -printf '%T@ %p\n' | sort -rn \
+      | tail -n +"${M2S_UPLOAD_KEEP:-2}" | cut -d' ' -f2- | while IFS= read -r old; do
+      [[ "${old##*/}" =~ ^m2s-upload-[0-9]{8}-[0-9]{6}\.tar\.gz$ ]] && rm -f -- "$old"
+    done
+  fi
   if m2s_root_only_dir "$BASE" && KEEP_TMP="$(mktemp "$BASE/.m2s-tmp.XXXXXX")"; then
     if ! { cp -- "$COPY" "$KEEP_TMP" && mv -fT -- "$KEEP_TMP" "$BASE/$ARCHIVE_NAME"; }; then
       rm -f -- "$KEEP_TMP"; echo "UWAGA: nie udało się zachować wysłanej kopii w $BASE"
