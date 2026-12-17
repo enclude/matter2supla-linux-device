@@ -853,6 +853,7 @@ class ZigbeeService:
 
     def keepalive_round(self) -> list[tuple[str, float]]:
         """Jeden takt: zaplanowane pytania (adres, opóźnienie startu) - rozłożone co `ping_spacing`."""
+        self._prune_health()
         started = []
         for index, device in enumerate(self.due_pings(self.clock())):
             delay = index * self.ping_spacing
@@ -921,8 +922,19 @@ class ZigbeeService:
         if announce or (health is not None and (health.offline or health.failures)):
             self._alive(ieee, refresh=announce)
 
+    def _known(self, ieee: str) -> bool:
+        return any(str(d.ieee) == ieee for d in self._devices())
+
+    def _prune_health(self) -> None:
+        """Wpisy tylko dla urządzeń w sieci (ramki z dowolnym adresem nie mogą zapełnić pamięci)."""
+        known = {str(d.ieee) for d in self._devices()}
+        for ieee in [i for i, h in self._health.items() if i not in known and not (h.pinging or h.refreshing)]:
+            del self._health[ieee]
+
     def _alive(self, ieee: str, refresh: bool) -> None:
         """Znak życia. Po powrocie z „niedostępne” albo po ponownym dołączeniu - odczyt stanu z urządzenia."""
+        if ieee not in self._health and not self._known(ieee):
+            return  # nieznany adres (np. ogłoszenie podszyte albo urządzenie jeszcze nierozpoznane)
         health = self._health_of(ieee)
         health.failures = 0
         if health.offline:

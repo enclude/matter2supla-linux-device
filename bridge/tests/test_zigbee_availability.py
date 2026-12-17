@@ -367,3 +367,17 @@ async def test_listeners_removed_on_shutdown(data_dir):
     assert len(app.radio_listeners) == 1 and "handle_join" in app.__dict__
     await stop(task)
     assert app.radio_listeners == [] and "handle_join" not in app.__dict__
+
+
+async def test_frames_from_unknown_addresses_do_not_grow_health_table(data_dir):
+    """R4 L11: ogłoszenia (Device_annce) z dowolnych adresów nie tworzą wpisów; wpisy usuniętych urządzeń znikają."""
+    core, recorder, gateway, service, clock, task = await start(data_dir, [plug_snapshot(on=True)])
+    for i in range(500):
+        service._on_frame(f"aa:bb:cc:dd:ee:{i // 256:02x}:{i % 256:02x}:01", 0, zb.ZDO_DEVICE_ANNCE)
+    assert set(service._health) <= {PLUG_IEEE}
+    service._health["00:00:00:00:00:00:00:99"] = zb._Health()   # np. po usunięciu urządzenia
+    await tick(service, clock, clock.now + 1)
+    assert "00:00:00:00:00:00:00:99" not in service._health
+    service._on_frame(PLUG_IEEE, 0, zb.ZDO_DEVICE_ANNCE)          # znane urządzenie - jak dotąd
+    assert PLUG_IEEE in service._health
+    await stop(task)
