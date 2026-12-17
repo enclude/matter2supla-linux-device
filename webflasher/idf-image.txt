@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Obraz ESP-IDF, w którym powstaje cały firmware radia publikowany na stronie wgrywania i w wydaniach
+# (webflasher/build-all.sh; ten sam w GitHub Actions i na serwerze strony). Przypięty skrótem: zmiana
+# ESP-IDF to świadoma zmiana tego wiersza (nowy skrót: `docker pull espressif/idf:release-v5.5`,
+# potem `docker image inspect espressif/idf:release-v5.5 --format '{{index .RepoDigests 0}}'`).
+espressif/idf:release-v5.5@sha256:882e5083f193404e29269856a088a60ce5c50e94eca65dfc079accf96ed1d3e6

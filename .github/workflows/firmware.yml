@@ -1,0 +1,122 @@
+# SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Firmware radia: ot_rcp (ESP32-C5/C6/H2, porty UART i USB - dongle Thread i Zigbee) oraz pudełka radiowe
+# thread-br i zigbee-rcp (ESP32-C6/C5, obrazy scalone i OTA). Budowa: webflasher/build-all.sh w kontenerze
+# ESP-IDF przypiętym w webflasher/idf-image.txt - ten sam skrypt, którym serwer strony wgrywania buduje
+# wersję rozwojową. Wynik: płaski katalog z obrazami, firmware.json i SHA256SUMS (webflasher/firmware_tool.py).
+#
+#   tag `vX.Y.Z`   -> pliki dołączane do wydania GitHub (wydanie tworzy workflow docker.yml; ten czeka na nie
+#                     i tylko dokłada pliki). Z nich korzysta strona wgrywania (kanał stable, fetch-release.sh)
+#                     i użytkownik (plik *-ota.bin do aktualizacji pudełka z panelu bramki),
+#   gałąź `main`   -> sama budowa i artefakt przebiegu (sprawdzenie, że firmware się buduje); stronie wersję
+#                     rozwojową buduje jej serwer z tego samego commitu (update-edge.sh),
+#   pull request   -> sama budowa.
+# Firmware jest niepodpisany (klucza podpisu obrazów OTA nie ma - decyzja właściciela projektu).
+# Filtr `paths` dotyczy gałęzi i pull requestów; wypchnięcie tagu uruchamia workflow zawsze.
+name: Firmware radia
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths:
+      - "radio-firmware/**"
+      - "webflasher/build-firmware.sh"
+      - "webflasher/build-inside.sh"
+      - "webflasher/build-all.sh"
+      - "webflasher/firmware_tool.py"
+      - "webflasher/idf-image.txt"
+      - "webflasher/fw-version.sh"
+      - ".github/workflows/firmware.yml"
+  pull_request:
+    paths:
+      - "radio-firmware/**"
+      - "webflasher/build-firmware.sh"
+      - "webflasher/build-inside.sh"
+      - "webflasher/build-all.sh"
+      - "webflasher/firmware_tool.py"
+      - "webflasher/idf-image.txt"
+      - "webflasher/fw-version.sh"
+      - ".github/workflows/firmware.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: firmware-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Budowa firmware
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # git describe potrzebuje historii i tagów
+      - name: Wersja
+        id: ver
+        run: |
+          if [[ "${GITHUB_REF}" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            V="${GITHUB_REF_NAME}"; C="${GITHUB_SHA}"; K=stable
+          else
+            V="$(webflasher/fw-version.sh . --no-dirty)"
+            C="$(git log -1 --format=%H -- radio-firmware webflasher/build-firmware.sh webflasher/build-inside.sh \
+                 webflasher/build-all.sh webflasher/firmware_tool.py webflasher/idf-image.txt)"
+            K=edge
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "commit=$C" >> "$GITHUB_OUTPUT"
+          echo "channel=$K" >> "$GITHUB_OUTPUT"
+          echo "Wersja $V, commit $C, kanał $K"
+      - name: Budowa (kontener ESP-IDF)
+        run: bash webflasher/build-all.sh . dist "${{ steps.ver.outputs.version }}" "${{ steps.ver.outputs.commit }}" "${{ steps.ver.outputs.channel }}"
+      - name: Sprawdzenie zestawu
+        run: |
+          python3 -I webflasher/firmware_tool.py verify --dir dist
+          ls -l dist
+          cat dist/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: radio-firmware-${{ steps.ver.outputs.version }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Pliki wydania
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: radio-firmware-${{ needs.build.outputs.version }}
+          path: dist
+      # Wydanie (z notatkami z docs/wydania/) tworzy docker.yml po opublikowaniu obrazów; tu tylko dokładamy pliki.
+      - name: Czekanie na wydanie i dołączenie plików
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ ! "${GITHUB_REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Tag ${GITHUB_REF_NAME} nie ma postaci vX.Y.Z - bez plików wydania."
+            exit 0
+          fi
+          for i in $(seq 1 100); do
+            gh release view "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1 && break
+            [ "$i" = 100 ] && { echo "Wydanie ${GITHUB_REF_NAME} nie powstało w ciągu ok. 100 minut (workflow docker.yml)."; exit 1; }
+            sleep 60
+          done
+          python3 -I - dist <<'PY'
+          import json, sys, os
+          idx = json.load(open(os.path.join(sys.argv[1], "firmware.json")))
+          assert idx["version"] == os.environ["GITHUB_REF_NAME"], "wersja zestawu inna niż tag"
+          PY
+          gh release upload "${GITHUB_REF_NAME}" dist/* --repo "${GITHUB_REPOSITORY}" --clobber
