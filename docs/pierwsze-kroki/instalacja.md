@@ -21,7 +21,7 @@ Katalog projektu musi należeć do roota i nie może być zapisywalny dla innych
 
 Odtwarzanie i stan początkowy z panelu są po instalacji wyłączone (kopie działają); włączenie: [Bezpieczeństwo](../informacje/bezpieczenstwo.md#zlecenia-z-panelu-do-hosta-domyślnie-wyłączone).
 
-Na końcu skrypt wypisuje adres panelu („Gotowe. Panel: http://...:8099”) i miejsce hasła albo polecenie tunelu SSH, gdy panel działa tylko lokalnie.
+Na końcu skrypt wypisuje adres panelu i miejsce hasła: z `--lan` „Gotowe. Panel: https://...:8099” (panel działa po HTTPS, przeglądarka ostrzeże o certyfikacie, dopóki nie zainstalujesz urzędu bramki - [HTTPS](../instrukcja/panel.md#https)), bez `--lan` `http://127.0.0.1:8099` i polecenie tunelu SSH. Przy `--lan` skrypt losuje hasło panelu, jeśli w `.env` go nie ma (także w istniejącym pliku) - panel w LAN bez hasła w `.env` nie wystartuje.
 
 **Stan sprawdzenia:** ponowne uruchomienie na działającej instalacji było sprawdzone (Raspberry Pi 4B: konfiguracja, tożsamość urządzenia i sieć Thread bez zmian). Pełna instalacja tym skryptem na czystym systemie **nie była jeszcze sprawdzona**. Poniższe punkty opisują te same kroki wykonywane ręcznie i służą też do zrozumienia, co skrypt robi.
 

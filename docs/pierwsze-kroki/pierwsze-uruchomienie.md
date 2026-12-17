@@ -12,7 +12,7 @@ Zanotuj przy okazji **adres serwera SUPLA** (np. `svrXX.supla.org`); widać go w
 
 `host/install.sh` na końcu wypisuje adres panelu:
 
-- **z opcją `--lan`:** `http://<adres-rpi>:8099`; hasło jest w pliku `.env` w katalogu projektu (zmienna `M2S_WEB_PASSWORD`),
+- **z opcją `--lan`:** `https://<adres-rpi>:8099`; hasło jest w pliku `.env` w katalogu projektu (zmienna `M2S_WEB_PASSWORD`). Przeglądarka ostrzeże o certyfikacie, dopóki nie zainstalujesz urzędu bramki (pobranie: zakładka System → HTTPS i certyfikat albo odnośnik na stronie logowania; opis: [HTTPS](../instrukcja/panel.md#https)). Stary adres `http://` przekierowuje na `https://`,
 - **bez `--lan`:** panel działa tylko na samym hoście (`127.0.0.1:8099`); dopóki nie ustawisz hasła (baner u góry panelu), jest tylko do podglądu. Z innego komputera otwórz go przez tunel SSH: `ssh -L 8099:127.0.0.1:8099 <użytkownik>@<adres-rpi>` i wejdź na `http://localhost:8099`.
 
 Panel z sieci LAN pyta o hasło (formularz z samym hasłem). Zalogowana przeglądarka pamięta sesję przez 180 dni.
@@ -21,8 +21,8 @@ Panel z sieci LAN pyta o hasło (formularz z samym hasłem). Zalogowana przeglą
 
 Jak włączyć dostęp z LAN później, jak działa logowanie i dostęp ze skryptów: [Panel WWW](../instrukcja/panel.md#dostęp).
 
-!!! warning "Panel nie szyfruje połączenia"
-    Panel działa po HTTP. Hasło, kody parowania i pobierane kopie zapasowe idą przez sieć jawnym tekstem. Używaj go tylko w zaufanej sieci LAN i **nie wystawiaj portu 8099 do Internetu**.
+!!! warning "Tylko w sieci lokalnej"
+    Panel z sieci działa po HTTPS z certyfikatem urzędu bramki ([HTTPS](../instrukcja/panel.md#https)). Z `M2S_WEB_TLS=off` w `.env` działa po HTTP - hasło, kody parowania i pobierane kopie zapasowe idą wtedy przez sieć jawnym tekstem. W obu przypadkach **nie wystawiaj portu 8099 do Internetu**.
 
 ## 3. Wpisz konto SUPLA
 

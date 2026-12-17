@@ -10,7 +10,7 @@
 #
 # Użycie (w katalogu projektu, z podłączonym donglem albo z pudełkiem radiowym w sieci):
 #   sudo ./host/install.sh [--lan] [--thread=usb|box] [--zigbee=usb|esp] [interfejs]
-#     --lan       panel WWW dostępny z sieci lokalnej, z wylosowanym hasłem
+#     --lan       panel WWW dostępny z sieci lokalnej (https://<adres>:8099), z wylosowanym hasłem
 #                 (bez tej opcji panel działa tylko na tym urządzeniu: 127.0.0.1:8099)
 #     --zigbee=usb  także Zigbee z donglem USB (Sonoff ZBDongle-P) - reguła udev /dev/zigbee po nazwie produktu
 #     --zigbee=esp  także Zigbee z drugą płytką ESP (ot_rcp + Ziggurat) - wymaga gotowych reguł udev
@@ -194,20 +194,59 @@ if ! m2s_bridge_exists config/devices.yaml; then
 else
   echo "config/devices.yaml już istnieje - bez zmian."
 fi
+# Panel nasłuchujący w LAN bez hasła w .env nie wystartuje (pierwsze hasło z banera da się ustawić tylko
+# z pętli zwrotnej, na której wtedy nic nie nasłuchuje) - przy --lan brakujące hasło jest losowane także
+# w istniejącym .env. Wpisane hasło zostaje bez zmian.
+CONFIGURED_HOST="$(m2s_bridge_read config/devices.yaml | sed -n '/^web:/,/^[a-z]/ s/^  host: *//p' | head -1 | tr -d "\"'")"
+case "${CONFIGURED_HOST:-127.0.0.1}" in
+  127.0.0.1|::1|localhost) ;;
+  *)
+    if [ "$LAN" = 1 ] && [ -z "$(grep -E '^M2S_WEB_PASSWORD=' .env | tail -1 | cut -d= -f2- | tr -d "\"'" || true)" ]; then
+      PASSWORD="$(head -c 18 /dev/urandom | base64 | tr -d '/+=' | cut -c1-20)"
+      if grep -q '^M2S_WEB_PASSWORD=' .env; then
+        sed -i "s|^M2S_WEB_PASSWORD=.*|M2S_WEB_PASSWORD=$PASSWORD|" .env
+      else
+        printf '\nM2S_WEB_PASSWORD=%s\n' "$PASSWORD" >> .env
+      fi
+      echo "Panel w LAN wymaga hasła - wylosowano je i zapisano w .env (M2S_WEB_PASSWORD)."
+    fi
+    ;;
+esac
 m2s_backup_dir backups   # root:1000 0750 - łącznik tylko czyta kopie (host/lib-safe-io.sh)
 
 step "7/7 Sieć Thread i start usług (pierwsza budowa obrazów trwa kilka-kilkanaście minut)"
 ./host/init-thread.sh
 ./host/install-backup-timer.sh daily 14 >/dev/null && echo "Codzienna kopia zapasowa: włączona (03:30, 14 kopii)."
 
-WEB_HOST="$(m2s_bridge_read config/devices.yaml | sed -n '/^web:/,/^[a-z]/ s/^  host: *//p' | head -1)"
-PASSWORD="$(grep -E '^M2S_WEB_PASSWORD=' .env | cut -d= -f2)"
+WEB_HOST="$(m2s_bridge_read config/devices.yaml | sed -n '/^web:/,/^[a-z]/ s/^  host: *//p' | head -1 | tr -d "\"'")"
+WEB_HOST="${WEB_HOST:-127.0.0.1}"
+env_value() { grep -E "^$1=" .env | tail -1 | cut -d= -f2- | tr -d "\"'" || true; }
+PASSWORD="$(env_value M2S_WEB_PASSWORD)"
+TLS="$(env_value M2S_WEB_TLS | tr '[:upper:]' '[:lower:]')"
+case "$WEB_HOST" in
+  127.0.0.1|::1|localhost) LOCAL_ONLY=1 ;;
+  *) LOCAL_ONLY=0 ;;
+esac
+SHOWN_HOST="$WEB_HOST"
+case "$WEB_HOST" in 0.0.0.0|::) SHOWN_HOST="${ADDRESS:-$WEB_HOST}" ;; esac
+case "$SHOWN_HOST" in *:*) SHOWN_HOST="[$SHOWN_HOST]" ;; esac
 echo
-echo "Gotowe. Panel: http://${WEB_HOST:-127.0.0.1}:8099"
+if [ "$LOCAL_ONLY" = 1 ]; then
+  # Zwykły HTTP z pętli zwrotnej (także przez tunel SSH) działa bez przekierowania na HTTPS.
+  echo "Gotowe. Panel (tylko na tym urządzeniu): http://127.0.0.1:8099"
+  echo "Z innego komputera: ssh -L 8099:127.0.0.1:8099 <ten-host>, potem http://localhost:8099"
+elif [ "$TLS" = off ] || [ "$TLS" = 0 ] || [ "$TLS" = no ] || [ "$TLS" = false ] || [ "$TLS" = nie ] || [ "$TLS" = http ]; then
+  echo "Gotowe. Panel: http://$SHOWN_HOST:8099 (HTTPS wyłączone w .env: M2S_WEB_TLS)"
+else
+  echo "Gotowe. Panel: https://$SHOWN_HOST:8099"
+  if [ -z "$(env_value M2S_WEB_TLS_CERT)" ]; then
+    echo "Przeglądarka ostrzeże o certyfikacie, dopóki nie zainstalujesz urzędu bramki (panel: System → HTTPS i certyfikat)."
+  fi
+fi
 if [ -n "$PASSWORD" ]; then
   echo "Hasło panelu jest w pliku $DIR/.env (M2S_WEB_PASSWORD)."
-elif [ "${WEB_HOST:-127.0.0.1}" = "127.0.0.1" ]; then
-  echo "Panel działa tylko lokalnie; z innego komputera: ssh -L 8099:127.0.0.1:8099 <ten-host>"
+elif [ "$LOCAL_ONLY" = 1 ]; then
+  echo "Hasła jeszcze nie ma: ustaw je w banerze panelu otwartego z tego urządzenia albo w .env (M2S_WEB_PASSWORD)."
 fi
 if [ "$THREAD" = box ]; then
   echo "W panelu: zakładka „Radia” - przejmij pudełko i utwórz sieć Thread; potem wpisz konto SUPLA i sparuj urządzenia."

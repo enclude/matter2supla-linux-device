@@ -29,7 +29,7 @@ Wybrana zakładka jest zapisana w adresie strony (np. `#grupy`), więc odśwież
 
 ### Domyślnie: tylko lokalnie
 
-Panel nasłuchuje na `127.0.0.1:8099`. Bez hasła działa tylko do podglądu - u góry pokazuje baner, w którym ustawia się pierwsze hasło (tylko wprost z tego urządzenia, także przez tunel SSH niżej; przez pośrednika na tym samym hoście - nie). Po ustawieniu hasła panel wymaga logowania. Hasło z `.env` (`M2S_WEB_PASSWORD`) ma pierwszeństwo ([Bezpieczeństwo](../informacje/bezpieczenstwo.md#panel-www)). Z innego komputera otwórz panel przez tunel SSH:
+Panel nasłuchuje na `127.0.0.1:8099`. Bez hasła działa tylko do podglądu - u góry pokazuje baner, w którym ustawia się pierwsze hasło (tylko wprost z tego urządzenia, także przez tunel SSH niżej; przez pośrednika na tym samym hoście - nie). Banera nie ma przy dostępie z LAN: tam hasło zawsze pochodzi z `.env` (bez niego łącznik nie wystartuje), więc instalacja z LAN nie zostaje w trybie podglądu bez możliwości ustawienia hasła. Po ustawieniu hasła panel wymaga logowania. Hasło z `.env` (`M2S_WEB_PASSWORD`) ma pierwszeństwo ([Bezpieczeństwo](../informacje/bezpieczenstwo.md#panel-www)). Z innego komputera otwórz panel przez tunel SSH:
 
 ```bash
 ssh -L 8099:127.0.0.1:8099 <użytkownik>@<adres-rpi>
@@ -150,8 +150,9 @@ Ten przykład nie był uruchamiany; `<twoja-domena>` i `<wtyczka-dostawcy>` to m
 
   ```bash
   curl -u m2s:<hasło> --cacert matter2supla-ca.pem https://<adres-rpi>:8099/api/state
-  # na samym hoście bez certyfikatu: curl -u m2s:<hasło> http://127.0.0.1:8099/api/state
   ```
+
+  Na samym hoście certyfikat urzędu leży w `data/bridge/tls/ca.crt` (format PEM), więc nie trzeba go pobierać: `--cacert /opt/matter2supla/data/bridge/tls/ca.crt` (katalog `tls/` czyta tylko root i uid 1000 - w razie potrzeby `sudo curl`; z własnym certyfikatem `--cacert` jest zbędne). `-k` zamiast `--cacert` też działa, ale nie sprawdza, z kim się łączysz. Zwykły HTTP (`curl -u m2s:<hasło> http://127.0.0.1:8099/api/state`) działa tylko wtedy, gdy panel nasłuchuje na pętli zwrotnej (instalacja bez `--lan`, `web.host: 127.0.0.1`). Przy `--lan` panel nasłuchuje tylko na adresie z `web.host`: pod `127.0.0.1` nic nie odpowiada, a zwykły HTTP na adres LAN hosta dostaje przekierowanie 307 na `https://` (wyjątek dla HTTP dotyczy wyłącznie pętli zwrotnej, nie innych adresów tego hosta).
 
 - Nieudane próby logowania (formularz i nagłówek Basic) są ograniczone: po 5 nieudanych próbach z jednego adresu (dla IPv6: z sieci /64) logowanie z niego jest wstrzymane na 30 s, a każda kolejna nieudana próba podwaja czas (najwyżej godzina). Próba liczy się, zanim panel przeczyta hasło. Ponad 50 nieudanych prób w 10 minut z dowolnych adresów nie blokuje logowania, tylko je spowalnia: próby idą po jednej, co 2 sekundy. Zalogowane już przeglądarki działają dalej, a restart łącznika zeruje liczniki. Liczy się adres połączenia, nie nagłówek `X-Forwarded-For` - za odwrotnym pośrednikiem wszystkie próby mają jego adres.
 - Panel można wyłączyć: `web.enabled: false`.
@@ -219,7 +220,7 @@ Dziennik kontrolera jest zapisywany do `data/matter/logs/` (rotacja dobowa, 7 pl
 
 Przycisk „Zrób kopię teraz” zleca kopię ręczną: na kilkanaście sekund zatrzymuje się kontroler Matter i połączenie z SUPLA, potem kopia pojawia się na liście. Kopie ręczne są tymczasowe - zostają najwyżej trzy i każda usuwa się sama po 3 dniach; przy każdej widać, kiedy zniknie. Wymaga jednostek systemd na hoście ([Kopia zapasowa](kopia-zapasowa.md#kopia-ręczna-z-panelu)).
 
-Niżej lista kopii z przyciskami „Pobierz” i „Odtwórz…”. Na liście są kopie ręczne, z harmonogramu, sprzed aktualizacji i sprzed resetu lub odtworzenia (`backups-update/`). Kopie **zawierają sekrety**, a panel nie szyfruje połączenia - pobieraj je i wysyłaj tylko w zaufanej sieci. Szczegóły: [Kopia zapasowa](kopia-zapasowa.md).
+Niżej lista kopii z przyciskami „Pobierz” i „Odtwórz…”. Na liście są kopie ręczne, z harmonogramu, sprzed aktualizacji i sprzed resetu lub odtworzenia (`backups-update/`). Kopie **zawierają sekrety** - pobieraj je tylko po HTTPS albo z tego urządzenia (z `M2S_WEB_TLS=off` idą przez sieć jawnym tekstem) i przechowuj jak hasła. Szczegóły: [Kopia zapasowa](kopia-zapasowa.md).
 
 ### Odtworzenie i stan początkowy
 
