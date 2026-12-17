@@ -19,9 +19,12 @@ from typing import Any
 import aiomqtt
 
 from . import actions, cover, device_updates, energy, identity, light, logs, meter, notify, radios, relay_cover, remotes, rules, sensor, supla_identity, thread_map, virtual, wifi
+from . import device_settings as ds
 from . import replace as replacing
 from .config import (
     GROUP_MEMBER_TYPE,
+    MAX_TRANSITION,
+    TRANSITION_TYPES,
     GROUP_TYPE,
     GROUP_TYPES,
     RGB_GROUP_TYPE,
@@ -78,6 +81,17 @@ FINGERPRINT_RETRY_SEC = 600  # po nieudanym odczycie węzeł czeka tyle na nast�
 REMOVE_NODE_TIMEOUT_SEC = 60
 # Kanał pojedynczego światła zamieniany w grupę: ten sam typ kanału SUPLA (MatterLight / MatterRgbLight).
 LIGHT_TO_GROUP = {"light_cct": GROUP_TYPE, RGB_TYPE: RGB_GROUP_TYPE}
+
+# Opis klastrów Matter w szczegółach urządzenia (Descriptor.ServerList); reszta jako numer.
+MATTER_CLUSTER_NAMES = {
+    3: "Identify", 4: "Groups", 5: "Scenes", 6: "OnOff", 8: "LevelControl", 29: "Descriptor", 30: "Binding",
+    40: "BasicInformation", 42: "OtaSoftwareUpdateRequestor", 47: "PowerSource", 48: "GeneralCommissioning",
+    49: "NetworkCommissioning", 51: "GeneralDiagnostics", 53: "ThreadNetworkDiagnostics", 59: "Switch",
+    60: "AdministratorCommissioning", 62: "OperationalCredentials", 63: "GroupKeyManagement", 69: "BooleanState",
+    144: "ElectricalPowerMeasurement", 145: "ElectricalEnergyMeasurement", 258: "WindowCovering",
+    768: "ColorControl", 1026: "TemperatureMeasurement", 1029: "RelativeHumidityMeasurement",
+    1030: "OccupancySensing", 1037: "CarbonDioxideConcentrationMeasurement", 1066: "Pm25ConcentrationMeasurement",
+}
 
 ACCOUNT_FILE_NAME = "account.json"
 _HOSTNAME = re.compile(r"(?=.{4,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
@@ -931,14 +945,80 @@ class Manager:
         if not await self.core.identify(dev):
             raise ManagerError("komenda nie została wykonana - urządzenie niedostępne lub błąd sieci Matter / Zigbee")
 
-    async def set_startup(self, name: str, mode: str) -> None:
+    async def set_startup(self, name: str, mode: str) -> dict[str, Any]:
+        """Zachowanie po powrocie zasilania (StartUpOnOff) - skrót do `apply_setting`."""
+        if mode not in ds.ONOFF_VALUES:
+            raise ManagerError("dozwolone: previous, on, off, toggle")
+        return await self.apply_setting(name, ds.STARTUP_ONOFF, mode)
+
+    def _target_label(self, dev: Device) -> str:
+        """Nazwa urządzenia w wyniku zapisu ustawienia: nazwa kanału, nazwa lokalna albo węzeł i endpoint."""
+        if dev.supla_channel != NO_CHANNEL:
+            return dev.caption or dev.name
+        for other in self.core.devices:
+            if other.has_node and (other.node_id, other.endpoint) == (dev.node_id, dev.endpoint) and other.caption:
+                return other.caption
+        return self._local_name(dev.node_id, dev.endpoint) or f"{node_text(dev.node_id)}, endpoint {dev.endpoint}"
+
+    async def apply_setting(self, name: str, key: str, value: Any) -> dict[str, Any]:
+        """Zapis ustawienia w urządzeniu (device_settings.py) z potwierdzeniem odczytem; grupa - w każdym świetle.
+
+        Pojedyncze urządzenie: ManagerError, gdy się nie udało. Grupa: ManagerError dopiero, gdy nie udało
+        się w żadnym świetle; częściowy wynik wraca z listą świateł, w których zapis nie przeszedł."""
         dev = self._find(name)
-        if mode not in ("previous", "on", "off"):
-            raise ManagerError("dozwolone: previous, on, off")
-        if not self.core.can_set_startup(dev):
-            raise ManagerError("to urządzenie nie obsługuje tego ustawienia albo jest niedostępne")
-        if not await self.core.set_startup(dev, mode):
-            raise ManagerError("nie udało się zapisać ustawienia - urządzenie niedostępne lub błąd sieci Matter / Zigbee")
+        setting = ds.BY_KEY.get(key)
+        if setting is None:
+            raise ManagerError("nieznane ustawienie")
+        if dev.detached or key not in self.core.settings_of(dev):
+            raise ManagerError(f"{setting.label}: to urządzenie nie ma tego ustawienia albo jest niedostępne")
+        try:
+            results = await self.core.apply_setting(dev, key, value, self._target_label)
+        except ValueError as err:
+            raise ManagerError(f"{setting.label}: {err}") from None
+        done = [r for r in results if r["status"] != "skipped"]
+        good = [r for r in done if r["status"] == "ok"]
+        if dev.type not in GROUP_TYPES:
+            if not good:
+                raise ManagerError(f"{setting.label}: {done[0]['message'] if done else 'urządzenie nie ma tego ustawienia'}")
+            return {"ok": True, "message": f"{setting.label}: {good[0]['message']}", "results": results}
+        failed = "; ".join(f"{r['target']}: {r['message']}" for r in done if r["status"] != "ok")
+        if not good:
+            raise ManagerError(f"{setting.label}: nie zapisano w żadnym świetle grupy - {failed or 'brak świateł z tym ustawieniem'}")
+        message = f"{setting.label}: zapisano w {len(good)} z {len(done)} świateł grupy"
+        return {"ok": len(good) == len(done), "message": message + (f". Nie udało się: {failed}" if failed else "."), "results": results}
+
+    async def read_settings(self, name: str) -> dict[str, Any]:
+        """Odczyt ustawień wprost z urządzenia (albo ze świateł grupy) - np. po zmianie przyciskiem albo w innej aplikacji."""
+        dev = self._find(name)
+        if dev.detached or not ds.for_kind(dev.type) or not (dev.has_node or dev.type in GROUP_TYPES):
+            raise ManagerError("to urządzenie nie ma ustawień do odczytu")
+        try:
+            results = await self.core.read_settings(dev, self._target_label)
+        except ValueError as err:
+            raise ManagerError(str(err)) from None
+        good = [r for r in results if r["status"] == "ok"]
+        if not good:
+            raise ManagerError("odczyt nie powiódł się - " + "; ".join(f"{r['target']}: {r['message']}" for r in results))
+        lines = [f"{r['target']}: {r['message']}" for r in results]
+        return {"ok": len(good) == len(results), "message": "Odczytano z urządzenia. " + " | ".join(lines), "results": results}
+
+    async def set_transition(self, name: str, seconds: Any) -> None:
+        """Czas przejścia komend jasności i barwy wysyłanych przez łącznik (pole `transition` w devices.yaml).
+
+        `None` = domyślny (0,3 s). Ustawienie łącznika, nie urządzenia - dotyczy kanału światła albo grupy."""
+        async with self._change_lock:
+            target = self._find(name)
+            if target.type not in TRANSITION_TYPES or not any(d is target for d in self.config.devices):
+                raise ManagerError("czas przejścia ustawia się dla kanału światła albo grupy świateł")
+            if seconds is None:
+                tenths = None
+            elif isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not 0 <= seconds <= MAX_TRANSITION / 10:
+                raise ManagerError(f"czas przejścia: 0-{MAX_TRANSITION // 10} s")
+            else:
+                tenths = round(seconds * 10)
+            devices = [dataclasses.replace(d, transition=tenths) if d is target else d for d in self.config.devices]
+            await self._apply(devices, regenerate=False)
+            log.info("%s: czas przejścia %s", name, "domyślny" if tenths is None else f"{tenths / 10:g} s")
 
     async def set_caption(self, name: str, caption: str) -> None:
         async with self._change_lock:
@@ -1785,6 +1865,9 @@ class Manager:
             raise ManagerError("sieć Zigbee jest wyłączona (M2S_ZIGBEE_RADIO w .env)")
         return self.zigbee
 
+    def _zigbee_running(self) -> bool:
+        return bool(getattr(self.zigbee, "running", False))
+
     def _zigbee_join_active(self) -> dict[str, Any] | None:
         join = self.zigbee_join
         if join is None or time.monotonic() > join["until"] + ZIGBEE_JOIN_GRACE_SEC:
@@ -1911,6 +1994,17 @@ class Manager:
             await self._zigbee_service().change_channel(channel)
         except ZigbeeError as err:
             raise ManagerError(str(err)) from None
+
+    async def zigbee_reconfigure(self, node_id: int) -> str:
+        """Ponowne rozpoznanie urządzenia Zigbee: powiązania, raportowanie i odczyt atrybutów od nowa."""
+        if not is_zigbee(node_id):
+            raise ManagerError("ponowne rozpoznanie dotyczy urządzeń Zigbee")
+        try:
+            await self._zigbee_service().reconfigure(node_id)
+        except ZigbeeError as err:
+            raise ManagerError(f"ponowne rozpoznanie nie powiodło się: {err}") from None
+        await self.auto_add()
+        return f"{node_text(node_id)}: ponowne rozpoznanie zakończone."
 
     async def zigbee_map_view(self, refresh: bool = False) -> dict[str, Any]:
         """Mapa sieci Zigbee (ten sam model co mapa Thread); `refresh` = skan tablic koordynatora i routerów."""
@@ -2073,6 +2167,9 @@ class Manager:
             "can_identify": self.core.can_identify(dev),
             "can_command": self.core.accepts_commands(dev),
             "startup": self.core.startup_of(dev),
+            # ustawienia w samym urządzeniu (device_settings.py); dla grupy - wspólne albo "mixed"
+            "settings": {} if dev.detached else self.core.settings_of(dev),
+            "can_read_settings": not dev.detached and bool(ds.for_kind(dev.type)) and (dev.has_node or dev.type in GROUP_TYPES),
             "vendor": attrs.get("0/40/1"),
             "product": attrs.get("0/40/3"),
             "firmware": attrs.get("0/40/10"),
@@ -2096,6 +2193,16 @@ class Manager:
             view["can_detach"] = dev.has_node
             view["can_group"] = dev.has_node and dev.type in LIGHT_TO_GROUP
             view["fingerprint"] = dev.has_node and self.fingerprints.has(dev.node_id)
+        if dev.type in TRANSITION_TYPES and any(d is dev for d in self.config.devices):
+            # ustawienie łącznika (devices.yaml), nie urządzenia: czas przejścia komend jasności i barwy
+            view["transition"] = self.core.transition_of(dev) / 10
+            view["transition_custom"] = dev.transition is not None
+        if dev.has_node:
+            view["device_info"] = self._device_info(dev, attrs)
+            info = view["device_info"]
+            if info.get("last_seen"):
+                view["last_seen"] = info["last_seen"]
+            view["can_reconfigure"] = is_zigbee(dev.node_id) and self._zigbee_running()
         if dev.detached:
             # Kanał bez źródła: stały stan „wolny” (supla-device pokazuje go jako offline).
             view.update(state="free", can_command=False, last_seen=None, product=None, vendor=None, firmware=None)
@@ -2134,6 +2241,25 @@ class Manager:
             view["meter"] = values
             view["energy"] = self.energy.summary(dev.supla_channel)  # dziś i w tym miesiącu, z historii
         return view
+
+    def _device_info(self, dev: Device, attrs: dict[str, Any]) -> dict[str, Any]:
+        """Szczegóły urządzenia dla panelu: Zigbee - z sieci łącznika (adres sieciowy, LQI, RSSI, zasilanie,
+        klastry), Matter - klastry endpointów z deskryptora węzła."""
+        if is_zigbee(dev.node_id):
+            describe = getattr(self.zigbee, "device_info", None)
+            return (describe(dev.node_id) if describe is not None else None) or {}
+        endpoints = []
+        for key, value in sorted(attrs.items()):
+            parts = key.split("/")
+            if parts[1:] != ["29", "1"] or not isinstance(value, list) or parts[0] == "0":
+                continue
+            endpoints.append({
+                "endpoint": int(parts[0]),
+                "in": [f"0x{c:04x} {MATTER_CLUSTER_NAMES[c]}" if c in MATTER_CLUSTER_NAMES else f"0x{c:04x}"
+                       for c in value if isinstance(c, int)],
+            })
+        endpoints.sort(key=lambda e: e["endpoint"])
+        return {"endpoints": endpoints}
 
     # --- akcje lokalne: piloty ------------------------------------------------
 
@@ -2265,6 +2391,7 @@ class Manager:
                 "transport": "zigbee" if is_zigbee(c["node_id"]) else "matter",
                 "ieee": ieee_of(c["node_id"]) if is_zigbee(c["node_id"]) else None,
                 "can_remove": not self._in_use(c["node_id"]),
+                "can_reconfigure": is_zigbee(c["node_id"]) and self._zigbee_running(),
             }
             item["control"] = extras.get((c["node_id"], c["endpoint"]))
             candidates.append(item)

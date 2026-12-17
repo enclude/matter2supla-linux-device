@@ -62,8 +62,10 @@ import time
 from typing import Any, Awaitable, Callable, Protocol
 
 from . import cover, light, meter, relay_cover, sensor, virtual
+from . import device_settings as ds
 from .config import GROUP_MEMBER_TYPE, GROUP_TYPES, NO_CHANNEL, RGB_GROUP_TYPE, Config, Device, is_zigbee, node_text
 from .matter_client import MatterConnectionError, MatterError
+from .zigbee_model import UnsupportedAttribute as ZigbeeUnsupported
 from .zigbee_model import ZigbeeError
 from .topics import command_topic, position_topic, set_topic, state_topic
 
@@ -73,8 +75,17 @@ ONOFF_CLUSTER = 0x0006
 ONOFF_ATTRIBUTE = 0x0000
 STATE_INVALID = -1
 STARTUP_ATTRIBUTE = 0x4003  # OnOff.StartUpOnOff: null = ostatni stan
-STARTUP_VALUES: dict[str, int | None] = {"previous": None, "off": 0, "on": 1, "toggle": 2}
-STARTUP_NAMES = {0: "off", 1: "on", 2: "toggle"}
+STARTUP_VALUES: dict[str, int | None] = ds.ONOFF_VALUES
+STARTUP_NAMES = ds.ONOFF_NAMES
+SETTING_TIMEOUT_SEC = 15.0  # zapis albo odczyt ustawienia urządzenia; dłużej panel nie czeka
+SETTING_TIMEOUT_TEXT = "brak odpowiedzi w ciągu 15 s - urządzenie wyłączone, poza zasięgiem albo uśpione"
+# Statusy Interaction Model Matter w odpowiedzi na zapis (spec. Matter, rozdz. 8.10; ZCL ma te same kody).
+MATTER_STATUS = {
+    0x01: "FAILURE", 0x7E: "UNSUPPORTED_ACCESS - brak uprawnień", 0x7F: "UNSUPPORTED_ENDPOINT",
+    0x86: "UNSUPPORTED_ATTRIBUTE - urządzenie nie ma tego atrybutu", 0x87: "CONSTRAINT_ERROR - wartość poza zakresem",
+    0x88: "UNSUPPORTED_WRITE - atrybut tylko do odczytu", 0x8D: "INVALID_DATA_TYPE", 0x94: "TIMEOUT",
+    0x9C: "BUSY - urządzenie zajęte", 0xC3: "UNSUPPORTED_CLUSTER",
+}
 IDENTIFY_CLUSTER = 0x0003
 IDENTIFY_SEC = 15  # tyle urządzenie daje o sobie znać (żarówka pulsuje, gniazdko miga diodą)
 DIMMER_TYPE = "light_dimmer"
@@ -112,6 +123,21 @@ class CommandSender(Protocol):
 
 # Błędy komend, po których łącznik przypomina faktyczny stan zamiast przerywać obsługę.
 COMMAND_ERRORS = (MatterError, MatterConnectionError, ZigbeeError)
+
+
+def write_refusal(answer: Any) -> str | None:
+    """Odmowa w odpowiedzi kontrolera Matter na `write_attribute` (lista `{"Path", "Status"}`); None - zapisane.
+
+    Sieć Zigbee sama zgłasza odmowę wyjątkiem, więc jej odpowiedź (lista rekordów zigpy) jest tu pomijana."""
+    if not isinstance(answer, list):
+        return None
+    for entry in answer:
+        if not isinstance(entry, dict):
+            continue
+        status = entry.get("Status", entry.get("status"))
+        if isinstance(status, int) and not isinstance(status, bool) and status != 0:
+            return f"status {status}: {MATTER_STATUS.get(status, 'nieznany kod')}"
+    return None
 
 
 def onoff_path(endpoint: int) -> str:
@@ -180,6 +206,7 @@ class BridgeCore:
                 endpoint=endpoint,
                 type=GROUP_MEMBER_TYPE[group.type],
                 supla_channel=NO_CHANNEL,
+                transition=group.transition,
             )
             for node_id, endpoint in group.members
         ]
@@ -647,53 +674,175 @@ class BridgeCore:
             )
         return await self._invoke(dev, ONOFF_CLUSTER, command)
 
+    # --- ustawienia w samym urządzeniu (device_settings.py) --------------------
+
+    def _setting_value(self, dev: Device, setting: ds.Setting) -> dict[str, Any] | None:
+        """Bieżąca wartość ustawienia urządzenia (pojedynczego) albo None, gdy niedostępne lub nieobsługiwane."""
+        attributes = self._attributes(dev)
+        if attributes is None or not ds.supported(setting, attributes, dev.endpoint):
+            return None
+        raw = attributes.get(setting.path(dev.endpoint))
+        item: dict[str, Any] = {"value": ds.ui_value(setting, raw, attributes, dev.endpoint)}
+        if setting.key == ds.STARTUP_TEMPERATURE:
+            low, high = light.mireds_range(attributes, dev.endpoint)
+            item["kelvin"] = ds.kelvin(raw)
+            item["range_kelvin"] = [round(1_000_000 / high), round(1_000_000 / low)]  # ciepła - zimna
+        return item
+
+    def settings_of(self, dev: Device) -> dict[str, dict[str, Any]]:
+        """Ustawienia urządzenia, które ono obsługuje, z bieżącą wartością (klucze z device_settings.py).
+
+        Dla grupy: ustawienie, które ma choć jedno dostępne światło; wartość wspólna albo "mixed",
+        `count` - ile świateł je ma."""
+        result: dict[str, dict[str, Any]] = {}
+        for setting in ds.for_kind(dev.type):
+            if dev.type in GROUP_TYPES:
+                items = [v for m in self.members_of(dev) if (v := self._setting_value(m, setting)) is not None]
+                if not items:
+                    continue
+                values = {json.dumps(item["value"]) for item in items}
+                merged = dict(items[0]) if len(values) == 1 else {"value": ds.MIXED}
+                merged["count"] = len(items)
+                result[setting.key] = merged
+            elif (item := self._setting_value(dev, setting)) is not None:
+                result[setting.key] = item
+        return result
+
+    async def apply_setting(
+        self, dev: Device, key: str, value: Any, label: Callable[[Device], str] | None = None
+    ) -> list[dict[str, Any]]:
+        """Zapisuje ustawienie w urządzeniu i potwierdza je odczytem; dla grupy - w każdym jej świetle.
+
+        Wynik: lista `{"target", "status": ok | failed | skipped, "message", "value"}` (po jednej pozycji
+        na urządzenie). ValueError przy złej wartości albo ustawieniu spoza rodzaju kanału."""
+        setting = ds.BY_KEY.get(key)
+        if setting is None or dev.type not in setting.kinds:
+            raise ValueError("to ustawienie nie dotyczy tego rodzaju urządzenia")
+        ds.device_value(setting, value, {}, 0)  # zła wartość - błąd od razu, zanim cokolwiek wyślemy
+        label = label or (lambda d: d.caption or d.name)
+        targets = self.members_of(dev) if dev.type in GROUP_TYPES else [dev]
+        results = await asyncio.gather(*(self._apply_one(t, setting, value, label(t)) for t in targets))
+        for item in results:
+            log.info("%s: %s = %r: %s (%s)", item["target"], setting.key, value, item["status"], item["message"])
+        return list(results)
+
+    async def _apply_one(self, dev: Device, setting: ds.Setting, value: Any, label: str) -> dict[str, Any]:
+        result: dict[str, Any] = {"target": label, "status": "failed", "message": "", "value": None}
+        sender, attributes = self.sender_of(dev.node_id), self._attributes(dev)
+        if sender is None or attributes is None:
+            result["message"] = "urządzenie niedostępne"
+            return result
+        if not ds.supported(setting, attributes, dev.endpoint):
+            result.update(status="skipped", message="nie ma tego ustawienia")
+            return result
+        wanted = ds.device_value(setting, value, attributes, dev.endpoint)
+        path = setting.path(dev.endpoint)
+        try:
+            async with asyncio.timeout(SETTING_TIMEOUT_SEC):
+                answer = await sender.write_attribute(dev.node_id, path, wanted)
+        except TimeoutError:
+            result["message"] = SETTING_TIMEOUT_TEXT
+            return result
+        except COMMAND_ERRORS as err:
+            result["message"] = f"zapis nie powiódł się: {err}"
+            return result
+        refused = write_refusal(answer)
+        if refused is not None:
+            result["message"] = f"urządzenie odrzuciło zapis ({refused})"
+            return result
+        attributes[path] = wanted
+        read = getattr(sender, "read_attribute", None)
+        note = "zapisano"
+        if read is not None:
+            try:
+                async with asyncio.timeout(SETTING_TIMEOUT_SEC):
+                    actual = await read(dev.node_id, path)
+            except TimeoutError:
+                note = "zapisano, ale odczyt potwierdzający nie przyszedł na czas"
+            except COMMAND_ERRORS as err:
+                note = f"zapisano, ale odczyt potwierdzający nie powiódł się: {err}"
+            else:
+                attributes[path] = actual
+                if actual != wanted:
+                    ui = ds.ui_value(setting, actual, attributes, dev.endpoint)
+                    result.update(
+                        value=ui,
+                        message=f"urządzenie przyjęło zapis, ale zgłasza inną wartość: {ds.describe(setting, ui, actual)}",
+                    )
+                    return result
+                note = "potwierdzone odczytem z urządzenia"
+        ui = ds.ui_value(setting, attributes[path], attributes, dev.endpoint)
+        result.update(status="ok", value=ui, message=f"{ds.describe(setting, ui, attributes[path])} - {note}")
+        return result
+
+    async def read_settings(
+        self, dev: Device, label: Callable[[Device], str] | None = None
+    ) -> list[dict[str, Any]]:
+        """Odczytuje ustawienia wprost z urządzenia (dla grupy - z każdego światła).
+
+        Zigbee: pyta o wszystkie ustawienia rodzaju kanału, także te jeszcze nieznane (urządzenie
+        sparowane przed tą funkcją); nieobsługiwane znikają z listy. Matter: tylko obsługiwane (kontroler
+        i tak trzyma ich bieżące wartości z subskrypcji)."""
+        label = label or (lambda d: d.caption or d.name)
+        settings = ds.for_kind(dev.type)
+        if not settings:
+            raise ValueError("ten rodzaj urządzenia nie ma ustawień")
+        targets = self.members_of(dev) if dev.type in GROUP_TYPES else [dev]
+        return list(await asyncio.gather(*(self._read_one(t, settings, label(t)) for t in targets)))
+
+    async def _read_one(self, dev: Device, settings: list[ds.Setting], label: str) -> dict[str, Any]:
+        result: dict[str, Any] = {"target": label, "status": "failed", "message": ""}
+        sender, attributes = self.sender_of(dev.node_id), self._attributes(dev)
+        read = getattr(sender, "read_attribute", None)
+        if sender is None or attributes is None:
+            result["message"] = "urządzenie niedostępne"
+            return result
+        if read is None:
+            result["message"] = "źródło urządzenia nie pozwala na odczyt"
+            return result
+        found: list[str] = []
+        for setting in settings:
+            if not is_zigbee(dev.node_id) and not ds.supported(setting, attributes, dev.endpoint):
+                continue
+            path = setting.path(dev.endpoint)
+            try:
+                async with asyncio.timeout(SETTING_TIMEOUT_SEC):
+                    attributes[path] = await read(dev.node_id, path)
+            except ZigbeeUnsupported:
+                attributes.pop(path, None)
+                continue
+            except TimeoutError:
+                result["message"] = SETTING_TIMEOUT_TEXT
+                return result
+            except COMMAND_ERRORS as err:
+                result["message"] = f"odczyt nie powiódł się: {err}"
+                return result
+            ui = ds.ui_value(setting, attributes[path], attributes, dev.endpoint)
+            found.append(f"{setting.label.lower()}: {ds.describe(setting, ui, attributes[path])}")
+        result.update(status="ok", message="; ".join(found) if found else "urządzenie nie ma żadnego z tych ustawień")
+        return result
+
     def startup_of(self, dev: Device) -> str | None:
         """Zachowanie po powrocie zasilania: previous / on / off / toggle; None - brak danych albo nieobsługiwane.
 
-        Dla grupy: wspólna wartość członków albo "mixed", gdy się różnią."""
-        if dev.type in GROUP_TYPES:
-            values = {v for m in self.members_of(dev) if (v := self.startup_of(m)) is not None}
-            if not values:
-                return None
-            return values.pop() if len(values) == 1 else "mixed"
-        attributes = self._attributes(dev)
-        path = f"{dev.endpoint}/{ONOFF_CLUSTER}/{STARTUP_ATTRIBUTE}"
-        if dev.type in (cover.COVER_TYPE, relay_cover.RELAY_COVER_TYPE) or attributes is None or path not in attributes:
-            # roleta: ewentualny OnOff na jej endpoincie nie jest przez nas obsługiwany, a przekaźnik
-            # silnika nie powinien się sam włączać po powrocie zasilania
-            return None
-        return STARTUP_NAMES.get(attributes[path], "previous") if attributes[path] is not None else "previous"
+        Dla grupy: wspólna wartość członków albo "mixed", gdy się różnią. Roleta i licznik go nie mają
+        (przekaźnik silnika nie powinien się sam włączać po powrocie zasilania)."""
+        item = self.settings_of(dev).get(ds.STARTUP_ONOFF)
+        return None if item is None else item["value"]
 
     def can_set_startup(self, dev: Device) -> bool:
-        if dev.type in GROUP_TYPES:
-            return any(self.can_set_startup(m) for m in self.members_of(dev))
-        return (
-            dev.type not in ("meter", cover.COVER_TYPE, relay_cover.RELAY_COVER_TYPE)
-            and dev.type not in sensor.SENSOR_TYPES
-            and self.startup_of(dev) is not None
-        )
+        return self.startup_of(dev) is not None
 
     async def set_startup(self, dev: Device, mode: str) -> bool:
         """Ustawia zachowanie po powrocie zasilania w samym urządzeniu (atrybut StartUpOnOff)."""
         if mode not in STARTUP_VALUES:
             raise ValueError(f"nieznany tryb: {mode}")
-        if dev.type in GROUP_TYPES:
-            members = [m for m in self.members_of(dev) if self.can_set_startup(m)]
-            results = await asyncio.gather(*(self.set_startup(m, mode) for m in members))
-            return bool(results) and all(results)
-        matter, attributes = self.sender_of(dev.node_id), self._attributes(dev)
-        if matter is None or attributes is None:
+        if not self.can_set_startup(dev):
             log.warning("%s: zapis ustawienia odrzucony - urządzenie niedostępne", dev.name)
             return False
-        path = f"{dev.endpoint}/{ONOFF_CLUSTER}/{STARTUP_ATTRIBUTE}"
-        try:
-            await matter.write_attribute(dev.node_id, path, STARTUP_VALUES[mode])
-        except COMMAND_ERRORS as err:
-            log.error("%s: zapis %s nie powiódł się: %s", dev.name, path, err)
-            return False
-        attributes[path] = STARTUP_VALUES[mode]
-        log.info("%s: po powrocie zasilania: %s", dev.name, mode)
-        return True
+        results = await self.apply_setting(dev, ds.STARTUP_ONOFF, mode)
+        done = [r for r in results if r["status"] != "skipped"]
+        return bool(done) and all(r["status"] == "ok" for r in done)
 
     def last_seen(self, node_id: int) -> float | None:
         """Czas ostatniego znaku życia węzła (sekundy epoki) albo None, gdy nie było go od startu łącznika."""
@@ -772,7 +921,7 @@ class BridgeCore:
 
     def _light_frames(
         self, natives: list[Device], brightness: int | None, temperature: int | None,
-        rgb: tuple[int, int, int] | None = None,
+        rgb: tuple[int, int, int] | None = None, transition: int = light.TRANSITION,
     ) -> list[tuple[int, str, dict[str, Any] | None]] | None:
         """Komendy dla natywnej grupy Zigbee; None, gdy światła potrzebują różnych wartości (zakres bieli)."""
         frames: list[tuple[int, str, dict[str, Any] | None]] = []
@@ -783,7 +932,7 @@ class BridgeCore:
             hue, saturation = light.rgb_to_hs(*rgb)
             frames.append((
                 light.COLOR_CLUSTER, "MoveToHueAndSaturation",
-                {"hue": hue, "saturation": saturation, "transitionTime": light.TRANSITION, **options},
+                {"hue": hue, "saturation": saturation, "transitionTime": transition, **options},
             ))
         elif temperature is not None and 0 <= temperature <= 100 and brightness != 0:
             ranges = {light.mireds_range(self._attributes(m) or {}, m.endpoint) for m in natives}
@@ -794,7 +943,7 @@ class BridgeCore:
                 light.COLOR_CLUSTER, "MoveToColorTemperature",
                 {
                     "colorTemperatureMireds": light.temperature_to_mireds(temperature, low, high),
-                    "transitionTime": light.TRANSITION, **options,
+                    "transitionTime": transition, **options,
                 },
             ))
         if brightness == 0:
@@ -803,7 +952,7 @@ class BridgeCore:
             frames.append((
                 light.LEVEL_CLUSTER, "MoveToLevelWithOnOff",
                 {
-                    "level": light.percent_to_level(brightness), "transitionTime": light.TRANSITION,
+                    "level": light.percent_to_level(brightness), "transitionTime": transition,
                     "optionsMask": 0, "optionsOverride": 0,
                 },
             ))
@@ -882,6 +1031,11 @@ class BridgeCore:
         log.info("%s: polecenie dla supla-device: %s", dev.name, text)
         return True
 
+    @staticmethod
+    def transition_of(dev: Device) -> int:
+        """Czas przejścia komend jasności i barwy w dziesiątych częściach sekundy (ustawienie kanału albo domyślny)."""
+        return light.TRANSITION if dev.transition is None else dev.transition
+
     async def set_light(self, dev: Device, brightness: int | None, temperature: int | None) -> bool:
         """Ustawia jasność (0 = zgaś, 1-100) i/lub biel (0-100). Pomija to, co już jest ustawione."""
         if dev.type in virtual.VIRTUAL_TYPES:
@@ -893,7 +1047,9 @@ class BridgeCore:
             return await self._fan_out(
                 dev,
                 lambda member: self.set_light(member, brightness, temperature),
-                lambda natives: self._light_frames(natives, brightness, None if dev.type == DIMMER_TYPE else temperature),
+                lambda natives: self._light_frames(
+                    natives, brightness, None if dev.type == DIMMER_TYPE else temperature, transition=self.transition_of(dev)
+                ),
             )
         current = self.light_state(dev)
         if current is None:
@@ -910,7 +1066,7 @@ class BridgeCore:
                 "MoveToColorTemperature",
                 {
                     "colorTemperatureMireds": light.temperature_to_mireds(temperature, low, high),
-                    "transitionTime": light.TRANSITION,
+                    "transitionTime": self.transition_of(dev),
                     "optionsMask": light.EXECUTE_IF_OFF,
                     "optionsOverride": light.EXECUTE_IF_OFF,
                 },
@@ -927,7 +1083,7 @@ class BridgeCore:
                     "MoveToLevelWithOnOff",
                     {
                         "level": light.percent_to_level(brightness),
-                        "transitionTime": light.TRANSITION,
+                        "transitionTime": self.transition_of(dev),
                         "optionsMask": 0,
                         "optionsOverride": 0,
                     },
@@ -954,7 +1110,7 @@ class BridgeCore:
             return await self._fan_out(
                 dev,
                 lambda member: self.set_light_rgb(member, brightness, temperature, rgb),
-                lambda natives: self._light_frames(natives, brightness, temperature, rgb),
+                lambda natives: self._light_frames(natives, brightness, temperature, rgb, self.transition_of(dev)),
             )
         current = self.light_state(dev)
         attributes = self._attributes(dev)
@@ -973,7 +1129,7 @@ class BridgeCore:
                     dev,
                     light.COLOR_CLUSTER,
                     "MoveToHueAndSaturation",
-                    {"hue": hue, "saturation": saturation, "transitionTime": light.TRANSITION, **options},
+                    {"hue": hue, "saturation": saturation, "transitionTime": self.transition_of(dev), **options},
                 )
         elif temperature is not None and brightness != 0:
             temperature = max(0, min(100, temperature))
@@ -985,7 +1141,7 @@ class BridgeCore:
                     "MoveToColorTemperature",
                     {
                         "colorTemperatureMireds": light.temperature_to_mireds(temperature, low, high),
-                        "transitionTime": light.TRANSITION,
+                        "transitionTime": self.transition_of(dev),
                         **options,
                     },
                 )
@@ -1000,7 +1156,7 @@ class BridgeCore:
                     "MoveToLevelWithOnOff",
                     {
                         "level": light.percent_to_level(brightness),
-                        "transitionTime": light.TRANSITION,
+                        "transitionTime": self.transition_of(dev),
                         "optionsMask": 0,
                         "optionsOverride": 0,
                     },

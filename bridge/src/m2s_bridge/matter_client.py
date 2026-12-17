@@ -158,10 +158,25 @@ class MatterClient:
         return item
 
     async def write_attribute(self, node_id: int, attribute_path: str, value: Any) -> Any:
-        """Zapisuje atrybut węzła; ścieżka `endpoint/klaster/atrybut`."""
+        """Zapisuje atrybut węzła; ścieżka `endpoint/klaster/atrybut`.
+
+        Odpowiedź: lista `[{"Path": {...}, "Status": 0}]` - status inny niż 0 to odmowa urządzenia
+        (np. 135 CONSTRAINT_ERROR); sprawdza go core.py."""
         return await self.command(
             "write_attribute", node_id=node_id, attribute_path=attribute_path, value=value
         )
+
+    async def read_attribute(self, node_id: int, attribute_path: str) -> Any:
+        """Odczytuje atrybut wprost z urządzenia (`read_attribute`); zwraca samą wartość.
+
+        Serwer odpowiada mapą `{ścieżka: wartość}` (jak python-matter-server); brak ścieżki w odpowiedzi
+        znaczy, że urządzenie atrybutu nie podało - wtedy MatterError."""
+        result = await self.command("read_attribute", node_id=node_id, attribute_path=attribute_path)
+        if isinstance(result, dict):
+            if attribute_path in result:
+                return result[attribute_path]
+            raise MatterError(None, f"urządzenie nie podało atrybutu {attribute_path}")
+        return result
 
     async def device_command(
         self,

@@ -41,6 +41,10 @@ class ZigbeeError(Exception):
     """Błąd sieci Zigbee łącznika (komenda nie dotarła, radio niedostępne, zły plik kopii)."""
 
 
+class UnsupportedAttribute(ZigbeeError):
+    """Urządzenie odpowiedziało, że nie ma atrybutu (UNSUPPORTED_ATTRIBUTE)."""
+
+
 # --- ustawienia ------------------------------------------------------------------------------
 
 RADIO_TYPES = ("znp", "ziggurat", "ezsp")
@@ -133,6 +137,14 @@ SAME_CLUSTERS = (IDENTIFY, 0x0004, 0x0005, ONOFF, LEVEL, WINDOW_COVERING, COLOR,
 
 STARTUP_ON_OFF = 0x4003
 STARTUP_PREVIOUS = 0xFF  # ZCL: poprzedni stan; w Matter null
+# Ustawienia urządzenia (device_settings.py): (klaster, atrybut) -> wartość ZCL znacząca „poprzedni”
+# (w Matter null). StartUpOnOff i StartUpCurrentLevel 0xFF, OnLevel 0xFF (nieużywany = poprzedni poziom),
+# StartUpColorTemperatureMireds 0xFFFF - jak w ZCL i w definicjach klastrów zigpy.
+NULLABLE_SETTINGS = {(ONOFF, STARTUP_ON_OFF): 0xFF, (LEVEL, 0x4000): 0xFF, (LEVEL, 0x0011): 0xFF, (COLOR, 0x4010): 0xFFFF}
+# Atrybuty, które panel może zapisać: powyższe i OnOffTransitionTime (dziesiąte części sekundy, bez null).
+WRITABLE_SETTINGS = {**NULLABLE_SETTINGS, (LEVEL, 0x0010): None}
+_WRITE_LIMITS = {(ONOFF, STARTUP_ON_OFF): (0, 2), (LEVEL, 0x4000): (0, 254), (LEVEL, 0x0011): (1, 254),
+                 (COLOR, 0x4010): (1, 0xFEFF), (LEVEL, 0x0010): (0, 0xFFFE)}
 
 # IAS Zone: typ strefy (atrybut 0x0001) i bit alarmu 1 w stanie strefy (atrybut 0x0002).
 ZONE_TYPE, ZONE_STATUS = 0x0001, 0x0002
@@ -220,9 +232,9 @@ def _matter_endpoint(endpoint: int, data: dict[str, Any], attributes: dict[str, 
             for attribute, value in cache.items():
                 if cluster == ONOFF and attribute == 0:
                     value = bool(value) if value is not None else None
-                elif cluster == ONOFF and attribute == STARTUP_ON_OFF and value == STARTUP_PREVIOUS:
-                    value = None
-                if value is not None or (cluster, attribute) == (ONOFF, STARTUP_ON_OFF):
+                elif (cluster, attribute) in NULLABLE_SETTINGS:
+                    value = zcl_to_matter(cluster, attribute, value)
+                if value is not None or (cluster, attribute) in NULLABLE_SETTINGS:
                     attributes[f"{endpoint}/{cluster}/{attribute}"] = value
             if cluster == IDENTIFY and not cache:
                 attributes[f"{endpoint}/{IDENTIFY}/0"] = 0  # klaster jest, więc „Znajdź” działa
@@ -306,7 +318,20 @@ def matter_attributes(snapshot: dict[str, Any]) -> dict[str, Any]:
         attributes[f"0/{M_BASIC}/10"] = str(snapshot["firmware"])
     for endpoint, data in endpoints_of(snapshot).items():
         _matter_endpoint(endpoint, data, attributes)
-    return {k: v for k, v in attributes.items() if v is not None or k.endswith(f"/{ONOFF}/{STARTUP_ON_OFF}")}
+    return {k: v for k, v in attributes.items() if v is not None or _nullable_path(k)}
+
+
+def _nullable_path(path: str) -> bool:
+    parts = path.split("/")
+    return len(parts) == 3 and (int(parts[1]), int(parts[2])) in NULLABLE_SETTINGS
+
+
+def zcl_to_matter(cluster: int, attribute: int, value: Any) -> Any:
+    """Wartość ustawienia z ZCL -> postać Matter (wartość „poprzedni” -> null); inne atrybuty bez zmian."""
+    previous = NULLABLE_SETTINGS.get((cluster, attribute))
+    if previous is not None and _int(value) == previous:
+        return None
+    return value
 
 
 def node_of(snapshot: dict[str, Any]) -> dict[str, Any]:
@@ -381,15 +406,30 @@ def _options(payload: dict[str, Any]) -> dict[str, int]:
     return {"options_mask": int(payload["optionsMask"]), "options_override": int(payload.get("optionsOverride") or 0)}
 
 
-def zcl_write(path: str, value: Any) -> tuple[int, int, int, Any]:
-    """Zapis atrybutu podany jak w Matter -> (endpoint, klaster, atrybut, wartość ZCL); dziś StartUpOnOff."""
+def setting_path(path: str) -> tuple[int, int, int]:
+    """Ścieżka `endpoint/klaster/atrybut` ustawienia urządzenia; ZigbeeError dla innych atrybutów."""
     try:
         endpoint, cluster, attribute = (int(part) for part in path.split("/"))
     except ValueError:
         raise ZigbeeError(f"nieprawidłowa ścieżka atrybutu {path!r}") from None
-    if (cluster, attribute) == (ONOFF, STARTUP_ON_OFF):
-        return endpoint, cluster, attribute, STARTUP_PREVIOUS if value is None else int(value)
-    raise ZigbeeError(f"zapis atrybutu {path} nie jest obsługiwany dla urządzeń Zigbee")
+    if (cluster, attribute) not in WRITABLE_SETTINGS:
+        raise ZigbeeError(f"atrybut {path} nie jest ustawieniem obsługiwanym dla urządzeń Zigbee")
+    return endpoint, cluster, attribute
+
+
+def zcl_write(path: str, value: Any) -> tuple[int, int, int, Any]:
+    """Zapis ustawienia podany jak w Matter (null = poprzedni) -> (endpoint, klaster, atrybut, wartość ZCL)."""
+    endpoint, cluster, attribute = setting_path(path)
+    previous = WRITABLE_SETTINGS[(cluster, attribute)]
+    if value is None:
+        if previous is None:
+            raise ZigbeeError(f"atrybut {path} nie przyjmuje wartości „poprzedni”")
+        return endpoint, cluster, attribute, previous
+    number = _int(value)
+    low, high = _WRITE_LIMITS[(cluster, attribute)]
+    if number is None or not low <= number <= high:
+        raise ZigbeeError(f"wartość {value!r} poza zakresem {low}-{high} dla atrybutu {path}")
+    return endpoint, cluster, attribute, number
 
 
 # --- diagnostyka ----------------------------------------------------------------------------------

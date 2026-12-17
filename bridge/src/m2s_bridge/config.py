@@ -32,6 +32,9 @@ RGB_GROUP_TYPE = "light_rgb_group"
 GROUP_TYPES = (GROUP_TYPE, RGB_GROUP_TYPE)
 # Grupa jest jednorodna: każdy rodzaj grupy ma swój rodzaj świateł i własny typ kanału SUPLA.
 GROUP_MEMBER_TYPE = {GROUP_TYPE: "light_cct", RGB_GROUP_TYPE: "light_rgb"}
+# Kanały z własnym czasem przejścia komend jasności i barwy (pole `transition`, dziesiąte części sekundy).
+TRANSITION_TYPES = ("light_cct", "light_rgb", "light_dimmer", GROUP_TYPE, RGB_GROUP_TYPE)
+MAX_TRANSITION = 600  # 60 s
 
 # Urządzenie sterowane tylko z panelu i przez MQTT, bez kanału SUPLA (nie trafia do pliku).
 NO_CHANNEL = -1
@@ -135,6 +138,9 @@ class Device:
     # patrz identity.py) i do łączenia licznika z jego gniazdkiem przy zamianie. Nie są celem komend.
     former_node_id: int | None = None
     former_endpoint: int | None = None
+    # Tylko światła i grupy (TRANSITION_TYPES): czas przejścia komend jasności i barwy wysyłanych przez łącznik,
+    # w dziesiątych częściach sekundy (jak `transitionTime` w Matter i ZCL); None = domyślny (light.TRANSITION).
+    transition: int | None = None
 
     @property
     def has_node(self) -> bool:
@@ -395,6 +401,11 @@ def parse_config(raw: Any) -> Config:
                 else _require_int(item.get("former_node_id"), f"{where}.former_node_id", 1, ZIGBEE_KEY_BASE - 1)
             )
             former_endpoint = _require_int(item.get("former_endpoint", 0), f"{where}.former_endpoint", 0, 65535)
+        transition = None
+        if item.get("transition") is not None:
+            if dev_type not in TRANSITION_TYPES:
+                raise ConfigError(f"{where}.transition: pole dotyczy tylko świateł i grup świateł")
+            transition = _require_int(item["transition"], f"{where}.transition", 0, MAX_TRANSITION)
         devices.append(
             Device(
                 name=name,
@@ -413,6 +424,7 @@ def parse_config(raw: Any) -> Config:
                 detached=detached,
                 former_node_id=former_node_id,
                 former_endpoint=former_endpoint,
+                transition=transition,
             )
         )
 
@@ -482,6 +494,8 @@ def config_to_raw(config: Config) -> dict[str, Any]:
             item.update(type=dev.type, supla_channel=dev.supla_channel)
         if dev.measurements:
             item["measurements"] = list(dev.measurements)
+        if dev.transition is not None:
+            item["transition"] = dev.transition
         devices.append(item)
     raw: dict[str, Any] = {
         "matter": {"url": config.matter.url},

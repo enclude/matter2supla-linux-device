@@ -270,6 +270,28 @@ def test_unknown_command_and_write():
         zm.zcl_write("1/8/0", 3)
 
 
+@pytest.mark.parametrize(
+    "path,value,raw",
+    [("1/8/16384", None, 0xFF), ("1/8/16384", 0, 0), ("1/8/17", None, 0xFF), ("1/8/17", 254, 254),
+     ("1/768/16400", None, 0xFFFF), ("1/768/16400", 370, 370), ("1/8/16", 25, 25)],
+)
+def test_setting_writes(path, value, raw):
+    assert zm.zcl_write(path, value)[3] == raw
+
+
+@pytest.mark.parametrize("path,value", [("1/8/16", None), ("1/6/16387", 3), ("1/8/17", 0), ("1/768/16400", 0), ("1/8/16384", "x"), ("a/b", 1)])
+def test_setting_writes_rejected(path, value):
+    with pytest.raises(ZigbeeError):
+        zm.zcl_write(path, value)
+
+
+def test_previous_values_translate_to_null():
+    assert zm.zcl_to_matter(6, 0x4003, 0xFF) is None and zm.zcl_to_matter(6, 0x4003, 1) == 1
+    assert zm.zcl_to_matter(0x300, 0x4010, 0xFFFF) is None and zm.zcl_to_matter(0x300, 0x4010, 250) == 250
+    assert zm.zcl_to_matter(8, 0x0010, 0xFF) == 0xFF  # czas przejścia nie ma wartości „poprzedni”
+    assert zm.zcl_to_matter(8, 0, 0xFF) == 0xFF
+
+
 # --- ustawienia ----------------------------------------------------------------------------------------
 
 

@@ -85,3 +85,23 @@ def test_update_check_option():
     assert parse_config(config_to_raw(config)).update_check is False
     with pytest.raises(ConfigError, match="update_check"):
         parse_config({"update_check": "nie"})
+
+
+def test_light_transition_round_trip():
+    raw = {"devices": [
+        {"name": "lampa", "node_id": 3, "endpoint": 1, "type": "light_cct", "supla_channel": 0, "transition": 15},
+        {"name": "salon", "type": "light_group", "members": [], "transition": 0},
+        {"name": "gniazdko", "node_id": 2, "endpoint": 1, "type": "onoff", "supla_channel": 1},
+    ]}
+    config = parse_config(raw)
+    assert [d.transition for d in config.devices] == [15, 0, None]
+    saved = config_to_raw(config)["devices"]
+    assert saved[0]["transition"] == 15 and saved[1]["transition"] == 0 and "transition" not in saved[2]
+    assert parse_config(config_to_raw(config)) == config
+
+
+@pytest.mark.parametrize("change", [{"type": "onoff"}, {"transition": 601}, {"transition": -1}, {"transition": 1.5}])
+def test_light_transition_rejected(change):
+    item = {"name": "lampa", "node_id": 3, "endpoint": 1, "type": "light_cct", "supla_channel": 0, "transition": 15}
+    with pytest.raises(ConfigError):
+        parse_config({"devices": [{**item, **change}]})

@@ -46,6 +46,7 @@ class FakeMatterServer:
         self.fail_device_command = False
         self.apply_commands = True  # po komendzie On/Off wyślij attribute_updated jak prawdziwe urządzenie
         self.info = dict(SERVER_INFO)
+        self.write_status: dict[str, int] = {}  # ścieżka -> status zapisu (jak Matter IM: 0 = zapisane)
         self._server: Any = None
         self._clients: set[Any] = set()
         self.port = 0
@@ -90,6 +91,21 @@ class FakeMatterServer:
                         reply["result"] = None
                 elif command in ("set_thread_dataset", "commission_with_code"):
                     reply["result"] = self.nodes[0] if command == "commission_with_code" else None
+                elif command in ("write_attribute", "read_attribute"):
+                    # jak matterjs-server: zapis -> lista {Path, Status}, odczyt -> mapa {ścieżka: wartość}
+                    args = msg["args"]
+                    node = next((n for n in self.nodes if n["node_id"] == args["node_id"]), None)
+                    path = args["attribute_path"]
+                    if node is None:
+                        reply.update(error_code=5, details="Node not found")
+                    elif command == "write_attribute":
+                        status = self.write_status.get(path, 0)
+                        if status == 0:
+                            node["attributes"][path] = args["value"]
+                        ep, cluster, attribute = (int(part) for part in path.split("/"))
+                        reply["result"] = [{"Path": {"EndpointId": ep, "ClusterId": cluster, "AttributeId": attribute}, "Status": status}]
+                    else:
+                        reply["result"] = {path: node["attributes"][path]} if path in node["attributes"] else {}
                 elif command == "set_wifi_credentials":
                     # jak matterjs-server: hasło nie wraca w żadnej odpowiedzi, server_info ma tylko nazwę sieci
                     self.info.update(wifi_credentials_set=True, wifi_ssid=msg["args"]["ssid"])

@@ -454,3 +454,136 @@ def test_jsonable_handles_library_types():
     assert zb._jsonable(b"\x01\x02") == "0102"
     assert zb._jsonable([1, "a", None]) == [1, "a", None]
     assert zb._jsonable(object()).startswith("<object")
+
+
+# --- ustawienia w urządzeniu (device_settings.py) przez sieć Zigbee -----------------------------------
+
+BULB_KEY = zigbee_key(BULB_IEEE)
+BULB_DEVICE = {"name": "lampa_zb", "transport": "zigbee", "ieee": BULB_IEEE, "endpoint": 1, "type": "light_cct", "supla_channel": 0}
+
+
+def bulb_with_settings():
+    """Żarówka z ustawieniami w pamięci zigpy w surowej postaci ZCL (0xFF / 0xFFFF = poprzedni)."""
+    snapshot = bulb_snapshot()
+    clusters = snapshot["endpoints"]["1"]["in"]
+    clusters["6"].update({"16387": 255})
+    clusters["8"].update({"16384": 255, "17": 255, "16": 5})
+    clusters["768"].update({"16400": 0xFFFF})
+    return snapshot
+
+
+async def bulb_service(data_dir, snapshot=None, devices=(BULB_DEVICE,)):
+    core, _ = make_core(*devices)
+    gateway = FakeGateway([snapshot or bulb_with_settings()])
+    service = zb.ZigbeeService(SETTINGS, core, data_dir, factory_for(gateway))
+    task = await started(service)
+    return core, gateway, service, task
+
+
+async def test_zcl_previous_values_become_null_and_show_in_settings(data_dir):
+    from m2s_bridge import device_settings as ds
+
+    core, gateway, service, task = await bulb_service(data_dir)
+    attributes = core.nodes[BULB_KEY]["attributes"]
+    assert attributes["1/6/16387"] is None and attributes["1/8/16384"] is None
+    assert attributes["1/8/17"] is None and attributes["1/768/16400"] is None and attributes["1/8/16"] == 5
+    settings = core.settings_of(core.devices[0])
+    assert {k: v["value"] for k, v in settings.items()} == {
+        ds.STARTUP_ONOFF: "previous", ds.STARTUP_LEVEL: "previous", ds.STARTUP_TEMPERATURE: "previous",
+        ds.ON_LEVEL: "previous", ds.ONOFF_TRANSITION: 0.5,
+    }
+    await stop(task)
+
+
+async def test_zigbee_write_with_read_back(data_dir):
+    from m2s_bridge import device_settings as ds
+
+    core, gateway, service, task = await bulb_service(data_dir)
+    level = gateway.devices[BULB_IEEE].cluster(1, 8)
+    color = gateway.devices[BULB_IEEE].cluster(1, 0x300)
+    [result] = await core.apply_setting(core.devices[0], ds.STARTUP_LEVEL, 50)
+    assert level.calls[-1] == ("write_attributes", {0x4000: 127}) and level.reads[-1] == [0x4000]
+    assert result["status"] == "ok" and "potwierdzone" in result["message"]
+    [result] = await core.apply_setting(core.devices[0], ds.STARTUP_TEMPERATURE, "previous")
+    assert color.calls[-1] == ("write_attributes", {0x4010: 0xFFFF}) and result["status"] == "ok"
+    [result] = await core.apply_setting(core.devices[0], ds.STARTUP_TEMPERATURE, 0)
+    assert color.calls[-1] == ("write_attributes", {0x4010: 454}) and result["value"] == 0
+    await asyncio.sleep(0.1)  # publikacja z pamięci zigpy po zapisie nie cofa wartości
+    assert core.settings_of(core.devices[0])[ds.STARTUP_LEVEL]["value"] == 50
+    await stop(task)
+
+
+async def test_zigbee_write_refused_or_unsupported(data_dir):
+    from m2s_bridge import device_settings as ds
+
+    core, gateway, service, task = await bulb_service(data_dir)
+    level = gateway.devices[BULB_IEEE].cluster(1, 8)
+    level.write_status[0x0010] = "INVALID_VALUE"
+    [result] = await core.apply_setting(core.devices[0], ds.ONOFF_TRANSITION, 1)
+    assert result["status"] == "failed" and "INVALID_VALUE" in result["message"]
+    assert service.status()["tx_failures"][0]["what"].endswith("zapis 1/8/16")
+    level.unsupported.add(0x0011)
+    [result] = await core.apply_setting(core.devices[0], ds.ON_LEVEL, 30)
+    assert result["status"] == "failed" and "nie ma tego ustawienia" in result["message"]
+    await stop(task)
+
+
+async def test_zigbee_read_settings_discovers_and_drops(data_dir):
+    from m2s_bridge import device_settings as ds
+
+    core, gateway, service, task = await bulb_service(data_dir, bulb_snapshot())  # bez ustawień w pamięci
+    assert ds.STARTUP_ONOFF not in core.settings_of(core.devices[0])
+    gateway.devices[BULB_IEEE].cluster(1, 6).device[0x4003] = 1
+    gateway.devices[BULB_IEEE].cluster(1, 8).device.update({0x0010: 10, 0x0011: 0xFF})
+    [result] = await core.read_settings(core.devices[0])
+    assert result["status"] == "ok" and "włączona" in result["message"]
+    await asyncio.sleep(0.1)
+    settings = core.settings_of(core.devices[0])
+    assert settings[ds.STARTUP_ONOFF]["value"] == "on" and settings[ds.ONOFF_TRANSITION]["value"] == 1.0
+    assert settings[ds.ON_LEVEL]["value"] == "previous"
+    assert ds.STARTUP_LEVEL not in settings and ds.STARTUP_TEMPERATURE not in settings  # urządzenie ich nie ma
+    await stop(task)
+
+
+async def test_zigbee_read_without_answer_stops_quickly(data_dir):
+    core, gateway, service, task = await bulb_service(data_dir)
+    gateway.devices[BULB_IEEE].cluster(1, 6).read_fail = TimeoutError()
+    [result] = await core.read_settings(core.devices[0])
+    assert result["status"] == "failed" and "brak odpowiedzi" in result["message"]
+    assert gateway.devices[BULB_IEEE].cluster(1, 8).reads == []  # po pierwszym braku odpowiedzi koniec pytań
+    await stop(task)
+
+
+async def test_zigbee_group_fan_out_reports_each_bulb(data_dir):
+    from m2s_bridge import device_settings as ds
+
+    second = bulb_with_settings()
+    second["ieee"] = BULB2_IEEE
+    core, _ = make_core({
+        "name": "salon", "type": "light_group", "supla_channel": 0,
+        "members": [{"ieee": BULB_IEEE, "endpoint": 1}, {"ieee": BULB2_IEEE, "endpoint": 1}],
+    })
+    gateway = FakeGateway([bulb_with_settings(), second])
+    service = zb.ZigbeeService(SETTINGS, core, data_dir, factory_for(gateway))
+    task = await started(service)
+    gateway.devices[BULB2_IEEE].cluster(1, 6).fail = TimeoutError()
+    results = await core.apply_setting(core.devices[0], ds.STARTUP_ONOFF, "on")
+    assert sorted(r["status"] for r in results) == ["failed", "ok"]
+    assert any("brak odpowiedzi" in r["message"] for r in results)
+    assert core.settings_of(core.devices[0])[ds.STARTUP_ONOFF] == {"value": "mixed", "count": 2}
+    await stop(task)
+
+
+async def test_device_info_and_reconfigure(data_dir):
+    core, gateway, service, task = await bulb_service(data_dir)
+    info = service.device_info(BULB_KEY)
+    assert info["nwk"] == "0x2b3c" and info["lqi"] == 180 and info["rssi"] == -60
+    assert info["power_source"] == "Mains" and info["logical_type"] == "Router"
+    assert info["endpoints"][0]["endpoint"] == 1 and "0x0006" in info["endpoints"][0]["in"]
+    assert service.device_info(zigbee_key("00:11:22:33:44:55:66:99")) is None
+    await service.reconfigure(BULB_KEY)
+    assert gateway.reinterviewed == [BULB_IEEE] and service.status()["busy"] is None
+    service._busy = "skan zakłóceń"
+    with pytest.raises(ZigbeeError, match="trwa inna operacja"):
+        await service.reconfigure(BULB_KEY)
+    await stop(task)

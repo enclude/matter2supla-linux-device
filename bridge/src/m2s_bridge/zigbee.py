@@ -50,6 +50,7 @@ GROUP_SYNC_SEC = 600.0
 PERMIT_DEFAULT_SEC = 60
 PERMIT_MAX_SEC = 254
 COMMAND_TIMEOUT_SEC = 10.0
+RECONFIGURE_TIMEOUT_SEC = 120.0  # ponowne rozpoznanie: deskryptory, powiązania, raportowanie, odczyt atrybutów
 TX_FAILURES_KEPT = 20
 JOIN_LIST_KEPT = 20
 GROUP_PREFIX = "m2s:"  # nazwa natywnej grupy Zigbee dla grupy świateł łącznika
@@ -157,10 +158,38 @@ def _route_dict(entry: Any) -> dict[str, Any]:
 
 
 def _describe(err: BaseException) -> str:
+    if isinstance(err, TimeoutError) and not str(err):
+        return "brak odpowiedzi (przekroczony czas) - urządzenie wyłączone, poza zasięgiem albo uśpione"
     text = str(err) or type(err).__name__
     if "CHANNEL_ACCESS_FAILURE" in text or "CCA" in text:
         text += " - kanał radiowy zakłócony (nadajnik nie dostał wolnego kanału); rozważ zmianę kanału Zigbee"
     return text
+
+
+def _cluster_label(cluster_id: Any, cluster: Any) -> str:
+    """`0x0006 On/Off` - numer klastra i nazwa z definicji zigpy (gdy jest)."""
+    name = getattr(cluster, "name", None) if cluster is not None else None
+    text = f"0x{int(cluster_id):04x}"
+    return f"{text} {name}" if isinstance(name, str) and name else text
+
+
+def _write_refusal(result: Any) -> str | None:
+    """Status pierwszego nieudanego zapisu z odpowiedzi Write Attributes (None - wszystko zapisane).
+
+    zigpy zwraca `[[WriteAttributesStatusRecord, ...]]`; przy pełnym sukcesie urządzenie odsyła jeden rekord
+    SUCCESS (albo nic), przy błędzie - rekordy z kodem dla każdego odrzuconego atrybutu."""
+    records = result[0] if isinstance(result, (list, tuple)) and result else result
+    if records is None:
+        return None
+    if not isinstance(records, (list, tuple)):
+        records = [records]
+    for record in records:
+        name = _enum_name(getattr(record, "status", None))
+        if name is None and hasattr(record, "name"):
+            name = _enum_name(record)  # sama odpowiedź domyślna ze statusem
+        if name is not None and name not in ("SUCCESS", "0"):
+            return name
+    return None
 
 
 # --- prawdziwa biblioteka --------------------------------------------------------------------------
@@ -624,6 +653,8 @@ class ZigbeeService:
                 )
             if pairing == "INITIALIZED":
                 self._spawn(self._device_ready(ieee, ieee in self.joining), "gotowe")
+            elif pairing == "CONFIGURED" and ieee in self._cluster_unsubs:
+                self._rewatch(ieee)  # przebudowa po ponownym rozpoznaniu: nowe obiekty klastrów
         elif name == "device_left" and ieee:
             log.info("Zigbee: urządzenie %s opuściło sieć", ieee)
             self._mark(ieee)
@@ -690,17 +721,53 @@ class ZigbeeService:
         self._mark(str(device.ieee))
 
     async def write_attribute(self, node_id: int, attribute_path: str, value: Any) -> Any:
+        """Zapis ustawienia urządzenia (device_settings.py) podany jak w Matter; ZigbeeError, gdy urządzenie odmówi."""
         device = self._device(node_id)
         endpoint_id, cluster_id, attr_id, zcl_value = zm.zcl_write(attribute_path, value)
         cluster = self._cluster(device, endpoint_id, cluster_id)
+        what = f"{ieee_of(node_id)} zapis {attribute_path}"
         try:
             async with asyncio.timeout(COMMAND_TIMEOUT_SEC):
                 result = await cluster.write_attributes({attr_id: zcl_value})
         except Exception as err:  # noqa: BLE001
-            self._note_failure(f"{ieee_of(node_id)} zapis {attribute_path}", err)
+            self._note_failure(what, err)
             raise ZigbeeError(_describe(err)) from None
+        refused = _write_refusal(result)
+        if refused is not None:
+            if refused == "UNSUPPORTED_ATTRIBUTE":
+                raise zm.UnsupportedAttribute("urządzenie nie ma tego ustawienia (UNSUPPORTED_ATTRIBUTE)")
+            err = ZigbeeError(f"urządzenie odrzuciło zapis ({refused})")
+            self._note_failure(what, err)
+            raise err
         self._mark(str(device.ieee))
         return result
+
+    async def read_attribute(self, node_id: int, attribute_path: str) -> Any:
+        """Odczyt atrybutu wprost z urządzenia (z pominięciem pamięci); wartość w postaci Matter.
+
+        UnsupportedAttribute, gdy urządzenie go nie ma (zigpy zapamiętuje to i atrybut znika ze zrzutu)."""
+        device = self._device(node_id)
+        try:
+            endpoint_id, cluster_id, attr_id = (int(part) for part in attribute_path.split("/"))
+        except ValueError:
+            raise ZigbeeError(f"nieprawidłowa ścieżka atrybutu {attribute_path!r}") from None
+        try:
+            cluster = self._cluster(device, endpoint_id, cluster_id)
+        except ZigbeeError as err:
+            raise zm.UnsupportedAttribute(str(err)) from None
+        try:
+            async with asyncio.timeout(COMMAND_TIMEOUT_SEC):
+                success, failure = await cluster.read_attributes([attr_id], allow_cache=False)
+        except Exception as err:  # noqa: BLE001 - brak odpowiedzi (urządzenie wyłączone albo uśpione), błąd radia
+            self._note_failure(f"{ieee_of(node_id)} odczyt {attribute_path}", err)
+            raise ZigbeeError(_describe(err)) from None
+        self._mark(str(device.ieee))
+        if attr_id in success:
+            return zm.zcl_to_matter(cluster_id, attr_id, _jsonable(success[attr_id]))
+        status = _enum_name((failure or {}).get(attr_id))
+        if status == "UNSUPPORTED_ATTRIBUTE":
+            raise zm.UnsupportedAttribute("urządzenie nie ma tego ustawienia (UNSUPPORTED_ATTRIBUTE)")
+        raise ZigbeeError(f"odczyt nie powiódł się ({status or 'brak wartości w odpowiedzi'})")
 
     # --- grupy ---------------------------------------------------------------------------------------
 
@@ -850,6 +917,78 @@ class ZigbeeService:
 
     def snapshots(self) -> list[dict[str, Any]]:
         return [snapshot_of(d) for d in self._devices()]
+
+    def device_info(self, node_id: int) -> dict[str, Any] | None:
+        """Opis urządzenia dla panelu (jak „About” w Zigbee2MQTT) - bez zapytań do urządzenia; None poza siecią."""
+        try:
+            device = self._device(node_id)
+        except ZigbeeError:
+            return None
+        zigpy_device = device.device
+        node_desc = getattr(zigpy_device, "node_desc", None)
+        endpoints = []
+        for ep_id, endpoint in sorted(getattr(zigpy_device, "endpoints", {}).items()):
+            if ep_id in zm.SKIPPED_ENDPOINTS or not hasattr(endpoint, "in_clusters"):
+                continue
+            endpoints.append({
+                "endpoint": int(ep_id),
+                "profile": _jsonable(getattr(endpoint, "profile_id", None)),
+                "device_type": _jsonable(getattr(endpoint, "device_type", None)),
+                "in": [_cluster_label(cid, cluster) for cid, cluster in sorted(endpoint.in_clusters.items())],
+                "out": [_cluster_label(cid, cluster) for cid, cluster in sorted(getattr(endpoint, "out_clusters", {}).items())],
+            })
+        mains = getattr(device, "is_mains_powered", None)
+        nwk = _jsonable(getattr(device, "nwk", None))
+        return {
+            "ieee": str(device.ieee),
+            "nwk": f"0x{nwk:04x}" if isinstance(nwk, int) else None,
+            "manufacturer": getattr(device, "manufacturer", None),
+            "model": getattr(device, "model", None),
+            "manufacturer_code": _jsonable(getattr(device, "manufacturer_code", None)),
+            "firmware": getattr(device, "firmware_version", None),
+            "quirk": getattr(device, "quirk_class", None),
+            "power_source": "Mains" if mains else "Battery" if mains is False else "Unknown",
+            "logical_type": _enum_name(getattr(node_desc, "logical_type", None)) if node_desc is not None else None,
+            "available": bool(getattr(device, "available", False)),
+            "last_seen": getattr(device, "last_seen", None),
+            "lqi": _jsonable(getattr(device, "lqi", None)),
+            "rssi": _jsonable(getattr(device, "rssi", None)),
+            "endpoints": endpoints,
+        }
+
+    async def reconfigure(self, node_id: int) -> None:
+        """Ponowne rozpoznanie urządzenia (jak „Interview” / „Reconfigure” w Zigbee2MQTT i ZHA).
+
+        Odczyt deskryptorów, powiązania i raportowanie atrybutów od nowa, potem odczyt atrybutów (także
+        ustawień urządzenia). Urządzenie na baterii musi być obudzone (np. przyciskiem) tuż przed."""
+        device = self._device(node_id)
+        if self._busy:
+            raise ZigbeeError(f"trwa inna operacja: {self._busy}")
+        ieee = str(device.ieee)
+        self._busy = f"ponowne rozpoznanie {ieee}"
+        try:
+            async with asyncio.timeout(RECONFIGURE_TIMEOUT_SEC):
+                reinterview = getattr(self.gateway, "async_reinterview_device", None)
+                if reinterview is not None:
+                    await reinterview(device.ieee)
+                else:
+                    await device.async_configure()
+                    await device.async_initialize(from_cache=False)
+        except Exception as err:  # noqa: BLE001 - brak odpowiedzi, urządzenie uśpione, błąd radia
+            self._note_failure(f"{ieee} ponowne rozpoznanie", err)
+            raise ZigbeeError(_describe(err)) from None
+        finally:
+            self._busy = None
+        self._rewatch(ieee)
+        log.info("Zigbee: ponowne rozpoznanie %s zakończone", ieee)
+
+    def _rewatch(self, ieee: str) -> None:
+        """Po przebudowie urządzenia w zha (ponowne rozpoznanie) słuchamy zdarzeń nowych obiektów klastrów."""
+        self._unwatch(ieee)
+        for device in self._devices():
+            if str(device.ieee) == ieee:
+                self._watch(device)
+        self._mark(ieee)
 
     async def energy_scan(self) -> dict[str, Any]:
         """Skan zakłóceń na wszystkich kanałach (kilka sekund, sieć działa dalej)."""

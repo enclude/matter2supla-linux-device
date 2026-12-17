@@ -252,3 +252,21 @@ async def test_panel_without_zigbee(tmp_path):
         assert r.status == 400 and "wyłączona" in (await r.json())["error"]
     finally:
         await client.close()
+
+
+async def test_zigbee_device_view_settings_info_and_reconfigure(tmp_path):
+    snapshot = bulb_snapshot()
+    snapshot["endpoints"]["1"]["in"]["6"]["16387"] = 1
+    gateway = FakeGateway([snapshot])
+    manager, service, task = await make(tmp_path, gateway)
+    view = next(d for d in manager.snapshot()["devices"] if d["type"] == "light_cct")
+    assert view["settings"] == {"startup_onoff": {"value": "on"}}
+    assert view["can_reconfigure"] and view["can_read_settings"] and view["transition"] == 0.3
+    info = view["device_info"]
+    assert info["lqi"] == 180 and info["rssi"] == -60 and info["nwk"] == "0x2b3c" and info["ieee"] == BULB_IEEE
+    assert view["last_seen"] == snapshot["last_seen"]
+    result = await manager.apply_setting(view["name"], "startup_onoff", "off")
+    assert result["ok"] and gateway.devices[BULB_IEEE].cluster(1, 6).cache[0x4003] == 0
+    message = await manager.zigbee_reconfigure(zigbee_key(BULB_IEEE))
+    assert "zakończone" in message and gateway.reinterviewed == [BULB_IEEE]
+    await finish(task)

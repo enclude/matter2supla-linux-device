@@ -71,3 +71,17 @@ async def test_large_node_ids_survive(matter_server):
     async with MatterClient(matter_server.url) as client:
         nodes = await client.start_listening()
         assert nodes[0]["node_id"] == big
+
+
+async def test_write_and_read_attribute_wire_format(matter_server):
+    async with MatterClient(matter_server.url) as client:
+        answer = await client.write_attribute(1, "1/6/16387", None)
+        assert answer == [{"Path": {"EndpointId": 1, "ClusterId": 6, "AttributeId": 16387}, "Status": 0}]
+        assert matter_server.commands[-1]["args"] == {"node_id": 1, "attribute_path": "1/6/16387", "value": None}
+        assert await client.read_attribute(1, "1/6/16387") is None
+        assert matter_server.commands[-1]["command"] == "read_attribute"
+        with pytest.raises(MatterError, match="nie podało"):
+            await client.read_attribute(1, "1/8/16384")
+        matter_server.write_status["1/6/16387"] = 0x87
+        answer = await client.write_attribute(1, "1/6/16387", 7)
+        assert answer[0]["Status"] == 0x87

@@ -919,8 +919,34 @@ def create_app(
 
     async def device_startup(request: web.Request) -> web.Response:
         data = await body(request)
-        await manager.set_startup(request.match_info["name"], str(data.get("mode", "")))
+        result = await manager.set_startup(request.match_info["name"], str(data.get("mode", "")))
+        return web.json_response(result)
+
+    async def device_setting(request: web.Request) -> web.Response:
+        """Zapis ustawienia w urządzeniu: {"key": "startup_level", "value": 40 | "previous" | "minimum" ...}."""
+        data = await body(request)
+        key, value = data.get("key"), data.get("value")
+        if not isinstance(key, str):
+            raise ValueError("key musi być tekstem")
+        if value is not None and not isinstance(value, (str, int, float)):
+            raise ValueError("value: tekst albo liczba")
+        result = await manager.apply_setting(request.match_info["name"], key, value)
+        return web.json_response(result)
+
+    async def device_settings_read(request: web.Request) -> web.Response:
+        await body(request)
+        return web.json_response(await manager.read_settings(request.match_info["name"]))
+
+    async def device_transition(request: web.Request) -> web.Response:
+        """Czas przejścia komend łącznika: {"seconds": 0.5} albo {"seconds": null} (domyślny)."""
+        data = await body(request)
+        await manager.set_transition(request.match_info["name"], data.get("seconds"))
         return web.json_response({"ok": True})
+
+    async def zigbee_reconfigure(request: web.Request) -> web.Response:
+        await body(request)
+        message = await manager.zigbee_reconfigure(int(request.match_info["node_id"]))
+        return web.json_response({"ok": True, "message": message})
 
     async def device_light(request: web.Request) -> web.Response:
         data = await body(request)
@@ -1376,6 +1402,10 @@ def create_app(
             web.post("/api/devices/{name}/caption", device_caption),
             web.post("/api/devices/{name}/identify", device_identify),
             web.post("/api/devices/{name}/startup", device_startup),
+            web.post("/api/devices/{name}/settings", device_setting),
+            web.post("/api/devices/{name}/settings/read", device_settings_read),
+            web.post("/api/devices/{name}/transition", device_transition),
+            web.post("/api/nodes/{node_id}/zigbee-reconfigure", zigbee_reconfigure),
             web.post("/api/devices/{name}/light", device_light),
             web.post("/api/devices/{name}/cover", device_cover),
             web.post("/api/devices/{name}/replace", device_replace),

@@ -103,6 +103,14 @@ class Response:
         self.status = Status(status)
 
 
+class Record:
+    """Rekord odpowiedzi Write Attributes (WriteAttributesStatusRecord w zigpy)."""
+
+    def __init__(self, status: str, attrid: int | None = None) -> None:
+        self.status = Status(status)
+        self.attrid = attrid
+
+
 class AttrDef:
     is_manufacturer_specific = False
 
@@ -116,6 +124,13 @@ class FakeCluster:
         self.status = "SUCCESS"
         self.owner = owner
         self.listeners: dict[str, list[Any]] = {}
+        # Odczyt i zapis atrybutów (ustawienia urządzenia): wartości w samym urządzeniu (jeszcze nieodczytane),
+        # atrybuty, których urządzenie nie ma, statusy odmowy zapisu i błąd odczytu (np. brak odpowiedzi).
+        self.device: dict[int, Any] = {}
+        self.unsupported: set[int] = set()
+        self.write_status: dict[int, str] = {}
+        self.read_fail: Exception | None = None
+        self.reads: list[list[int]] = []
 
     @property
     def attributes(self) -> dict[int, AttrDef]:
@@ -149,8 +164,28 @@ class FakeCluster:
         self.calls.append(("write_attributes", values))
         if self.fail is not None:
             raise self.fail
+        refused = [Record(self.write_status[a], a) for a in values if a in self.write_status]
+        refused += [Record("UNSUPPORTED_ATTRIBUTE", a) for a in values if a in self.unsupported]
+        if refused:
+            return [refused]
         self.cache.update(values)
-        return [[]]
+        self.device.update(values)
+        return [[Record("SUCCESS")]]
+
+    async def read_attributes(self, attributes: list[int], allow_cache: bool = False, **kwargs: Any) -> tuple[dict, dict]:
+        """Jak zigpy: (odczytane, nieudane); odczytana wartość trafia do pamięci, nieobsługiwany atrybut z niej znika."""
+        self.reads.append(list(attributes))
+        if self.read_fail is not None:
+            raise self.read_fail
+        success, failure = {}, {}
+        for attr in attributes:
+            if attr in self.unsupported or (attr not in self.device and attr not in self.cache):
+                failure[attr] = Status("UNSUPPORTED_ATTRIBUTE")
+                self.cache.pop(attr, None)
+            else:
+                success[attr] = self.device.get(attr, self.cache.get(attr))
+                self.cache[attr] = success[attr]
+        return success, failure
 
 
 class FakeEndpoint:
@@ -306,6 +341,7 @@ class FakeGateway:
             self.add(snapshot)
         self.listeners: list[Any] = []
         self.removed: list[str] = []
+        self.reinterviewed: list[str] = []
         self.stopped = False
 
     def add(self, snapshot: dict[str, Any]) -> FakeDevice:
@@ -327,6 +363,9 @@ class FakeGateway:
     async def async_remove_device(self, ieee: Any) -> None:
         self.removed.append(str(ieee))
         self.devices.pop(str(ieee), None)
+
+    async def async_reinterview_device(self, ieee: Any) -> None:
+        self.reinterviewed.append(str(ieee))
 
     async def shutdown(self) -> None:
         self.stopped = True

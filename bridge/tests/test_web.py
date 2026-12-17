@@ -681,3 +681,47 @@ async def test_login_queue_under_overload_is_bounded(monkeypatch):
     assert many.count(True) <= LoginLimiter.MAX_WAITING
     assert limiter.retry_after("192.0.2.50") > 0                        # odrzucone próby też się liczą
     assert not limiter._waiting
+
+
+async def test_device_settings_endpoints(tmp_path, matter_server):
+    """Ustawienia w urządzeniu przez panel, z prawdziwym klientem WebSocket i atrapą kontrolera."""
+    from m2s_bridge.matter_client import MatterClient
+
+    matter_server.nodes[0]["attributes"]["1/6/16387"] = None
+    manager, client = await make(tmp_path)
+    matter = MatterClient(matter_server.url)
+    await matter.connect()
+    try:
+        manager.matter_client = matter
+        await manager.core.matter_connected(matter, await matter.start_listening())
+        state = await (await client.get("/api/state")).json()
+        assert state["devices"][0]["settings"] == {"startup_onoff": {"value": "previous"}}
+        r = await client.post("/api/devices/grillplats_1/settings", json={"key": "startup_onoff", "value": "on"})
+        data = await r.json()
+        assert r.status == 200 and data["ok"] and "potwierdzone" in data["message"]
+        assert matter_server.nodes[0]["attributes"]["1/6/16387"] == 1
+        r = await client.post("/api/devices/grillplats_1/startup", json={"mode": "toggle"})
+        assert r.status == 200 and matter_server.nodes[0]["attributes"]["1/6/16387"] == 2
+        matter_server.write_status["1/6/16387"] = 0x87
+        r = await client.post("/api/devices/grillplats_1/settings", json={"key": "startup_onoff", "value": "off"})
+        assert r.status == 400 and "CONSTRAINT_ERROR" in (await r.json())["error"]
+        r = await client.post("/api/devices/grillplats_1/settings", json={"key": "startup_level", "value": 50})
+        assert r.status == 400 and "nie ma tego ustawienia" in (await r.json())["error"]
+        r = await client.post("/api/devices/grillplats_1/settings/read", json={})
+        assert r.status == 200 and "przełącz" in (await r.json())["message"]
+        r = await client.post("/api/devices/grillplats_1/transition", json={"seconds": 1})
+        assert r.status == 400 and "światła" in (await r.json())["error"]
+        r = await client.post("/api/nodes/1/zigbee-reconfigure", json={})
+        assert r.status == 400 and "Zigbee" in (await r.json())["error"]
+    finally:
+        await matter.close()
+        await client.close()
+
+
+async def test_device_settings_need_password(tmp_path):
+    manager, client = await make(tmp_path, password=None)
+    try:
+        r = await client.post("/api/devices/grillplats_1/settings", json={"key": "startup_onoff", "value": "on"})
+        assert r.status == 403 and "podglądu" in (await r.json())["error"]
+    finally:
+        await client.close()
