@@ -1,6 +1,6 @@
 # matter2supla-linux-device — brief dla agenta
 
-Stan na 2026-11-25. Dokument zbiera ustalenia z wcześniejszej sesji; w repozytorium nie ma jeszcze żadnego kodu.
+Stan na 2026-11-25. Dokument zbiera ustalenia z wcześniejszej sesji; w repozytorium nie ma jeszcze żadnego kodu. (Nieaktualne - aktualny stan w pkt 0, 14 i 15; pkt 15 ma pierwszeństwo.)
 Przy każdej informacji zaznaczono, czy została **sprawdzona** (w źródłach/dokumentacji), czy pochodzi **z pamięci** i wymaga weryfikacji przed użyciem. Niczego z tego jeszcze nie uruchamiano.
 
 ## 0. Aktualizacja po drugiej sesji (2026-11-25) — ma pierwszeństwo przed resztą dokumentu
@@ -16,7 +16,7 @@ Kroki 1–3 planu (pkt 12) są zrobione: szkielet repo, weryfikacja API, `bridge
 - **Uwaga:** `CustomRelay` przy starcie wywołuje `turnOff` i próbuje opublikować `OFF`; w teście nie wyszło, bo MQTT łączy się później. Do potwierdzenia na sprzęcie, że restart `supla-device` nie wyłącza gniazdka.
 - **OTBR:** dane w `/data/thread`; REST i WWW domyślnie na `127.0.0.1`; skrypt `setup-host` ustawia `accept_ra=2`, `accept_ra_rt_info_max_plen=64`, forwarding IPv6/IPv4 (odpowiednik: `host/setup-host.sh`). `cap_add: NET_ADMIN, NET_RAW` — z pamięci, do potwierdzenia.
 - **Testy:** `cd bridge && pytest` (środowisko wirtualne trzymać poza `/mnt/c`, np. `uv venv /tmp/m2s-venv`); test z brokerem: `M2S_TEST_MQTT=host:port`.
-- **Automatyczne kanały i panel WWW (decyzja użytkownika):** `bridge/src/m2s_bridge/manager.py` dopisuje nowe węzły z OnOff (bez LevelControl) jako kolejne kanały, zapisuje `config/devices.yaml` i generuje konfigurację SUPLA; kontener `supla` (`supla-device/entrypoint.sh`) restartuje się po zmianie pliku. Panel (`web.py`, `web_ui.html`) na `127.0.0.1:8099`: parowanie, dataset Thread, lista kanałów. Poza localhostem wymaga `M2S_WEB_PASSWORD`.
+- **Automatyczne kanały i panel WWW (decyzja użytkownika):** `bridge/src/m2s_bridge/manager.py` dopisuje nowe węzły z OnOff (bez LevelControl) jako kolejne kanały, zapisuje `config/devices.yaml` i generuje konfigurację SUPLA; kontener `supla` (`supla-device/entrypoint.sh`) restartuje się po zmianie pliku. Panel (`web.py`, `web_ui.html`) na `127.0.0.1:8099`: parowanie, dataset Thread, lista kanałów. Poza localhostem wymaga `M2S_WEB_PASSWORD`. (Bez hasła panel jest teraz tylko do podglądu - pkt 15.)
 - **Urządzenia nieobsługiwane (decyzja użytkownika):** wolno je parować; nie dostają kanału SUPLA (kanał jest nieusuwalny), ale panel i `m2s-bridge diagnostics` dają zrzut atrybutów w formacie `import_test_node` — to punkt wyjścia do dopisania obsługi nowego typu. Ściemniane światła celowo czekają na obsługę jasności, żeby nie zająć kanału typem `CustomRelay`.
 - Zły `INFRA_IF` → `matter-server` pada w pętli z `Unknown interface` (zaobserwowane).
 - **Dongle gotowy (2026-11-25):** płytka to ESP32-C5HR8 rev. v1.0, flash 16 MB, PSRAM 8 MB, mostek USB-UART **CH340 (`1a86:7523`)**. Wgrano niezmieniony `ot_rcp` (ESP-IDF v5.5.6, build w obrazie `espressif/idf:release-v5.5`, skrypt `host/build-rcp-docker.sh`) przez COM3 w Windows; RCP odpowiada na zapytanie Spinel o wersję przy 460800 bodów. Stary firmware Matter2Supla skasowany.
@@ -41,7 +41,7 @@ Kroki 1–3 planu (pkt 12) są zrobione: szkielet repo, weryfikacja API, `bridge
 - **Pułapka `qos` w supla-device:** liczba z YAML (`output.qos`) i trzeci argument `LinuxMqttClient::publish` to flagi MQTT-C, nie numer QoS — `1` znaczy „retain”. Generator używa `qos: 2` (faktyczne QoS 1), rozszerzenie `MQTT_PUBLISH_QOS_1`. Łącznik i tak ignoruje polecenia z flagą retain.
 - **Licznik energii (subagent, 2026-11-26):** typ `meter` (`meter.py`), kanał `ElectricityMeterParsed`, pole `measurements` w `devices.yaml`. Sprawdzony lokalnie z supla-device i **wdrożony na RPi 2026-11-26 jako kanał 2** (`grillplats_plug_2_meter`): łącznik publikuje realne pomiary (ok. 237 V, 0,1 A, 15 W), `supla-device` przyjął kanał; wygląd w aplikacji SUPLA i decyzja o rozszerzeniu (offline, jedna faza) — po testach użytkownika. Ograniczenia standardowego typu: brak offline przy braku danych, kanał trójfazowy z pustymi fazami. Po wdrożeniu łącznika licznik dopisze się sam jako kolejny kanał.
 - **Zapisy na nośnik (pomiar na RPi):** ok. 150 MB/dobę razem z systemem, logi kontenerów ok. 1 MB/dobę, `data/` bez zapisów w stanie spoczynku; nośnikiem jest SSD na USB, nie karta SD. Decyzja: nie przenosić `data/` do tmpfs; dodano limit logów w compose. Kontroler sam pobrał plik OTA dla żarówki do `data/matter/ota`.
-- **Dokumentacja:** `docs/` (11 plików) i skrócone `README.md` napisał subagent; poleceń nie uruchamiał.
+- **Dokumentacja:** `docs/` (11 plików) i skrócone `README.md` napisał subagent; poleceń nie uruchamiał. (Dziś `docs/` w działach jak w wersji ESP, strona przez GitHub Pages - pkt 15.)
 - **Licznik jednofazowy (prośba użytkownika, 2026-11-26):** rozszerzenie `supla-device/extensions/matter_meter` (typ `MatterMeter` = `ElectricityMeterParsed` z flagami `PHASE2/3_UNSUPPORTED` i offline przy nieważnych danych). Blokada kanałów traktuje `ElectricityMeterParsed` i `MatterMeter` jako ten sam typ. Wdrożone na RPi: rejestracja bez konfliktu kanałów. Użytkownik potwierdził, że licznik w aplikacji wygląda dobrze (jeszcze w wersji trójfazowej); czy serwer zdejmie fazy 2/3 z już zarejestrowanego kanału — do potwierdzenia.
 - **Nazwy w panelu (prośba użytkownika):** nazwa licznika = „<nazwa gniazdka> — licznik” (`link_meter_captions` w `manager.py`), bez osobnej edycji; w panelu licznik stoi z wcięciem pod swoim gniazdkiem. Zmiana nazwy w SUPLA Cloud nie wraca do panelu (i odwrotnie poza pierwszą rejestracją).
 - **Instalacja jednym poleceniem (prośba użytkownika, 2026-11-26):** `host/install.sh [--lan] [interfejs]` (Docker, sysctl, udev z wykryciem dongla, Bluetooth, `.env`, katalogi, timer kopii) i `host/init-thread.sh` (sieć Thread tylko gdy jej nie ma, start usług, dataset dla kontrolera). Uruchomione ponownie na działającym RPi: `.env`, `devices.yaml`, `guid_auth.yaml`, blokada kanałów i dataset Thread bez zmian, usługi wróciły. Czysta instalacja nadal niesprawdzona.
@@ -141,7 +141,7 @@ services:
   mqtt:
     image: eclipse-mosquitto:2
     network_mode: host
-    volumes: ["./config/mosquitto:/mosquitto/config"]
+    volumes: ["./config/mosquitto:/mosquitto/config"]   # nieaktualne: dziś ./mosquitto (pkt 15)
     restart: unless-stopped
   supla:
     build: ./supla-device
@@ -274,7 +274,7 @@ Ustalenia z rozmowy o dołożeniu Zigbee są w [docs/dla-rozwijajacych/zigbee-us
 
 - **Decyzja użytkownika:** Zigbee w tej wersji (Linux), bez dodatkowej usługi w rodzaju Zigbee2MQTT. Parowanie, sterowanie i grupy urządzeń Zigbee w całości w naszej bramce: `bridge` sam jest kontrolerem Zigbee i rozmawia z donglem. Użytkownik ma dziś Zigbee2MQTT z donglem.
 - **Decyzja użytkownika:** MQTT między `bridge` a `supla-device` zostaje.
-- Kodu Zigbee w tym repozytorium nie ma. Informacje o bibliotekach (`zigpy`, `zha`, `zha-quirks`) pochodzą z pamięci i wymagają weryfikacji.
+- Kodu Zigbee w tym repozytorium nie ma (nieaktualne - moduł Zigbee jest, pkt 15). Informacje o bibliotekach (`zigpy`, `zha`, `zha-quirks`) pochodzą z pamięci i wymagają weryfikacji.
 - Kod próbny koprocesora Zigbee na ESP32-C6 leży niezacommitowany w repozytorium `matter2supla-esp`; nie był uruchamiany na sprzęcie.
 
 ## 14. Plan prac od 2026-12-16 - ma pierwszeństwo przed pkt 13
@@ -285,3 +285,24 @@ Uzgodniony plan i stan realizacji: [docs/dla-rozwijajacych/plan-esp-import-zigbe
 - Dongle Zigbee użytkownika: Sonoff ZBDongle-P (CC2652P), radio `znp`.
 - Odnośniki z `docs/` do plików spoza `docs/` podawać pełnym adresem na GitHubie (budowa strony jest w trybie `--strict`).
 - Sprawdzone w źródłach, nieuruchomione: import fabric Matter z kopii ESP przez `chip.json` w `matterjs-server`, biblioteka `zha` bez Home Assistanta, ocena Espressifa dla jednego C6 z Wi-Fi i 802.15.4 („niestabilne”, zalecane dwa układy).
+
+## 15. Stan po 2026-12-16/17 - ma pierwszeństwo przed wcześniejszymi punktami
+
+Repozytorium publiczne: adresy, nazwy hostów, kluczy SSH, sieci Wi-Fi i numery seryjne tylko w lokalnej notatce agenta, w repo symbole (`<adres-rpi>` itd.).
+
+- **Dodane (funkcje z ESP, `bridge/src/m2s_bridge/`):** czujniki `motion`/`contact`/`thermo` (`sensor.py`), rolety Matter i na dwóch przekaźnikach (`cover.py`, rozszerzenia `matter_cover`, `matter_relay_cover`), Matter over Wi-Fi (`config/wifi.json`), kanały wirtualne (`virtual.py`, `MatterDimmer`), odłączanie, zamiana i rozpoznanie po odcisku DAC (`config/fingerprints.json`), pole „Nazwa” przy parowaniu, piloty (`remotes.py`, `actions.py`), reguły i okna (`rules.py`, `window.py`), powiadomienia Pushover (`notify.py`), wykresy energii (`energy.py`, `data/bridge/energy.db`), mapa Thread (`thread_map.py`), aktualizacje urządzeń (`device_updates.py`).
+- **Dodane (kopie i import):** odtworzenie i stan początkowy z panelu (`maintenance.py`, `host/maintenance.sh`, `host/factory-reset.sh`, `host/lib-archive.sh`), ochrona tożsamości SUPLA (`config/supla/identity.json`, `supla-device/entrypoint.sh`), import kopii ESP `.m2s` (`esp_import.py`, `m2s-bridge import-esp`, `host/import-esp.sh`, `MATTER_VENDOR_ID`/`MATTER_FABRIC_ID`).
+- **Dodane (Zigbee):** `zigbee.py` na `zha` (radia `znp`, `ezsp`, `ziggurat`), `zigbee_model.py` (ZCL → postać Matter, `transport`/`ieee` w `devices.yaml`), panel z kreatorem przejęcia z Zigbee2MQTT, grupy z natywną grupą Zigbee, mapa Zigbee, dodatki `docker-compose.zigbee-usb.yml` / `docker-compose.zigbee-esp.yml`.
+- **Dodane (radia po sieci):** firmware pudełka radiowego Thread w `radio-firmware/` (C6/C5, Wi-Fi + Thread na jednym układzie, API 2 przez HTTPS, OTA z anty-rollbackiem i opcjonalnym podpisem), `radios.py` i `host_net.py` w łączniku, zakładka „Radia”, `otbr` w profilu `usb-thread`, `host/use-radio-box.sh`, `setup-host.sh --box`; strona wgrywania w `webflasher/` (Thread, Zigbee, pudełko, konsola) - niewdrożona.
+- **Gdzie są kontrakty:** API i zachowanie pudełka - `radio-firmware/README.md`; granice zaufania i ustawienia domyślne - `docs/informacje/bezpieczenstwo.md`; stan realizacji z podziałem sprzęt / tylko napisane - `docs/dla-rozwijajacych/plan-esp-import-zigbee.md` (poprawiać po każdym punkcie).
+- **Model bezpieczeństwa (trzy rundy przeglądu 2026-12-17):**
+  1. Kod w `/opt/matter2supla` należy do roota; skrypty hosta odmawiają pracy w innym układzie, naprawa przez nowy klon i `host/restore.sh` (bez `--fix-owner`).
+  2. Łącznik (uid 1000) nie jest zaufany: wszystko z `config/` i katalogów danych łącznika to dane z zewnątrz; `mqtt`, `supla`, `bridge` bez uprawnień jądra, Mosquitto z `mosquitto/` (root, tylko odczyt).
+  3. Każda wymiana host <-> `config/` przez `host/lib-safe-io.py` (sam zrzuca uprawnienia, bez dowiązań, z limitami).
+  4. Zlecenia panel -> host (odtworzenie, stan początkowy) tylko przy `M2S_HOST_MAINTENANCE=1`; kopie działają zawsze. Panel bez hasła tylko do podglądu (pierwsze hasło z pętli zwrotnej).
+  5. Pudełko radiowe tylko przez HTTPS z certyfikatem przypiętym przy przejęciu (odcisk obowiązkowy).
+- **Weryfikacja:** `cd bridge && pytest` w `/tmp/m2s-venv` i `/tmp/m2s-venv-zigbee` (dodatek `zigbee`); `mkdocs build --strict`; `INFRA_IF=eth0 docker compose config -q` dla bazy i każdego dodatku; firmware: `radio-firmware/thread-br/test/run-host-tests.sh` i `radio-firmware/build-docker.sh`; skrypty hosta tylko w drzewach w `/tmp`, nigdy jako prawdziwy root.
+- **Sprawdzone na sprzęcie (tylko to):** ESP32-C6 z `ot_rcp` po USB z OTBR; parowanie czujnika ruchu IKEA MYGGSPRAY i jego kanał w SUPLA; odczyt odcisku DAC z tego czujnika; sieć Zigbee utworzona na ESP32-C5 przez Ziggurat (bez dołączonego urządzenia); restart RPi. **Wszystko inne z tego punktu jest tylko napisane** i sprawdzone testami jednostkowymi, atrapami albo w wyrzucanych kontenerach - w tym firmware pudełka (na płytce nieuruchomiony), import `.m2s`, odtworzenie z panelu, Zigbee poza utworzeniem sieci.
+- **Ponowne wdrożenie na RPi** (działa tam stara wersja): w `.env` `COMPOSE_PROFILES=usb-thread` (inaczej `otbr` nie wstanie, radiem jest dongle); pakiet `python3` na hoście; katalog projektu musi należeć do roota (był kopiowany `tar | ssh` - jeśli skrypty odmówią, migracja przez nowy klon wg komunikatu); po aktualizacji `sudo ./host/post-update.sh` (jednostki systemd, wyłączenie `m2s-maintenance.path` bez `M2S_HOST_MAINTENANCE=1`, usunięcie `config/mosquitto`); konfiguracja Mosquitto jest teraz w `mosquitto/`. Przed wdrożeniem kopia zapasowa; wdrożenie tylko na słowo właściciela.
+- **Otwarte decyzje właściciela (nic bez jego słowa):** klucz podpisu obrazów OTA pudełka (czy i jaki), wdrożenie nowej strony wgrywania, reset fabryczny RPi przed przejściem na kopię z ESP, tag wydania.
+- **Zasady pracy od właściciela:** pracę zlecać subagentom na Opus (sesja główna koordynuje); małe commity, bez stopek o Claude, push po większym kawałku, wydania tylko za zgodą; dokumentację w `docs/` poprawiać na bieżąco w stylu dokumentacji wersji ESP; zwykły „-” zamiast długich łączników w kodzie i dokumentacji.
