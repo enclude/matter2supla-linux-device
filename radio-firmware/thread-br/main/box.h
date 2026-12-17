@@ -85,6 +85,7 @@ int wifi_channel(void);
 /** Oszczędzanie energii Wi-Fi: true = WIFI_PS_NONE (mniejsze opóźnienia), false = WIFI_PS_MIN_MODEM. */
 esp_err_t wifi_set_ps_none(bool none);
 bool wifi_ps_none(void);
+esp_err_t wifi_set_band(const char *band);  // "2g", "5g", "auto" (tylko układy z 5 GHz)
 /** Chwila (box_now_ms) uzyskania adresu IPv4, -1 = brak połączenia. */
 int64_t wifi_up_since_ms(void);                       // 0, gdy brak połączenia
 void wifi_ip4_str(char *out, size_t cap);  // pusty tekst, gdy brak adresu
@@ -155,6 +156,7 @@ void rcp_get_status(rcp_status_t *s);
 bool rcp_lock_probe(int timeout_ms);
 /** Zrywa sesję (np. przed zwolnieniem pudełka); radio dostaje reset stosu. */
 void rcp_drop_session(const char *why);
+bool rcp_set_coex(int idle, int txrx, int txrx_at);  // koegzystencja 802.15.4: 1 wysoki .. 4 bez priorytetu, do restartu
 
 // ---- mDNS (mdns_svc.c) ----
 void mdns_svc_init(void);

@@ -16,6 +16,7 @@
 #include "freertos/event_groups.h"
 #include "freertos/semphr.h"
 #include "m2s_util.h"
+#include "soc/soc_caps.h"
 
 #define TAG "m2s_wifi"
 #define BIT_GOT_IP BIT0
@@ -177,6 +178,26 @@ esp_err_t wifi_set_ps_none(bool none)
 bool wifi_ps_none(void)
 {
     return s_ps_none;
+}
+
+esp_err_t wifi_set_band(const char *band)
+{
+#if SOC_WIFI_SUPPORT_5G
+    // ESP32-C5: pasmo Wi-Fi (do restartu). 5 GHz zostawia pasmo 2,4 GHz radiu 802.15.4.
+    wifi_band_mode_t mode = !strcmp(band, "2g") ? WIFI_BAND_MODE_2G_ONLY
+                            : !strcmp(band, "5g") ? WIFI_BAND_MODE_5G_ONLY : WIFI_BAND_MODE_AUTO;
+    esp_err_t err = esp_wifi_set_band_mode(mode);
+    if (err == ESP_OK) {
+        ESP_LOGI(TAG, "pasmo Wi-Fi: %s - ponowne łączenie", band);
+        esp_wifi_disconnect();  // obsługa rozłączenia łączy ponownie
+    } else {
+        ESP_LOGW(TAG, "nie udało się zmienić pasma Wi-Fi: %s", esp_err_to_name(err));
+    }
+    return err;
+#else
+    (void)band;
+    return ESP_ERR_NOT_SUPPORTED;
+#endif
 }
 
 bool wifi_has_credentials(void)

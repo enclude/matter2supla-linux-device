@@ -16,7 +16,8 @@
 //    jak w oryginale (esp_openthread_uart.c pisze synchronicznie i od razu zgłasza koniec),
 //  - bajty od klienta trafiają do NCP przez otPlatUartReceived() (ncp.c -> otNcpHdlcReceive) pod
 //    blokadą stosu (esp_openthread_lock), tak jak każde wywołanie API OpenThread spoza jego zadania;
-//    zadania (tasklety) budzą pętlę stosu przez otTaskletsSignalPending (eventfd).
+//    po każdej porcji pompa budzi pętlę stosu przez otTaskletsSignalPending (eventfd), żeby przeliczyła
+//    liczniki czasu ustawione przez polecenie (feed_radio).
 //
 // Bezpieczeństwo: osobne gniazdo TLS 1.2 (port CONFIG_M2S_SPINEL_PORT) z tym samym certyfikatem co API
 // HTTPS (przypiętym w łączniku). Pierwsza linia klienta: `M2S-SPINEL 1 <token>` - token właściciela
@@ -34,6 +35,7 @@
 
 #include "box.h"
 #include "esp_coexist.h"
+#include "esp_ieee802154.h"
 #include "esp_log.h"
 #include "esp_openthread.h"
 #include "esp_openthread_lock.h"
@@ -52,6 +54,7 @@
 #include "mbedtls/ssl.h"
 #include "mbedtls/x509_crt.h"
 #include "openthread/error.h"
+#include "openthread/tasklet.h"
 #include "sdkconfig.h"
 
 #define TAG "m2s_rcp"
@@ -128,6 +131,12 @@ static void feed_radio(const uint8_t *buf, size_t n)
     esp_openthread_lock_acquire(portMAX_DELAY);
     otPlatUartReceived(buf, (uint16_t)n);
     esp_openthread_lock_release();
+    // Polecenie mogło uruchomić licznik czasu stosu (np. odstęp CSMA przed nadaniem ramki w SubMac).
+    // Pętla OpenThread liczy czas czekania w select() przed zaśnięciem (esp_openthread_alarm_update),
+    // więc nowy licznik ustawiony z innego zadania czekałby do najbliższego innego zdarzenia - nadanie
+    // ramki i odpowiedź na nie przychodziły wtedy po kilku-kilkunastu sekundach (sprawdzone na płytce).
+    // Sygnał kolejki zadań budzi pętlę, która przelicza liczniki (esp_openthread_task_queue.c).
+    otTaskletsSignalPending(esp_openthread_get_instance());
 }
 
 static void reset_radio(void)
@@ -533,6 +542,14 @@ void rcp_init(void)
 #if CONFIG_ESP_COEX_SW_COEXIST_ENABLE
     // Programowa koegzystencja Wi-Fi i 802.15.4 na wspólnym torze radiowym.
     ESP_ERROR_CHECK(esp_coex_wifi_i154_enable());
+    // Domyślnie (esp_ieee802154_util.c) nadawanie i odbiór ramki 802.15.4 mają niski priorytet (txrx = LOW):
+    // na ESP32-C5 z Wi-Fi na 2,4 GHz system koegzystencji odrzucał tak 17-18 z 20 ramek (Spinel:
+    // CCA_FAILURE także przy progu CCA -45 dBm). Średni priorytet (txrx = MIDDLE - tak samo ustawia go
+    // ESP-IDF dla urządzeń Thread bez stałego nasłuchu, esp_openthread_state.c) dał 20 z 20; wysoki
+    // (HIGH) zagłodził Wi-Fi - pudełko traciło połączenie (sprawdzone na płytce). Nasłuch bez ramki
+    // (idle) zostaje bez priorytetu, żeby Wi-Fi - łącze pudełka - miało czas na swój ruch.
+    // Polecenie konsoli `coex` zmienia to do restartu (do prób).
+    rcp_set_coex(IEEE802154_IDLE, IEEE802154_MIDDLE, IEEE802154_MIDDLE);
 #endif
     ESP_LOGI(TAG, "radio 802.15.4 (OpenThread RCP) gotowe");
 
@@ -544,6 +561,23 @@ void rcp_init(void)
     }
     xTaskCreate(pump_task, "m2s_rcp_pump", 6144, NULL, 6, NULL);
     xTaskCreate(listener_task, "m2s_rcp_tls", 9216, NULL, 4, NULL);
+}
+
+bool rcp_set_coex(int idle, int txrx, int txrx_at)
+{
+#if CONFIG_ESP_COEX_SW_COEXIST_ENABLE
+    // esp_coex_i154.h: IEEE802154_HIGH = 1, MIDDLE = 2, LOW = 3, IDLE = 4.
+    if (idle < IEEE802154_HIGH || idle > IEEE802154_IDLE || txrx < IEEE802154_HIGH || txrx > IEEE802154_IDLE ||
+        txrx_at < IEEE802154_HIGH || txrx_at > IEEE802154_IDLE) {
+        return false;
+    }
+    esp_ieee802154_coex_config_t c = {.idle = idle, .txrx = txrx, .txrx_at = txrx_at};
+    esp_ieee802154_set_coex_config(c);
+    ESP_LOGI(TAG, "koegzystencja 802.15.4: idle %d, txrx %d, txrx_at %d", idle, txrx, txrx_at);
+    return true;
+#else
+    return false;
+#endif
 }
 
 void rcp_get_status(rcp_status_t *out)

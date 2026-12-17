@@ -7,6 +7,7 @@
 // Hasło nie jest wypisywane ani w echu polecenia, ani w dzienniku.
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "box.h"
@@ -220,6 +221,8 @@ static void cmd_help(void)
            "  wifi \"nazwa\" [\"hasło\"]       ustawia Wi-Fi (zapis po udanym połączeniu)\n"
            "  wifi-forget                  usuwa dane Wi-Fi\n"
            "  wifi-ps none|min             oszczędzanie energii Wi-Fi (do restartu)\n"
+           "  wifi-band 2g|5g|auto         pasmo Wi-Fi na ESP32-C5 (do restartu)\n"
+           "  coex IDLE TXRX TXRX_AT       priorytety koegzystencji 802.15.4, 1-4 (do restartu)\n"
            "  unclaim yes                  zwalnia pudełko: kasuje token, restart z oknem przejęcia\n"
            "  claim-window                 otwiera okno przejęcia (pudełko bez właściciela)\n"
            "  reboot                       restart\n"
@@ -366,6 +369,14 @@ static void handle_line(char *line)
             wifi_set_ps_none(!strcmp(argv[1], "none"));
         } else {
             printf("Użycie: wifi-ps none|min\n");
+        }
+    } else if (!strcmp(cmd, "wifi-band")) {
+        if (argc < 2 || wifi_set_band(argv[1]) != ESP_OK) {
+            printf("Użycie: wifi-band 2g|5g|auto (tylko ESP32-C5)\n");
+        }
+    } else if (!strcmp(cmd, "coex")) {
+        if (argc < 4 || !rcp_set_coex(atoi(argv[1]), atoi(argv[2]), atoi(argv[3]))) {
+            printf("Użycie: coex IDLE TXRX TXRX_AT (1 wysoki, 2 średni, 3 niski, 4 bez priorytetu; domyślnie 4 2 2)\n");
         }
     } else if (!strcmp(cmd, "unclaim")) {
         if (argc > 1 && !strcmp(argv[1], "yes")) {

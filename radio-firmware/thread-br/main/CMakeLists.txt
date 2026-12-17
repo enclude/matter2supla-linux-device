@@ -10,7 +10,7 @@ else()
 endif()
 idf_component_register(SRCS ${srcs}
                        INCLUDE_DIRS "."
-                       PRIV_REQUIRES m2s_core openthread esp_wifi esp_netif esp_event nvs_flash
+                       PRIV_REQUIRES m2s_core openthread ieee802154 esp_wifi esp_netif esp_event nvs_flash
                                      esp_http_server esp_https_server app_update esp_app_format esp_coex esp_timer
                                      json mbedtls vfs esp_partition esp_driver_uart
                                      esp_driver_usb_serial_jtag esp_driver_gpio mdns led_strip bootloader_support)
