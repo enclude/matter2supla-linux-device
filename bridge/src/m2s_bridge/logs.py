@@ -34,6 +34,11 @@ def add_secret(value: str) -> None:
         _secrets.add(value)
 
 
+def known_secrets() -> list[str]:
+    """Zgłoszone sekrety (dla redact.py - ukrywanie w danych diagnostycznych strony /dev)."""
+    return list(_secrets)
+
+
 def clean(line: str) -> str:
     line = _ANSI.sub("", line).rstrip()
     for secret in _secrets:
@@ -48,15 +53,31 @@ class MemoryLog(logging.Handler):
     def __init__(self, capacity: int = BRIDGE_LINES):
         super().__init__()
         self._lines: collections.deque[str] = collections.deque(maxlen=capacity)
+        self.total = 0   # numer ostatniego wiersza od startu (podgląd na żywo na stronie /dev)
 
     def emit(self, record: logging.LogRecord) -> None:
         try:
-            self._lines.extend(self.format(record).splitlines())
+            lines = self.format(record).splitlines()
+            self._lines.extend(lines)
+            self.total += len(lines)
         except Exception:  # dziennik nie może zatrzymać łącznika
             self.handleError(record)
 
     def tail(self, count: int) -> list[str]:
         return [clean(line) for line in list(self._lines)[-count:]]
+
+    def raw_tail(self, count: int) -> list[str]:
+        """Bez `clean` - dla redact.py, który ukrywa więcej (i całe klucze, nie tylko ich koniec)."""
+        return list(self._lines)[-count:] if count > 0 else []
+
+    def raw_since(self, seq: int, limit: int = BRIDGE_LINES) -> tuple[int, list[str], bool]:
+        """Wiersze po numerze `seq`: (numer ostatniego, wiersze, czy część przepadła z pamięci)."""
+        lines, total = list(self._lines), self.total
+        first = total - len(lines)            # numer wiersza tuż przed najstarszym w pamięci
+        skipped = seq < first
+        start = max(seq, first) - first
+        new = lines[start:][:limit]
+        return first + start + len(new), new, skipped
 
 
 memory_log = MemoryLog()
@@ -88,6 +109,35 @@ def file_tail(path: Path, count: int) -> list[str] | None:
     if size > TAIL_BYTES:
         lines = lines[1:]  # pierwszy wiersz jest ucięty
     return [cleaned for line in lines[-count:] if (cleaned := clean(line))]
+
+
+def file_since(path: Path, offset: int, limit: int = 64 * 1024) -> tuple[int, list[str], bool] | None:
+    """Nowe pełne wiersze pliku od pozycji `offset` (bajty): (nowa pozycja, wiersze, czy coś pominięto).
+    Pozycja ujemna = od końca pliku (bez dawnych wierszy). Plik krótszy niż pozycja (nowy plik dziennika)
+    - od początku. None, gdy pliku nie ma."""
+    try:
+        with path.open("rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            if offset < 0:
+                return size, [], False
+            skipped = False
+            if offset > size:
+                offset, skipped = 0, True
+            if size - offset > limit:
+                offset, skipped = size - limit, True
+            handle.seek(offset)
+            data = handle.read(size - offset)
+    except OSError:
+        return None
+    if skipped and offset > 0:
+        cut = data.find(b"\n")
+        data, offset = (data[cut + 1:], offset + cut + 1) if cut >= 0 else (b"", size)
+    end = data.rfind(b"\n")
+    if end < 0:
+        return offset, [], skipped
+    lines = data[:end].decode("utf-8", errors="replace").splitlines()
+    return offset + end + 1, lines, skipped
 
 
 def read(source: str, count: int) -> dict[str, object]:
