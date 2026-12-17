@@ -184,7 +184,7 @@
       <p class="kicker">Firmware m2s-thread-br · router graniczny Thread z Wi-Fi</p>
       <h2 id="pudelko-h">Pudełko radiowe Thread w sieci Wi-Fi</h2>
       <p class="lede">Płytka staje się samodzielnym <strong>routerem granicznym Thread</strong>, który łączy się z domowym Wi-Fi. Serwer nie potrzebuje wtedy radia na USB ani kontenera <code>otbr</code>: pudełko wystarczy zasilić w zasięgu Wi-Fi i urządzeń Thread.</p>
-      <div class="callout bad"><p><strong>Nowy firmware, jeszcze nieuruchomiony na płytce.</strong> Jest zbudowany i sprawdzony testami na komputerze, ale nie był jeszcze uruchomiony na żadnej płytce. Obsługa pudełka w panelu bramki (wyszukiwanie w sieci, przejęcie, przeniesienie sieci Thread z radia USB) jest w przygotowaniu i też nie była sprawdzona z prawdziwym pudełkiem. Do codziennej pracy wybierz <a href="#thread" data-pick="thread">radio Thread po USB</a>.</p></div>
+      <div class="callout bad"><p><strong>Nowy firmware, jeszcze nieuruchomiony na płytce.</strong> Jest zbudowany i sprawdzony testami na komputerze, ale nie był jeszcze uruchomiony na żadnej płytce. Obsługa pudełka w bramce (zakładka „Radia” w panelu: wyszukiwanie w sieci, przejęcie, przeniesienie sieci Thread z radia USB) jest nowa i też nie była jeszcze sprawdzona z prawdziwym pudełkiem. Do codziennej pracy wybierz <a href="#thread" data-pick="thread">radio Thread po USB</a>.</p></div>
       <p class="callout"><strong>Wi-Fi i Thread na jednym układzie.</strong> Espressif ocenia taką pracę jako „obsługiwaną, ale niestabilną” i zaleca dwa układy. ESP32-C6 i ESP32-C5 mają jedną ścieżkę radiową: gdy radio obsługuje Wi-Fi, może gubić ramki Thread. Ten wariant jest eksperymentalny; o jego przydatności zdecyduje pomiar na sprzęcie.</p>
       <div class="cols">
         <div>
@@ -227,7 +227,7 @@
       </div>
       <div class="next">
         <h3>Co dalej</h3>
-        <p>Pudełko ogłasza się w sieci lokalnej jako <code>m2s-radio-xxxxxx.local</code> (usługa mDNS <code>_m2s-radio._tcp</code>) i pod swoim adresem pokazuje prostą stronę stanu. Konsola (zakładka <a href="konsola.html">Konsola</a>, 115200 bodów) przyjmuje polecenia <code>status</code>, <code>wifi</code>, <code>ot state</code> i inne.</p>
+        <p>Pudełko ogłasza się w sieci lokalnej jako <code>m2s-radio-xxxxxx.local</code> (usługa mDNS <code>_m2s-radio._tcp</code>) i pod swoim adresem pokazuje prostą stronę stanu. Bramka znajduje je sama: w panelu bramki otwórz zakładkę „Radia”. Konsola (zakładka <a href="konsola.html">Konsola</a>, 115200 bodów) przyjmuje polecenia <code>status</code>, <code>wifi</code>, <code>ot state</code> i inne.</p>
         <p>Opis firmware, API dla bramki, przejęcia tokenem i listę kroków pierwszego testu znajdziesz w <a href="https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md" rel="noopener">radio-firmware/README.md</a>.</p>
       </div>
     </section>
