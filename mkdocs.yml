@@ -109,4 +109,5 @@ nav:
       - Pisanie dokumentacji: dla-rozwijajacych/dokumentacja.md
       - "Plan: funkcje z ESP, import kopii, Zigbee": dla-rozwijajacych/plan-esp-import-zigbee.md
       - "Zigbee: ustalenia": dla-rozwijajacych/zigbee-ustalenia.md
+      - "Bluetooth telefonu: protokół": dla-rozwijajacych/ble-przez-telefon.md
   - Wgrywanie firmware z przeglądarki: https://matter2supla.zjawa.tech

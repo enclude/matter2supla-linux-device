@@ -5,6 +5,7 @@ Urządzenie Matter parujesz w panelu, kodem z naklejki albo zdjęciem kodu QR. S
 | Droga | Wymaga | Stan |
 | --- | --- | --- |
 | **Bezpośrednio do własnej sieci Thread** | Bluetooth w hoście, dataset Thread zapisany w kontrolerze | sprawdzone na RPi 4B (GRILLPLATS, KAJPLATS, czujniki IKEA, w tym MYGGSPRAY 2026-12-16) |
+| **Bezpośrednio, Bluetooth telefonu** zamiast adaptera serwera ([niżej](#bluetooth-telefonu-zamiast-serwera)) | Chrome na Androidzie, panel po HTTPS, kontroler w trybie pośrednika | **niesprawdzone na telefonie** - napisane, sprawdzone testami z atrapą kontrolera i stroną w Chromium bez okna |
 | **Urządzenie Matter na Wi-Fi** (np. Sonoff MINI-RBS) | Bluetooth w hoście, sieć Wi-Fi zapisana w panelu ([niżej](#urządzenia-matter-na-wi-fi)) | **niesprawdzone na sprzęcie** - napisane; polecenie kontrolera sprawdzone na uruchomionym lokalnie kontrolerze bez radia |
 | **Urządzenie jest już w sieci** (udostępnione z innej aplikacji, np. IKEA) | kod wygenerowany w tamtej aplikacji | **niesprawdzone**; urządzenie zostaje w sieci Thread tamtego huba, dongle nie bierze udziału |
 
@@ -51,6 +52,36 @@ Pole jest opcjonalne (do 100 znaków, jak przy zmianie nazwy w panelu; spacje na
 Puste pole: kanały dostają nazwę z modelu urządzenia, jak dotąd. Kanały nowego urządzenia powstają dopiero po zapisaniu nazwy, więc nazwa trafia do SUPLA już przy pierwszej rejestracji. Nazwę zmienia się potem w panelu; kanału, który już jest w SUPLA, to nie przemianuje - wtedy zmień nazwę w aplikacji SUPLA.
 
 **Stan:** napisane i sprawdzone testami jednostkowymi oraz wyglądem formularza; na prawdziwym parowaniu i w SUPLA niesprawdzone.
+
+## Bluetooth telefonu zamiast serwera
+
+Serwer nie musi mieć Bluetootha: radiem przy parowaniu może być telefon z Androidem, na którym otwarty jest panel. Kontroler (`matterjs-server`) działa wtedy jako pośrednik Bluetooth i zleca operacje stronie panelu w Chrome (Web Bluetooth), a łącznik przekazuje je przez zalogowaną sesję panelu. Sieć Thread i Wi-Fi przekazuje urządzeniu kontroler, jak zwykle. Szczegóły techniczne: [Bluetooth telefonu: protokół i projekt](../dla-rozwijajacych/ble-przez-telefon.md).
+
+**Stan: niesprawdzone na telefonie i z prawdziwym urządzeniem.** Sprawdzone tylko testami: atrapa kontrolera z poleceniami w kolejności jak przy prawdziwym parowaniu i strona panelu w Chromium bez okna z atrapą Web Bluetooth.
+
+Wymagania:
+
+- Chrome na Androidzie (iPhone i Firefox nie mają Web Bluetooth);
+- panel otwarty po `https://` ([Panel WWW, HTTPS](../instrukcja/panel.md#https)) - przeglądarka udostępnia Bluetooth tylko bezpiecznym stronom;
+- kontroler w trybie pośrednika: w `.env` `COMPOSE_FILE=docker-compose.yml:docker-compose.ble-proxy.yml` **zamiast** `docker-compose.bluetooth.yml` i `docker compose up -d`. Kontroler nie używa naraz pośrednika i Bluetootha serwera - w tym trybie adapter serwera jest nieużywany. Powrót: z powrotem `docker-compose.bluetooth.yml` w `COMPOSE_FILE` i `docker compose up -d`. Sparowane urządzenia zostają w obu przypadkach.
+
+Parowanie: zakładka „Parowanie” pokazuje „Bluetooth: ten telefon”. Wpisz kod (albo zrób zdjęcie kodu QR), „Sparuj”, a w oknie Chrome wybierz urządzenie - często jako „Nieznane urządzenie” albo bez nazwy; to, które właśnie włączyłeś do prądu, zwykle jest na górze listy (najsilniejszy sygnał). Trzymaj telefon przy urządzeniu, nie wygaszaj ekranu (panel prosi o blokadę wygaszania) i nie przełączaj aplikacji do końca parowania. Pole „Na liście pokaż tylko urządzenia ogłaszające usługę Matter” zawęża listę - jeśli po jego zaznaczeniu urządzenia nie ma, odznacz je (część urządzeń nie podaje usługi w ogłoszeniu w formie, którą Chrome filtruje).
+
+Panel parowania przez telefon prowadzi jedna osoba naraz; druga dostaje komunikat, że parowanie trwa.
+
+### Pierwszy test na telefonie (lista dla właściciela)
+
+Po kolei; przy każdym kroku zapisz „działa” albo dokładny komunikat. Kroki 1-3 trwają ok. 2 minuty i nie wymagają zmiany trybu kontrolera.
+
+1. **Próba bez instalowania urzędu.** Na telefonie otwórz `http://<adres-rpi>:8099` - ma przekierować na `https://`. Chrome pokaże ostrzeżenie o certyfikacie: Zaawansowane → Przejdź do strony. Zaloguj się.
+2. Zakładka „Parowanie” → „Bluetooth tego telefonu - diagnostyka”: zanotuj wszystkie wiersze (bezpieczne połączenie, Web Bluetooth, Bluetooth włączony, watchAdvertisements, maxWriteWithoutResponseSize, Wake Lock).
+3. „Próba Bluetooth”: czy pojawia się okno wyboru urządzeń? Wybierz urządzenie IKEA po resecie fabrycznym (w trybie parowania): czy wynik pokazuje `gatt: połączono`, `matter_service: jest (FFF6)` i jaką liczbę `max_write`? Wynik jest też w zakładce „Logi” (dziennik łącznika, „bluetooth telefonu: próba”). **To odpowiada na pytanie, czy Chrome pozwala na Web Bluetooth na stronie z klikniętym ostrzeżeniem certyfikatu.**
+4. Jeśli w kroku 3 okna wyboru nie było: zainstaluj certyfikat urzędu bramki (System → HTTPS i certyfikat, porównaj odcisk z `docker compose logs bridge | grep odcisk`), otwórz panel ponownie (bez ostrzeżenia) i powtórz krok 3.
+5. Przełącz kontroler w tryb pośrednika (`docker-compose.ble-proxy.yml` w `COMPOSE_FILE`, `docker compose up -d`). W panelu „Parowanie” ma być „Bluetooth: ten telefon”, a w diagnostyce „Kontroler w trybie pośrednika: tak”.
+6. Sparuj urządzenie (zresetowane gniazdko albo żarówka IKEA) z telefonu, telefon blisko urządzenia. Obserwuj komunikaty pod formularzem i zakładkę „Logi” (łącznik: „bluetooth telefonu: kontroler zleca …”, kontroler: „commissioning step”). Zanotuj czas parowania i to, czy lista w oknie wyboru była czytelna (nazwa urządzenia, ile innych urządzeń).
+7. Powtórz z zaznaczonym „Na liście pokaż tylko urządzenia ogłaszające usługę Matter” - czy urządzenie jest na liście?
+8. W trakcie drugiego parowania wygaś ekran na kilka sekund: czy parowanie przetrwało, jaki komunikat?
+9. Na koniec wróć do Bluetootha serwera (`docker-compose.bluetooth.yml`) albo zostaw tryb telefonu - decyzja po teście. Jeśli urząd był instalowany tylko na próbę: usuń go z telefonu (Zaufane dane logowania → Użytkownik).
 
 ## Zamiana urządzenia i ponowne parowanie
 

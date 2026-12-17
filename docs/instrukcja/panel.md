@@ -62,14 +62,84 @@ Potrzebne m.in. po to, żeby zrobić zdjęcie kodu QR telefonem. `host/install.s
    docker compose up -d --force-recreate bridge
    ```
 
-Panel będzie pod `http://<adres-rpi>:8099`. Jeśli `web.host` jest inny niż `127.0.0.1`, a hasła nie ma, łącznik **nie wystartuje** (komunikat w `docker compose logs bridge`).
+Panel będzie pod `https://<adres-rpi>:8099` (ostrzeżenie o certyfikacie znika po instalacji urzędu bramki - [HTTPS](#https)). Jeśli `web.host` jest inny niż `127.0.0.1`, a hasła nie ma, łącznik **nie wystartuje** (komunikat w `docker compose logs bridge`).
 
 Panel odpowiada pod adresem IP, `localhost`, adresem z `web.host` i nazwą maszyny (także `<nazwa>.local`). Inną nazwę, np. z lokalnego DNS, dopisz w `.env` jako `M2S_WEB_HOSTS=bramka.dom.lan` (lista po przecinku) - bez tego panel odpowie błędem 421 ([Bezpieczeństwo](../informacje/bezpieczenstwo.md#panel-www)). Pobieranie kopii, odtwarzanie i stan początkowy działają tylko wtedy, gdy hasło jest ustawione, także przy dostępie lokalnym.
 
-!!! warning "Połączenie nie jest szyfrowane"
-    Panel działa po HTTP. Hasło, kody parowania i pobierane kopie zapasowe idą przez sieć jawnym tekstem. Używaj panelu tylko w zaufanej sieci LAN i nie wystawiaj portu 8099 do Internetu.
+Panel działa po HTTPS (niżej); stary adres `http://<adres-rpi>:8099` przekierowuje na `https://<adres-rpi>:8099`. Nie wystawiaj portu 8099 do Internetu.
 
 Plik `config/devices.yaml` jest także zapisywany przez łącznik (przy dopisywaniu kanałów), a ręcznie dodane komentarze nie przetrwają. Żeby zmiana nie została nadpisana, edytuj go przy zatrzymanym łączniku (`docker compose stop bridge`).
+
+### HTTPS
+
+Od wersji z grudnia 2026 panel domyślnie działa po HTTPS na tym samym porcie 8099. Powody: hasło panelu i kody parowania nie idą już przez sieć otwartym tekstem, a przeglądarka udostępnia Bluetooth telefonu ([parowanie przez telefon](../pierwsze-kroki/parowanie.md#bluetooth-telefonu-zamiast-serwera)) tylko na stronach bezpiecznych.
+
+Jak to działa:
+
+- Na jednym porcie łącznik rozpoznaje po pierwszym bajcie połączenia, czy przeglądarka zaczyna HTTPS, czy zwykły HTTP. Zwykły HTTP **z sieci** dostaje przekierowanie (307) na `https://` pod tym samym adresem, więc stare zakładki działają. Zwykły HTTP **z tego urządzenia** (`127.0.0.1`, tunel SSH, skrypty na hoście, pośrednik na tym samym hoście) działa jak dawniej - ten ruch nie wychodzi do sieci.
+- Ciasteczko sesji ustawione po HTTPS ma flagę `Secure` (przeglądarka nie wyśle go otwartym tekstem).
+- `M2S_WEB_TLS=off` w `.env` wyłącza HTTPS - panel działa wtedy tylko po HTTP, jak przed zmianą. Zmiana wymaga `docker compose up -d bridge`.
+- Istniejące instalacje po aktualizacji też dostają HTTPS (domyślnie `on`): przy pierwszym wejściu z sieci przeglądarka pokaże ostrzeżenie o certyfikacie, dopóki nie zainstalujesz urzędu bramki albo nie podasz własnego certyfikatu (niżej). Kto tego nie chce, ustawia `M2S_WEB_TLS=off`.
+
+Skąd certyfikat, w kolejności:
+
+1. **Własny certyfikat** - ścieżki w `.env`, widziane z kontenera (katalog `config/` hosta to `/config`):
+
+    ```bash
+    M2S_WEB_TLS_CERT=/config/certs/fullchain.pem
+    M2S_WEB_TLS_KEY=/config/certs/privkey.pem
+    ```
+
+    Łącznik co godzinę sprawdza datę zmiany plików i wczytuje nowe bez restartu. Błąd (brak pliku, zły klucz) jest w zakładce System i w `docker compose logs bridge`; panel działa wtedy po HTTP.
+
+2. **Domyślnie: urząd certyfikacji bramki.** Przy pierwszym starcie łącznik tworzy własny urząd (CA, ECDSA P-256, ważny 10 lat) w `data/bridge/tls/` (klucz `ca.key` z prawami 0600, w kopii zapasowej razem z resztą sekretów) i wystawia nim certyfikat panelu ważny 90 dni dla: wszystkich adresów prywatnych hosta (IPv4 i IPv6 ULA, bez interfejsów Thread i Dockera), `localhost`, `127.0.0.1`, `::1`, nazwy maszyny, `<nazwa>.local` i nazw z `M2S_WEB_HOSTS`. Certyfikat odnawia się sam na 30 dni przed końcem ważności i gdy host dostanie nowy adres lub nazwę (sprawdzanie co godzinę, bez restartu). Gdy zegar systemu nie jest jeszcze ustawiony (Raspberry Pi bez zegara z baterią, przed synchronizacją czasu), łącznik czeka z wystawieniem certyfikatu.
+
+#### Certyfikat urzędu w telefonie i komputerze
+
+W zakładce **System → HTTPS i certyfikat** są przyciski „Pobierz certyfikat urzędu (.crt)” (DER) i „Ten sam w formacie PEM” oraz odcisk SHA-256 urzędu. Ten sam odcisk łącznik wypisuje przy starcie:
+
+```bash
+docker compose logs bridge | grep odcisk
+```
+
+Porównaj oba, zanim zainstalujesz plik (zwłaszcza gdy pobierasz go na stronie z ostrzeżeniem - podstawiony plik miałby inny odcisk). Certyfikat urzędu można też pobrać przed zalogowaniem: odnośnik jest na stronie logowania.
+
+- **Android (Chrome):** Ustawienia → Bezpieczeństwo i prywatność → Więcej ustawień zabezpieczeń → Szyfrowanie i dane logowania → Zainstaluj certyfikat → Certyfikat CA (nazwy menu zależą od producenta; wyszukaj w ustawieniach „certyfikat CA”) → potwierdź → wskaż pobrany plik `.crt`. Zamknij Chrome i otwórz panel ponownie. Usunięcie: Zaufane dane logowania → Użytkownik. **Chrome na Androidzie nie stosuje ograniczeń nazw tego urzędu** ([Bezpieczeństwo](../informacje/bezpieczenstwo.md#https-i-urząd-certyfikacji-bramki)) - zainstaluj go tylko na czas parowania albo użyj własnego certyfikatu.
+- **Windows (Chrome, Edge):** otwórz plik `.crt` → Zainstaluj certyfikat → Bieżący użytkownik → Umieść wszystkie certyfikaty w następującym magazynie → Zaufane główne urzędy certyfikacji.
+- **macOS:** otwórz plik `.crt` (Pęk kluczy, „login”), otwórz certyfikat → Zaufaj → „Zawsze ufaj”.
+- **Linux (Chrome):** `chrome://certificate-manager` → certyfikaty lokalne → zaimportuj plik jako zaufany urząd.
+- **Firefox (każdy system):** Ustawienia → Prywatność i bezpieczeństwo → Certyfikaty → Wyświetl certyfikaty → Organy certyfikacji → Importuj → zaznacz zaufanie przy identyfikacji witryn.
+- **iPhone, iPad (dla kompletności):** otwórz odnośnik w Safari → pozwól pobrać profil → Ustawienia → Pobrano profil → Zainstaluj; potem Ustawienia → Ogólne → To urządzenie → Ustawienia zaufania certyfikatów → włącz pełne zaufanie. iOS nie ma Web Bluetooth, więc daje to tylko panel bez ostrzeżeń.
+
+Nazwy menu pochodzą z dokumentacji systemów i mogą się różnić między wersjami; na prawdziwym telefonie tej instrukcji nie sprawdzano.
+
+Gdy zmienisz nazwę hosta po utworzeniu urzędu, nowa nazwa może być poza jego ograniczeniami - panel pokaże ją jako „poza ograniczeniami urzędu”. Wtedy albo wejdź przez adres IP, albo utwórz nowy urząd: zatrzymaj łącznik, usuń `data/bridge/tls/` (jako root) i uruchom go ponownie - stary urząd trzeba wtedy usunąć z telefonów i zainstalować nowy.
+
+#### Przykład: certyfikat Let's Encrypt dla nazwy w swojej domenie
+
+Telefon nie potrzebuje wtedy żadnego urzędu, a ostrzeżeń nie ma. Wymaga domeny z DNS obsługiwanym przez klienta ACME (wyzwanie DNS-01 - bramka nie musi być widoczna z Internetu). Przykład z dowolnym klientem ACME obsługującym DNS-01 (np. `acme.sh`, `lego`, `certbot` z wtyczką DNS); bramka nie zawiera klienta ACME.
+
+1. W DNS domeny dodaj rekord `A` dla nazwy, np. `bramka.<twoja-domena>`, wskazujący **adres bramki w LAN** (np. `<adres-rpi>`). Uwaga: część routerów blokuje odpowiedzi DNS z adresami prywatnymi (ochrona przed DNS rebinding) - wtedy dodaj nazwę w lokalnym DNS routera.
+2. Na hoście wystaw certyfikat klientem ACME przez DNS-01 (token API dostawcy DNS według dokumentacji klienta), np. dla `acme.sh`:
+
+    ```bash
+    acme.sh --issue --dns <wtyczka-dostawcy> -d bramka.<twoja-domena> --keylength ec-256
+    ```
+
+3. Skopiuj pliki do `config/certs/` tak, żeby łącznik (uid 1000) mógł je czytać, i ustaw kopiowanie po każdym odnowieniu (np. `--install-cert` w `acme.sh`):
+
+    ```bash
+    sudo install -d -o 1000 -g 1000 -m 700 /opt/matter2supla/config/certs
+    acme.sh --install-cert -d bramka.<twoja-domena> --ecc \
+      --fullchain-file /opt/matter2supla/config/certs/fullchain.pem \
+      --key-file /opt/matter2supla/config/certs/privkey.pem \
+      --reloadcmd "chown 1000:1000 /opt/matter2supla/config/certs/*.pem; chmod 600 /opt/matter2supla/config/certs/privkey.pem"
+    ```
+
+4. W `.env`: `M2S_WEB_TLS_CERT=/config/certs/fullchain.pem`, `M2S_WEB_TLS_KEY=/config/certs/privkey.pem`, `M2S_WEB_HOSTS=bramka.<twoja-domena>`; potem `docker compose up -d bridge`.
+5. Panel otwieraj pod `https://bramka.<twoja-domena>:8099`. Odnowione pliki łącznik wczyta sam (do godziny).
+
+Ten przykład nie był uruchamiany; `<twoja-domena>` i `<wtyczka-dostawcy>` to miejsca do uzupełnienia.
 
 ### Logowanie
 
@@ -79,7 +149,8 @@ Plik `config/devices.yaml` jest także zapisywany przez łącznik (przy dopisywa
 - Dla skryptów działa też nagłówek HTTP Basic (nazwa użytkownika dowolna):
 
   ```bash
-  curl -u m2s:<hasło> http://<adres-rpi>:8099/api/state
+  curl -u m2s:<hasło> --cacert matter2supla-ca.pem https://<adres-rpi>:8099/api/state
+  # na samym hoście bez certyfikatu: curl -u m2s:<hasło> http://127.0.0.1:8099/api/state
   ```
 
 - Nieudane próby logowania (formularz i nagłówek Basic) są ograniczone: po 5 nieudanych próbach z jednego adresu (dla IPv6: z sieci /64) logowanie z niego jest wstrzymane na 30 s, a każda kolejna nieudana próba podwaja czas (najwyżej godzina). Próba liczy się, zanim panel przeczyta hasło. Ponad 50 nieudanych prób w 10 minut z dowolnych adresów nie blokuje logowania, tylko je spowalnia: próby idą po jednej, co 2 sekundy. Zalogowane już przeglądarki działają dalej, a restart łącznika zeruje liczniki. Liczy się adres połączenia, nie nagłówek `X-Forwarded-For` - za odwrotnym pośrednikiem wszystkie próby mają jego adres.
