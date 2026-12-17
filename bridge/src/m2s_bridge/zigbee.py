@@ -248,7 +248,9 @@ class _RadioListener:
 def _zigpy_config(settings: ZigbeeSettings, data_dir: Path, channel: int | None) -> dict[str, Any]:
     config: dict[str, Any] = {
         "database_path": str(data_dir / zm.DB_NAME),
-        # Aktualizacje firmware urządzeń Zigbee nie są (jeszcze) obsługiwane w panelu - nic nie pobieramy.
+        # Menedżer OTA aplikacji zigpy wyłączony: sam nie pyta internetu i nie rozgłasza Image Notify.
+        # Aktualizacje firmware prowadzi łącznik (zigbee_ota.py, własny menedżer z dostawcami z panelu);
+        # na zapytania urządzeń zigpy i tak zawsze odpowiada „brak obrazu”.
         "ota": {"enabled": False},
     }
     if channel is not None:
