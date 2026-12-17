@@ -25,7 +25,7 @@ Panel bez hasła tylko do podglądu chroni przed siecią lokalną i przed strona
 - WebSocket kontrolera Matter `127.0.0.1:5580` - parowanie, usuwanie i sterowanie urządzeniami Matter, odczyt danych sieci,
 - broker MQTT `127.0.0.1:1883` (anonimowy) - sterowanie każdym kanałem i podszycie się pod stan urządzeń w SUPLA,
 - REST border routera `127.0.0.1:8081` - odczyt i zmiana sieci Thread (w tym klucza sieci),
-- z dodatkiem Zigbee: serwer Ziggurat `127.0.0.1:9999` i port płytki `127.0.0.1:6638` - bezpośredni dostęp do radia Zigbee.
+- z dodatkiem Zigbee: serwer Ziggurat `127.0.0.1:9999` i port radia `127.0.0.1:6638` (płytka przy USB albo przekaźnik do pudełka Zigbee) - bezpośredni dostęp do radia Zigbee.
 
 Nie dawaj więc obcym kont na hoście bramki.
 
@@ -108,6 +108,17 @@ Dziennik zleceń z panelu jest w `logs/maintenance.log` (katalog tylko dla roota
 - Przed przejętym kontenerem `bridge`: ma te same możliwości co użytkownik panelu, w tym sterowanie urządzeniami i dostęp do danych sieci Matter i tożsamości SUPLA. Nie ma natomiast drogi do roota na hoście.
 - Brokera MQTT, WebSocketu `matter-server`, REST border routera i usług Zigbee: słuchają na `127.0.0.1` bez hasła, więc korzystać z nich może każde konto na hoście ([wyżej](#konta-na-hoście), [Porty](jak-to-dziala.md#porty)). Nie wystawiaj ich do sieci i nie dawaj obcym kont na hoście. Adres REST i WWW border routera jest ustawiony w `docker-compose.yml` jawnie na `127.0.0.1` (zmienne `OT_REST_LISTEN_ADDR`, `OT_WEB_LISTEN_ADDR`), a nie tylko przez domyślne wartości obrazu; sam obraz `openthread/border-router:latest` nie jest przypięty do wersji (decyzja właściciela).
 - Kontenerów `matter-server`, `otbr` i `ziggurat`: działają z uprawnieniami potrzebnymi do sieci i urządzeń (np. `NET_ADMIN`, `SYS_NICE`) i nie zostały ograniczone tak jak `bridge`, `supla` i `mqtt`. Kontenery pomocnicze dodatków Zigbee na obrazie łącznika (`zigbee-serial`, `zigbee-link`) działają jak łącznik: uid 1000, bez uprawnień jądra, `no-new-privileges`; port szeregowy otwierają dzięki grupie `dialout`.
+
+## Pudełko Zigbee w sieci
+
+Przy dodatku `docker-compose.zigbee-box.yml` radio Zigbee jest pudełkiem w sieci Wi-Fi ([radio-firmware/README.md](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#pudełko-zigbee-rodzaj-zigbee-rcp)). Strumień radia (Spinel) to pełna władza nad radiem: kto go ma, może nadawać dowolne ramki i odbierać ruch sieci Zigbee (zaszyfrowany kluczem sieci, który jest na serwerze, nie w pudełku). Dlatego:
+
+- strumień idzie tylko przez TLS z certyfikatem pudełka i tylko po podaniu tokenu przejęcia w pierwszej linii; zwykłe TCP na porcie 6638 pudełka kończy się na uzgodnieniu TLS, a próby bez tokenu dostają `ERR` i sekundę przerwy,
+- kontener `zigbee-link` sprawdza odcisk certyfikatu przypięty przy przejęciu, **zanim** wyśle token - podszyte pudełko albo pośrednik z innym certyfikatem tokenu nie dostanie,
+- `zigbee-link` czyta `config/radios.json` tylko do odczytu (uid 1000 jak łącznik, bez uprawnień jądra, system plików tylko do odczytu) i udostępnia strumień wyłącznie na `127.0.0.1:6638`; adres spoza pętli zwrotnej wymaga jawnego `M2S_RADIO_LINK_ANY_HOST=1`,
+- pudełko obsługuje jednego klienta; po rozłączeniu resetuje radio, więc następny klient nie przejmuje stanu poprzedniego.
+
+Ten sam token pozwala wgrać pudełku firmware (bez podpisu obrazów - dowolny), jak przy pudełku Thread. Pudełko nie przechowuje klucza sieci Zigbee, więc jego kradzież daje tylko Wi-Fi z NVS i klucz certyfikatu.
 
 ## Kontenery i ich katalogi
 

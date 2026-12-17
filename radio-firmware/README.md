@@ -4,6 +4,8 @@ Firmware dla ESP32-C6 i ESP32-C5, które zamienia płytkę w samodzielny **route
 
 To realizacja punktu 4.1 planu (`docs/plan-esp-import-zigbee.md`). Dongle USB z `ot_rcp` i kontener `otbr` zostają jako tryb zgodności.
 
+Ten sam kod buduje się też jako **pudełko Zigbee** (rodzaj `zigbee-rcp`): samo radio 802.15.4 dla stosu Zigbee na serwerze, połączone przez Wi-Fi - opis w [Pudełko Zigbee](#pudełko-zigbee-rodzaj-zigbee-rcp) (eksperymentalne, punkt 4.2 planu).
+
 ## Stan: co uruchomiono, a co tylko napisano
 
 Uruchomione (2026-12-16, ponownie 2026-12-17 po poprawkach API i dwóch przeglądach bezpieczeństwa):
@@ -46,6 +48,62 @@ Wniosek: wariant jednoukładowy jest **eksperymentalny**; o tym, czy wejdzie do 
 
 Wariant dwuukładowy (ESP32-S3 do Wi-Fi + ESP32-C6/H2 z `ot_rcp` przez UART) jest przygotowany w kodzie: przy `CONFIG_OPENTHREAD_RADIO_SPINEL_UART=y` firmware używa RCP na porcie i pinach z menu „Radio RCP na UART” (domyślnie UART1, RX 4, TX 5, 460800 bodów). Kompiluje się dla `esp32s3`; nie jest budowany przez skrypt ani sprawdzany.
 
+## Pudełko Zigbee (rodzaj `zigbee-rcp`)
+
+Ten sam firmware zbudowany jako rodzaj `zigbee-rcp` (`-DM2S_BOX_KIND=zigbee-rcp`, plik `sdkconfig.defaults.zigbee-rcp`) zamienia płytkę w **radio 802.15.4 dla stosu Zigbee na serwerze**, dostępne przez Wi-Fi zamiast USB. Na pudełku nie ma stosu Zigbee ani Thread: radio pracuje jako OpenThread RCP - to samo, co przykład `ot_rcp` w ESP-IDF, który przy dodatku `docker-compose.zigbee-esp.yml` siedzi na płytce przy USB. Stos radiowy [Ziggurat](https://github.com/zigpy/ziggurat) i sieć Zigbee (baza `zha`/`zigpy`) zostają na serwerze bez zmian - pudełko zastępuje tylko kabel.
+
+Wspólne z pudełkiem Thread: Wi-Fi (konsola, Improv), certyfikat TLS i przypinanie, przejęcie z tokenem, API HTTPS (`GET /api/status`, `GET`/`POST /api/claim`, `POST /api/ota`, `POST /api/reboot`, `GET /`), mDNS `_m2s-radio._tcp`, OTA z wycofaniem i numerem bezpieczeństwa, konsola. Ścieżek `/api/thread/*` w tym rodzaju nie ma (404 `not_found`), `unclaim` nie kasuje niczego poza właścicielem (pudełko nie przechowuje sieci Zigbee - klucz sieci jest na serwerze) i zrywa bieżącą sesję strumienia.
+
+### Jak to działa (źródła ESP-IDF v5.5)
+
+- `CONFIG_OPENTHREAD_RADIO=y` (tryb RCP) z `CONFIG_OPENTHREAD_RCP_UART=y` - tylko po to, żeby skompilował się koder ramek HDLC (`components/openthread/src/ncp/` i `ncp_hdlc.cpp` OpenThread). Stos startuje z `HOST_CONNECTION_MODE_NONE`, więc sterownik UART nie jest instalowany (`esp_openthread_uart.c` nie działa), a linker podmienia `otPlatUartSend` na naszą funkcję (`-Wl,--wrap=otPlatUartSend` w `main/CMakeLists.txt`): bajty HDLC idą do bufora sesji TLS (16 KB, `CONFIG_M2S_SPINEL_TX_BUFFER`), a `otPlatUartSendDone()` jest wołane od razu.
+- W drugą stronę zadanie pompy podaje odebrane bajty do `otPlatUartReceived()` pod `esp_openthread_lock`, a potem woła `otTaskletsSignalPending()`. **Bez tego nadawanie stało sekundami** (błąd znaleziony na płytce): pętla OpenThread liczy czas uśpienia w `select()` z liczników (`esp_openthread_alarm_update`) przed zaśnięciem, więc licznik ustawiony z innego zadania - np. odstęp CSMA przed nadaniem ramki w SubMac - czekał na najbliższe inne zdarzenie. Ziggurat zgłaszał wtedy co minutę „RCP unresponsive after 4 consecutive command timeouts”. Sygnał zapisuje eventfd kolejki zadań (`esp_openthread_task_queue.c`), co budzi pętlę.
+- Koegzystencja: `esp_coex_wifi_i154_enable()` jak w przykładach `ot_br` i `esp_zigbee_gateway`, oraz `esp_ieee802154_set_coex_config()` z priorytetem **średnim** dla nadawania i odbioru ramki (`txrx`, `txrx_at` = `IEEE802154_MIDDLE`; nasłuch bez ramki bez priorytetu). Domyślne `txrx = IEEE802154_LOW` (`esp_ieee802154_util.c`) dawało na ESP32-C5 z Wi-Fi 2,4 GHz 17-18 nieudanych nadań na 20 (`CCA_FAILURE`, także przy progu CCA -45 i -30 dBm, czyli odmowa systemu koegzystencji, a nie zajęty kanał); średni priorytet - 20 na 20. Średni priorytet nadaje ESP-IDF urządzeniom Thread bez stałego nasłuchu (`esp_openthread_state.c`). Wysoki (`HIGH`) zagłodził Wi-Fi - pudełko traciło połączenie. Polecenie konsoli `coex IDLE TXRX TXRX_AT` (1 wysoki, 2 średni, 3 niski, 4 bez priorytetu) zmienia to do restartu.
+- Rozłączenie klienta: pudełko wstrzykuje do RCP ramkę Spinel `CMD_RESET` (`7E 80 01 02 EA F0 7E`) - stan radia (kanał, adresy, tablice) jest czyszczony przed następnym klientem, jak przy ponownym otwarciu portu USB. Odpowiedź radia na reset trafia do nikogo (licznik „z radia bez klienta”).
+
+### Strumień Spinel przez TLS
+
+| | |
+| --- | --- |
+| Port | 6638 (`CONFIG_M2S_SPINEL_PORT`), w TXT `sp` |
+| Szyfrowanie | TLS 1.2 z certyfikatem pudełka - tym samym co API HTTPS (łącznik przypina ten sam odcisk) |
+| Pierwsza linia klienta | `M2S-SPINEL 1 <token: 64 małe cyfry hex>\n` |
+| Odpowiedź | `OK <wersja firmware>\n` - dalej surowy strumień Spinel w ramkach HDLC w obie strony; albo `ERR unauthorized` / `ERR unclaimed` / `ERR bad_request` / `ERR storage_failed` i zamknięcie |
+| Klienci | jeden; nowy (po poprawnym tokenie) zastępuje poprzedniego |
+| Czas | uzgodnienie TLS i pierwsza linia razem do 10 s; po nieudanej próbie 1 s przerwy (ograniczenie zgadywania i zalewania) |
+| Martwe połączenie | keepalive TCP (15 s bezczynności, 3 próby co 5 s) zamiast limitu bezczynności: łącze Spinel bywa ciche, gdy w sieci Zigbee nic się nie dzieje, a zerwanie zdrowej sesji resetowałoby radio |
+| Przepełnienie | gdy klient nie odbiera i bufor 16 KB się zapełni - rozłączenie (urwana ramka zepsułaby strumień) |
+
+Strumień nie jest nigdy dostępny bez TLS i tokenu: zwykłe połączenie TCP na port 6638 kończy się na uzgodnieniu TLS.
+
+### Kontrakt: różnice względem rodzaju `thread-br`
+
+- **mDNS TXT:** `kind=zigbee-rcp`, `sp` (port strumienia), `link` (`1` = klient połączony); bez `role`, `net`, `xp`, `ch`. Nie ma ogłoszenia `_meshcop._udp`.
+- **`GET /api/status`:** zamiast `thread` obiekt `rcp`: `{"port": 6638, "connected": bool, "client": "<adres>"|null, "connected_s": int, "sessions": int, "rejected": int, "resets": int, "overflows": int, "last_end": "<przyczyna>"|null}`; w `wifi` dodatkowo `channel` i `power_save` (oba rodzaje).
+- **OTA:** nazwa projektu w obrazie to `m2s_zigbee_rcp` (pudełko Thread: `m2s_thread_br`) - obraz innego rodzaju pudełko odrzuca jako `wrong_project`, a łącznik jeszcze przed wysłaniem.
+- **Konsola:** `status` pokazuje stan strumienia; dodatkowo `wifi-ps none|min`, `wifi-band 2g|5g|auto` (tylko ESP32-C5) i `coex` - wszystkie do restartu, do prób.
+
+### Strona serwera
+
+Dodatek [`docker-compose.zigbee-box.yml`](https://github.com/enclude/matter2supla-linux-device/blob/main/docker-compose.zigbee-box.yml) zamiast `docker-compose.zigbee-esp.yml`: kontener `zigbee-link` (obraz łącznika, polecenie `m2s-bridge radio-link`) czyta `config/radios.json` tylko do odczytu, łączy się z pudełkiem wybranym w panelu („Użyj jako radio Zigbee”) przez TLS z przypiętym odciskiem, wysyła token i udostępnia strumień Ziggurat na `127.0.0.1:6638` (inny adres niż pętla zwrotna tylko z `M2S_RADIO_LINK_ANY_HOST=1`). Odcisk sprawdza przed wysłaniem tokenu. Po zerwaniu ponawia co 1-30 s; zmianę pudełka w panelu podchwytuje w ciągu 5 s. Kontener bez uprawnień jądra, z systemem plików tylko do odczytu.
+
+### Zmierzone na sprzęcie (ESP32-C5, 2026-12-17)
+
+Płytka ESP32-C5HR8 (16 MB flash, 8 MB PSRAM, mostek CH340) przy Raspberry Pi bramki, Wi-Fi z tego samego punktu dostępowego co serwer, sieć Zigbee bramki na kanale 12 z jedną żarówką Adeo ZBEK-5 (router). Ta sama płytka była wcześniej radiem Zigbee przez USB (`ot_rcp`, dodatek `docker-compose.zigbee-esp.yml`) - dla porównania: polecenie z panelu do żarówki ok. 120 ms.
+
+- **Budowa:** rodzaj `zigbee-rcp` dla C6 i C5 bez ostrzeżeń; aplikacja C5 1 190 944 B, C6 ok. 1,12 MB (statycznie zajęta wewnętrzna RAM: C5 56%, C6 41%). Rodzaj `thread-br` bez zmian rozmiaru.
+- **Wgranie i Wi-Fi:** esptool 21,7 s; Wi-Fi z konsoli. Pudełko łączy się z Wi-Fi ok. 24-27 s po starcie. Pasmo 2,4 GHz (kanał 11, potem 1 - punkt dostępowy zmienił kanał), RSSI -55 do -65 dBm.
+- **Przejęcie, wybór jako radio Zigbee i przejście z płytki przy USB:** działa; odcisk z konsoli = panel. **Żarówka wróciła bez ponownego parowania** (dostępna ok. 3 minuty po starcie Ziggurat, gdy `zha` ją odpytał).
+- **Błąd znaleziony na płytce i poprawiony:** budzenie pętli OpenThread po poleceniu z sieci (wyżej) - przed poprawką odpowiedzi na nadanie przychodziły po sekundach, a Ziggurat co minutę zrywał łącze.
+- **Koegzystencja:** z domyślnym priorytetem 17-18 z 20 nadań kończyło się `CCA_FAILURE` (niezależnie od progu CCA), ze średnim - 20 z 20 na kanałach 12 i 20. Wi-Fi 5 GHz (`wifi-band 5g`, kanał 48) - gorzej: połączenia ze strumieniem zrywały się po kilku sekundach.
+- **Opóźnienie łącza:** zapytanie Spinel o właściwość przez TLS i Wi-Fi (10 na sekundę przez 90 s, 705 prób): 0 utraconych, mediana 9 ms, p90 75 ms, p99 121 ms, najwięcej 312 ms.
+- **Polecenia do żarówki z panelu (32 na pomiar, co 2 s):** z oszczędzaniem energii Wi-Fi (domyślnie) mediana 355 ms, p90 1,3 s, najwięcej 4,6 s; bez oszczędzania (`wifi-ps none`) mediana 254 ms, p90 0,97 s, najwięcej 1,2 s. Przez USB ok. 120 ms - pudełko jest 2-3 razy wolniejsze, z ogonem do kilku sekund.
+- **Stabilność (20 min, bez oszczędzania energii, polecenie co minutę):** 19 z 20 poleceń wykonanych, mediana 416 ms, 7 z 20 powyżej 1 s, najdłuższe 10 s. Raz Ziggurat uznał radio za niedostępne („RCP unresponsive after 4 consecutive command timeouts”) i połączył się ponownie (radio zresetowane); poza tym 3 nadania z przekroczonym czasem polecenia radia. Bez przepełnień bufora, pudełko bez restartu, sterta: najmniej 8,35 MB wolnej (z PSRAM). Pudełko Thread (ESP32-C6) obok przez cały czas liderem z dwójką dzieci.
+- **Restart pudełka z panelu:** strumień wrócił po 19 s, ale 20 s później punkt dostępowy rozłączył pudełko (powód 6) i Wi-Fi wróciło po kolejnych 25 s; żarówka sterowalna ok. 90 s po restarcie.
+- **OTA z panelu:** pięć razy (kolejne poprawki), zapis 18-21 s, nowy obraz potwierdzony ok. 63 s po starcie.
+
+**Wniosek:** działa, ale wyraźnie gorzej niż płytka przy USB - zgodnie z uwagą Espressifa o jednym układzie z Wi-Fi i 802.15.4. Po próbie płytka wróciła do `ot_rcp` przy USB. Rodzaj `zigbee-rcp` zostaje jako eksperymentalny; lepszy wynik powinien dać wariant dwuukładowy (radio bez Wi-Fi na tym samym układzie) - niesprawdzone. Niesprawdzone też: ESP32-C6 jako pudełko Zigbee, Improv, parowanie nowego urządzenia przez pudełko, urządzenia uśpione, praca przez wiele godzin.
+
 ## Sprzęt
 
 | Płytka | Flash | PSRAM | Mostek USB-UART | Uwagi |
@@ -65,7 +123,7 @@ Potrzebny tylko Docker:
 ./radio-firmware/build-docker.sh /tmp/m2s-radio-out
 ```
 
-Skrypt uruchamia testy czystego C, potem buduje oba cele w kontenerze (katalogi budowy w `/tmp` kontenera, nic nie trafia do repozytorium). Komponenty `espressif/mdns` i `espressif/led_strip` pobiera przy budowie menedżer komponentów ESP-IDF w przypiętych wersjach. Wersja firmware to wynik `git describe --tags --always --dirty` repozytorium (zmienna `M2S_FW_VERSION`).
+Skrypt uruchamia testy czystego C, potem buduje oba rodzaje (`thread-br`, `zigbee-rcp`) dla obu celów w kontenerze - wybór zmiennymi `M2S_KINDS` i `M2S_TARGETS`, np. `M2S_KINDS=zigbee-rcp M2S_TARGETS=esp32c5` (katalogi budowy w `/tmp` kontenera, nic nie trafia do repozytorium). Komponenty `espressif/mdns` i `espressif/led_strip` pobiera przy budowie menedżer komponentów ESP-IDF w przypiętych wersjach. Wersja firmware to wynik `git describe --tags --always --dirty` repozytorium (zmienna `M2S_FW_VERSION`).
 
 Wynik w katalogu wyjściowym:
 
@@ -73,7 +131,8 @@ Wynik w katalogu wyjściowym:
 | --- | --- |
 | `m2s-thread-br-esp32c6.bin`, `m2s-thread-br-esp32c5.bin` | scalony obraz do wgrania od adresu 0 (bootloader, tabela partycji, dane OTA, aplikacja) |
 | `m2s-thread-br-<układ>-ota.bin` | sama aplikacja - do aktualizacji przez `POST /api/ota` |
-| `manifest.json` | manifest ESP Web Tools (z Improv, `new_install_improv_wait_time: 15`, pytanie o kasowanie przy instalacji) |
+| `m2s-zigbee-rcp-<układ>.bin`, `m2s-zigbee-rcp-<układ>-ota.bin` | to samo dla pudełka Zigbee |
+| `manifest.json`, `manifest-zigbee-rcp.json` | manifesty ESP Web Tools (z Improv, `new_install_improv_wait_time: 15`, pytanie o kasowanie przy instalacji) |
 | `partitions-<układ>.csv`, `size-<układ>.txt` | układ partycji i rozmiary sekcji |
 | `version.txt`, `idf-version.txt`, `SHA256SUMS` | wersje i sumy kontrolne |
 
@@ -141,7 +200,7 @@ Wszystko poniżej jest stabilne w ramach `api=2`. Zmiany niezgodne wstecz podnio
 | Klucz | Wartość | Uwagi |
 | --- | --- | --- |
 | `txtvers` | `1` | wersja układu TXT |
-| `kind` | `thread-br` | rodzaj pudełka (w przyszłości np. `zigbee-coordinator`) |
+| `kind` | `thread-br` / `zigbee-rcp` | rodzaj pudełka; `zigbee-rcp` opisano w „Pudełko Zigbee” niżej |
 | `fw` | wersja firmware, np. `v0.6.0-12-gabc1234` | z `git describe` |
 | `chip` | `esp32c6` / `esp32c5` | |
 | `id` | 12 cyfr hex (małe litery) bazowego adresu MAC | stały identyfikator pudełka - po nim (a nie po IP) łącznik zapamiętuje pudełko |

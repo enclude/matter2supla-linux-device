@@ -131,6 +131,16 @@ Firmware może być zbudowany z **podpisem obrazów**: wtedy pudełko przyjmuje 
 - **Anty-rollback:** każdy obraz ma numer bezpieczeństwa. Pudełko nie przyjmuje przez sieć obrazu z numerem niższym niż działający firmware ani niż najwyższy już potwierdzony („za niski numer bezpieczeństwa”, kod `version_too_old`); obraz bez numeru, np. starszy firmware, też odrzuca (`no_security_version`). Numer podnosi się w wydaniu, które poprawia błąd bezpieczeństwa - starszych, podatnych wersji nie da się wtedy wgrać przez sieć. Wgranie przez USB tej kontroli nie podlega. Numer widać w poleceniu `status` konsoli pudełka.
 - **Klucz TLS** pudełko tworzy raz, przy pierwszym starcie, i zachowuje przez restart, aktualizację, zwolnienie i zmianę Wi-Fi. Gdy nie może odczytać albo zapisać certyfikatu, nie tworzy po cichu nowego klucza (zerwałoby to przypięcie w bramce), tylko wyłącza API HTTPS. Pudełko jest wtedy widoczne w sieci, ale nie odpowiada - panel pokazuje „widoczne w sieci, ale nie odpowiada przez HTTPS” i odsyła do polecenia `status` w konsoli szeregowej, gdzie jest przyczyna. Nowy klucz powstaje dopiero po `factory-reset yes` (potem trzeba przejąć pudełko ponownie).
 
+## Pudełko Zigbee
+
+Ten sam firmware w rodzaju `zigbee-rcp` (pliki `m2s-zigbee-rcp-<układ>.bin`) robi z płytki **radio Zigbee w sieci Wi-Fi**: pudełko jest tylko radiem 802.15.4, a stos i sieć Zigbee zostają na serwerze, jak przy płytce przy USB. Wgranie, Wi-Fi, przejęcie z odciskiem, aktualizacja i bezpieczeństwo - jak wyżej. Różnice w zakładce **Radia**:
+
+- zamiast roli w sieci Thread pudełko pokazuje stan strumienia radia (połączony klient, liczba sesji, resetów radia) i kanał Wi-Fi,
+- przycisk **Użyj jako radio Zigbee** (i **Przestań używać jako radia Zigbee**) zamiast kreatora sieci Thread; bramka używa jednego pudełka Zigbee naraz,
+- aktualizacja przyjmuje tylko plik `m2s-zigbee-rcp-<układ>-ota.bin` - plik pudełka Thread zostanie odrzucony (i odwrotnie).
+
+Po wybraniu pudełka trzeba jeszcze włączyć dodatek `docker-compose.zigbee-box.yml` - opis w [Zigbee](../instrukcja/zigbee.md#pudełko-zigbee-w-sieci-wi-fi). Pudełko Zigbee i pudełko Thread to dwie osobne płytki.
+
 ## Bezpieczeństwo
 
 - API pudełka działa wyłącznie po **HTTPS** z certyfikatem pudełka, który bramka przypina przy przejęciu. Kto podsłuchuje sieć lokalną (zna hasło Wi-Fi), widzi tylko szyfrogram - tokenu ani klucza sieci Thread nie odczyta. Kto podszywa się pod pudełko (ogłoszenie z jego identyfikatorem, przejęty adres IP, pośrednik z własnym certyfikatem), nie dostaje od bramki żadnego zapytania.
