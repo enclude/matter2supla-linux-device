@@ -26,6 +26,9 @@ DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$DIR"
 # shellcheck source=host/lib-thread-mode.sh
 . host/lib-thread-mode.sh
+# shellcheck source=host/lib-safe-io.sh
+. host/lib-safe-io.sh
+m2s_require_safe_layout
 [ -f .env ] || { echo "Brak pliku .env - to nie wygląda na zainstalowaną bramkę (host/install.sh)." >&2; exit 1; }
 
 PUSH=0; USB=0; YES=0

@@ -40,6 +40,7 @@ cd "$DIR"
 . host/lib-thread-mode.sh
 # shellcheck source=host/lib-safe-io.sh
 . host/lib-safe-io.sh
+m2s_require_safe_layout
 MODE="$(thread_mode)"
 [ "$MODE" = unknown ] && MODE="$(usb_thread_detected && echo usb || echo box)"
 
@@ -73,9 +74,9 @@ docker compose --profile "$THREAD_PROFILE" down
 
 # 3. Dane.
 wipe_dir() {  # wipe_dir <katalog>: pusty katalog z właścicielem uid 1000
-  rm -rf -- "$1"
+  rm -rf -- "$1"   # data/ należy do roota: katalog w nim nie może zostać podmieniony
   mkdir -p "$1"
-  chown 1000:1000 "$1"
+  chown -h 1000:1000 "$1"
 }
 wipe_dir data/matter
 wipe_dir data/bridge
@@ -102,17 +103,16 @@ for entry in config/* config/.[!.]*; do
   name="${entry#config/}"
   keep=0
   for k in "${KEEP[@]}"; do [ "$name" = "$k" ] && keep=1; done
-  [ "$keep" = 1 ] || rm -rf -- "$entry"
+  [ "$keep" = 1 ] || m2s_bridge_rmtree "config/$name"   # bez podążania za dowiązaniami (host/lib-safe-io.py)
 done
-# config/supla należy do uid 1000 - usuwanie z jego prawami (podstawiony katalog-dowiązanie nie prowadzi
-# do plików roota).
-m2s_as_bridge rm -f -- config/supla/identity-status.json config/supla/new-identity
+m2s_bridge_rm config/supla/identity-status.json config/supla/new-identity \
+  || echo "UWAGA: config/supla nie jest zwykłym katalogiem - pliki stanu tożsamości zostały" >&2
 if [ "$DROP_IDENTITY" = 1 ] && [ -f .env ]; then
   sed -i -e 's/^SUPLA_SERVER=.*/SUPLA_SERVER=/' -e 's/^SUPLA_MAIL=.*/SUPLA_MAIL=/' .env
 fi
 
 # 5. Zachowana tożsamość: kanały jako wolne miejsca (bez urządzeń), ta sama lista i te same typy.
-if [ "$DROP_IDENTITY" != 1 ] && [ -f config/devices.yaml ]; then
+if [ "$DROP_IDENTITY" != 1 ] && m2s_bridge_exists config/devices.yaml; then
   if ! docker compose run --rm --no-deps -T bridge factory-channels; then
     echo "UWAGA: nie udało się przekształcić config/devices.yaml - przywracam go z kopii, kanały wskazują stare urządzenia." >&2
     # Sama treść pliku z kopii (bez metadanych z archiwum), zapisana z prawami łącznika.
@@ -128,11 +128,17 @@ if [ "$START" = 1 ]; then
   else
     docker compose up -d
     if [ "$NEW_THREAD" != 1 ] && [ -s data/otbr/dataset-active.txt ]; then
-      DATASET="$(head -1 data/otbr/dataset-active.txt | tr -d '\r\n')"
-      for _ in $(seq 1 40); do
-        docker compose run --rm -T bridge set-thread-dataset "$DATASET" >/dev/null 2>&1 && { echo "Dane sieci Thread przekazane kontrolerowi Matter."; break; }
-        sleep 3
-      done
+      DATASET="$(head -c 1100 data/otbr/dataset-active.txt | head -1 | tr -d '\r\n ')"
+      if [[ "$DATASET" =~ ^[0-9a-fA-F]{20,1024}$ ]]; then
+        # Dataset (sekret sieci) przez standardowe wejście, nie w argumentach (widocznych w /proc/*/cmdline).
+        for _ in $(seq 1 40); do
+          printf '%s\n' "$DATASET" | docker compose run --rm -T bridge set-thread-dataset - >/dev/null 2>&1 \
+            && { echo "Dane sieci Thread przekazane kontrolerowi Matter."; break; }
+          sleep 3
+        done
+      else
+        echo "UWAGA: data/otbr/dataset-active.txt nie zawiera datasetu (hex) - kontroler Matter go nie dostał." >&2
+      fi
     fi
   fi
 else

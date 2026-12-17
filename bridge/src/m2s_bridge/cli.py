@@ -291,7 +291,7 @@ def build_parser() -> argparse.ArgumentParser:
     diag.add_argument("--full", action="store_true", help="bez usuwania numeru seryjnego i danych sieci")
 
     dataset = sub.add_parser("set-thread-dataset", help="przekaż dataset Thread do matter-server")
-    dataset.add_argument("dataset", nargs="?", help="hex z `ot-ctl dataset active -x`; bez argumentu - pytanie")
+    dataset.add_argument("dataset", nargs="?", help="hex z `ot-ctl dataset active -x`; „-” - ze standardowego wejścia; bez argumentu - pytanie")
 
     wifi_cmd = sub.add_parser(
         "set-wifi-credentials", help="zapisz sieć Wi-Fi dla urządzeń Matter over Wi-Fi i przekaż ją do matter-server"
@@ -381,7 +381,8 @@ def main(argv: list[str] | None = None) -> int:
         elif command == "diagnostics":
             asyncio.run(_diagnostics(_matter_url(args), args.node_id, args.full))
         elif command == "set-thread-dataset":
-            value = args.dataset or getpass.getpass("Dataset Thread (hex): ")
+            # „-”: dataset ze standardowego wejścia (skrypty hosta - sekret nie trafia do argumentów procesu).
+            value = sys.stdin.readline(4096) if args.dataset == "-" else args.dataset or getpass.getpass("Dataset Thread (hex): ")
             asyncio.run(_set_thread_dataset(_matter_url(args), value.strip()))
         elif command == "set-wifi-credentials":
             path = Path(args.config).parent / wifi.WIFI_FILE_NAME

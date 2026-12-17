@@ -37,6 +37,7 @@ cd "$DIR"
 . host/lib-thread-mode.sh
 # shellcheck source=host/lib-safe-io.sh
 . host/lib-safe-io.sh
+m2s_require_safe_layout
 
 DRY=0; YES=0; WIFI=0; FORCE_EMPTY=0; ROLLBACK=""; FILE=""
 while [ $# -gt 0 ]; do
@@ -106,10 +107,10 @@ apply_dataset() {   # apply_dataset <hex>: sieć Thread z datasetu na donglu (ot
 }
 
 config_aside() {   # config_aside <plik w config/> <cel>: treść pliku łącznika do katalogu roota, oryginał usunięty
-  [ -f "config/$1" ] && [ ! -L "config/$1" ] || return 0
+  m2s_bridge_exists "config/$1" || return 0
   mkdir -p "$(dirname "$2")"
   ( umask 077; m2s_bridge_read "config/$1" 16777216 > "$2" ) || return 1
-  m2s_as_bridge rm -f -- "config/$1"
+  m2s_bridge_rm "config/$1"
 }
 
 restore_from() {   # restore_from <katalog pre-import>: przywraca stan sprzed importu (bez kopii zapasowej)
@@ -129,8 +130,8 @@ restore_from() {   # restore_from <katalog pre-import>: przywraca stan sprzed im
   for item in $CONFIG_FILES; do
     if [ -f "$safe/config/$item" ] && [ ! -L "$safe/config/$item" ]; then
       mode="$(stat -c %a "$safe/config/$item")"
-      m2s_as_bridge mkdir -p -- "config/$(dirname "$item")" \
-        && m2s_bridge_write "config/$item" "$mode" < "$safe/config/$item" \
+      { [ "$(dirname "$item")" = . ] || m2s_bridge_mkdir "config/$(dirname "$item")" 700; } \
+        && cat -- "$safe/config/$item" | m2s_bridge_write "config/$item" "$mode" \
         || echo "UWAGA: nie przywrócono config/$item - kopia: $DIR/$safe/config/$item" >&2
     fi
   done
@@ -196,10 +197,12 @@ IMPORT_ARGS=()
 say "Sprawdzam kopię (próba bez zapisu)"
 docker compose run --rm --no-deps -T bridge import-esp --help >/dev/null 2>&1 \
   || die "obraz łącznika nie zna polecenia import-esp - zaktualizuj bramkę (host/update.sh) albo zbuduj obraz (docker compose build bridge)"
-mkdir -p "$WORK/root/config"
-chown -h 1000:1000 "$WORK/root"
-# Odczyt jako uid 1000: dowiązanie w config/ nie przeniesie do katalogu roboczego pliku dostępnego tylko dla roota.
-if [ -f config/devices.yaml ]; then m2s_bridge_read config/devices.yaml 16777216 > "$WORK/root/config/devices.yaml"; fi
+# Wszystkie zapisy roota w $WORK/root przed oddaniem go uid 1000 - potem uid 1000 może tam podmieniać wpisy.
+mkdir -m 0700 "$WORK/root/config"
+# Odczyt bez podążania za dowiązaniami: dowiązanie w config/ nie przeniesie tu pliku spoza katalogu łącznika.
+if m2s_bridge_exists config/devices.yaml; then
+  ( umask 077; m2s_bridge_read config/devices.yaml 16777216 > "$WORK/root/config/devices.yaml" )
+fi
 chown -R -h 1000:1000 "$WORK/root"
 set +e
 docker compose run --rm --no-deps -T -v "$WORK:/import:ro" bridge \
@@ -256,7 +259,7 @@ for item in matter supla; do
 done
 for item in $CONFIG_FILES; do
   if [ "$item" = devices.yaml ]; then
-    if [ -f config/devices.yaml ]; then ( umask 077; m2s_bridge_read config/devices.yaml 16777216 > "$SAFE/config/devices.yaml" ); fi
+    if m2s_bridge_exists config/devices.yaml; then ( umask 077; m2s_bridge_read config/devices.yaml 16777216 > "$SAFE/config/devices.yaml" ); fi
   else
     config_aside "$item" "$SAFE/config/$item"
   fi
@@ -266,8 +269,7 @@ rm -rf data/esp-import
 # data/ należy do roota: nowe katalogi nie mogą zostać podmienione, zanim dostaną właściciela uid 1000.
 mkdir -p data/matter data/supla data/esp-import data/otbr
 chown -h 1000:1000 data/matter data/supla data/esp-import config
-m2s_as_bridge mkdir -p config/supla
-m2s_as_bridge chmod 700 config/supla
+m2s_bridge_mkdir config/supla 700
 echo "Dotychczasowy stan odłożony do $DIR/$SAFE"
 
 fail() {   # błąd po zmianach: przywrócenie stanu sprzed importu i start usług
@@ -289,15 +291,15 @@ docker compose run --rm --no-deps -T -v "$DIR/config:/m2s/config" -v "$DIR/data/
   -v "$DIR/data/supla:/m2s/data/supla" -v "$DIR/data/esp-import:/m2s/data/esp-import" \
   -v "$WORK/otbr:/m2s/data/otbr" -v "$WORK/kopia.m2s:/import/kopia.m2s:ro" bridge \
   import-esp /import/kopia.m2s --output-root /m2s --replace "${IMPORT_ARGS[@]}" || fail "import nie powiódł się"
-[ -f data/esp-import/import.env ] || fail "import nie zapisał data/esp-import/import.env"
-IMPORTED_DATASET="$(head -c 4096 "$WORK/otbr/dataset-active.txt" 2>/dev/null | head -1 | tr -d '\r\n ' || true)"
+IMPORT_ENV="$(m2s_bridge_read data/esp-import/import.env 65536)" || fail "import nie zapisał data/esp-import/import.env"
+IMPORTED_DATASET="$(m2s_io "$WORK/otbr" read dataset-active.txt 4096 2>/dev/null | head -1 | tr -d '\r\n ' || true)"
 [[ "$IMPORTED_DATASET" =~ ^[0-9a-fA-F]{20,510}$ ]] || fail "import nie zapisał poprawnego datasetu sieci Thread"
 printf '%s\n' "$IMPORTED_DATASET" | m2s_root_write data/otbr/dataset-active.txt 600 \
   || fail "nie można zapisać data/otbr/dataset-active.txt (katalog musi należeć do roota)"
-VENDOR="$(sed -n 's/^MATTER_VENDOR_ID=\([0-9]\{1,5\}\)$/\1/p' data/esp-import/import.env)"
-FABRIC="$(sed -n 's/^MATTER_FABRIC_ID=\([0-9]\{1,20\}\)$/\1/p' data/esp-import/import.env)"
-NODES_EXPECTED="$(sed -n 's/^M2S_IMPORT_NODES=\([0-9]*\)$/\1/p' data/esp-import/import.env)"
-CHANNELS="$(sed -n 's/^M2S_IMPORT_CHANNELS=\([0-9]*\)$/\1/p' data/esp-import/import.env)"
+VENDOR="$(sed -n 's/^MATTER_VENDOR_ID=\([0-9]\{1,5\}\)$/\1/p' <<<"$IMPORT_ENV")"
+FABRIC="$(sed -n 's/^MATTER_FABRIC_ID=\([0-9]\{1,20\}\)$/\1/p' <<<"$IMPORT_ENV")"
+NODES_EXPECTED="$(sed -n 's/^M2S_IMPORT_NODES=\([0-9]*\)$/\1/p' <<<"$IMPORT_ENV")"
+CHANNELS="$(sed -n 's/^M2S_IMPORT_CHANNELS=\([0-9]*\)$/\1/p' <<<"$IMPORT_ENV")"
 [ -n "$VENDOR" ] && [ -n "$FABRIC" ] || fail "brak MATTER_VENDOR_ID albo MATTER_FABRIC_ID w data/esp-import/import.env"
 # Przed pierwszym startem kontrolera: bez tych wartości matterjs-server utworzyłby nowy kontroler zamiast przejąć ten z kopii.
 set_env_var MATTER_VENDOR_ID "$VENDOR"
@@ -343,7 +345,7 @@ if [ "$MODE" = box ]; then
     echo "„Odtwórz z kopii” i wklej dataset z data/otbr/dataset-active.txt (albo: sudo ./host/use-radio-box.sh --push-dataset)."
   fi
 elif [ "$THREAD_OK" = 1 ]; then
-  docker compose exec -T bridge m2s-bridge set-thread-dataset "$DATASET" >/dev/null \
+  printf '%s\n' "$DATASET" | docker compose exec -T bridge m2s-bridge set-thread-dataset - >/dev/null \
     || echo "UWAGA: nie udało się przekazać datasetu kontrolerowi (parowanie nowych urządzeń) - powtórz: sudo ./host/init-thread.sh"
 fi
 

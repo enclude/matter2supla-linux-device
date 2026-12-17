@@ -12,16 +12,21 @@
 # config/restore-upload.tar.gz. Żadna wartość ze zlecenia nie trafia do powłoki jako polecenie albo ścieżka.
 #
 # config/ należy do łącznika (uid 1000), więc wszystko, co ten skrypt tam czyta albo zapisuje (zlecenie,
-# wynik, dziennik, wysłana kopia), robi z prawami uid 1000 (host/lib-safe-io.sh) - podstawione dowiązanie
-# nie prowadzi do plików roota. Wybrana kopia jest kopiowana do katalogu roboczego roota i tylko ta kopia
+# wynik, dziennik, wysłana kopia), idzie przez host/lib-safe-io.py: bez podążania za dowiązaniami, zapis
+# przez nowy plik i rename. Wybrana kopia jest kopiowana do katalogu roboczego roota i tylko ta kopia
 # jest sprawdzana i odtwarzana (host/restore.sh robi to samo jeszcze raz przed rozpakowaniem). Kopia
-# wysłana z przeglądarki trafia po kontroli do backups/m2s-upload-*.tar.gz (root:1000, 0640).
+# wysłana z przeglądarki to treść spoza bramki: po kontroli trafia do backups-upload/ (tylko root),
+# nie obok prawdziwych kopii, a host/restore.sh przyjmuje ją tylko z --untrusted-upload.
+#
+# Wyłączenie zleceń z panelu: M2S_HOST_MAINTENANCE=0 w .env (skrypt odmawia, a host/install-backup-timer.sh
+# nie instaluje jednostki m2s-maintenance.path).
 #
 #   action=restore source=backups|update archive=<nazwa> scope=full|identity
 #   action=restore source=upload archive=upload scope=full|identity
 #   action=factory keep_identity=0|1 keep_thread=0|1
 #
-# Wynik: config/maintenance-result.json (stan running/ok/error, opis), dziennik: config/maintenance.log.
+# Wynik: config/maintenance-result.json (stan running/ok/error, opis). Dziennik: logs/maintenance.log (tylko
+# root); oczyszczona kopia jego końca trafia do config/maintenance.log przy każdej zmianie stanu.
 set -uo pipefail
 
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -30,10 +35,14 @@ cd "$DIR" || exit 1
 . host/lib-archive.sh
 # shellcheck source=host/lib-safe-io.sh
 . host/lib-safe-io.sh
+m2s_require_safe_layout
 REQUEST=config/maintenance-request
 RESULT=config/maintenance-result.json
 LOG=config/maintenance.log
+LOGDIR="$DIR/logs"
+LOGFILE="$LOGDIR/maintenance.log"
 UPLOAD=config/restore-upload.tar.gz
+UPLOAD_DIR="$DIR/backups-upload"
 
 json_text() {  # tekst jako wartość JSON: bez znaków sterujących, z ucieczką \ i "
   printf '%s' "$1" | tr -d '\000-\037' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | head -c 600
@@ -44,14 +53,21 @@ result() {  # result <stan> <opis>
   [ "$1" = running ] || finished=", \"finished\": $(date +%s)"
   printf '{"action": "%s", "state": "%s", "message": "%s", "archive": "%s", "started": %s%s}\n' \
     "$ACTION" "$1" "$(json_text "$2")" "$ARCHIVE_NAME" "$STARTED" "$finished" | m2s_bridge_write "$RESULT" 640
+  publish_log
+}
+publish_log() {  # koniec dziennika roota, bez znaków sterujących, jako config/maintenance.log dla użytkownika panelu
+  [ -f "$LOGFILE" ] && [ ! -L "$LOGFILE" ] || return 0
+  tail -c 65536 -- "$LOGFILE" | m2s_bridge_write "$LOG" 640 --sanitize || true
 }
 fail() { result error "$1"; echo "BŁĄD: $1" >&2; exit 1; }
 
 [ "$(id -u)" -eq 0 ] || { echo "Uruchom przez sudo" >&2; exit 1; }
-m2s_as_bridge true || { echo "Nie da się działać z prawami łącznika (uid 1000) - zlecenie pominięte" >&2; exit 1; }
+if ! command -v setpriv >/dev/null || ! command -v python3 >/dev/null; then
+  echo "Brak setpriv albo python3 - nie da się bezpiecznie wymieniać plików z łącznikiem, zlecenie pominięte" >&2; exit 1
+fi
 if [ "${1:-}" = --finish ]; then
   # ExecStopPost: zlecenie zdjęte, a wynik „w toku” po przerwaniu (limit czasu, zatrzymanie) zamieniony na błąd.
-  m2s_as_bridge rm -f -- "$REQUEST"
+  m2s_bridge_rm "$REQUEST"
   CURRENT="$(m2s_bridge_read "$RESULT" 4096 2>/dev/null || true)"
   if grep -q '"state": "running"' <<<"$CURRENT"; then
     ACTION="$(sed -n 's/.*"action": "\(restore\|factory\)".*/\1/p' <<<"$CURRENT" | head -1)"
@@ -59,20 +75,26 @@ if [ "${1:-}" = --finish ]; then
     m2s_valid_backup_name "$ARCHIVE_NAME" || ARCHIVE_NAME=""
     STARTED="$(sed -n 's/.*"started": \([0-9]\{1,12\}\).*/\1/p' <<<"$CURRENT" | head -1)"
     STARTED="${STARTED:-0}"
-    result error "przerwane (systemd: ${SERVICE_RESULT:-?}) - szczegóły w config/maintenance.log"
+    result error "przerwane (systemd: ${SERVICE_RESULT:-?}) - szczegóły w logs/maintenance.log"
   fi
   exit 0
 fi
-[ -f "$REQUEST" ] && [ ! -L "$REQUEST" ] || { echo "Brak zlecenia $REQUEST" >&2; exit 0; }
+m2s_bridge_exists "$REQUEST" || { echo "Brak zlecenia $REQUEST" >&2; exit 0; }
 RAW="$(m2s_bridge_read "$REQUEST" 1024 || true)"
-m2s_as_bridge rm -f -- "$REQUEST"   # zlecenie wykonuje się raz, także po błędzie
-# Dziennik dla panelu: plik zapisuje tee z prawami uid 1000; na standardowe wyjście (dziennik systemd) też.
-# shellcheck disable=SC2016  # zmienną rozwija powłoka uruchomiona jako uid 1000
-exec > >(m2s_as_bridge /bin/sh -c 'umask 027; exec tee -- "$1"' m2s-log "$LOG") 2>&1
+m2s_bridge_rm "$REQUEST"   # zlecenie wykonuje się raz, także po błędzie
+if grep -qsx 'M2S_HOST_MAINTENANCE=0' .env; then
+  fail "zlecenia z panelu są wyłączone na tym hoście (M2S_HOST_MAINTENANCE=0 w .env)"
+fi
+# Dziennik w katalogu roota (dziennik systemd też go dostaje); panel widzi tylko oczyszczoną kopię końca.
+m2s_root_only_dir "$LOGDIR" || fail "katalog dziennika $LOGDIR nie należy wyłącznie do roota"
+exec > >(tee -a -- "$LOGFILE") 2>&1
+LOG_PID=$!
 
 # Katalog roboczy roota (0700) na kopię wybranego archiwum.
 STAGE="$(mktemp -d "$DIR/.m2s-maintenance.XXXXXX")" || fail "nie można utworzyć katalogu roboczego"
-trap 'rm -rf -- "$STAGE"' EXIT
+# shellcheck disable=SC2329  # wywoływana przez trap
+finish_log() { rm -rf -- "$STAGE"; exec >&- 2>&-; wait "$LOG_PID" 2>/dev/null; publish_log; }
+trap finish_log EXIT
 COPY="$STAGE/kopia.tar.gz"
 
 declare -A REQ=()
@@ -106,7 +128,7 @@ if [ "$ACTION" = factory ]; then
     result ok "Stan początkowy gotowy. Kopia sprzed resetu: ${ARCHIVE_NAME:-brak}"
     exit 0
   fi
-  fail "stan początkowy nie powiódł się - szczegóły w config/maintenance.log"
+  fail "stan początkowy nie powiódł się - szczegóły w logs/maintenance.log"
 fi
 
 # --- odtworzenie -------------------------------------------------------------------------------------
@@ -116,51 +138,56 @@ SOURCE="${REQ[source]:-}"
 case "$SOURCE" in
   backups) BASE="$DIR/backups" ;;
   update)  BASE="$(readlink -m "${M2S_UPDATE_BACKUP_DIR:-$DIR/backups-update}")" ;;
-  upload)  BASE="$DIR/backups" ;;
+  upload)  BASE="$UPLOAD_DIR" ;;
   *) fail "nieznane źródło kopii" ;;
 esac
 if [ "$SOURCE" = upload ]; then
   [ "${REQ[archive]:-}" = upload ] || fail "niepoprawna nazwa kopii"
-  [ -f "$UPLOAD" ] && [ ! -L "$UPLOAD" ] || fail "brak wysłanej kopii"
+  m2s_bridge_exists "$UPLOAD" || fail "brak wysłanej kopii"
   ARCHIVE_NAME="m2s-upload-$(date +%Y%m%d-%H%M%S).tar.gz"
-  # Odczyt jako uid 1000 do nowego pliku roota; oryginał znika. Dalej używana jest wyłącznie kopia.
-  m2s_as_bridge cat -- "$UPLOAD" > "$COPY" || fail "nie można odczytać wysłanej kopii"
-  m2s_as_bridge rm -f -- "$UPLOAD"
+  # Odczyt bez podążania za dowiązaniami, przez potok do nowego pliku roota; oryginał znika.
+  m2s_bridge_read "$UPLOAD" 4294967296 > "$COPY" || fail "nie można odczytać wysłanej kopii"
+  m2s_bridge_rm "$UPLOAD"
 else
   ARCHIVE_NAME="${REQ[archive]:-}"
-  m2s_valid_backup_name "$ARCHIVE_NAME" || { ARCHIVE_NAME=""; fail "niepoprawna nazwa kopii"; }
+  m2s_valid_backup_name "$ARCHIVE_NAME" && [[ "$ARCHIVE_NAME" != m2s-upload-* ]] || { ARCHIVE_NAME=""; fail "niepoprawna nazwa kopii"; }
+  # Katalog kopii przejęty przez roota (bez dowiązań i plików specjalnych): odczyt bez ryzyka podmiany.
+  m2s_backup_dir "$BASE" || fail "katalog kopii $BASE jest niepoprawny (uruchom: sudo ./host/post-update.sh)"
   FILE="$BASE/$ARCHIVE_NAME"
   [ -f "$FILE" ] && [ ! -L "$FILE" ] || fail "nie ma kopii $ARCHIVE_NAME"
-  [ "$(dirname "$(readlink -f "$FILE")")" = "$(readlink -f "$BASE")" ] || fail "kopia spoza katalogu kopii"
-  # Jak wyżej: z prawami łącznika (tylko to, co łącznik i tak może pobrać z panelu) do pliku roota.
-  m2s_as_bridge cat -- "$FILE" > "$COPY" || fail "nie można odczytać kopii $ARCHIVE_NAME (uruchom: sudo ./host/post-update.sh)"
+  cat -- "$FILE" > "$COPY" || fail "nie można odczytać kopii $ARCHIVE_NAME"
 fi
 if ! REASON="$(m2s_check_archive "$COPY" 2>&1)"; then
   fail "kopia odrzucona: $(printf '%s' "$REASON" | tail -1)"
 fi
 if [ "$SOURCE" = upload ]; then
-  # Sprawdzona kopia na liście kopii (do pobrania i ponownego użycia; znika po kilku dniach, host/backup.sh).
-  m2s_backup_dir "$BASE" || fail "katalog kopii $BASE jest niepoprawny"
-  cp -- "$COPY" "$BASE/$ARCHIVE_NAME.tmp" && chown 0:1000 "$BASE/$ARCHIVE_NAME.tmp" \
-    && chmod 640 "$BASE/$ARCHIVE_NAME.tmp" && mv -f -- "$BASE/$ARCHIVE_NAME.tmp" "$BASE/$ARCHIVE_NAME" \
-    || echo "UWAGA: nie udało się zachować wysłanej kopii w $BASE"
+  # Wysłana kopia zostaje kilka dni w katalogu tylko dla roota (host/backup.sh --prune), osobno od kopii bramki.
+  if m2s_root_only_dir "$BASE" && KEEP_TMP="$(mktemp "$BASE/.m2s-tmp.XXXXXX")"; then
+    if ! { cp -- "$COPY" "$KEEP_TMP" && mv -fT -- "$KEEP_TMP" "$BASE/$ARCHIVE_NAME"; }; then
+      rm -f -- "$KEEP_TMP"; echo "UWAGA: nie udało się zachować wysłanej kopii w $BASE"
+    fi
+  else
+    echo "UWAGA: nie udało się zachować wysłanej kopii w $BASE"
+  fi
 fi
 
+UNTRUSTED=()
+[ "$SOURCE" = upload ] && UNTRUSTED=(--untrusted-upload)   # treść spoza bramki: bez data/otbr z archiwum
 if [ "$SCOPE" = identity ]; then
   result running "Odtwarzanie tożsamości SUPLA"
-  if "$DIR/host/restore.sh" "$COPY" --identity-only --force; then
+  if "$DIR/host/restore.sh" "$COPY" --identity-only --force "${UNTRUSTED[@]}"; then
     result ok "Tożsamość SUPLA odtworzona z $ARCHIVE_NAME"
     exit 0
   fi
-  fail "odtworzenie tożsamości SUPLA nie powiodło się - szczegóły w config/maintenance.log"
+  fail "odtworzenie tożsamości SUPLA nie powiodło się - szczegóły w logs/maintenance.log"
 fi
 result running "Odtwarzanie kopii $ARCHIVE_NAME"
 # Kopia bieżącego stanu przed odtworzeniem: restore.sh i tak przenosi go do pre-restore-*, a ta kopia
 # pozwala cofnąć odtworzenie także z panelu (lista kopii, backups-update/).
 M2S_BACKUP_KIND=reset M2S_BACKUP_DIR="$(readlink -m "${M2S_UPDATE_BACKUP_DIR:-$DIR/backups-update}")" "$DIR/host/backup.sh" \
   || echo "UWAGA: kopia stanu przed odtworzeniem się nie udała - stan zostanie tylko w katalogu pre-restore-*"
-if "$DIR/host/restore.sh" "$COPY" --force --keep-env --start; then
+if "$DIR/host/restore.sh" "$COPY" --force --keep-env --start "${UNTRUSTED[@]}"; then
   result ok "Odtworzono z $ARCHIVE_NAME"
   exit 0
 fi
-fail "odtworzenie nie powiodło się - szczegóły w config/maintenance.log; poprzedni stan jest w katalogu pre-restore-*"
+fail "odtworzenie nie powiodło się - szczegóły w logs/maintenance.log; poprzedni stan jest w katalogu pre-restore-*"

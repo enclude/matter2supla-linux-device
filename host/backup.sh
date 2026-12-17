@@ -42,17 +42,22 @@ case "${M2S_BACKUP_KIND:-}" in
 esac
 OUT="$DEST/$PREFIX-$(date +%Y%m%d-%H%M%S).tar.gz"
 
-prune_manual() {  # kopie ręczne są tymczasowe: znikają same po kilku dniach
-  [ -d "$DEST" ] || return 0
-  find "$DEST" -maxdepth 1 -type f \( -name 'm2s-manual-*.tar.gz' -o -name 'm2s-upload-*.tar.gz' \) \
-    -mmin "+$((MANUAL_DAYS * 1440))" -delete
+prune_manual() {  # kopie ręczne i wysłane z panelu są tymczasowe: znikają same po kilku dniach
+  if [ -d "$DEST" ] && [ ! -L "$DEST" ]; then
+    find "$DEST" -maxdepth 1 -type f \( -name 'm2s-manual-*.tar.gz' -o -name 'm2s-upload-*.tar.gz' \) \
+      -mmin "+$((MANUAL_DAYS * 1440))" -delete
+  fi
+  if [ -d "$DIR/backups-upload" ] && [ ! -L "$DIR/backups-upload" ]; then
+    find "$DIR/backups-upload" -maxdepth 1 -type f -name 'm2s-upload-*.tar.gz' -mmin "+$((MANUAL_DAYS * 1440))" -delete
+  fi
 }
+m2s_require_safe_layout
 if [ "${1:-}" = --prune ]; then prune_manual; exit 0; fi
 if [ "${1:-}" = --finish ]; then
   # Wynik dla panelu i zdjęcie zlecenia - także po błędzie, żeby jednostka .path nie ruszała w kółko.
-  # config/ należy do łącznika: zapis i usunięcie z prawami uid 1000, nie przez ścieżkę jako root.
+  # config/ należy do łącznika: zapis i usunięcie bez podążania za dowiązaniami (host/lib-safe-io.py).
   printf '%s\n' "${SERVICE_RESULT:-unknown}" | tr -cd 'a-z-\n' | m2s_bridge_write config/backup-result 644 || true
-  m2s_as_bridge rm -f -- config/backup-request || true
+  m2s_bridge_rm config/backup-request || true
   exit 0
 fi
 
@@ -63,9 +68,9 @@ m2s_backup_dir "$DEST"   # root:1000 0750 - panel WWW (gid 1000) udostępnia kop
 # Źródło: działający otbr (dongle USB), a bez niego pudełko radiowe przez łącznik (m2s-bridge radio-dataset).
 DATASET=""
 if [ -n "$(docker ps -q --filter name='^otbr$' 2>/dev/null)" ]; then
-  DATASET="$(docker exec otbr ot-ctl dataset active -x 2>/dev/null | head -1 | tr -d '\r\n' || true)"
+  DATASET="$(timeout 60 docker exec otbr ot-ctl dataset active -x 2>/dev/null | head -1 | tr -d '\r\n' || true)"
 elif [ -n "$(docker compose ps -q --status running bridge 2>/dev/null)" ]; then
-  DATASET="$(docker compose exec -T bridge m2s-bridge radio-dataset 2>/dev/null | head -1 | tr -d '\r\n' || true)"
+  DATASET="$(timeout 60 docker compose exec -T bridge m2s-bridge radio-dataset 2>/dev/null | head -1 | tr -d '\r\n' || true)"
 fi
 if [[ "$DATASET" =~ ^[0-9a-fA-F]{20,}$ ]]; then
   [ -e data/otbr ] || [ -L data/otbr ] || mkdir -p data/otbr
@@ -87,13 +92,13 @@ done
 
 # Historia energii (SQLite łącznika, data/bridge/energy.db): łącznik działa dalej, więc zamiast
 # pliku w trakcie zapisu do archiwum trafia jego spójna kopia, pod tą samą nazwą.
-ENERGY_TAR=()
+ENERGY_RENAME=()
 SKIP_DB=()
 SNAP=data/bridge/energy-backup.db
 if [ -f data/bridge/energy.db ] && [ -n "$(docker compose ps -q --status running bridge 2>/dev/null)" ]; then
-  if docker compose exec -T bridge m2s-bridge energy-backup /data/energy-backup.db >/dev/null 2>&1 && [ -f "$SNAP" ]; then
+  if timeout 300 docker compose exec -T bridge m2s-bridge energy-backup /data/energy-backup.db >/dev/null 2>&1 && [ -f "$SNAP" ]; then
     SKIP_DB+=(data/bridge/energy.db data/bridge/energy.db-wal data/bridge/energy.db-shm)
-    ENERGY_TAR=("--transform=s,^data/bridge/energy-backup\.db\$,data/bridge/energy.db,")
+    ENERGY_RENAME=(--rename data/bridge/energy-backup.db=data/bridge/energy.db)
   else
     echo "UWAGA: nie udało się zrobić kopii historii energii - w archiwum będzie plik bazy w trakcie pracy" >&2
   fi
@@ -103,29 +108,30 @@ fi
 # tak samo spójna kopia z działającego łącznika. Plik coordinator_backup.json obok trafia do archiwum wprost.
 ZIGBEE_SNAP=data/zigbee/zigbee-backup.db
 if [ -f data/zigbee/zigbee.db ] && [ -n "$(docker compose ps -q --status running bridge 2>/dev/null)" ]; then
-  if docker compose exec -T bridge m2s-bridge zigbee-backup /zigbee/zigbee-backup.db >/dev/null 2>&1 && [ -f "$ZIGBEE_SNAP" ]; then
+  if timeout 300 docker compose exec -T bridge m2s-bridge zigbee-backup /zigbee/zigbee-backup.db >/dev/null 2>&1 && [ -f "$ZIGBEE_SNAP" ]; then
     SKIP_DB+=(data/zigbee/zigbee.db data/zigbee/zigbee.db-wal data/zigbee/zigbee.db-shm)
-    ENERGY_TAR+=("--transform=s,^data/zigbee/zigbee-backup\.db\$,data/zigbee/zigbee.db,")
+    ENERGY_RENAME+=(--rename data/zigbee/zigbee-backup.db=data/zigbee/zigbee.db)
   else
     echo "UWAGA: nie udało się zrobić kopii bazy sieci Zigbee - w archiwum będzie plik bazy w trakcie pracy" >&2
   fi
 fi
 
-# Lista elementów: tylko zwykłe pliki i katalogi (find bez podążania za dowiązaniami); pliki obsługi
-# zleceń panelu, dziennik kontrolera Matter (duży, a do odtworzenia niepotrzebny) i pliki baz
-# zastąpione spójną kopią są pomijane.
+# Pomijane: pliki obsługi zleceń panelu, dziennik kontrolera Matter (duży, a do odtworzenia niepotrzebny)
+# i pliki baz zastąpione spójną kopią.
 SKIP=(data/matter/logs config/backup-request config/backup-result config/maintenance-request
       config/maintenance-result.json config/maintenance.log 'config/restore-upload.tar.gz*' config/host-units
-      "${SKIP_DB[@]}")
+      'config/.m2s-tmp-*' "${SKIP_DB[@]}")
 PRUNE=()
 for path in "${SKIP[@]}"; do PRUNE+=(-path "$path" -o); done
+PACK_EXCLUDE=()
+for path in "${SKIP[@]}"; do PACK_EXCLUDE+=(--exclude "$path"); done
 mkdir -p data config
 
-# Dwie części archiwum. Katalogi łącznika (zapis dla uid 1000) pakuje proces z prawami uid 1000: root
-# otwierający tam ścieżki z wcześniej zrobionej listy poszedłby za katalogiem podmienionym w międzyczasie
-# na dowiązanie (np. data/bridge/x -> /root/.ssh) i włożył plik roota do kopii, którą łącznik pobiera.
-# Root pakuje tylko .env i katalogi w data/, w których nikt poza nim nie pisze (data/otbr), a na końcu
-# dokleja część łącznika jako gotowe archiwum (bez otwierania ścieżek z niej).
+# Dwie części archiwum. Katalogi łącznika (zapis dla uid 1000) pakuje host/lib-safe-io.py z prawami uid 1000,
+# od deskryptorów katalogów bez podążania za dowiązaniami (symbolicznymi i twardymi): nic spoza tych katalogów
+# nie trafi do kopii, którą łącznik pobiera - ani plik roota, ani plik z katalogu domowego konta uid 1000.
+# Root pakuje tylko .env i katalogi w data/, w których nikt poza nim nie pisze (data/otbr), sprawdza nazwy
+# w części łącznika i dokleja ją jako gotowe archiwum (bez otwierania ścieżek z niej).
 BRIDGE_DIRS=" config data/matter data/supla data/bridge data/zigbee "
 BRIDGE_TOP=(config)
 ROOT_TOP=()
@@ -138,36 +144,45 @@ for entry in data/*; do
         && [ -z "$(find "$entry" -type d \( ! -user "$EUID" -o -perm /022 \) -print -quit)" ]; }; }; then
     ROOT_TOP+=("$entry")
   else
-    BRIDGE_TOP+=("$entry")   # katalog, w którym może pisać ktoś poza rootem - tylko z prawami uid 1000
+    echo "UWAGA: pomijam data/${entry#data/} - nie jest katalogiem łącznika ani wyłącznie roota" >&2
   fi
 done
 shopt -u nullglob dotglob
 m2s_root_dir data || echo "UWAGA: katalog data/ nie należy wyłącznie do roota (sudo ./host/post-update.sh)" >&2
 STAGE="$(mktemp -d "$DEST/.m2s-stage.XXXXXX")"
 trap 'rm -rf -- "$STAGE"; restart' EXIT
-SKIPPED="$(m2s_as_bridge find "${BRIDGE_TOP[@]}" \( "${PRUNE[@]}" -false \) -prune -o ! -type f ! -type d -print | wc -l)"
+SKIPPED=0
 if [ "${#ROOT_TOP[@]}" -gt 0 ]; then
-  SKIPPED=$((SKIPPED + $(find "${ROOT_TOP[@]}" \( "${PRUNE[@]}" -false \) -prune -o ! -type f ! -type d -print | wc -l)))
+  SKIPPED="$(find "${ROOT_TOP[@]}" \( "${PRUNE[@]}" -false \) -prune -o ! -type f ! -type d -print | wc -l)"
 fi
-[ "$SKIPPED" = 0 ] || echo "UWAGA: pominięto $SKIPPED dowiązań albo plików specjalnych w data/ i config/" >&2
 ( umask 077
   { printf 'data\0'
     [ "${#ROOT_TOP[@]}" = 0 ] || find "${ROOT_TOP[@]}" \( "${PRUNE[@]}" -false \) -prune -o \( -type f -o -type d \) -print0
   } | tar --null --no-recursion -T - --numeric-owner -cf "$STAGE/root.tar"
-  m2s_as_bridge find "${BRIDGE_TOP[@]}" \( "${PRUNE[@]}" -false \) -prune -o \( -type f -o -type d \) -print0 \
-    > "$STAGE/bridge.list"
-  m2s_as_bridge tar --null --no-recursion -T - --numeric-owner "${ENERGY_TAR[@]}" -cf - \
-    < "$STAGE/bridge.list" > "$STAGE/bridge.tar"
+  # Wyjście i błędy przez potoki: proces uid 1000 nie dostaje deskryptorów plików roota.
+  { m2s_io "$DIR" pack "${BRIDGE_TOP[@]}" "${PACK_EXCLUDE[@]}" "${ENERGY_RENAME[@]}" 2>&1 1>&3 3>&- \
+      | cat > "$STAGE/pack.err"; } 3>&1 | cat > "$STAGE/bridge.tar"
+) || { sed 's/^/  /' "$STAGE/pack.err" >&2; echo "BŁĄD: pakowanie nie powiodło się" >&2; exit 1; }
+PACK_SKIPPED="$(sed -n 's/^SKIPPED \([0-9]*\)$/\1/p' "$STAGE/pack.err" | tail -1)"
+SKIPPED=$((SKIPPED + ${PACK_SKIPPED:-0}))
+[ "$SKIPPED" = 0 ] || echo "UWAGA: pominięto $SKIPPED dowiązań albo plików specjalnych w data/ i config/" >&2
+# Część łącznika: wyłącznie zwykłe pliki i katalogi pod jego katalogami.
+BRIDGE_RE="^(${BRIDGE_TOP[*]})(/|\$)"; BRIDGE_RE="${BRIDGE_RE// /|}"
+BAD="$(LC_ALL=C tar --quoting-style=escape -tvf "$STAGE/bridge.tar" | awk '{ t = substr($1, 1, 1); if (t != "-" && t != "d") print }' | head -1)"
+[ -z "$BAD" ] || { echo "BŁĄD: niedozwolony element w części łącznika" >&2; exit 1; }
+BAD="$(LC_ALL=C tar --quoting-style=escape -tf "$STAGE/bridge.tar" | grep -Ev "$BRIDGE_RE" | head -1 || true)"
+[ -z "$BAD" ] || { echo "BŁĄD: element spoza katalogów łącznika: $(m2s_safe_text "$BAD")" >&2; exit 1; }
+( umask 077
   tar -A -f "$STAGE/root.tar" "$STAGE/bridge.tar"
-  gzip -c "$STAGE/root.tar" > "$OUT.tmp" )
-rm -rf -- "$STAGE"
-m2s_as_bridge rm -f -- "$SNAP" "$ZIGBEE_SNAP" || true   # pliki w katalogach łącznika usuwa uid 1000
-restart; STOPPED=""; trap - EXIT
+  gzip -c "$STAGE/root.tar" > "$STAGE/out.tar.gz" )
+m2s_bridge_rm "$SNAP" "$ZIGBEE_SNAP" || true   # pliki w katalogach łącznika usuwa uid 1000
+restart; STOPPED=""
 
-tar -tzf "$OUT.tmp" >/dev/null   # kontrola, że archiwum da się odczytać
-chown 0:1000 "$OUT.tmp"
-chmod 640 "$OUT.tmp"
-mv -f -- "$OUT.tmp" "$OUT"
+tar -tzf "$STAGE/out.tar.gz" >/dev/null   # kontrola, że archiwum da się odczytać
+chown -h 0:1000 "$STAGE/out.tar.gz"
+chmod 640 "$STAGE/out.tar.gz"
+mv -fT -- "$STAGE/out.tar.gz" "$OUT"   # katalog roboczy jest w katalogu kopii: rename, bez zgadywanych nazw
+rm -rf -- "$STAGE"; trap - EXIT
 
 # Rotacja: zostają najnowsze kopie.
 # Nazwy z katalogu są sprawdzane przed usunięciem (nie są dzielone na słowa jak w xargs).

@@ -24,7 +24,8 @@ import yaml
 
 REPO = Path(__file__).resolve().parents[2]
 HOST_SCRIPTS = ("restore.sh", "factory-reset.sh", "maintenance.sh", "backup.sh", "lib-archive.sh", "lib-safe-io.sh",
-                "lib-thread-mode.sh", "init-thread.sh", "install-backup-timer.sh", "post-update.sh", "import-esp.sh")
+                "lib-thread-mode.sh", "init-thread.sh", "install-backup-timer.sh", "post-update.sh", "import-esp.sh",
+                "lib-safe-io.py", "install.sh", "update.sh", "use-radio-box.sh")
 DATASET = "0e080000000000010000000300000f35060004001fffe0"
 GUID_OLD = "guid: 9FAFB7C79E37098E3736C5AAABAEAAA0\nauthkey: 00112233445566778899AABBCCDDEEFF\n"
 GUID_ARCHIVE = "guid: 0123456789ABCDEF0123456789ABCDEF\nauthkey: 00112233445566778899AABBCCDDEEFF\n"
@@ -80,7 +81,8 @@ class Tree:
         self.root = root
         (root / "host").mkdir(parents=True)
         for name in HOST_SCRIPTS:
-            shutil.copy(REPO / "host" / name, root / "host" / name)
+            shutil.copyfile(REPO / "host" / name, root / "host" / name)   # prawa jak po git clone roota (bez 777 z /mnt/c)
+            (root / "host" / name).chmod(0o755)
         self.bin = root.parent / "fakebin"
         self.bin.mkdir(exist_ok=True)
         for name, body in (("docker", FAKE_DOCKER), ("id", "#!/bin/sh\necho 0\n"),
@@ -91,6 +93,7 @@ class Tree:
         self.log = root.parent / "calls.log"
         profiles = "usb-thread" if mode == "usb" else ""
         self.write(".env", f"INFRA_IF=eth0\nM2S_WEB_PASSWORD=tego-hosta\nSUPLA_SERVER=svr0.example\nSUPLA_MAIL=a@example.invalid\nCOMPOSE_PROFILES={profiles}\n")
+        (root / ".env").chmod(0o600)   # układ jak po instalacji: .env tylko dla roota
         self.write("config/devices.yaml", yaml.safe_dump(DEVICES))
         self.write("config/supla/account.json", '{"server": "svr0.example"}')
         self.write("config/supla/channels.lock.json", "[]")
@@ -188,7 +191,8 @@ def test_restore_command_line_compatibility(tree):
     assert tree.text("data/supla/guid_auth.yaml") == GUID_OLD
     r = tree.run("restore.sh", str(good), "--force")
     assert r.returncode == 0, r.stderr
-    assert "end0" in tree.text(".env")                                 # jak dotąd: .env z kopii
+    assert "eth0" in tree.text(".env")                                 # H4: .env z kopii tylko z --with-env
+    assert "end0" in next(tree.root.glob("pre-restore-*/.env.z-kopii")).read_text()
     assert "compose up -d\n" not in tree.calls()                       # bez --start nic nie startuje
 
 
@@ -264,7 +268,8 @@ def test_factory_reset_keeps_identity_and_thread_by_default(tree):
     assert "no_channel" not in devices
     assert "svr0.example" in tree.text(".env")
     calls = tree.calls()
-    assert "compose --profile usb-thread down" in calls and "set-thread-dataset " + DATASET in calls
+    assert "compose --profile usb-thread down" in calls and "set-thread-dataset -\n" in calls   # dataset przez stdin
+    assert DATASET not in calls
 
 
 def test_factory_reset_drop_identity_and_new_thread(tree):
@@ -376,8 +381,9 @@ def test_maintenance_upload_identity_only(tree):
     assert r.returncode == 0, r.stdout + r.stderr
     assert tree.text("data/supla/guid_auth.yaml") == GUID_ARCHIVE
     assert not (tree.root / "config/restore-upload.tar.gz").exists()
-    uploads = list((tree.root / "backups").glob("m2s-upload-*.tar.gz"))
+    uploads = list((tree.root / "backups-upload").glob("m2s-upload-*.tar.gz"))   # H4: osobno od kopii bramki
     assert len(uploads) == 1 and result(tree)["archive"] == uploads[0].name
+    assert not list((tree.root / "backups").glob("m2s-upload-*"))
     assert tree.text("data/matter/server.json") == "{}"
 
 
@@ -474,7 +480,7 @@ def test_maintenance_upload_rewritten_after_check_is_not_extracted(tree):
     assert (tree.root / "host/backup.sh").read_text() == original
     assert not (tree.root / "data/suid").exists()
     assert tree.text("data/supla/guid_auth.yaml") == GUID_ARCHIVE      # odtworzona sprawdzona treść
-    kept = list((tree.root / "backups").glob("m2s-upload-*.tar.gz"))
+    kept = list((tree.root / "backups-upload").glob("m2s-upload-*.tar.gz"))
     assert len(kept) == 1 and "host/backup.sh" not in tarfile.open(kept[0]).getnames()
 
 
@@ -515,6 +521,11 @@ def test_restore_rechecks_unpacked_tree(tree, kind):
     bad = archive(tree.root / "backups" / "m2s-backup-20261217-033000.tar.gz", files, extra)
     original = (tree.root / "host/backup.sh").read_text()
     r = tree.run("restore.sh", str(bad), "--force")
+    if kind == "setuid":   # M1: bez metadanych z archiwum bit setuid znika już przy rozpakowaniu, a data/x jest pomijany
+        assert r.returncode == 0, r.stderr
+        assert not (tree.root / "data/x").exists() and not list(tree.root.rglob("*")) == []
+        assert not [f for f in tree.root.rglob("*") if f.is_file() and f.stat().st_mode & 0o7000]
+        return
     assert r.returncode == 1 and "po rozpakowaniu" in r.stderr, r.stderr
     assert (tree.root / "host/backup.sh").read_text() == original
     assert tree.text("data/supla/guid_auth.yaml") == GUID_OLD
@@ -528,8 +539,8 @@ def test_restore_sets_fixed_owners(tree):
     assert r.returncode == 0, r.stderr
     calls = tree.calls()
     assert "chown -h 0:0 " in calls and "drzewo/data\n" in calls      # data/ - root
-    for item in ("matter", "supla", "bridge", "zigbee"):
-        assert f"chown -h 1000:1000 {tree.root}/.m2s-restore." in calls and f"drzewo/data/{item}\n" in calls
+    for item in ("matter", "supla", "bridge", "zigbee", "config"):   # M1: całe drzewa, bez właścicieli z archiwum
+        assert f"chown -R -h 1000:1000 {tree.root}/.m2s-restore." in calls and f"drzewo/{'' if item == 'config' else 'data/'}{item}\n" in calls
     assert oct((tree.root / ".env").stat().st_mode & 0o777) == "0o600"
 
 
@@ -561,8 +572,11 @@ def test_maintenance_does_not_follow_symlinks_in_config(tree, private):
     for path in (log, res, tmp):
         assert path.read_text() == "PLIK ROOTA\n" and oct(path.stat().st_mode & 0o777) == "0o644"
     calls = tree.calls()
-    assert ":: /bin/sh -c umask 027; exec tee" in calls                # dziennik pisze uid 1000
-    assert "m2s-write " + "config/maintenance-result.json 640" in calls  # wynik też
+    # Zapis przez host/lib-safe-io.py (nowy plik + rename): dowiązania zastąpione, cele nietknięte.
+    assert "lib-safe-io.py config write maintenance-result.json 640" in calls
+    assert "lib-safe-io.py config write maintenance.log 640 --sanitize" in calls
+    assert not (tree.root / "config/maintenance.log").is_symlink() and "Stan początkowy" in tree.text("config/maintenance.log")
+    assert "Stan początkowy" in tree.text("logs/maintenance.log") and oct((tree.root / "logs").stat().st_mode & 0o777) == "0o700"
     assert "chown" not in "".join(line for line in calls.splitlines(True) if "config/" in line and line.startswith("chown"))
 
 
@@ -616,7 +630,7 @@ def test_maintenance_upload_no_chown_or_chmod_of_replaceable_paths(tree):
 
     def race() -> None:  # jak w zgłoszeniu: podmiana m2s-upload-*.tar.gz na dowiązanie w kółko
         while not stop.is_set():
-            for path in (tree.root / "backups").glob("m2s-upload-*.tar.gz"):
+            for path in (tree.root / "backups-upload").glob("m2s-upload-*.tar.gz"):
                 if not path.is_symlink():
                     try:
                         path.unlink()
@@ -635,7 +649,7 @@ def test_maintenance_upload_no_chown_or_chmod_of_replaceable_paths(tree):
     assert oct(target.stat().st_mode & 0o777) == "0o644" and target.read_text() == "x"
     chowns = [line for line in tree.calls().splitlines() if line.startswith("chown")]
     assert not [c for c in chowns if "/config/" in c or c.endswith(".tar.gz")], chowns
-    assert f"chown -h 0:1000 -- {tree.root}/backups" in tree.calls()     # katalog kopii należy do roota
+    assert f"chown -h 0:0 -- {tree.root}/backups-upload" in tree.calls()  # wysłane kopie: katalog tylko roota
 
 
 @needs_userns
@@ -710,43 +724,54 @@ def test_backup_skips_symlinks_and_sets_owner(tree):
     assert "data/bridge/link" not in names and "data/matter/server.json" in names and ".env" in names
     assert "pominięto 1" in r.stderr
     assert oct(out.stat().st_mode & 0o777) == "0o640" and oct((tree.root / "backups").stat().st_mode & 0o777) == "0o750"
-    assert f"chown 0:1000 {out}.tmp" in tree.calls()
+    assert "chown -h 0:1000 " in tree.calls() and "/out.tar.gz\n" in tree.calls()   # przed rename na miejsce
     good = tree.run("restore.sh", str(out), "--force")                 # taka kopia daje się odtworzyć
     assert good.returncode == 0, good.stderr
 
 
-FAKE_TAR_SWAP = """#!/bin/bash
-# Atrapa tar: przy pakowaniu listy z data/bridge/x podmienia raz katalog x na dowiązanie do katalogu roota -
-# tak jak łącznik między zrobieniem listy (find) a otwarciem plików (tar).
-if [ ! -e "$FAKE_SWAP_DONE" ] && [ -d "$FAKE_ROOT/data/bridge/x" ] && [[ " $* " == *" -T - "* ]]; then
-  list="$(mktemp)"; cat > "$list"
-  if tr '\\0' '\\n' < "$list" | grep -qx data/bridge/x/sekret; then
-    rm -rf "$FAKE_ROOT/data/bridge/x"; ln -s "$FAKE_SWAP_TARGET" "$FAKE_ROOT/data/bridge/x"; : > "$FAKE_SWAP_DONE"
-  fi
-  exec "$FAKE_REAL_TAR" "$@" < "$list"
-fi
-exec "$FAKE_REAL_TAR" "$@"
-"""
+def test_backup_never_follows_links_in_bridge_dirs(tree):
+    """Kopia: katalog w data/bridge podmieniany w kółko na dowiązanie do katalogu spoza bramki (np. katalog
+    domowy konta uid 1000) i dowiązanie twarde do cudzego pliku - nic spoza katalogów łącznika nie może
+    trafić do archiwum, które łącznik pobiera przez panel."""
+    import threading
 
+    outside = tree.root.parent / "dom-konta"
+    outside.mkdir()
+    (outside / "sekret").write_text("KLUCZ KONTA\n")
+    os.link(outside / "sekret", tree.root / "data/bridge/twarde")
+    real = tree.root / "data/bridge/x"
+    stop = threading.Event()
 
-@needs_userns
-def test_backup_does_not_read_root_files_through_swapped_directory(tree, private):
-    """Kopia: katalog w data/bridge podmieniony na dowiązanie między listą plików a pakowaniem - plik roota
-    nie może trafić do archiwum (łącznik pobiera kopie z panelu)."""
-    victim(private, "sekret", "KLUCZ ROOTA\n")
-    tree.write("data/bridge/x/sekret", "plik łącznika\n")
-    fake_tar = tree.bin / "tar"
-    fake_tar.write_text(FAKE_TAR_SWAP)
-    fake_tar.chmod(0o755)
-    done = tree.root.parent / "swap-done"
-    r = tree.run("backup.sh", env={"FAKE_PRIVATE": str(private), "FAKE_REAL_TAR": shutil.which("tar"),
-                                   "FAKE_SWAP_DONE": str(done), "FAKE_SWAP_TARGET": str(private)})
-    assert done.exists(), r.stderr                                      # podmiana rzeczywiście nastąpiła
-    for out in (tree.root / "backups").glob("m2s-backup-*"):
+    def flip() -> None:
+        while not stop.is_set():
+            try:
+                if real.is_symlink():
+                    real.unlink()
+                    real.mkdir()
+                    (real / "sekret").write_text("plik łącznika\n")
+                else:
+                    shutil.rmtree(real, ignore_errors=True)
+                    real.symlink_to(outside)
+            except OSError:
+                pass
+
+    thread = threading.Thread(target=flip)
+    thread.start()
+    try:
+        results = [tree.run("backup.sh", env={"M2S_BACKUP_KEEP": "20"}) for _ in range(6)]
+    finally:
+        stop.set()
+        thread.join()
+    assert any(r.returncode == 0 for r in results), results[-1].stderr
+    archives = list((tree.root / "backups").glob("m2s-backup-*.tar.gz"))
+    assert archives
+    for out in archives:
         with tarfile.open(out) as tar:
+            assert "data/bridge/twarde" not in tar.getnames()
             for member in tar.getmembers():
+                assert member.isfile() or member.isdir(), member.name
                 if member.isfile():
-                    assert b"KLUCZ ROOTA" not in tar.extractfile(member).read(), member.name
+                    assert b"KLUCZ KONTA" not in tar.extractfile(member).read(), member.name
     assert not list((tree.root / "backups").glob(".m2s-stage.*"))      # katalog roboczy sprzątnięty
 
 
@@ -761,8 +786,8 @@ def test_backup_packs_bridge_dirs_with_bridge_rights(tree, private):
                  "data/matter/server.json", "data/bridge/energy.db", "data/zigbee/zigbee.db"):
         assert names.count(name) == 1, (name, names)
     calls = tree.calls()
-    assert ":: tar --null --no-recursion -T - --numeric-owner" in calls  # część łącznika z prawami uid 1000
-    assert ":: find config data/bridge data/matter data/supla data/zigbee" in calls
+    # Część łącznika: host/lib-safe-io.py z prawami uid 1000, od deskryptorów katalogów.
+    assert f"lib-safe-io.py {tree.root} pack config data/bridge data/matter data/supla data/zigbee --exclude" in calls
     good = tree.run("restore.sh", str(out), "--force")
     assert good.returncode == 0, good.stderr
 
@@ -829,3 +854,177 @@ def test_import_esp_rollback_does_not_follow_symlinks(tree, private):
     assert r.returncode == 1, r.stdout + r.stderr
     assert not list(private.iterdir())                                 # nic nie powstało w katalogu roota
     assert "nie przywrócono config/supla/account.json" in r.stderr
+
+
+# --- układ katalogu projektu (C1) i wymiana plików z katalogami łącznika (C2) ------------------------
+
+
+def lib(tree: Tree, snippet: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+    """Fragment powłoki z dołączonym host/lib-safe-io.sh, w katalogu projektu (jak skrypty hosta)."""
+    full_env = {**os.environ, "PATH": f"{tree.bin}:{os.environ['PATH']}", "FAKE_LOG": str(tree.log), **(env or {})}
+    return subprocess.run(["bash", "-c", f'set -uo pipefail; DIR="{tree.root}"; cd "$DIR"; . host/lib-safe-io.sh; {snippet}'],
+                          env=full_env, capture_output=True, text=True, timeout=60)
+
+
+@pytest.mark.parametrize("damage", ["script", "compose", "env", "parent", "data"])
+def test_scripts_refuse_unsafe_project_layout(tree, damage):
+    """C1: skrypt, plik compose, .env albo katalog nadrzędny do zmiany przez kogoś poza rootem - skrypty roota
+    i instalacja jednostek systemd odmawiają z poleceniem naprawy."""
+    if damage == "script":
+        (tree.root / "host/maintenance.sh").chmod(0o775)
+    elif damage == "compose":
+        tree.write("docker-compose.yml", "services: {}\n").chmod(0o666)
+    elif damage == "env":
+        (tree.root / ".env").chmod(0o644)
+    elif damage == "parent":
+        tree.root.parent.chmod(0o777)
+    else:
+        (tree.root / "data").chmod(0o777)
+    try:
+        for script, args in (("maintenance.sh", ()), ("backup.sh", ()), ("restore.sh", ("/brak.tar.gz",)),
+                             ("install-backup-timer.sh", ("daily", "3"))):
+            r = tree.run(script, *args, env={"M2S_SYSTEMD_DIR": str(tree.root.parent / "systemd")})
+            if script == "restore.sh":
+                assert r.returncode != 0
+                continue
+            assert r.returncode == 1 and "może zmieniać ktoś inny niż root" in r.stderr, (script, r.stderr)
+            assert ("/opt/matter2supla" in r.stderr) == (damage == "parent"), r.stderr
+            assert "install.sh --fix-owner" in r.stderr
+        assert not (tree.root.parent / "systemd").exists()                  # żadnej jednostki roota
+        assert not list((tree.root).glob("backups/m2s-backup-*"))
+    finally:
+        tree.root.parent.chmod(0o755)
+
+
+def test_fix_owner_repairs_tree_but_not_bridge_data(tree):
+    (tree.root / "host/backup.sh").chmod(0o777)
+    (tree.root / ".env").chmod(0o644)
+    (tree.root / "config/devices.yaml").chmod(0o666)                      # dane łącznika: bez zmian
+    assert "TREE" in lib(tree, "m2s_layout_problems \"$DIR\"").stdout
+    r = lib(tree, 'm2s_fix_layout "$DIR" && m2s_layout_problems "$DIR"')
+    assert r.returncode == 0 and r.stdout == "", r.stdout + r.stderr
+    assert oct((tree.root / "host/backup.sh").stat().st_mode & 0o777) == "0o755"
+    assert oct((tree.root / ".env").stat().st_mode & 0o777) == "0o600"
+    assert oct((tree.root / "config/devices.yaml").stat().st_mode & 0o777) == "0o666"
+
+
+def test_safe_io_helper_never_follows_links(tree):
+    """C2: host/lib-safe-io.py - zapis zastępuje dowiązanie (symboliczne i twarde) zamiast pisać przez nie,
+    odczyt odmawia dowiązań, FIFO i plików z wieloma dowiązaniami, katalog-dowiązanie jest odrzucany."""
+    home = tree.root.parent / "dom-konta"
+    home.mkdir()
+    bashrc = home / ".bashrc"
+    bashrc.write_text("ORYGINAŁ\n")
+    (tree.root / "config/maintenance.log").symlink_to(bashrc)
+    os.link(bashrc, tree.root / "config/maintenance-result.json")
+    (tree.root / "config/supla-link").symlink_to(home)
+    os.mkfifo(tree.root / "config/fifo")
+    r = lib(tree, "printf 'nowy\\n' | m2s_bridge_write config/maintenance.log 640 && "
+                  "printf 'nowy\\n' | m2s_bridge_write config/maintenance-result.json 640")
+    assert r.returncode == 0, r.stderr
+    assert bashrc.read_text() == "ORYGINAŁ\n"
+    assert tree.text("config/maintenance.log") == "nowy\n" and not (tree.root / "config/maintenance.log").is_symlink()
+    os.link(bashrc, tree.root / "config/twarde")
+    for snippet in ("m2s_bridge_read config/twarde", "m2s_bridge_read config/fifo", "m2s_bridge_read config/supla-link/.bashrc",
+                    "echo x | m2s_bridge_write config/supla-link/.bashrc", "m2s_bridge_mkdir config/supla-link/x 700",
+                    "m2s_bridge_rm config/supla-link/.bashrc"):
+        r = lib(tree, snippet)
+        assert r.returncode != 0 and "ORYGINAŁ" not in r.stdout, snippet
+    assert bashrc.read_text() == "ORYGINAŁ\n" and not (home / "x").exists()
+    assert oct(home.stat().st_mode & 0o777) == "0o755"
+    r = lib(tree, "m2s_bridge_rmtree config/supla-link && m2s_bridge_rm config/twarde")
+    assert r.returncode == 0 and bashrc.exists() and not (tree.root / "config/supla-link").is_symlink()
+    assert "setpriv --reuid=1000 --regid=1000 --clear-groups" in tree.calls()
+
+
+def test_maintenance_log_and_archive_names_cannot_inject(tree):
+    """C2: dziennik nie idzie przez tee do config/ (dowiązanie do pliku startowego powłoki konta uid 1000),
+    a nazwy elementów archiwum w komunikatach są oczyszczone."""
+    home = tree.root.parent / "dom-konta"
+    home.mkdir()
+    bashrc = home / ".bashrc"
+    bashrc.write_text("ORYGINAŁ\n")
+    (tree.root / "config/maintenance.log").symlink_to(bashrc)
+    evil = tarfile.TarInfo("data/$(touch PWNED)\x1b[31m")
+    archive(tree.root / "config" / "restore-upload.tar.gz", BACKUP_FILES, [evil])
+    request(tree, action="restore", source="upload", archive="upload", scope="full")
+    r = tree.run("maintenance.sh")
+    assert r.returncode == 1
+    assert bashrc.read_text() == "ORYGINAŁ\n"
+    published = tree.text("config/maintenance.log")
+    assert "$(" not in published and "\x1b" not in published and "odrzucona" in published
+    assert "$(" not in json.loads(tree.text("config/maintenance-result.json"))["message"]
+
+
+def test_backup_dir_takeover_removes_planted_links(tree):
+    """H2: katalog kopii z dawnych wersji (uid 1000) z podłożonymi dowiązaniami i plikiem z wieloma
+    dowiązaniami - root nie pisze przez przewidywalne nazwy, dowiązania znikają, cele są nietknięte."""
+    target = tree.root.parent / "ofiara"
+    target.write_text("x")
+    target.chmod(0o644)
+    dest = tree.root / "backups"
+    dest.mkdir()
+    stamp = time.strftime("%Y%m%d-%H%M")
+    for sec in range(60):
+        (dest / f"m2s-backup-{stamp}{sec:02d}.tar.gz").symlink_to(target)
+        (dest / f"m2s-backup-{stamp}{sec:02d}.tar.gz.tmp").symlink_to(target)
+    os.link(target, dest / "m2s-backup-20200101-000000.tar.gz")
+    os.mkfifo(dest / "fifo")
+    r = tree.run("backup.sh")
+    assert r.returncode == 0, r.stderr
+    assert target.read_text() == "x" and oct(target.stat().st_mode & 0o777) == "0o644"
+    assert not [p for p in dest.iterdir() if p.is_symlink() or not (p.is_file() or p.is_dir())]
+    assert not (dest / "m2s-backup-20200101-000000.tar.gz").exists()
+    assert len(list(dest.glob("m2s-backup-*.tar.gz"))) == 1
+
+
+def test_import_esp_writes_work_dir_before_handing_it_over(tree):
+    """H3: root zapisuje config/devices.yaml w katalogu roboczym importu przed oddaniem go uid 1000."""
+    import_tree(tree)
+    r = tree.run("import-esp.sh", str(tree.root.parent / "kopia.m2s"), "--dry-run")
+    assert r.returncode == 0, r.stderr + r.stdout
+    calls = tree.calls().splitlines()
+    read = next(i for i, c in enumerate(calls) if "config read devices.yaml" in c)
+    chowns = [i for i, c in enumerate(calls) if c.startswith("chown") and c.rstrip().endswith("/root")]
+    assert chowns and min(chowns) > read and all("-R -h" in calls[i] for i in chowns), calls
+
+
+def test_restore_never_takes_env_or_upload_without_flags(tree):
+    """H4: .env z kopii tylko z --with-env (w terminalu, sprawdzone klucze); kopia wysłana z panelu tylko
+    z --untrusted-upload, a wtedy bez plików border routera poza sprawdzonym datasetem."""
+    evil_env = "INFRA_IF=eth0\nCOMPOSE_FILE=docker-compose.yml:config/x.yml\nM2S_WEB_PASSWORD=z-kopii\n"
+    good = archive(tree.root.parent / "kopia" / "m2s-backup-20261217-033000.tar.gz", {**BACKUP_FILES, ".env": evil_env})
+    r = tree.run("restore.sh", str(good), "--force", "--with-env")
+    assert r.returncode == 2 and "terminala" in r.stderr
+    upload = archive(tree.root / "backups-upload" / "m2s-upload-20261217-033000.tar.gz",
+                     {**BACKUP_FILES, "data/otbr/settings/0": "x", "data/otbr/dataset-active.txt": "$(reboot)\n"})
+    r = tree.run("restore.sh", str(upload), "--force")
+    assert r.returncode == 1 and "--untrusted-upload" in r.stderr
+    r = tree.run("restore.sh", str(upload), "--force", "--untrusted-upload")
+    assert r.returncode == 0, r.stderr
+    assert "config/x.yml" not in tree.text(".env") and "tego-hosta" in tree.text(".env")
+    assert not (tree.root / "data/otbr/settings").exists() and not (tree.root / "data/otbr/dataset-active.txt").exists()
+
+
+def test_restore_normalises_modes_from_archive(tree):
+    """M1: prawa i właściciele z archiwum nie przechodzą na odtworzone pliki."""
+    path = tree.root.parent / "kopia" / "m2s-backup-20261217-033000.tar.gz"
+    archive(path, BACKUP_FILES)
+    with tarfile.open(path) as src:
+        members = [(m, src.extractfile(m).read() if m.isfile() else None) for m in src.getmembers()]
+    with tarfile.open(path, "w:gz") as dst:
+        for member, data in members:
+            member.mode, member.uid, member.gid = (0o777 if member.isdir() else 0o666), 4242, 4242
+            dst.addfile(member, io.BytesIO(data) if data is not None else None)
+    r = tree.run("restore.sh", str(path), "--force")
+    assert r.returncode == 0, r.stderr
+    assert oct((tree.root / "data/matter/server.json").stat().st_mode & 0o777) == "0o600"
+    assert oct((tree.root / "config/supla").stat().st_mode & 0o777) == "0o700"
+    assert oct((tree.root / "data").stat().st_mode & 0o777) == "0o755"
+
+
+def test_factory_reset_validates_dataset(tree):
+    (tree.root / "data/otbr/dataset-active.txt").write_text("$(reboot)\n")
+    r = tree.run("factory-reset.sh", "--yes", "--start")
+    assert r.returncode == 0, r.stderr + r.stdout
+    assert "set-thread-dataset" not in tree.calls() and "nie zawiera datasetu" in r.stderr

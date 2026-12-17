@@ -18,6 +18,11 @@ set -euo pipefail
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=host/lib-safe-io.sh
 . "$DIR/host/lib-safe-io.sh"
+# Jednostki uruchamiają skrypty z tego katalogu jako root: tylko gdy nikt poza rootem nie może ich zmienić.
+m2s_require_safe_layout
+# Zlecenia z panelu (odtworzenie, stan początkowy) można wyłączyć na stałe: M2S_HOST_MAINTENANCE=0 w .env.
+MAINTENANCE=1
+grep -qsx 'M2S_HOST_MAINTENANCE=0' "$DIR/.env" && MAINTENANCE=0
 SYSTEMD="${M2S_SYSTEMD_DIR:-/etc/systemd/system}"
 if [ "${1:-}" = --refresh ]; then
   [ -f "$SYSTEMD/m2s-backup.timer" ] || { echo "Kopia zapasowa z harmonogramem nie jest zainstalowana - pomijam."; exit 0; }
@@ -43,6 +48,9 @@ Requires=docker.service
 
 [Service]
 Type=oneshot
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
 WorkingDirectory=$DIR
 Environment=M2S_BACKUP_KEEP=$KEEP
 ExecStart=$DIR/host/backup.sh
@@ -63,11 +71,14 @@ cat > "$SYSTEMD/m2s-backup-manual.service" <<UNIT
 Description=Matter2Supla - kopia zapasowa zlecona z panelu
 After=docker.service
 Requires=docker.service
-StartLimitIntervalSec=600
-StartLimitBurst=5
+# Bez limitu startów: po jego przekroczeniu systemd na stałe wyłączyłby jednostkę .path.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
 WorkingDirectory=$DIR
 Environment=M2S_BACKUP_KIND=manual
 ExecStart=$DIR/host/backup.sh
@@ -91,6 +102,9 @@ Description=Matter2Supla - usuwanie przeterminowanych kopii ręcznych
 
 [Service]
 Type=oneshot
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
 WorkingDirectory=$DIR
 ExecStart=$DIR/host/backup.sh --prune
 UNIT
@@ -110,11 +124,13 @@ cat > "$SYSTEMD/m2s-maintenance.service" <<UNIT
 Description=Matter2Supla - odtworzenie kopii albo stan początkowy zlecony z panelu
 After=docker.service
 Requires=docker.service
-StartLimitIntervalSec=600
-StartLimitBurst=3
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
 WorkingDirectory=$DIR
 TimeoutStartSec=45min
 ExecStart=$DIR/host/maintenance.sh
@@ -132,10 +148,18 @@ PathExists=$DIR/config/maintenance-request
 WantedBy=multi-user.target
 UNIT
 # Stare zlecenia nie mogą niczego wyzwolić przy instalacji.
-rm -f "$DIR/config/backup-request" "$DIR/config/maintenance-request"
 mkdir -p "$DIR/config"
-printf 'backup=1\nmaintenance=1\n' | m2s_bridge_write "$DIR/config/host-units" 644 \
+m2s_bridge_rm "$DIR/config/backup-request" "$DIR/config/maintenance-request" || true
+printf 'backup=1\nmaintenance=%s\n' "$MAINTENANCE" | m2s_bridge_write "$DIR/config/host-units" 644 \
   || echo "UWAGA: nie zapisano config/host-units (panel nie pokaże przycisków kopii i odtworzenia)" >&2
 systemctl daemon-reload
-systemctl enable --now m2s-backup.timer m2s-backup-prune.timer m2s-backup-manual.path m2s-maintenance.path
+systemctl enable --now m2s-backup.timer m2s-backup-prune.timer m2s-backup-manual.path
+if [ "$MAINTENANCE" = 1 ]; then
+  systemctl enable --now m2s-maintenance.path
+else
+  systemctl disable --now m2s-maintenance.path 2>/dev/null || true
+  rm -f "$SYSTEMD/m2s-maintenance.path" "$SYSTEMD/m2s-maintenance.service"
+  systemctl daemon-reload
+  echo "Zlecenia odtworzenia i stanu początkowego z panelu: wyłączone (M2S_HOST_MAINTENANCE=0)."
+fi
 systemctl list-timers m2s-backup.timer --no-pager | head -3

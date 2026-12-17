@@ -8,7 +8,11 @@
 # usługi - sieć Thread tworzy się wtedy w panelu, w zakładce „Radia”.
 # Użycie: sudo ./host/init-thread.sh   (M2S_NO_PULL=1 - bez pobierania i budowy obrazów)
 set -euo pipefail
-cd "$(cd "$(dirname "$0")/.." && pwd)"
+DIR="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$DIR"
+# shellcheck source=host/lib-safe-io.sh
+. host/lib-safe-io.sh
+m2s_require_safe_layout
 # shellcheck source=host/lib-thread-mode.sh
 . host/lib-thread-mode.sh
 
@@ -77,7 +81,8 @@ pull_or_build
 docker compose up -d
 echo -n "Czekam na kontroler Matter"
 for _ in $(seq 1 40); do
-  if docker compose run --rm -T bridge set-thread-dataset "$DATASET" >/dev/null 2>&1; then
+  # Dataset (sekret sieci) przez standardowe wejście, nie w argumentach (widocznych w /proc/*/cmdline).
+  if printf '%s\n' "$DATASET" | docker compose run --rm -T bridge set-thread-dataset - >/dev/null 2>&1; then
     echo; echo "Dane sieci Thread przekazane kontrolerowi Matter."; exit 0
   fi
   echo -n "."; sleep 3

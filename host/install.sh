@@ -4,8 +4,14 @@
 # Instalacja bramki jednym poleceniem. Bezpieczna do ponownego uruchomienia: niczego, co już
 # istnieje (plik .env, sieć Thread, dane parowań), nie nadpisuje.
 #
+# Katalog projektu musi należeć do roota w całej ścieżce (zalecane: sudo git clone ... /opt/matter2supla):
+# skrypty z host/ działają jako root, także z jednostek systemd uruchamianych przez panel WWW. Instalacja
+# w katalogu domowym albo innym katalogu zwykłego użytkownika jest odrzucana z instrukcją przeniesienia.
+#
 # Użycie (w katalogu projektu, z podłączonym donglem albo z pudełkiem radiowym w sieci):
-#   sudo ./host/install.sh [--lan] [--thread=usb|box] [--zigbee=usb|esp] [interfejs]
+#   sudo ./host/install.sh [--lan] [--thread=usb|box] [--zigbee=usb|esp] [--fix-owner] [interfejs]
+#     --fix-owner kod projektu i .env na właściciela root, bez zapisu dla grupy i innych (dane łącznika
+#                 w config/ i data/ bez zmian) - tylko gdy katalogi nadrzędne już należą do roota
 #     --lan       panel WWW dostępny z sieci lokalnej, z wylosowanym hasłem
 #                 (bez tej opcji panel działa tylko na tym urządzeniu: 127.0.0.1:8099)
 #     --zigbee=usb  także Zigbee z donglem USB (Sonoff ZBDongle-P) - reguła udev /dev/zigbee po nazwie produktu
@@ -22,10 +28,11 @@ set -euo pipefail
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$DIR"
 
-LAN=0; IFACE=""; ZIGBEE=""; THREAD=""
+LAN=0; IFACE=""; ZIGBEE=""; THREAD=""; FIX_OWNER=0
 for arg in "$@"; do
   case "$arg" in
     --lan) LAN=1 ;;
+    --fix-owner) FIX_OWNER=1 ;;
     --thread=usb|--thread=box) THREAD="${arg#--thread=}" ;;
     --zigbee=usb|--zigbee=esp) ZIGBEE="${arg#--zigbee=}" ;;
     -*) echo "Nieznana opcja: $arg" >&2; exit 1 ;;
@@ -37,6 +44,11 @@ step() { echo; echo "== $*"; }
 . host/lib-thread-mode.sh
 # shellcheck source=host/lib-safe-io.sh
 . host/lib-safe-io.sh
+if [ "$FIX_OWNER" = 1 ]; then
+  m2s_fix_layout "$DIR"
+  echo "Właściciele w $DIR poprawieni (root, bez zapisu dla innych)."
+fi
+m2s_require_safe_layout
 
 step "1/7 Interfejs sieciowy"
 if [ -z "$IFACE" ] && [ -f .env ]; then IFACE="$(grep -E '^INFRA_IF=' .env | cut -d= -f2 || true)"; fi
@@ -60,6 +72,11 @@ docker --version
 if ! command -v setpriv >/dev/null; then
   command -v apt-get >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq util-linux
   command -v setpriv >/dev/null || { echo "Brak polecenia setpriv (pakiet util-linux) - zainstaluj je i uruchom skrypt ponownie." >&2; exit 1; }
+fi
+# python3: wymiana plików z katalogami łącznika bez podążania za dowiązaniami (host/lib-safe-io.py).
+if ! command -v python3 >/dev/null; then
+  command -v apt-get >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-minimal
+  command -v python3 >/dev/null || { echo "Brak python3 - zainstaluj go i uruchom skrypt ponownie." >&2; exit 1; }
 fi
 
 step "3/7 Radio Thread i ustawienia systemu"
@@ -171,26 +188,29 @@ else
     echo "Dopisano dodatek Zigbee do COMPOSE_FILE w .env."
   fi
 fi
-if [ ! -f config/devices.yaml ]; then
-  cp config/devices.example.yaml config/devices.yaml
-  if [ "$LAN" = 1 ] && [ -n "$ADDRESS" ]; then
-    sed -i "/^web:/,/^[a-z]/ s|^  host: .*|  host: $ADDRESS|" config/devices.yaml
-  fi
+mkdir -p data/otbr data/matter data/supla data/bridge data/zigbee
+chown -h 0:0 data data/otbr && chmod go-w data data/otbr   # katalogi, w których skrypty hosta piszą jako root
+chown -R -h 1000:1000 data/matter data/supla data/bridge data/zigbee config
+chmod 700 data/zigbee
+m2s_bridge_mkdir config/supla 700
+if ! m2s_bridge_exists config/devices.yaml; then
+  # Odczyt wzoru i zapis bez podążania za dowiązaniami (config/ należy do łącznika).
+  WEB_ADDRESS=""
+  [ "$LAN" = 1 ] && WEB_ADDRESS="$ADDRESS"
+  m2s_bridge_read config/devices.example.yaml \
+    | if [ -n "$WEB_ADDRESS" ]; then sed "/^web:/,/^[a-z]/ s|^  host: .*|  host: $WEB_ADDRESS|"; else cat; fi \
+    | m2s_bridge_write config/devices.yaml 644
   echo "Utworzono config/devices.yaml."
 else
   echo "config/devices.yaml już istnieje - bez zmian."
 fi
-mkdir -p data/otbr data/matter data/supla data/bridge data/zigbee config/supla
-chown -h 0:0 data data/otbr && chmod go-w data data/otbr   # katalogi, w których skrypty hosta piszą jako root
-chown -R 1000:1000 data/matter data/supla data/bridge data/zigbee config
-chmod 700 config/supla data/zigbee
 m2s_backup_dir backups   # root:1000 0750 - łącznik tylko czyta kopie (host/lib-safe-io.sh)
 
 step "7/7 Sieć Thread i start usług (pierwsza budowa obrazów trwa kilka-kilkanaście minut)"
 ./host/init-thread.sh
 ./host/install-backup-timer.sh daily 14 >/dev/null && echo "Codzienna kopia zapasowa: włączona (03:30, 14 kopii)."
 
-WEB_HOST="$(sed -n '/^web:/,/^[a-z]/ s/^  host: *//p' config/devices.yaml | head -1)"
+WEB_HOST="$(m2s_bridge_read config/devices.yaml | sed -n '/^web:/,/^[a-z]/ s/^  host: *//p' | head -1)"
 PASSWORD="$(grep -E '^M2S_WEB_PASSWORD=' .env | cut -d= -f2)"
 echo
 echo "Gotowe. Panel: http://${WEB_HOST:-127.0.0.1}:8099"

@@ -3,6 +3,8 @@
 data/
 backups/
 backups-update/
+backups-upload/
+logs/
 pre-restore-*/
 config/devices.yaml
 config/supla/

@@ -36,7 +36,6 @@ DIR="$(cd "$(dirname "$0")/.." && pwd)"
 TMP=""
 CHANGED=0          # 1 od chwili rozpoczęcia zmian do pomyślnego końca - wtedy wyjście = wycofanie
 MODE=""            # git | tar
-GIT_OWNER=root
 PREV_REF=""
 WATCHED=()
 STATE_BACKUP=""
@@ -85,16 +84,27 @@ build_version() {   # wersja wbudowana w obraz działającego kontenera; stare o
   echo "${value:-$UNKNOWN}"
 }
 
-g() {   # git w katalogu projektu, jako właściciel repozytorium (pliki nie zmieniają właściciela)
-  if [ "$GIT_OWNER" != root ] && command -v runuser >/dev/null; then
-    runuser -u "$GIT_OWNER" -- git -C "$DIR" "$@"
-  else
-    git -c safe.directory="$DIR" -C "$DIR" "$@"
-  fi
+g() {   # git w katalogu projektu jako root; repozytorium należy do roota (m2s_require_safe_layout)
+  git -c safe.directory="$DIR" -C "$DIR" "$@"
 }
 
-apply_tree() {   # nakłada drzewo plików na katalog projektu; istniejące katalogi zachowują właściciela i prawa
-  tar -C "$1" -cf - . | tar -C "$DIR" -xpf - --no-overwrite-dir
+apply_tree() {   # nakłada drzewo plików na katalog projektu (bez config/); istniejące katalogi bez zmian
+  tar -C "$1" --exclude=./config -cf - . | tar -C "$DIR" -xpf - --no-overwrite-dir
+  apply_config "$1/config"
+}
+
+apply_config() {   # pliki z repozytorium w config/ (mosquitto, wzór devices.yaml) - katalog łącznika, więc
+  # zapis bez podążania za dowiązaniami (host/lib-safe-io.py), nie przez tar jako root
+  local src="$1" rel
+  [ -d "$src" ] || return 0
+  while IFS= read -r -d '' rel; do
+    rel="${rel#./}"
+    if [ -d "$src/$rel" ]; then
+      m2s_bridge_mkdir "config/$rel" 755
+    else
+      cat -- "$src/$rel" | m2s_bridge_write "config/$rel" 644
+    fi
+  done < <(cd "$src" && find . -mindepth 1 \( -type d -o -type f \) -print0 | sort -z)
 }
 
 set_env_version() {   # dopisuje albo podmienia linię M2S_VERSION, reszty .env nie rusza
@@ -194,6 +204,10 @@ main() {
     esac
   done
   [ "$(id -u)" -eq 0 ] || { echo "Uruchom przez sudo" >&2; exit 1; }
+  # shellcheck source=host/lib-safe-io.sh
+  . "$DIR/host/lib-safe-io.sh"
+  # Repozytorium i skrypty zwykłego użytkownika nie są aktualizowane jako root - najpierw naprawa układu.
+  m2s_require_safe_layout
   command -v docker >/dev/null && docker compose version >/dev/null 2>&1 || die "brak Dockera z wtyczką compose"
 
   UPDATE_DIR="$(readlink -m "${M2S_UPDATE_BACKUP_DIR:-$DIR/backups-update}")"
@@ -255,8 +269,6 @@ main() {
   if [ -e .git ]; then
     MODE=git
     command -v git >/dev/null || die "katalog projektu jest repozytorium git, a polecenia git nie ma"
-    GIT_OWNER="$(stat -c %U .git)"
-    [ "$GIT_OWNER" != UNKNOWN ] || GIT_OWNER=root
     if [ -n "$(g status --porcelain --untracked-files=no)" ]; then
       g status --short --untracked-files=no >&2
       die "w katalogu projektu są lokalne zmiany (lista wyżej). Zatwierdź je albo wycofaj (git stash) i uruchom skrypt ponownie."
@@ -275,7 +287,8 @@ main() {
     # Nic z listy rzeczy nietykalnych nie może przyjść z archiwum, nawet gdyby się w nim znalazło.
     rm -rf "$TMP/new/.env" "$TMP/new/data" "$TMP/new/backups" "$TMP/new/backups-update" \
       "$TMP/new/config/devices.yaml" "$TMP/new/config/supla"
-    chown -R "$(stat -c %u:%g "$DIR")" "$TMP/new"
+    chown -R -h 0:0 "$TMP/new"
+    chmod -R go-w "$TMP/new"
     echo "Pliki projektu: pobrane archiwum wydania v$TARGET (katalog nie jest repozytorium git)."
   fi
 
@@ -306,14 +319,17 @@ main() {
   # wycofaniu; do katalogu kopii trafia tylko jego kopia (do ręcznego użycia). Katalog kopii należy do
   # roota (host/backup.sh: root:1000, 0750) - wycofanie i tak nie czyta niczego, co da się tam podmienić.
   PROJECT_BACKUP="$UPDATE_DIR/m2s-project-$stamp.tar.gz"
-  local -a exclude=(./data ./backups ./backups-update ./.git ./rcp-build './pre-restore-*' './.m2s-*'
-                    ./.env ./config/devices.yaml ./config/supla ./config/web-sessions.json)
+  # Bez config/: to katalog łącznika (pliki z repozytorium w nim nakłada apply_config).
+  local -a exclude=(./data ./backups ./backups-update ./backups-upload ./logs ./.git ./rcp-build './pre-restore-*'
+                    './pre-import-*' './failed-import-*' './.m2s-*' ./.env ./config)
   case "$UPDATE_DIR/" in "$DIR"/*) exclude+=("./${UPDATE_DIR#"$DIR"/}") ;; esac
   ( umask 077
     tar --numeric-owner -czpf "$TMP/project.tar.gz" -C "$DIR" --anchored "${exclude[@]/#/--exclude=}" . )
   tar -tzf "$TMP/project.tar.gz" >/dev/null
-  if [ -d "$UPDATE_DIR" ] && [ ! -L "$UPDATE_DIR" ] && [ "$(stat -c %u "$UPDATE_DIR")" = 0 ]; then
-    ( umask 077; cp -- "$TMP/project.tar.gz" "$PROJECT_BACKUP.tmp" ) && mv -f -- "$PROJECT_BACKUP.tmp" "$PROJECT_BACKUP"
+  local keep_tmp
+  if m2s_backup_dir "$UPDATE_DIR"; then
+    keep_tmp="$(mktemp "$UPDATE_DIR/.m2s-tmp.XXXXXX")"
+    cp -- "$TMP/project.tar.gz" "$keep_tmp" && mv -fT -- "$keep_tmp" "$PROJECT_BACKUP"
     ls -1t "$UPDATE_DIR"/m2s-project-*.tar.gz | tail -n +"$((keep + 1))" | while IFS= read -r old; do
       if [[ "${old##*/}" =~ ^m2s-project-[0-9]{8}-[0-9]{6}\.tar\.gz$ ]]; then rm -f -- "$old"; fi
     done
