@@ -45,6 +45,7 @@ import logging
 import os
 import re
 import struct
+import traceback
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -837,9 +838,10 @@ def _base_config(existing: str | None, problems: list[str]) -> Config:
     return current
 
 
-# Błędy, które mogą wyjść z dekodowania niespójnej (choć z poprawną sumą kontrolną) kopii - zamieniane na problem planu.
-_DATA_ERRORS = (struct.error, RecursionError, OverflowError, TypeError, ValueError, IndexError, KeyError,
-                UnicodeError, AttributeError)
+# Błędy, które mogą wyjść z dekodowania niespójnej (choć z poprawną sumą kontrolną) kopii - zamieniane na problem
+# planu. Bez AttributeError (to raczej błąd w kodzie niż w danych); ślad stosu trafia do dziennika (bez treści błędu,
+# która mogłaby zawierać dane z kopii), żeby błąd programu nie ginął jako „niespójne dane”.
+_DATA_ERRORS = (struct.error, RecursionError, OverflowError, TypeError, ValueError, IndexError, KeyError, UnicodeError)
 
 
 def build_plan(
@@ -856,7 +858,8 @@ def build_plan(
     except EspImportError as err:
         return ImportPlan(firmware="?", problems=[str(err)])
     except _DATA_ERRORS as err:
-        log.warning("import kopii ESP: niespójne dane (%s)", type(err).__name__)
+        log.warning("import kopii ESP: niespójne dane (%s) w:\n%s", type(err).__name__,
+                    "".join(traceback.format_tb(err.__traceback__)[-6:]).rstrip())
         detail = str(err)[:200]
         return ImportPlan(firmware="?", problems=[
             f"kopia ma niespójne dane i nie da się jej zaimportować ({type(err).__name__}{': ' + detail if detail else ''})"])

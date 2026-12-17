@@ -505,3 +505,22 @@ def test_cli_refuses_bad_file(tmp_path, capsys):
     source.write_bytes(b"nic")
     assert cli.main(["import-esp", str(source), "--output-root", str(tmp_path), "--dry-run"]) == 3
     assert "IMPORT NIEMOŻLIWY" in capsys.readouterr().out
+
+
+def test_programming_errors_are_not_hidden_as_data_errors(monkeypatch, caplog):
+    """Błąd w kodzie (AttributeError) nie jest zamieniany na „niespójne dane”; błąd danych zostawia ślad stosu."""
+    def bug(*args, **kwargs):
+        raise AttributeError("błąd programu")
+
+    monkeypatch.setattr(esp_import, "_build_plan", bug)
+    with pytest.raises(AttributeError):
+        esp_import.build_plan(b"x")
+
+    def data_error(*args, **kwargs):
+        raise ValueError("sekret" + "-z-kopii")   # treść błędu z danych kopii
+
+    monkeypatch.setattr(esp_import, "_build_plan", data_error)
+    with caplog.at_level("WARNING"):
+        plan = esp_import.build_plan(b"x")
+    assert plan.problems and "niespójne dane" in plan.problems[0]
+    assert "data_error" in caplog.text and "sekret-z-kopii" not in caplog.text
