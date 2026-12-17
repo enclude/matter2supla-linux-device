@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import dataclasses
 import getpass
 import logging
 import os
@@ -219,6 +220,42 @@ async def _commission(url: str, code: str, network_only: bool) -> None:
         print("Sparowano.")
 
 
+def _import_esp(args: argparse.Namespace) -> int:
+    """Import kopii bramki ESP (.m2s); 0 - zapisano albo próba bez zapisu, 3 - import niemożliwy (nic nie zapisano)."""
+    from . import esp_import
+
+    root = Path(args.output_root)
+    try:
+        data = Path(args.file).read_bytes()
+    except OSError as err:
+        print(f"Błąd: nie można odczytać {args.file}: {err.strerror or err}", file=sys.stderr)
+        return 2
+    devices_yaml = root / "config" / "devices.yaml"
+    existing = devices_yaml.read_text(encoding="utf-8") if devices_yaml.exists() else None
+    plan = esp_import.build_plan(data, existing_devices_yaml=existing, include_wifi=args.with_wifi)
+    matter_dir = root / "data" / "matter"
+    if plan.ok and matter_dir.is_dir() and any(p.name != "logs" for p in matter_dir.iterdir()):
+        # Kontroler z własnym CA pominąłby migrację (LegacyDataInjector: „Storage already holds a controller CA”).
+        plan.problems.append("kontroler Matter ma już dane (data/matter) - import wymaga pustego katalogu "
+                             "(host/import-esp.sh przenosi go na bok)")
+    taken = esp_import.existing_targets(plan, root) if plan.ok else []
+    if taken and not args.replace:
+        plan.problems.append("pliki już istnieją: " + ", ".join(taken) + " (--replace je zastąpi)")
+    print(plan.text(), end="")
+    if not plan.ok:
+        for problem in plan.problems:
+            print(f"Błąd: {problem}", file=sys.stderr)
+        return 3
+    if args.dry_run:
+        print("Próba (--dry-run): nic nie zapisano.")
+        return 0
+    written = esp_import.write_plan(plan, root, replace=args.replace)
+    summary = esp_import.PlanFile("data/esp-import/summary.txt", plan.text().encode())
+    esp_import.write_plan(dataclasses.replace(plan, files=[summary]), root, replace=True)
+    print(f"Zapisano {len(written)} plików w {root}.")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="m2s-bridge", description=__doc__)
     parser.add_argument(
@@ -288,6 +325,21 @@ def build_parser() -> argparse.ArgumentParser:
         help="czytaj dataset (hex) ze standardowego wejścia, wyślij do pudełka i do matter-server",
     )
     sub.add_parser("radio-status", help="stan pudełka - radia Thread i trasy hosta do sieci Thread")
+
+    imp = sub.add_parser(
+        "import-esp", help="przenieś kopię bramki ESP (.m2s): kanały i tożsamość SUPLA, kontroler Matter, sieć Thread"
+    )
+    imp.add_argument("file", help="plik kopii z panelu bramki ESP")
+    imp.add_argument("--dry-run", action="store_true", help="tylko sprawdź i pokaż podsumowanie, nic nie zapisuj")
+    imp.add_argument(
+        "--output-root", default=os.environ.get("M2S_IMPORT_ROOT", "."),
+        help="katalog projektu z config/ i data/ (domyślnie $M2S_IMPORT_ROOT albo bieżący)",
+    )
+    imp.add_argument("--replace", action="store_true", help="zastąp istniejące pliki docelowe (host/import-esp.sh)")
+    imp.add_argument(
+        "--with-wifi", action="store_true",
+        help="zapisz sieć Wi-Fi bramki jako sieć dla urządzeń Matter over Wi-Fi (config/wifi.json)",
+    )
 
     commission = sub.add_parser("commission", help="sparuj urządzenie kodem (MT:… albo numerycznym)")
     commission.add_argument("code", nargs="?", help="bez argumentu - pytanie (kod nie trafi do historii powłoki)")
@@ -370,6 +422,8 @@ def main(argv: list[str] | None = None) -> int:
             except RadioError as err:
                 print(f"Błąd: {err}", file=sys.stderr)
                 return 1
+        elif command == "import-esp":
+            return _import_esp(args)
         elif command == "commission":
             code = args.code or getpass.getpass("Kod parowania: ")
             asyncio.run(_commission(_matter_url(args), code.strip(), args.network_only))
