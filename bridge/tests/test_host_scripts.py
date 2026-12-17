@@ -1049,13 +1049,16 @@ def test_restore_never_takes_env_or_upload_without_flags(tree):
     r = tree.run("restore.sh", str(good), "--force", "--with-env")
     assert r.returncode == 2 and "terminala" in r.stderr
     upload = archive(tree.root / "backups-upload" / "m2s-upload-20261217-033000.tar.gz",
-                     {**BACKUP_FILES, "data/otbr/settings/0": "x", "data/otbr/dataset-active.txt": "$(reboot)\n"})
+                     {**BACKUP_FILES, "data/otbr/settings/0": "x", "data/otbr/dataset-active.txt": "$(reboot)\n",
+                      "data/bridge/tls/ca.key": "klucz wysyłającego", "data/bridge/energy.db": "e"})
     r = tree.run("restore.sh", str(upload), "--force")
     assert r.returncode == 1 and "--untrusted-upload" in r.stderr
     r = tree.run("restore.sh", str(upload), "--force", "--untrusted-upload")
     assert r.returncode == 0, r.stderr
     assert "config/x.yml" not in tree.text(".env") and "tego-hosta" in tree.text(".env")
     assert not (tree.root / "data/otbr/settings").exists() and not (tree.root / "data/otbr/dataset-active.txt").exists()
+    # R4 L9: urząd certyfikacji panelu z wysłanej kopii nie przechodzi (klucz zna wysyłający), reszta tak
+    assert not (tree.root / "data/bridge/tls").exists() and tree.text("data/bridge/energy.db") == "e"
 
 
 def test_restore_normalises_modes_from_archive(tree):

@@ -19,7 +19,8 @@
 #   --start          po odtworzeniu uruchom usługi (docker compose up -d)
 #   --untrusted-upload  kopia wysłana przez panel WWW (backups-upload/, m2s-upload-*): treść spoza bramki,
 #                    bez tej opcji skrypt jej nie przyjmie; z archiwum nie są brane pliki border routera
-#                    (data/otbr) poza sprawdzonym datasetem sieci Thread
+#                    (data/otbr) poza sprawdzonym datasetem sieci Thread ani urząd certyfikacji panelu
+#                    (data/bridge/tls - łącznik utworzy nowy)
 #   --no-check       bez znaczenia (zostawione dla zgodności) - kontrola archiwum jest zawsze
 #
 # .env z kopii nigdy nie jest przenoszony bez --with-env: COMPOSE_FILE, RCP_DEVICE czy profile decydują,
@@ -205,6 +206,12 @@ done
 if [ "$UNTRUSTED" = 1 ] && [ -d "$TREE/data/otbr" ]; then
   # Pliki border routera (działa jako root) nie przychodzą z kopii spoza bramki - tylko dataset do sprawdzenia niżej.
   find "$TREE/data/otbr" -mindepth 1 ! -path "$TREE/data/otbr/dataset-active.txt" -delete
+fi
+if [ "$UNTRUSTED" = 1 ] && [ -e "$TREE/data/bridge/tls" ]; then
+  # Urząd certyfikacji panelu z kopii spoza bramki: klucz zna ten, kto ją wysłał. Łącznik utworzy nowy urząd
+  # (telefony z zainstalowanym dawnym urzędem trzeba skonfigurować ponownie).
+  echo "Pomijam urząd certyfikacji panelu z wysłanej kopii (data/bridge/tls) - łącznik utworzy nowy."
+  rm -rf -- "$TREE/data/bridge/tls"
 fi
 KEPT_DATASET=""
 [ -f "$TREE/data/otbr/dataset-active.txt" ] && KEPT_DATASET="$(head -c 1100 "$TREE/data/otbr/dataset-active.txt" | head -1 | tr -d '\r\n')"

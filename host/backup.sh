@@ -179,7 +179,7 @@ fi
 PACK_SKIPPED="$(sed -n 's/^SKIPPED \([0-9]*\)$/\1/p' "$STAGE/pack.err" | tail -1)"
 SKIPPED=$((SKIPPED + ${PACK_SKIPPED:-0}))
 [ "$SKIPPED" = 0 ] || echo "UWAGA: KOPIA NIEPEŁNA - pominięto $SKIPPED elementów data/ i config/ (dowiązania, pliki specjalne," \
-  "katalogi bez praw, nazwy spoza drukowalnego ASCII albo przekroczone limity). Panel pokazuje to przy kopii." >&2
+  "katalogi bez praw, nazwy spoza drukowalnego ASCII, ścieżki ponad 1024 znaki albo przekroczone limity liczby i rozmiaru). Panel pokazuje to przy kopii." >&2
 # Część łącznika: wyłącznie zwykłe pliki i katalogi pod jego katalogami.
 BRIDGE_RE="^(${BRIDGE_TOP[*]})(/|\$)"; BRIDGE_RE="${BRIDGE_RE// /|}"
 BAD="$(LC_ALL=C tar --quoting-style=escape -tvf "$STAGE/bridge.tar" | awk '{ t = substr($1, 1, 1); if (t != "-" && t != "d") print }' | head -1)"
