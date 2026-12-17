@@ -21,6 +21,11 @@ MARKER="$CONFIG_DIR/identity.json"
 STATUS="$CONFIG_DIR/identity-status.json"
 NEW_REQUEST="$CONFIG_DIR/new-identity"
 GUARD_RETRY_SEC="${M2S_IDENTITY_RETRY_SEC:-5}"
+# Rozszerzenie m2s_device (supla-device/extensions/m2s_device): opcja `m2s` z pliku konfiguracji
+# oraz katalog na raport konfliktu kanałów (conflict-report.json) i stan rejestracji (supla-status.json).
+# Odrzucona rejestracja nie kończy procesu - supla-device sam ponawia ją co 1-60 s, bez restartu tutaj.
+export M2S_SUPLA_CONFIG="$CONFIG"
+export M2S_SUPLA_STATUS_DIR="$CONFIG_DIR"
 CHILD=""
 LAST_STATUS=""
 
