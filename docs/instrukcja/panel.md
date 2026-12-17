@@ -12,7 +12,7 @@ Zrzuty ekranu pokazują panel na przykładowych danych (skrypt [`docs/img/make_s
 
 | Zakładka | Co jest w środku |
 | --- | --- |
-| **Kanały** | lista kanałów SUPLA ze sterowaniem i szczegółami (urządzenia Zigbee z oznaczeniem „Zigbee”), kanały wirtualne, urządzenia bez kanału, zamiana i odłączanie urządzeń; opis: [Kanały i grupy świateł](kanaly.md). Liczba przy zakładce to liczba kanałów, a dopisek `+N` oznacza urządzenia czekające bez kanału |
+| **Kanały** | lista kanałów SUPLA z filtrami, przełącznikami, suwakami i szczegółami (urządzenia Zigbee z oznaczeniem „Zigbee”), kanały wirtualne, urządzenia bez kanału, zamiana i odłączanie urządzeń; opis: [Kanały i grupy świateł](kanaly.md). Liczba przy zakładce to liczba kanałów, a dopisek `+N` oznacza urządzenia czekające bez kanału |
 | **Grupy świateł** | tworzenie grup i zmiana ich składu: [Grupy świateł](kanaly.md#grupy-świateł) |
 | **Energia** | moc i zużycie energii liczników na wykresach (24 h, dzień, miesiąc, rok): [Wykresy energii](energia.md) |
 | **Mapa sieci** | urządzenia Thread albo Zigbee, ich role i jakość łączy między nimi: [Mapa sieci](mapa-sieci.md) |
@@ -25,7 +25,7 @@ Zrzuty ekranu pokazują panel na przykładowych danych (skrypt [`docs/img/make_s
 
 Wybrana zakładka jest zapisana w adresie strony (np. `#grupy`), więc odświeżenie jej nie zmienia. Gdy adres nie wskazuje zakładki, panel wybiera ją sam przy otwarciu: bez wpisanego konta SUPLA „System” (tam jest formularz konta), z kontem na telefonie (ekran dotykowy, wąskie okno) „Parowanie”, a na komputerze „Kanały”. Dopóki konta nie ma, zakładka „Parowanie” pokazuje żółtą informację „Brak konta SUPLA”.
 
-Na telefonie pasek zakładek przewija się w bok (wybrana zakładka jest zawsze widoczna). Dłuższe objaśnienia w zakładkach są zwinięte pod „Więcej” - szczegóły są w tej dokumentacji.
+Wygląd jest wzorowany na panelu bramki ESP: zielone tło, białe karty, zakładki jako przyciski (wybrana jest biała), główne przyciski czarne; przy ciemnym motywie systemu tło i karty są ciemne. Na telefonie zakładki zawijają się w kilka rzędów. Dłuższe objaśnienia w zakładkach są zwinięte pod „Więcej” - szczegóły są w tej dokumentacji.
 
 ## Dostęp
 

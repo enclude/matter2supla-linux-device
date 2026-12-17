@@ -529,11 +529,13 @@ async def main() -> None:
                 return
             target = target or page
             await target.click(f'.tabs button[data-tab="{tab}"]')
+            await target.mouse.move(0, 0)  # bez podświetlenia wiersza pod kursorem
             await target.wait_for_timeout(300)
             await target.locator(selector).screenshot(path=OUT / f"{name}.png")
 
         await page.click('.tabs button[data-tab="kanaly"]')
         await page.locator("#devices .item", has_text="Lampa - sypialnia").locator("button.more").click()  # szczegóły światła kolorowego
+        await page.locator("#devices details.members summary").first.click()  # światła grupy
         await page.wait_for_timeout(400)
         await shot("kanaly", "#tab-kanaly section >> nth=0", "panel-kanaly")
         await shot("kanaly", "#candidates-section", "panel-bez-kanalu")
