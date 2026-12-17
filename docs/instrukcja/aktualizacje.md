@@ -67,6 +67,15 @@ Skrypt uruchamia wyłącznie użytkownik - nie ma timera ani wywołania z panelu
 !!! note "Po aktualizacji do wersji z poprawkami bezpieczeństwa skryptów hosta (grudzień 2026)"
     `host/update.sh` uruchamia na końcu `host/post-update.sh` z nowej wersji, a ten ponownie instaluje jednostki systemd (nowy `ExecStopPost` kopii ręcznej bez zapisu roota przez `config/`), ustawia właściciela `backups/` i `backups-update/` na `root:1000` (0750, kopie 0640) oraz `data/` i `data/otbr` na roota. Jeśli aktualizacja szła inaczej (np. `git pull`), uruchom raz `sudo ./host/post-update.sh`. Skrypty hosta potrzebują polecenia `setpriv` (pakiet `util-linux`, w Debianie i Raspberry Pi OS instalowany zawsze).
 
+!!! warning "Katalog projektu musi należeć do roota (grudzień 2026)"
+    Skrypty hosta działają jako `root` i odmawiają pracy, gdy katalog projektu, jego katalogi nadrzędne albo pliki wykonywane przez roota (`host/`, pliki Compose, `bridge/`, `supla-device/`, `.git`) może zmienić ktoś inny niż root, a `.env` nie ma praw `root:root 0600`. Komunikat podaje polecenie naprawy. Zalecane miejsce to `/opt/matter2supla`:
+
+    ```bash
+    sudo ./host/install.sh --fix-owner       # ustawia właściciela i prawa w katalogu projektu
+    ```
+
+    Projekt w katalogu domowym (np. `/home/pi/matter2supla`) trzeba najpierw przenieść: `sudo mv /home/pi/matter2supla /opt/matter2supla`, potem `cd /opt/matter2supla && sudo ./host/install.sh --fix-owner`. Skrypty potrzebują też `python3` (instaluje go `host/install.sh`). Repozytorium git w katalogu roota jest aktualizowane jako root (`safe.directory`); dawna ścieżka z repozytorium należącym do zwykłego użytkownika została usunięta. Kopie wysłane wcześniej z panelu (`backups/m2s-upload-…`) `host/post-update.sh` przenosi do `backups-upload/`.
+
 !!! note "Po aktualizacji z wersji 0.4.0 lub starszej"
     Uruchom raz `sudo ./host/install-backup-timer.sh` - instaluje jednostki systemd potrzebne przyciskowi „Zrób kopię teraz” w panelu ([Kopia zapasowa](kopia-zapasowa.md#kopia-ręczna-z-panelu)). Harmonogram codziennych kopii zostaje bez zmian.
 
@@ -76,13 +85,13 @@ Skrypt uruchamia wyłącznie użytkownik - nie ma timera ani wywołania z panelu
 2. **Potwierdzenie i kontrole wstępne - jeszcze bez zmian.** Sprawdza `.env`, przygotowuje pliki nowej wersji (niżej) i pobiera obrazy `bridge` i `supla` w wersji docelowej. Gdy wydania albo obrazów nie ma, kończy się tutaj i niczego nie zmienia.
 3. **Kopia zapasowa do osobnego katalogu** `backups-update/` (inny niż `backups/`, więc rotacja codziennych kopii jej nie usunie):
    - `m2s-backup-….tar.gz` - pełna kopia stanu, wykonana przez `host/backup.sh` (na kilkanaście sekund zatrzymuje `matter-server` i `supla`), w tym samym formacie co kopie codzienne - odtwarza ją `host/restore.sh`;
-   - `m2s-project-….tar.gz` - dotychczasowe pliki projektu (bez `data/`, `.env`, `config/devices.yaml`, `config/supla/`, katalogów kopii i `.git`).
+   - `m2s-project-….tar.gz` - dotychczasowe pliki projektu (bez `data/`, `.env`, `config/`, katalogów kopii, dzienników i `.git`).
 
    Zostaje 5 ostatnich kopii każdego rodzaju. Dotychczasowe obrazy `bridge` i `supla` dostają tag `przed-aktualizacja`.
 4. **Pliki projektu w nowej wersji:**
    - katalog jest repozytorium git bez lokalnych zmian → `git fetch --tags` i przejście na tag `vX.Y.Z` (stan „detached HEAD”);
    - repozytorium git z lokalnymi zmianami → skrypt przerywa już w kroku 2 i wypisuje listę zmienionych plików;
-   - katalog bez `.git` (projekt skopiowany archiwum) → pobranie `https://github.com/enclude/matter2supla-linux-device/archive/refs/tags/vX.Y.Z.tar.gz` i nałożenie plików na katalog projektu. Pliki, których w nowej wersji już nie ma, zostają na dysku (nie przeszkadzają - obrazy są pobierane gotowe).
+   - katalog bez `.git` (projekt skopiowany archiwum) → pobranie `https://github.com/enclude/matter2supla-linux-device/archive/refs/tags/vX.Y.Z.tar.gz` i nałożenie plików na katalog projektu (właściciel root, bez praw zapisu dla grupy i innych; pliki z repozytorium w `config/`, np. `mosquitto/`, są zapisywane z prawami łącznika). Pliki, których w nowej wersji już nie ma, zostają na dysku (nie przeszkadzają - obrazy są pobierane gotowe).
 5. **Obrazy i start:** wpisuje `M2S_VERSION=X.Y.Z` do `.env` (dopisuje albo podmienia tę jedną linię), potem `docker compose pull bridge supla` i `docker compose up -d`. Przed startem zakłada katalog `data/bridge` (historia energii) z właścicielem uid 1000, jeśli go nie ma.
 6. **Sprawdzenie:** przez ok. minutę obserwuje, czy wszystkie usługi, które działały przed aktualizacją, działają bez restartów, i czy `bridge` oraz `supla` zgłaszają wersję docelową. Na końcu wypisuje wersję przed i po oraz ścieżki kopii.
 

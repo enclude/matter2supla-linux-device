@@ -101,10 +101,14 @@ Co się dzieje po potwierdzeniu:
 
 1. Łącznik sprawdza archiwum bez rozpakowania (niżej, „Kontrola archiwum”). Wysyłany plik zapisuje strumieniowo do `config/restore-upload.tar.gz`, z limitem 512 MB (zmienna `M2S_RESTORE_MAX_MB` w środowisku łącznika) i kontrolą wolnego miejsca. Naraz można wysyłać jeden plik.
 2. Łącznik zapisuje zlecenie w `config/maintenance-request`, a jednostka `m2s-maintenance.path` uruchamia na hoście `host/maintenance.sh`.
-3. Host sprawdza zlecenie, kopiuje archiwum (z prawami łącznika, uid 1000) do własnego katalogu roboczego, do którego łącznik nie ma dostępu, i dalej pracuje wyłącznie na tej kopii: sprawdza ją, robi kopię obecnego stanu do `backups-update/` (`m2s-reset-…`) i odtwarza ją (`restore.sh --force --keep-env --start`). Wysłany plik usuwa z `config/`, a sprawdzoną kopię zapisuje w `backups/m2s-upload-….tar.gz` (usuwa się sama po 3 dniach, jak kopie ręczne). Zmiana pliku w `config/` albo w katalogu kopii po kontroli nie ma już wpływu na to, co zostanie odtworzone.
-4. Panel przez kilka minut jest niedostępny. Po powrocie pokazuje wynik z `config/maintenance-result.json`; szczegóły są w `config/maintenance.log` na hoście.
+3. Host sprawdza zlecenie, kopiuje archiwum (z prawami łącznika, uid 1000) do własnego katalogu roboczego, do którego łącznik nie ma dostępu, i dalej pracuje wyłącznie na tej kopii: sprawdza ją, robi kopię obecnego stanu do `backups-update/` (`m2s-reset-…`) i odtwarza ją (`restore.sh --force --keep-env --start`). Wysłany plik usuwa z `config/`, a sprawdzoną kopię zapisuje w osobnym katalogu `backups-upload/m2s-upload-….tar.gz` (tylko root; usuwa się sama po 3 dniach, jak kopie ręczne). Panel nie pokazuje tych plików na liście kopii. Zmiana pliku w `config/` albo w katalogu kopii po kontroli nie ma już wpływu na to, co zostanie odtworzone.
+4. Panel przez kilka minut jest niedostępny. Po powrocie pokazuje wynik z `config/maintenance-result.json`; pełny dziennik jest w `logs/maintenance.log` (katalog tylko dla roota), a jego koniec - z usuniętymi znakami sterującymi - w `config/maintenance.log`.
 
-Odtworzenie z panelu zostawia plik `.env` tego hosta (interfejs sieci, hasło panelu, profile Compose) i zalogowane sesje. `.env` z kopii trafia do katalogu `pre-restore-…/.env.z-kopii`. Z konsoli (bez `--keep-env`) `.env` jest odtwarzany jak dotąd.
+Odtworzenie zawsze zostawia plik `.env` tego hosta (interfejs sieci, hasło panelu, profile Compose) i zalogowane sesje. `.env` z kopii trafia do katalogu `pre-restore-…/.env.z-kopii`. Przeniesienie ustawień z kopii jest możliwe tylko z konsoli, opcją `--with-env` (niżej).
+
+Plik wysłany z panelu jest traktowany jako niezaufany: pochodzi z przeglądarki, a łącznik mógł go podmienić. `restore.sh` przyjmuje go tylko z opcją `--untrusted-upload` (ustawia ją `host/maintenance.sh`), a wtedy z `data/otbr` bierze wyłącznie zapisany dataset Thread po sprawdzeniu, że to liczba szesnastkowa.
+
+Panel bez hasła (`M2S_WEB_PASSWORD`) nie pozwala pobierać kopii, odtwarzać ani przywracać stanu początkowego - te działania dają pełny dostęp do hosta ([Bezpieczeństwo](../informacje/bezpieczenstwo.md)).
 
 Bez zainstalowanych jednostek panel pokazuje polecenie do uruchomienia na hoście zamiast przycisków.
 
@@ -122,12 +126,19 @@ Każde zlecenie ma też `requested=<czas uniksowy>`. `host/maintenance.sh` czyta
 
 - wiersz nie pasuje do `klucz=[A-Za-z0-9._-]` albo klucz jest spoza listy,
 - nazwa kopii nie pasuje do wzorca `m2s-(backup|manual|reset|upload)-RRRRMMDD-GGMMSS.tar.gz`,
-- kopii nie ma w `backups/` albo `backups-update/`, jest dowiązaniem albo wskazuje poza katalog kopii, albo nie da się jej odczytać z prawami łącznika (uid 1000),
+- kopii nie ma w `backups/` albo `backups-update/` (pliki `m2s-upload-…` nie są przyjmowane z listy), nie jest zwykłym plikiem z jednym dowiązaniem albo nie da się jej odczytać z prawami łącznika (uid 1000),
 - zlecenie jest starsze niż godzina.
 
 Żadna wartość ze zlecenia nie jest wykonywana jako polecenie ani używana jako ścieżka. Zlecenie jest usuwane przed wykonaniem, więc wykonuje się raz.
 
-Skrypty hosta działają jako `root`, a `config/` może zmieniać łącznik. Dlatego wszystkie pliki w `config/` (zlecenie, wynik, dziennik `maintenance.log`, wynik kopii ręcznej `backup-result`) host czyta i zapisuje z prawami łącznika (`setpriv`, uid 1000, pakiet `util-linux`) - dowiązanie podłożone w `config/` nie pozwala nadpisać ani odczytać pliku spoza zasięgu łącznika. Przy zapisach w `data/`, `backups/` i `backups-update/` root nie zmienia właściciela ani praw ścieżek, które łącznik mógłby podmienić. Przy tworzeniu kopii katalogi łącznika (`config/`, `data/matter`, `data/supla`, `data/bridge`, `data/zigbee`) pakuje proces z prawami uid 1000, a root tylko `.env` i katalogi, w których pisze wyłącznie on (`data/otbr`) - katalog podmieniony w trakcie pakowania na dowiązanie nie wnosi do kopii plików roota.
+Skrypty hosta działają jako `root`, a `config/` i katalogi danych łącznika (`data/matter`, `data/supla`, `data/bridge`, `data/zigbee`) może zmieniać łącznik. Dlatego host nigdy nie otwiera w nich plików po nazwie. Każdy odczyt, zapis, usunięcie i pakowanie idzie przez pomocnika `host/lib-safe-io.py`, uruchamianego z prawami łącznika (`setpriv`, uid 1000, bez grup i uprawnień, pakiet `util-linux`, `python3`):
+
+- przechodzi ścieżkę katalog po katalogu od otwartego katalogu (`openat` z `O_NOFOLLOW`) - dowiązanie w dowolnym miejscu ścieżki kończy się błędem,
+- zapisuje do nowego pliku tymczasowego (`O_EXCL`) i podmienia go `rename` w tym samym katalogu,
+- czyta tylko zwykłe pliki z jednym dowiązaniem (twarde dowiązanie do cudzego pliku jest odrzucane),
+- dane przekazuje rootowi wyłącznie przez potok - proces z prawami łącznika nie dostaje żadnego pliku otwartego przez roota.
+
+Przy tworzeniu kopii katalogi łącznika pakuje ten sam pomocnik (pomija dowiązania, pliki specjalne i pliki z kilkoma dowiązaniami), a root sprawdza jego archiwum przed dołączeniem. Root sam pakuje tylko `.env` i katalogi, w których pisze wyłącznie on (`data/otbr`). Katalogi `backups/`, `backups-update/` i `backups-upload/` należą do roota; przy przejęciu katalogu host usuwa z niego dowiązania, pliki z kilkoma dowiązaniami i podkatalogi, a każda kopia powstaje w katalogu roboczym roota i jest dopiero potem przenoszona na miejsce.
 
 ### Kontrola archiwum
 
@@ -142,7 +153,7 @@ Skrypty hosta działają jako `root`, a `config/` może zmieniać łącznik. Dla
 
 Z archiwum nic nie jest uruchamiane.
 
-`restore.sh` rozpakowuje archiwum najpierw do własnego katalogu roboczego (w katalogu bramki, dostęp tylko dla roota) i przed przeniesieniem czegokolwiek na miejsce sprawdza rozpakowane drzewo jeszcze raz: tylko zwykłe pliki i katalogi, bez bitów setuid/setgid/sticky, bez twardych dowiązań, tylko `data/`, `config/` i `.env`. Właściciele są ustawiani według stałych reguł, nie z archiwum: `data/` i `data/otbr` - root, `data/matter`, `data/supla`, `data/bridge`, `data/zigbee` i `config/` - uid 1000, `.env` - root, 0600.
+`restore.sh` rozpakowuje archiwum najpierw do własnego katalogu roboczego (w katalogu bramki, dostęp tylko dla roota) i przed przeniesieniem czegokolwiek na miejsce sprawdza rozpakowane drzewo jeszcze raz: tylko zwykłe pliki i katalogi, bez bitów setuid/setgid/sticky, bez twardych dowiązań, tylko `data/`, `config/` i `.env`. Właściciele i prawa są ustawiane według stałych reguł, nie z archiwum (rozpakowanie z `--no-same-owner --no-same-permissions` i maską 077): `data/` i `data/otbr` - root, `data/matter`, `data/supla`, `data/bridge`, `data/zigbee` i `config/` - uid 1000, bez praw dla grupy i innych; `.env` - root, 0600. Nieznane katalogi w `data/` są pomijane.
 
 ## Odtworzenie na innym urządzeniu
 
@@ -151,8 +162,10 @@ Z archiwum nic nie jest uruchamiane.
 3. Odtwórz:
 
    ```bash
-   sudo ./host/restore.sh /ścieżka/m2s-backup-RRRRMMDD-GGMMSS.tar.gz
+   sudo ./host/restore.sh /ścieżka/m2s-backup-RRRRMMDD-GGMMSS.tar.gz --with-env
    ```
+
+   `--with-env` przenosi ustawienia z kopii (hasło panelu, profile Compose) po pokazaniu różnic.
 
 4. Popraw `INFRA_IF` w `.env` oraz `web.host` w `config/devices.yaml`, jeśli nowe urządzenie ma inny interfejs lub adres IP.
 5. Uruchom:
@@ -167,13 +180,14 @@ Z archiwum nic nie jest uruchamiane.
 ### Zachowanie `restore.sh`
 
 ```bash
-sudo ./host/restore.sh <kopia.tar.gz> [--force] [--keep-env] [--identity-only] [--start]
+sudo ./host/restore.sh <kopia.tar.gz> [--force] [--with-env] [--identity-only] [--start] [--untrusted-upload]
 ```
 
 | Opcja | Znaczenie |
 | --- | --- |
 | `--force` | zastąp istniejące dane. Bez tej opcji skrypt odmawia, gdy w `data/` coś jest |
-| `--keep-env` | zostaw `.env` tego hosta; `.env` z kopii trafia do `pre-restore-…/.env.z-kopii` |
+| `--with-env` | przenieś ustawienia z `.env` kopii: skrypt pokazuje różnice i pyta (wymaga terminala); przyjmuje tylko znane klucze z poprawnymi wartościami (m.in. `INFRA_IF`, `M2S_WEB_PASSWORD`, `COMPOSE_FILE` z istniejącymi plikami `docker-compose*.yml`). Bez tej opcji `.env` tego hosta zostaje (dawne `--keep-env` jest domyślne), a `.env` z kopii trafia do `pre-restore-…/.env.z-kopii` |
+| `--untrusted-upload` | wymagane dla kopii z `backups-upload/` (wysłanych przez panel); z `data/otbr` bierze tylko dataset Thread. Nie łączy się z `--with-env` |
 | `--identity-only` | odtwórz tylko tożsamość SUPLA (`data/supla/guid_auth.yaml`), patrz [Ochrona tożsamości SUPLA](#ochrona-tożsamości-supla) |
 | `--start` | po odtworzeniu `docker compose up -d` |
 
@@ -214,7 +228,7 @@ Przebieg:
 2. `docker compose down`, wyczyszczenie danych i konfiguracji według wyborów.
 3. Z `--start` uruchomienie: z donglem `host/init-thread.sh` (bez pobierania obrazów), z pudełkiem `docker compose up -d` i przekazanie datasetu.
 
-Cofnięcie: odtworzenie kopii `m2s-reset-…` z listy w panelu albo `sudo ./host/restore.sh backups-update/m2s-reset-….tar.gz --force --keep-env --start`.
+Cofnięcie: odtworzenie kopii `m2s-reset-…` z listy w panelu albo `sudo ./host/restore.sh backups-update/m2s-reset-….tar.gz --force --start`.
 
 !!! warning "Urządzenia pamiętają starą sieć"
     Stan początkowy czyści tylko bramkę. Urządzenia Matter i Zigbee zostają sparowane po swojej stronie. Przed ponownym parowaniem każde trzeba zresetować fabrycznie według instrukcji producenta. Dongle Zigbee może mieć starą sieć w swojej pamięci; po resecie łącznik czeka na wybór sieci w panelu ([Zigbee](zigbee.md)).

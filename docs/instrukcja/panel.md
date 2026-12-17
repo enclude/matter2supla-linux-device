@@ -64,6 +64,8 @@ Potrzebne m.in. po to, żeby zrobić zdjęcie kodu QR telefonem. `host/install.s
 
 Panel będzie pod `http://<adres-rpi>:8099`. Jeśli `web.host` jest inny niż `127.0.0.1`, a hasła nie ma, łącznik **nie wystartuje** (komunikat w `docker compose logs bridge`).
 
+Panel odpowiada pod adresem IP, `localhost`, adresem z `web.host` i nazwą maszyny (także `<nazwa>.local`). Inną nazwę, np. z lokalnego DNS, dopisz w `.env` jako `M2S_WEB_HOSTS=bramka.dom.lan` (lista po przecinku) - bez tego panel odpowie błędem 421 ([Bezpieczeństwo](../informacje/bezpieczenstwo.md#panel-www)). Pobieranie kopii, odtwarzanie i stan początkowy działają tylko wtedy, gdy hasło jest ustawione, także przy dostępie lokalnym.
+
 !!! warning "Połączenie nie jest szyfrowane"
     Panel działa po HTTP. Hasło, kody parowania i pobierane kopie zapasowe idą przez sieć jawnym tekstem. Używaj panelu tylko w zaufanej sieci LAN i nie wystawiaj portu 8099 do Internetu.
 
@@ -80,7 +82,7 @@ Plik `config/devices.yaml` jest także zapisywany przez łącznik (przy dopisywa
   curl -u m2s:<hasło> http://<adres-rpi>:8099/api/state
   ```
 
-- Nieudane próby logowania (formularz i nagłówek Basic) są ograniczone: po 5 nieudanych próbach z jednego adresu logowanie z niego jest wstrzymane na 30 s, a każda kolejna nieudana próba podwaja czas (najwyżej godzina). Ponad 50 nieudanych prób w 10 minut z dowolnych adresów wstrzymuje logowanie dla wszystkich na 5 minut. Zalogowane już przeglądarki działają dalej, a restart łącznika zeruje liczniki. Liczy się adres połączenia, nie nagłówek `X-Forwarded-For` - za odwrotnym pośrednikiem wszystkie próby mają jego adres.
+- Nieudane próby logowania (formularz i nagłówek Basic) są ograniczone: po 5 nieudanych próbach z jednego adresu (dla IPv6: z sieci /64) logowanie z niego jest wstrzymane na 30 s, a każda kolejna nieudana próba podwaja czas (najwyżej godzina). Próba liczy się, zanim panel przeczyta hasło. Ponad 50 nieudanych prób w 10 minut z dowolnych adresów nie blokuje logowania, tylko je spowalnia: próby idą po jednej, co 2 sekundy. Zalogowane już przeglądarki działają dalej, a restart łącznika zeruje liczniki. Liczy się adres połączenia, nie nagłówek `X-Forwarded-For` - za odwrotnym pośrednikiem wszystkie próby mają jego adres.
 - Panel można wyłączyć: `web.enabled: false`.
 
 ## Nagłówek i komunikaty

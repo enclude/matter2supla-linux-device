@@ -101,6 +101,7 @@ nav:
       - Widok w SUPLA: informacje/widok-w-supla.md
       - Jak działa bramka: informacje/jak-to-dziala.md
       - Polecenia CLI: informacje/cli.md
+      - Bezpieczeństwo: informacje/bezpieczenstwo.md
   - Dla rozwijających:
       - Architektura: dla-rozwijajacych/architektura.md
       - Tematy MQTT: dla-rozwijajacych/tematy-mqtt.md

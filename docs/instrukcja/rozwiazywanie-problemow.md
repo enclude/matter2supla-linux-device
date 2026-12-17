@@ -110,7 +110,7 @@ Szczegóły: [Ochrona tożsamości SUPLA](kopia-zapasowa.md#ochrona-tożsamości
 
 - Panel pokazuje polecenie zamiast przycisków: brak jednostek systemd. Uruchom na hoście `sudo ./host/post-update.sh` (albo `sudo ./host/install-backup-timer.sh`).
 - „Host nie podjął zlecenia”: sprawdź `systemctl status m2s-maintenance.path m2s-maintenance.service`.
-- Błąd po wykonaniu: dziennik jest w `config/maintenance.log`, a poprzedni stan w katalogu `pre-restore-…` i w kopii `backups-update/m2s-reset-…`.
+- Błąd po wykonaniu: dziennik jest w `logs/maintenance.log` (koniec także w `config/maintenance.log`), a poprzedni stan w katalogu `pre-restore-…` i w kopii `backups-update/m2s-reset-…`.
 
 ## Żółty komunikat w panelu o koncie lub konflikcie kanałów
 
