@@ -107,6 +107,7 @@ declare -A ENV_KEYS=(
   [TZ]='[A-Za-z0-9_+/-]{1,64}'
   [M2S_VERSION]='[A-Za-z0-9._-]{0,64}'
   [M2S_HOST_MAINTENANCE]='[01]'
+  [M2S_WEB_HOSTS]='[A-Za-z0-9.,-]{0,512}'
 )
 merge_env() {   # merge_env <.env z kopii>: pokazuje zmiany dozwolonych kluczy, pyta i zapisuje .env tego hosta
   local source="$1" line key value current file ok answer
