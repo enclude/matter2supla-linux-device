@@ -60,9 +60,10 @@ def test_expiration_can_be_disabled():
     assert "expiration_time_sec" not in doc["channels"][0]["source"]
 
 
-def test_gap_in_channel_numbers_rejected():
-    with pytest.raises(ChannelConflictError):
-        build_supla_config(cfg(dev("a", 0), dev("c", 2)), "s", "m")
+def test_gap_in_channel_numbers_allowed():
+    # Numery kanałów usuniętych z SUPLA zostają wolne - supla-device przyjmuje jawne `channel_number`.
+    doc = build_supla_config(cfg(dev("a", 0), dev("c", 2)), "s", "m")
+    assert [c["channel_number"] for c in doc["channels"]] == [0, 2]
 
 
 def test_server_and_mail_required():
@@ -75,7 +76,15 @@ def test_written_yaml_keeps_payloads_as_strings(tmp_path):
     channel = yaml.safe_load(out.read_text(encoding="utf-8"))["channels"][0]
     assert channel["turn_on_payload"] == "ON" and channel["turn_off_payload"] == "OFF"
     lock = json.loads((out.parent / LOCK_FILE_NAME).read_text(encoding="utf-8"))
-    assert lock == {"channels": {"0": {"type": "CustomRelay", "name": "a"}}}
+    assert lock == {
+        "version": 2,
+        "channels": {"0": {"type": "CustomRelay", "name": "a"}},
+        "retired": {},
+        "registered": [],
+        "new": [0],
+        "hold_new": False,
+        "awaiting_cloud": [],
+    }
 
 
 def test_appending_and_renaming_is_allowed(tmp_path):

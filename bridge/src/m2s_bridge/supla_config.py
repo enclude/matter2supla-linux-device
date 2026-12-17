@@ -3,23 +3,50 @@
 
 """Generator supla-device.yaml z pliku mapowania urządzeń.
 
-Kanały SUPLA są trwałe: nie wolno zmienić typu ani usunąć kanału, wolno tylko dopisywać
-na końcu. Generator zapisuje obok pliku wynikowego `channels.lock.json` i odmawia
-wygenerowania konfiguracji, która złamałaby tę zasadę.
+Kanały SUPLA są trwałe: serwer rozpoznaje kanał po numerze, więc pod numerem nie wolno zmienić typu.
+Nowy kanał dostaje zawsze kolejny numer (najwyższy użyty + 1), także po numerach usuniętych.
+Generator zapisuje obok pliku wynikowego blokadę kanałów `channels.lock.json` i odmawia wygenerowania
+konfiguracji, która złamałaby te zasady.
+
+Usuwanie kanału (od wersji z rozszerzeniem supla-device `m2s_device`): bramka zgłasza serwerowi flagi
+ALWAYS_ALLOW_CHANNEL_DELETION i BLOCK_ADDING_CHANNELS_AFTER_DELETION, więc każdy kanał da się usunąć
+w SUPLA Cloud. Po usunięciu serwer odrzuca rejestrację z raportem kanałów, łącznik (supla_status.py)
+sprawdza raport i wycofuje numer (`retire_channels`) - urządzenie zostaje sparowane, ale bez kanału.
+Wycofany numer nie wraca: nowy kanał dostaje następny numer. Można też zacząć od panelu: łącznik
+wycofuje numer, a serwer do czasu usunięcia kanału w Cloud odrzuca rejestrację („Konflikt” przy tym
+kanale w Cloud, przycisk „Usuń”). Nie trzeba już usuwać całego urządzenia z Cloud.
+
+Blokada (format 2, wcześniejszy plik z samym `channels` wczytuje się bez zmian):
+- `channels` - kanały aktywne `{numer: {type, name}}` (ten sam kształt co w formacie 1),
+- `retired` - numery wycofane `{numer: {type, name, time, reason}}`, `reason`: `cloud` albo `panel`,
+- `registered` - numery, które serwer przyjął co najmniej raz (z pliku supla-status.json),
+- `new` - numery dopisane przez ten format i jeszcze nieprzyjęte (numery spoza obu list: stan
+  nieznany, np. po przejściu z formatu 1),
+- `hold_new` - po usunięciu kanału serwer blokuje dopisywanie kanałów do pierwszej udanej rejestracji,
+  więc do tego czasu kanały z `new` nie trafiają do pliku supla-device,
+- `awaiting_cloud` - numery wycofane z panelu, które trzeba jeszcze usunąć w SUPLA Cloud.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import json
+import os
+import time
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-from .config import Config, Device
+from .config import MAX_SUPLA_CHANNEL, Config, Device
 from .topics import command_topic, position_topic, set_topic, state_topic
 
 LOCK_FILE_NAME = "channels.lock.json"
+LOCK_VERSION = 2
+# Flagi usuwania kanałów w SUPLA Cloud (rozszerzenie supla-device m2s_device); `M2S_CHANNEL_DELETION=off`
+# wyłącza ich wysyłanie. Serwer pamięta raz przyjęte flagi na zawsze - wyłączenie nie cofa ich w Cloud.
+CHANNEL_DELETION_ENV = "M2S_CHANNEL_DELETION"
 STATE_FILES_PATH = "/var/lib/supla-device"
 
 # typ urządzenia w devices.yaml -> typ kanału supla-device
@@ -196,21 +223,36 @@ def _channel(config: Config, dev: Device) -> dict[str, Any]:
 
 
 def _ordered(config: Config) -> list[Device]:
+    """Urządzenia z kanałem SUPLA rosnąco po numerze. Przerwy w numeracji są dozwolone (numery usunięte
+    z SUPLA zostają wolne), powtórzony numer nie."""
     devices = sorted((d for d in config.devices if d.supla_channel >= 0), key=lambda d: d.supla_channel)
     numbers = [d.supla_channel for d in devices]
-    if numbers != list(range(len(devices))):
-        raise ChannelConflictError(
-            f"numery supla_channel muszą być kolejne od 0 bez przerw, są: {numbers}"
-        )
+    if len(set(numbers)) != len(numbers):
+        raise ChannelConflictError(f"numery supla_channel powtarzają się: {numbers}")
+    if numbers and numbers[-1] > MAX_SUPLA_CHANNEL:
+        raise ChannelConflictError(f"numer kanału SUPLA ponad {MAX_SUPLA_CHANNEL}: {numbers[-1]}")
     return devices
 
 
+def channel_deletion_enabled(env: dict[str, str] | None = None) -> bool:
+    value = (os.environ if env is None else env).get(CHANNEL_DELETION_ENV, "on").strip().lower()
+    return value not in ("0", "off", "no", "false", "nie")
+
+
 def build_supla_config(
-    config: Config, server: str, mail: str, device_name: str = "Matter2Supla"
+    config: Config,
+    server: str,
+    mail: str,
+    device_name: str = "Matter2Supla",
+    exclude: Iterable[int] = (),
+    channel_deletion: bool | None = None,
 ) -> dict[str, Any]:
+    """Dokument supla-device.yaml. `exclude` - numery pominięte w tym pliku (kanały wstrzymane do
+    pierwszej udanej rejestracji, patrz `hold_new` w blokadzie)."""
     if not server or not mail:
         raise ValueError("wymagane SUPLA_SERVER i SUPLA_MAIL")
-    devices = _ordered(config)
+    skipped = set(exclude)
+    devices = [d for d in _ordered(config) if d.supla_channel not in skipped]
     if not devices:
         raise ValueError("brak urządzeń w konfiguracji - nie ma czego generować")
     mqtt: dict[str, Any] = {
@@ -226,10 +268,14 @@ def build_supla_config(
     supla: dict[str, Any] = {"server": server, "mail": mail}
     if any(dev.type in LIGHT_TYPES for dev in devices):
         supla["proto"] = PROTO_WITH_CCT
+    if channel_deletion is None:
+        channel_deletion = channel_deletion_enabled()
     return {
         "name": device_name,
         "state_files_path": STATE_FILES_PATH,
         "supla": supla,
+        # Opcja rozszerzenia m2s_device (pozostałe części supla-device jej nie czytają).
+        "m2s": {"channel_deletion": bool(channel_deletion)},
         "mqtt": mqtt,
         "channels": [_channel(config, dev) for dev in devices],
     }
@@ -242,61 +288,263 @@ def lock_entries(config: Config) -> dict[str, dict[str, str]]:
     }
 
 
-def check_lock(config: Config, locked: dict[str, dict[str, str]]) -> None:
+@dataclasses.dataclass
+class ChannelLock:
+    """Blokada kanałów (opis formatu w docstringu modułu). Klucze słowników to numery jako int."""
+
+    channels: dict[int, dict[str, Any]] = dataclasses.field(default_factory=dict)
+    retired: dict[int, dict[str, Any]] = dataclasses.field(default_factory=dict)
+    registered: set[int] = dataclasses.field(default_factory=set)
+    new: set[int] = dataclasses.field(default_factory=set)
+    hold_new: bool = False
+    awaiting_cloud: set[int] = dataclasses.field(default_factory=set)
+
+    @property
+    def held(self) -> set[int]:
+        """Numery pomijane w pliku supla-device do pierwszej udanej rejestracji."""
+        return {n for n in self.new if n in self.channels} if self.hold_new else set()
+
+    def used_numbers(self) -> set[int]:
+        return set(self.channels) | set(self.retired)
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "version": LOCK_VERSION,
+            "channels": {str(n): self.channels[n] for n in sorted(self.channels)},
+            "retired": {str(n): self.retired[n] for n in sorted(self.retired)},
+            "registered": sorted(self.registered),
+            "new": sorted(self.new),
+            "hold_new": self.hold_new,
+            "awaiting_cloud": sorted(self.awaiting_cloud),
+        }
+
+
+def _number(value: Any, where: str) -> int:
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{where}: numer kanału {value!r} nie jest liczbą") from None
+    if isinstance(value, bool) or not 0 <= number <= MAX_SUPLA_CHANNEL or str(value).strip() != str(number):
+        raise ValueError(f"{where}: niepoprawny numer kanału {value!r}")
+    return number
+
+
+def _entries(raw: Any, where: str) -> dict[int, dict[str, Any]]:
+    if not isinstance(raw, dict):
+        raise ValueError(f"pole {where} nie jest słownikiem")
+    result: dict[int, dict[str, Any]] = {}
+    for key, entry in raw.items():
+        if not isinstance(entry, dict) or not isinstance(entry.get("type"), str):
+            raise ValueError(f"{where}.{key}: brak typu kanału")
+        result[_number(key, where)] = dict(entry)
+    return result
+
+
+def _numbers(raw: Any, where: str) -> set[int]:
+    if raw is None:
+        return set()
+    if not isinstance(raw, list):
+        raise ValueError(f"pole {where} nie jest listą")
+    return {_number(item, where) for item in raw}
+
+
+def parse_lock(data: Any) -> ChannelLock:
+    """Blokada z JSON; format 1 (sam `channels`) wczytuje się bez zmian. ValueError przy błędzie."""
+    if not isinstance(data, dict):
+        raise ValueError("blokada nie jest obiektem JSON")
+    lock = ChannelLock(
+        channels=_entries(data.get("channels", {}), "channels"),
+        retired=_entries(data.get("retired", {}), "retired"),
+        registered=_numbers(data.get("registered"), "registered"),
+        new=_numbers(data.get("new"), "new"),
+        hold_new=data.get("hold_new") is True,
+        awaiting_cloud=_numbers(data.get("awaiting_cloud"), "awaiting_cloud"),
+    )
+    both = set(lock.channels) & set(lock.retired)
+    if both:
+        raise ValueError(f"numery jednocześnie aktywne i wycofane: {sorted(both)}")
+    return lock
+
+
+def lock_path_for(output: str | Path) -> Path:
+    return Path(output).parent / LOCK_FILE_NAME
+
+
+def load_lock(output: str | Path) -> ChannelLock | None:
+    """Blokada obok pliku SUPLA; None, gdy jej nie ma. Nieczytelna blokada to ChannelConflictError
+    (nie wiadomo, czy zmiana jest bezpieczna)."""
+    path = lock_path_for(output)
+    if not path.exists():
+        return None
+    try:
+        return parse_lock(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError) as err:
+        raise ChannelConflictError(f"nie można odczytać {path.name} ({err}) - zmiana kanałów wstrzymana") from err
+
+
+def save_lock(output: str | Path, lock: ChannelLock) -> None:
+    _write_if_changed(lock_path_for(output), json.dumps(lock.to_json(), indent=2, ensure_ascii=False) + "\n")
+
+
+def check_lock(config: Config, locked: dict[str, dict[str, str]], retired: Iterable[int] = ()) -> None:
+    """`locked` - aktywne kanały z blokady (klucze tekstowe jak w pliku), `retired` - numery wycofane."""
     current = lock_entries(config)
     problems: list[str] = []
     for number, old in sorted(locked.items(), key=lambda kv: int(kv[0])):
-        new = current.get(number)
+        new = current.get(str(number))
         if new is None:
             problems.append(f"kanał {number} ({old.get('name')}) został usunięty")
         elif new["type"] != _SAME_SUPLA_TYPE.get(old.get("type"), old.get("type")):
             problems.append(f"kanał {number} zmienił typ z {old.get('type')} na {new['type']}")
+    for number in sorted(set(retired)):
+        if str(number) in current:
+            problems.append(
+                f"numer {number} jest wycofany (kanał usunięty z SUPLA) - nie wolno go użyć ponownie, "
+                f"kanał „{current[str(number)]['name']}” potrzebuje nowego numeru"
+            )
     if problems:
         raise ChannelConflictError(
-            "zmiana złamałaby trwałość kanałów SUPLA (skutek: „Channel conflict” i konieczność "
-            "usunięcia urządzenia z SUPLA Cloud razem z historią):\n  - "
+            "zmiana złamałaby trwałość kanałów SUPLA (skutek: „Channel conflict” - bramka offline "
+            "w SUPLA):\n  - "
             + "\n  - ".join(problems)
-            + "\nKanały wolno tylko dopisywać na końcu. Użyj --force wyłącznie po świadomym "
-            "usunięciu urządzenia z SUPLA Cloud."
+            + "\nNowe kanały dostają kolejne numery. Kanał usuwa się w SUPLA Cloud albo w panelu "
+            "(Kanały, „Usuń kanał z SUPLA”) - wtedy łącznik sam wycofa jego numer."
         )
 
 
 def check_lock_file(config: Config, output: str | Path) -> None:
     """Kontrola konfiguracji z blokadą kanałów obok pliku SUPLA (przed zapisem devices.yaml).
-    Brak blokady = nic do sprawdzenia; nieczytelna blokada to ChannelConflictError (nie wiadomo,
-    czy zmiana jest bezpieczna)."""
-    lock_path = Path(output).parent / LOCK_FILE_NAME
-    if not lock_path.exists():
+    Brak blokady = nic do sprawdzenia."""
+    lock = load_lock(output)
+    if lock is None:
         return
-    try:
-        locked = json.loads(lock_path.read_text(encoding="utf-8")).get("channels", {})
-        if not isinstance(locked, dict):
-            raise ValueError("pole channels nie jest słownikiem")
-    except (OSError, ValueError, AttributeError) as err:
-        raise ChannelConflictError(f"nie można odczytać {lock_path.name} ({err}) - zmiana kanałów wstrzymana") from err
-    check_lock(config, locked)
+    check_lock(config, {str(n): e for n, e in lock.channels.items()}, lock.retired)
+
+
+def next_channel_number(config: Config, output: str | Path | None, devices: Iterable[Device] | None = None) -> int:
+    """Numer dla nowego kanału: najwyższy użyty (także wycofany) + 1. Wycofanych numerów nie używamy
+    ponownie. ChannelConflictError po wyczerpaniu zakresu 0-127."""
+    used = {d.supla_channel for d in (config.devices if devices is None else devices) if d.supla_channel >= 0}
+    lock = load_lock(output) if output is not None else None
+    if lock is not None:
+        used |= lock.used_numbers()
+    number = max(used, default=-1) + 1
+    if number > MAX_SUPLA_CHANNEL:
+        raise ChannelConflictError(
+            f"wyczerpano numery kanałów SUPLA (0-{MAX_SUPLA_CHANNEL}); numery kanałów usuniętych z SUPLA "
+            "nie są używane ponownie"
+        )
+    return number
 
 
 def write_supla_config(
     config: Config, output: str | Path, server: str, mail: str, force: bool = False
 ) -> Path:
     output = Path(output)
-    lock_path = output.parent / LOCK_FILE_NAME
-    document = build_supla_config(config, server, mail)
-    if lock_path.exists() and not force:
-        check_lock(config, json.loads(lock_path.read_text(encoding="utf-8")).get("channels", {}))
+    old = load_lock(output) if not force else _load_lock_lenient(output)
+    if old is not None and not force:
+        check_lock(config, {str(n): e for n, e in old.channels.items()}, old.retired)
+    lock = _next_lock(config, old, force)
+    document = build_supla_config(config, server, mail, exclude=lock.held)
     output.parent.mkdir(parents=True, exist_ok=True)
     header = (
         "# Plik wygenerowany przez `m2s-bridge gen-supla-config` z devices.yaml - nie edytuj ręcznie.\n"
         "# Zawiera e-mail konta SUPLA: nie umieszczaj go w repozytorium.\n"
     )
     _write_if_changed(output, header + yaml.safe_dump(document, sort_keys=False, allow_unicode=True))
-    _write_if_changed(
-        lock_path, json.dumps({"channels": lock_entries(config)}, indent=2, ensure_ascii=False) + "\n"
-    )
+    save_lock(output, lock)
     return output
 
 
+def _load_lock_lenient(output: Path) -> ChannelLock | None:
+    try:
+        return load_lock(output)
+    except ChannelConflictError:
+        return None
+
+
+def _next_lock(config: Config, old: ChannelLock | None, force: bool) -> ChannelLock:
+    active = {int(n): e for n, e in lock_entries(config).items()}
+    if old is None:
+        return ChannelLock(channels=active, new=set(active))
+    if force:
+        # Świadome nadpisanie (np. po usunięciu całego urządzenia z SUPLA Cloud): kanały z pliku są
+        # dla serwera nowe; wycofane numery dalej nie wracają, chyba że plik ich znowu używa.
+        retired = {n: e for n, e in old.retired.items() if n not in active}
+        return ChannelLock(channels=active, retired=retired, new=set(active))
+    added = set(active) - set(old.channels)
+    return ChannelLock(
+        channels=active,
+        retired=dict(old.retired),
+        registered=set(old.registered),
+        new=(old.new & set(active)) | added,
+        hold_new=old.hold_new,
+        awaiting_cloud=set(old.awaiting_cloud),
+    )
+
+
+def retire_channels(output: str | Path, numbers: Iterable[int], reason: str, now: float | None = None) -> str | None:
+    """Wycofuje aktywne numery w blokadzie (przed zapisem devices.yaml bez tych kanałów). Zwraca
+    poprzednią treść pliku blokady (do wycofania zmiany przy błędzie) albo None, gdy pliku nie było."""
+    if reason not in ("cloud", "panel"):
+        raise ValueError(f"nieznany powód wycofania: {reason}")
+    path = lock_path_for(output)
+    previous = path.read_text(encoding="utf-8") if path.exists() else None
+    lock = load_lock(output) or ChannelLock()
+    when = int(time.time() if now is None else now)
+    for number in sorted(set(numbers)):
+        entry = lock.channels.pop(number, None)
+        if entry is None:
+            if number in lock.retired:
+                continue
+            raise ChannelConflictError(f"kanał {number} nie jest aktywny w blokadzie kanałów")
+        lock.retired[number] = {"type": entry["type"], "name": entry.get("name", ""), "time": when, "reason": reason}
+        lock.new.discard(number)
+        if reason == "panel":
+            lock.awaiting_cloud.add(number)
+    # Serwer po usunięciu kanału blokuje dopisywanie do pierwszej udanej rejestracji (supla-core,
+    # add_channels: channel_addition_blocked) - nowe kanały czekają.
+    lock.hold_new = True
+    save_lock(output, lock)
+    return previous
+
+
+def restore_lock_text(output: str | Path, previous: str | None) -> None:
+    path = lock_path_for(output)
+    if previous is None:
+        path.unlink(missing_ok=True)
+    else:
+        _write_if_changed(path, previous)
+
+
+def mark_registered(output: str | Path, numbers: Iterable[int]) -> tuple[bool, bool]:
+    """Udana rejestracja z kanałami `numbers`: numery przyjęte, koniec wstrzymania nowych kanałów.
+    Zwraca (zmieniono blokadę, trzeba przebudować plik supla-device - były wstrzymane kanały)."""
+    lock = load_lock(output)
+    if lock is None:
+        return False, False
+    sent = set(numbers) & set(lock.channels)
+    regenerate = bool(lock.held)
+    before = lock.to_json()
+    lock.registered |= sent
+    lock.new -= sent
+    lock.hold_new = False
+    # Udana rejestracja = serwer ma dokładnie wysłane kanały, więc wycofane z panelu są już usunięte w Cloud.
+    lock.awaiting_cloud.clear()
+    if lock.to_json() == before:
+        return False, regenerate
+    save_lock(output, lock)
+    return True, regenerate
+
+
+def set_hold_new(output: str | Path) -> bool:
+    """Wstrzymanie nowych kanałów (serwer odrzuca ich dopisanie po usunięciu kanału). True, gdy zmieniono."""
+    lock = load_lock(output)
+    if lock is None or lock.hold_new:
+        return False
+    lock.hold_new = True
+    save_lock(output, lock)
+    return True
 def _write_if_changed(path: Path, text: str) -> None:
     """Zapis atomowy; niezmieniony plik zostaje nietknięty (supla-device restartuje się po zmianie)."""
     if path.exists() and path.read_text(encoding="utf-8") == text:
