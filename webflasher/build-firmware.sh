@@ -4,7 +4,9 @@
 # Buduje `ot_rcp` (ESP-IDF, bez zmian w kodzie) dla każdego układu w dwóch wariantach:
 #   uart - przez mostek USB-UART płytki (UART0, 460800 bodów; domyślna konfiguracja przykładu),
 #   usb  - przez wbudowany port USB układu (USB Serial/JTAG).
-# Wynik: jeden scalony obraz na wariant (wgrywany od adresu 0) oraz manifest dla ESP Web Tools.
+# Wynik: jeden scalony obraz na wariant (wgrywany od adresu 0) oraz dwa manifesty dla ESP Web Tools
+# z tymi samymi obrazami: manifest.json (radio Thread) i manifest-zigbee.json (radio Zigbee - ten sam
+# firmware, inna nazwa w oknie wgrywania).
 # Uruchamiany w obrazie espressif/idf po załadowaniu export.sh.
 set -euo pipefail
 
@@ -44,19 +46,24 @@ for target in "${TARGETS[@]}"; do
   done
 done
 
-{
-  echo '{'
-  echo '  "name": "Matter2Supla - radio Thread (ot_rcp)",'
-  echo "  \"version\": \"ESP-IDF $IDF_VERSION\","
-  echo '  "new_install_prompt_erase": false,'
-  echo '  "new_install_improv_wait_time": 0,'
-  echo '  "builds": ['
-  for i in "${!builds[@]}"; do
-    sep=','; [ "$i" -eq $((${#builds[@]} - 1)) ] && sep=''
-    echo "${builds[$i]}$sep"
-  done
-  echo '  ]'
-  echo '}'
-} > "$OUT/manifest.json"
+write_manifest() {
+  local file="$1" name="$2"
+  {
+    echo '{'
+    echo "  \"name\": \"$name\","
+    echo "  \"version\": \"ESP-IDF $IDF_VERSION\","
+    echo '  "new_install_prompt_erase": false,'
+    echo '  "new_install_improv_wait_time": 0,'
+    echo '  "builds": ['
+    for i in "${!builds[@]}"; do
+      sep=','; [ "$i" -eq $((${#builds[@]} - 1)) ] && sep=''
+      echo "${builds[$i]}$sep"
+    done
+    echo '  ]'
+    echo '}'
+  } > "$file"
+}
+write_manifest "$OUT/manifest.json" "Matter2Supla - radio Thread (ot_rcp)"
+write_manifest "$OUT/manifest-zigbee.json" "Matter2Supla - radio Zigbee (ot_rcp)"
 echo "$IDF_VERSION" > "$OUT/idf-version.txt"
 (cd "$OUT" && sha256sum ./*.bin > SHA256SUMS)

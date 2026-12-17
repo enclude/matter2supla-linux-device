@@ -28,4 +28,4 @@ config/backup-request
 config/backup-result
 
 # Zbudowana strona dokumentacji (mkdocs)
-site/
+/site/

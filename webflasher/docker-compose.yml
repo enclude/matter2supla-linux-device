@@ -1,8 +1,16 @@
-# Strona do wgrywania firmware dongla Thread. Web Serial wymaga HTTPS, więc przed kontenerem
-# musi stać serwer pośredniczący z certyfikatem (wyjątek: http://localhost do prób lokalnych).
+# Strona do wgrywania firmware radia (ot_rcp i pudełko radiowe). Web Serial wymaga HTTPS, więc przed
+# kontenerem musi stać serwer pośredniczący z certyfikatem (wyjątek: http://localhost do prób lokalnych).
+# Kontekst budowy to katalog główny repozytorium (strona buduje też firmware z radio-firmware/).
+# Stała nazwa projektu: kontener jest ten sam niezależnie od katalogu, w którym leży ten plik.
+name: matter2supla-webflasher
 services:
   webflasher:
-    build: .
+    build:
+      context: ..
+      dockerfile: webflasher/Dockerfile
+      args:
+        # Wersja firmware pudełka; puste = z .git albo z webflasher/fw-version.txt (fw-version.sh).
+        M2S_FW_VERSION: ${M2S_FW_VERSION:-}
     image: matter2supla-webflasher:local
     ports:
       - "${WEBFLASHER_PORT:-3001}:80"

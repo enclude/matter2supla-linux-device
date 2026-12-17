@@ -1,0 +1,3 @@
+# Plik wersji z pack.sh (tylko w paczce do wdrożenia) i ustawienia lokalne.
+fw-version.txt
+.env
