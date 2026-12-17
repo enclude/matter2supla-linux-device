@@ -149,8 +149,8 @@ rollback() {
   cd "$DIR" || return
   if [ "$MODE" = git ] && [ -n "$PREV_REF" ]; then
     g checkout --quiet "$PREV_REF" && echo "Pliki projektu: przywrócone ($PREV_REF)." >&2
-  elif [ "$MODE" = tar ] && [ -f "$PROJECT_BACKUP" ]; then
-    tar -C "$DIR" -xzpf "$PROJECT_BACKUP" --no-overwrite-dir && echo "Pliki projektu: przywrócone z archiwum." >&2
+  elif [ "$MODE" = tar ] && [ -f "$TMP/project.tar.gz" ]; then
+    tar -C "$DIR" -xzpf "$TMP/project.tar.gz" --no-overwrite-dir && echo "Pliki projektu: przywrócone z archiwum." >&2
   fi
   if [ -f "$TMP/env.before" ]; then
     cat "$TMP/env.before" > .env && echo "Plik .env: przywrócony." >&2
@@ -302,16 +302,24 @@ main() {
   M2S_BACKUP_DIR="$UPDATE_DIR" M2S_BACKUP_KEEP="$keep" "$DIR/host/backup.sh"
   STATE_BACKUP="$(ls -1t "$UPDATE_DIR"/m2s-backup-*.tar.gz 2>/dev/null | head -1 || true)"
   [ -f "$STATE_BACKUP" ] || die "kopia stanu nie powstała"
+  # Archiwum plików projektu powstaje w katalogu tymczasowym roota i stamtąd jest rozpakowywane przy
+  # wycofaniu; do katalogu kopii trafia tylko jego kopia (do ręcznego użycia). Katalog kopii należy do
+  # roota (host/backup.sh: root:1000, 0750) - wycofanie i tak nie czyta niczego, co da się tam podmienić.
   PROJECT_BACKUP="$UPDATE_DIR/m2s-project-$stamp.tar.gz"
-  local -a exclude=(./data ./backups ./backups-update ./.git ./rcp-build './pre-restore-*'
+  local -a exclude=(./data ./backups ./backups-update ./.git ./rcp-build './pre-restore-*' './.m2s-*'
                     ./.env ./config/devices.yaml ./config/supla ./config/web-sessions.json)
   case "$UPDATE_DIR/" in "$DIR"/*) exclude+=("./${UPDATE_DIR#"$DIR"/}") ;; esac
   ( umask 077
-    tar --numeric-owner -czpf "$PROJECT_BACKUP.tmp" -C "$DIR" --anchored "${exclude[@]/#/--exclude=}" . )
-  tar -tzf "$PROJECT_BACKUP.tmp" >/dev/null
-  mv "$PROJECT_BACKUP.tmp" "$PROJECT_BACKUP"
-  chmod 600 "$PROJECT_BACKUP"
-  ls -1t "$UPDATE_DIR"/m2s-project-*.tar.gz | tail -n +"$((keep + 1))" | xargs -r rm -f
+    tar --numeric-owner -czpf "$TMP/project.tar.gz" -C "$DIR" --anchored "${exclude[@]/#/--exclude=}" . )
+  tar -tzf "$TMP/project.tar.gz" >/dev/null
+  if [ -d "$UPDATE_DIR" ] && [ ! -L "$UPDATE_DIR" ] && [ "$(stat -c %u "$UPDATE_DIR")" = 0 ]; then
+    ( umask 077; cp -- "$TMP/project.tar.gz" "$PROJECT_BACKUP.tmp" ) && mv -f -- "$PROJECT_BACKUP.tmp" "$PROJECT_BACKUP"
+    ls -1t "$UPDATE_DIR"/m2s-project-*.tar.gz | tail -n +"$((keep + 1))" | while IFS= read -r old; do
+      if [[ "${old##*/}" =~ ^m2s-project-[0-9]{8}-[0-9]{6}\.tar\.gz$ ]]; then rm -f -- "$old"; fi
+    done
+  else
+    PROJECT_BACKUP="$TMP/project.tar.gz (tylko na czas aktualizacji - $UPDATE_DIR nie należy do roota)"
+  fi
   echo "Pliki projektu: $PROJECT_BACKUP"
   ( umask 077; cat .env > "$TMP/env.before" )
   for service in "${!OLD_ID[@]}"; do
@@ -333,7 +341,7 @@ main() {
 
   step "5/6 Obrazy i start usług"
   # Katalogi historii energii i sieci Zigbee łącznika: gdy ich brak, Docker utworzyłby je jako root.
-  mkdir -p data/bridge data/zigbee && chown 1000:1000 data/bridge data/zigbee
+  mkdir -p data/bridge data/zigbee && chown -h 1000:1000 data/bridge data/zigbee
   set_env_version "$TARGET"
   # Od wersji z pudełkami radiowymi otbr jest w profilu usb-thread: dotychczasowe instalacje z donglem
   # dostają COMPOSE_PROFILES=usb-thread w .env (wycofanie przywraca .env sprzed aktualizacji).

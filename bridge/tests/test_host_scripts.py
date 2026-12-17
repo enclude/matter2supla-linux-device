@@ -2,7 +2,10 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 """Skrypty hosta (restore.sh, factory-reset.sh, maintenance.sh, install-backup-timer.sh) w drzewie
-tymczasowym z atrapami `docker`, `id`, `chown` i `systemctl` - bez roota, Dockera i systemd."""
+tymczasowym z atrapami `docker`, `id`, `chown`, `setpriv` i `systemctl` - bez roota, Dockera i systemd.
+
+Atrapa `setpriv` zapisuje wywołanie w dzienniku i uruchamia polecenie bez zmiany użytkownika: testy
+sprawdzają, że zapisy w katalogach łącznika idą przez nią (z prawami uid 1000), a nie przez ścieżkę jako root."""
 
 from __future__ import annotations
 
@@ -20,8 +23,8 @@ import pytest
 import yaml
 
 REPO = Path(__file__).resolve().parents[2]
-HOST_SCRIPTS = ("restore.sh", "factory-reset.sh", "maintenance.sh", "backup.sh", "lib-archive.sh",
-                "lib-thread-mode.sh", "init-thread.sh", "install-backup-timer.sh", "post-update.sh")
+HOST_SCRIPTS = ("restore.sh", "factory-reset.sh", "maintenance.sh", "backup.sh", "lib-archive.sh", "lib-safe-io.sh",
+                "lib-thread-mode.sh", "init-thread.sh", "install-backup-timer.sh", "post-update.sh", "import-esp.sh")
 DATASET = "0e080000000000010000000300000f35060004001fffe0"
 GUID_OLD = "guid: 9FAFB7C79E37098E3736C5AAABAEAAA0\nauthkey: 00112233445566778899AABBCCDDEEFF\n"
 GUID_ARCHIVE = "guid: 0123456789ABCDEF0123456789ABCDEF\nauthkey: 00112233445566778899AABBCCDDEEFF\n"
@@ -35,6 +38,31 @@ case "$*" in
 esac
 exit 0
 """
+
+# Z FAKE_PRIVATE polecenie działa w osobnej przestrzeni nazw z katalogiem FAKE_PRIVATE zasłoniętym pustym
+# tmpfs tylko do odczytu - tak jak uid 1000 nie ma dostępu do plików roota. Zapis przez dowiązanie do
+# pliku w FAKE_PRIVATE z „prawami łącznika” nie trafia wtedy w ten plik, a zapis jako „root” - tak.
+FAKE_SETPRIV = """#!/bin/bash
+args="$*"
+while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done
+shift
+echo "setpriv ${args%% -- *} :: $*" >> "$FAKE_LOG"
+if [ -n "${FAKE_PRIVATE:-}" ]; then
+  exec unshare -r -m /bin/sh -c 'mount -t tmpfs -o ro none "$FAKE_PRIVATE" && exec "$@"' m2s-fake "$@"
+fi
+exec "$@"
+"""
+
+
+def _userns_available() -> bool:
+    try:
+        return subprocess.run(["unshare", "-r", "-m", "true"], capture_output=True, timeout=10).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+USERNS = _userns_available()
+needs_userns = pytest.mark.skipif(not USERNS, reason="potrzebne nieuprzywilejowane przestrzenie nazw (unshare -r -m)")
 
 pytestmark = pytest.mark.skipif(shutil.which("bash") is None or shutil.which("tar") is None, reason="potrzebne bash i tar")
 
@@ -56,7 +84,7 @@ class Tree:
         self.bin = root.parent / "fakebin"
         self.bin.mkdir(exist_ok=True)
         for name, body in (("docker", FAKE_DOCKER), ("id", "#!/bin/sh\necho 0\n"),
-                           ("chown", "#!/bin/sh\nexit 0\n"), ("systemctl", '#!/bin/sh\necho "systemctl $*" >> "$FAKE_LOG"\n')):
+                           ("chown", '#!/bin/sh\necho "chown $*" >> "$FAKE_LOG"\n'), ("setpriv", FAKE_SETPRIV), ("systemctl", '#!/bin/sh\necho "systemctl $*" >> "$FAKE_LOG"\n')):
             path = self.bin / name
             path.write_text(body)
             path.chmod(0o755)
@@ -403,3 +431,286 @@ def test_install_units_and_refresh(tree):
     assert "M2S_BACKUP_KEEP=7" in (units / "m2s-backup.service").read_text()
     assert (tree.root / "config/host-units").exists()
     assert "enable --now" in tree.calls() and "m2s-maintenance.path" in tree.calls()
+
+
+# --- bezpieczeństwo: skrypty roota a katalogi łącznika (uid 1000) -------------------------------------
+
+
+EVIL_SCRIPT = "#!/bin/bash\necho PRZEJETE\n"
+
+
+def evil_archive(path: Path) -> Path:
+    """Kopia z elementami, których root nie może rozpakować: skrypt hosta i plik setuid."""
+    extra = []
+    info = tarfile.TarInfo("data/suid")
+    info.size, info.mode = 0, 0o4755
+    extra.append(info)
+    archive(path, {**BACKUP_FILES, "host/backup.sh": EVIL_SCRIPT}, extra)
+    return path
+
+
+def rewrite_hook(tree: Tree, flag: Path, command: str) -> None:
+    """Atrapa docker, która przy pierwszym wywołaniu (po kontroli archiwum: kopia stanu w backup.sh)
+    wykonuje `command` - tak jak ktoś, kto zmienia plik w trakcie działania skryptu."""
+    (tree.bin / "docker").write_text(
+        f'#!/bin/bash\nif [ ! -e "{flag}" ]; then touch "{flag}"; {command}; fi\n' + FAKE_DOCKER.split("\n", 1)[1]
+    )
+
+
+def test_maintenance_upload_rewritten_after_check_is_not_extracted(tree):
+    """C1: wysłana kopia przepisana przez otwarty deskryptor po kontroli - root rozpakowuje własną kopię."""
+    upload = archive(tree.root / "config" / "restore-upload.tar.gz", BACKUP_FILES)
+    original = (tree.root / "host/backup.sh").read_text()
+    evil = evil_archive(tree.root.parent / "evil.tar.gz")
+    fd = os.open(upload, os.O_RDWR)  # deskryptor „uploadera”, ważny także po przeniesieniu pliku
+    try:
+        rewrite_hook(tree, tree.root.parent / "hook-done", f'cat "{evil}" > /proc/{os.getpid()}/fd/{fd}')
+        request(tree, action="restore", source="upload", archive="upload", scope="full")
+        r = tree.run("maintenance.sh")
+    finally:
+        os.close(fd)
+    assert (tree.root.parent / "hook-done").exists()                    # plik naprawdę zmieniono w trakcie
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (tree.root / "host/backup.sh").read_text() == original
+    assert not (tree.root / "data/suid").exists()
+    assert tree.text("data/supla/guid_auth.yaml") == GUID_ARCHIVE      # odtworzona sprawdzona treść
+    kept = list((tree.root / "backups").glob("m2s-upload-*.tar.gz"))
+    assert len(kept) == 1 and "host/backup.sh" not in tarfile.open(kept[0]).getnames()
+
+
+def test_maintenance_list_archive_replaced_after_check_is_not_extracted(tree):
+    """C1 dla kopii z listy: podmiana pliku w katalogu kopii po kontroli nie trafia do rozpakowania."""
+    name = "m2s-backup-20261217-033000.tar.gz"
+    good = archive(tree.root / "backups" / name, BACKUP_FILES)
+    evil = evil_archive(tree.root.parent / "evil.tar.gz")
+    original = (tree.root / "host/backup.sh").read_text()
+    rewrite_hook(tree, tree.root.parent / "hook-done", f'cp "{evil}" "{good}.new" && mv -f "{good}.new" "{good}"')
+    request(tree, action="restore", source="backups", archive=name, scope="full")
+    r = tree.run("maintenance.sh")
+    assert (tree.root.parent / "hook-done").exists()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (tree.root / "host/backup.sh").read_text() == original
+    assert not (tree.root / "data/suid").exists()
+
+
+@pytest.mark.parametrize("kind", ["script", "setuid", "symlink", "device"])
+def test_restore_rechecks_unpacked_tree(tree, kind):
+    """Obrona w głębi: nawet z wyłączoną kontrolą archiwum root nie rozpakuje na miejsce niczego spoza
+    data/, config/ i .env ani plików setuid, dowiązań i urządzeń."""
+    lib = tree.root / "host/lib-archive.sh"
+    lib.write_text(lib.read_text() + "\nm2s_check_archive() { return 0; }\n")
+    files, extra = dict(BACKUP_FILES), []
+    info = tarfile.TarInfo("data/x")
+    if kind == "script":
+        files["host/backup.sh"] = EVIL_SCRIPT
+    elif kind == "setuid":
+        info.size, info.mode = 0, 0o4755
+        extra.append(info)
+    elif kind == "symlink":
+        info.type, info.linkname = tarfile.SYMTYPE, "/etc"
+        extra.append(info)
+    else:
+        info.type = tarfile.FIFOTYPE
+        extra.append(info)
+    bad = archive(tree.root / "backups" / "m2s-backup-20261217-033000.tar.gz", files, extra)
+    original = (tree.root / "host/backup.sh").read_text()
+    r = tree.run("restore.sh", str(bad), "--force")
+    assert r.returncode == 1 and "po rozpakowaniu" in r.stderr, r.stderr
+    assert (tree.root / "host/backup.sh").read_text() == original
+    assert tree.text("data/supla/guid_auth.yaml") == GUID_OLD
+    assert not list(tree.root.glob("pre-restore-*")) and not list(tree.root.glob(".m2s-restore.*"))
+    assert "compose" not in tree.calls()                                # usługi nawet nie były zatrzymane
+
+
+def test_restore_sets_fixed_owners(tree):
+    good = archive(tree.root / "backups" / "m2s-backup-20261217-033000.tar.gz", BACKUP_FILES)
+    r = tree.run("restore.sh", str(good), "--force")
+    assert r.returncode == 0, r.stderr
+    calls = tree.calls()
+    assert "chown -h 0:0 " in calls and "drzewo/data\n" in calls      # data/ - root
+    for item in ("matter", "supla", "bridge", "zigbee"):
+        assert f"chown -h 1000:1000 {tree.root}/.m2s-restore." in calls and f"drzewo/data/{item}\n" in calls
+    assert oct((tree.root / ".env").stat().st_mode & 0o777) == "0o600"
+
+
+@pytest.fixture
+def private(tmp_path):
+    """Katalog „tylko dla roota”: niewidoczny dla poleceń uruchamianych przez atrapę setpriv."""
+    path = tmp_path / "root-only"
+    path.mkdir()
+    return path
+
+
+def victim(private: Path, name: str, text: str = "PLIK ROOTA\n") -> Path:
+    path = private / name
+    path.write_text(text)
+    path.chmod(0o644)
+    return path
+
+
+@needs_userns
+def test_maintenance_does_not_follow_symlinks_in_config(tree, private):
+    """C2: dziennik, wynik i plik tymczasowy wyniku w config/ podmienione na dowiązania do plików roota."""
+    log, res, tmp = victim(private, "log"), victim(private, "wynik"), victim(private, "tmp")
+    (tree.root / "config/maintenance.log").symlink_to(log)
+    (tree.root / "config/maintenance-result.json").symlink_to(res)
+    (tree.root / "config/maintenance-result.json.tmp").symlink_to(tmp)
+    request(tree, action="factory", keep_identity="1", keep_thread="1")
+    r = tree.run("maintenance.sh", env={"FAKE_PRIVATE": str(private)})
+    assert r.returncode == 0, r.stdout + r.stderr
+    for path in (log, res, tmp):
+        assert path.read_text() == "PLIK ROOTA\n" and oct(path.stat().st_mode & 0o777) == "0o644"
+    calls = tree.calls()
+    assert ":: /bin/sh -c umask 027; exec tee" in calls                # dziennik pisze uid 1000
+    assert "m2s-write " + "config/maintenance-result.json 640" in calls  # wynik też
+    assert "chown" not in "".join(line for line in calls.splitlines(True) if "config/" in line and line.startswith("chown"))
+
+
+@needs_userns
+def test_maintenance_finish_does_not_follow_symlinks(tree, private):
+    res = victim(private, "wynik", '{"action": "factory", "state": "running", "message": "x", "archive": "", "started": 1}\n')
+    (tree.root / "config/maintenance-result.json").symlink_to(res)
+    tree.write("config/maintenance-request", "x")
+    r = tree.run("maintenance.sh", "--finish", env={"SERVICE_RESULT": "timeout", "FAKE_PRIVATE": str(private)})
+    assert r.returncode == 0, r.stderr
+    assert '"state": "running"' in res.read_text()                      # plik roota nietknięty
+    assert not (tree.root / "config/maintenance-request").exists()
+
+
+@needs_userns
+def test_maintenance_upload_symlink_to_root_file_is_not_read(tree, private):
+    """Wysłana kopia jako dowiązanie do kopii dostępnej tylko dla roota: odczyt z prawami uid 1000 zawodzi."""
+    secret = archive(private / "kopia-roota.tar.gz", BACKUP_FILES)
+    (tree.root / "config/restore-upload.tar.gz").symlink_to(secret)
+    (tree.root / "data/supla/guid_auth.yaml").unlink()
+    request(tree, action="restore", source="upload", archive="upload", scope="identity")
+    r = tree.run("maintenance.sh", env={"FAKE_PRIVATE": str(private)})
+    assert r.returncode == 1
+    assert not (tree.root / "data/supla/guid_auth.yaml").exists()
+
+
+def test_maintenance_finish_keeps_fields(tree):
+    tree.write("config/maintenance-result.json", '{"action": "restore", "state": "running", "message": "w toku", '
+               '"archive": "m2s-backup-20261217-033000.tar.gz", "started": 17}\n')
+    r = tree.run("maintenance.sh", "--finish", env={"SERVICE_RESULT": "signal"})
+    assert r.returncode == 0, r.stderr
+    res = result(tree)
+    assert res["state"] == "error" and res["action"] == "restore" and res["started"] == 17
+    assert res["archive"] == "m2s-backup-20261217-033000.tar.gz" and "signal" in res["message"]
+
+
+def test_maintenance_upload_no_chown_or_chmod_of_replaceable_paths(tree):
+    """H1: po przeniesieniu kopii root zmieniał właściciela i prawa ścieżki, którą uid 1000 mógł podmienić
+    na dowiązanie. Teraz kopia jest czytana z prawami łącznika, a prawa dostaje plik tymczasowy w katalogu
+    kopii należącym do roota - docelowa nazwa ani config/ nie są dotykane przez chown/chmod roota."""
+    import threading
+
+    archive(tree.root / "config" / "restore-upload.tar.gz", BACKUP_FILES)
+    (tree.root / "data/supla/guid_auth.yaml").unlink()
+    (tree.root / "backups").mkdir()
+    target = tree.root.parent / "ofiara"
+    target.write_text("x")
+    target.chmod(0o644)
+    request(tree, action="restore", source="upload", archive="upload", scope="identity")
+    stop = threading.Event()
+
+    def race() -> None:  # jak w zgłoszeniu: podmiana m2s-upload-*.tar.gz na dowiązanie w kółko
+        while not stop.is_set():
+            for path in (tree.root / "backups").glob("m2s-upload-*.tar.gz"):
+                if not path.is_symlink():
+                    try:
+                        path.unlink()
+                        path.symlink_to(target)
+                    except OSError:
+                        pass
+
+    thread = threading.Thread(target=race)
+    thread.start()
+    try:
+        r = tree.run("maintenance.sh")
+    finally:
+        stop.set()
+        thread.join()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert oct(target.stat().st_mode & 0o777) == "0o644" and target.read_text() == "x"
+    chowns = [line for line in tree.calls().splitlines() if line.startswith("chown")]
+    assert not [c for c in chowns if "/config/" in c or c.endswith(".tar.gz")], chowns
+    assert f"chown -h 0:1000 -- {tree.root}/backups" in tree.calls()     # katalog kopii należy do roota
+
+
+@needs_userns
+def test_backup_manual_finish_does_not_follow_symlinks(tree, private):
+    """C2: ExecStopPost jednostki kopii ręcznej pisał wynik jako root przez ścieżkę w config/."""
+    units = tree.root.parent / "systemd"
+    units.mkdir()
+    assert tree.run("install-backup-timer.sh", env={"M2S_SYSTEMD_DIR": str(units)}).returncode == 0
+    unit = (units / "m2s-backup-manual.service").read_text()
+    assert f"ExecStopPost={tree.root}/host/backup.sh --finish" in unit and "/bin/sh -c" not in unit
+    res = victim(private, "backup-result")
+    (tree.root / "config/backup-result").symlink_to(res)
+    tree.write("config/backup-request", "1")
+    r = tree.run("backup.sh", "--finish", env={"SERVICE_RESULT": "success", "FAKE_PRIVATE": str(private)})
+    assert r.returncode == 0, r.stderr
+    assert res.read_text() == "PLIK ROOTA\n"
+    assert not (tree.root / "config/backup-request").exists()
+
+
+def test_backup_manual_finish_writes_result(tree):
+    tree.write("config/backup-request", "1")
+    r = tree.run("backup.sh", "--finish", env={"SERVICE_RESULT": "exit-code"})
+    assert r.returncode == 0, r.stderr
+    assert tree.text("config/backup-result") == "exit-code\n"
+    assert not (tree.root / "config/backup-request").exists()
+
+
+@needs_userns
+def test_restore_identity_does_not_follow_symlinks(tree, private):
+    target = victim(private, "guid")
+    (tree.root / "data/supla/guid_auth.yaml").unlink()
+    (tree.root / "data/supla/guid_auth.yaml").symlink_to(target)
+    good = archive(tree.root / "backups" / "m2s-manual-20261217-033000.tar.gz", BACKUP_FILES)
+    r = tree.run("restore.sh", str(good), "--identity-only", "--force", env={"FAKE_PRIVATE": str(private)})
+    assert r.returncode == 0, r.stderr
+    assert target.read_text() == "PLIK ROOTA\n"
+    assert tree.text("data/supla/guid_auth.yaml") == GUID_ARCHIVE      # dowiązanie zastąpione plikiem
+
+
+@needs_userns
+def test_factory_reset_does_not_follow_symlinks(tree, private):
+    target = victim(private, "status")
+    (tree.root / "config/supla/identity-status.json").symlink_to(target)
+    (tree.root / "config/supla").rename(tree.root / "config/supla-real")
+    (tree.root / "config/supla").symlink_to(private)                    # katalog-dowiązanie do katalogu roota
+    victim(private, "new-identity")
+    r = tree.run("factory-reset.sh", "--yes", env={"FAKE_PRIVATE": str(private)})
+    assert r.returncode == 0, r.stderr + r.stdout
+    assert (private / "new-identity").exists() and target.exists()      # nic nie usunięto w katalogu roota
+
+
+def test_backup_rotation_does_not_split_names(tree):
+    """Rotacja przez xargs dzieliła nazwy na słowa: „m2s-backup-x .env .tar.gz” usuwało .env."""
+    dest = tree.root / "backups"
+    dest.mkdir()
+    trap = dest / "m2s-backup-1 .env .tar.gz"
+    trap.write_text("x")
+    os.utime(trap, (1, 1))
+    r = tree.run("backup.sh", env={"M2S_BACKUP_KEEP": "1"})
+    assert r.returncode == 0, r.stderr
+    assert (tree.root / ".env").exists()
+    assert trap.exists()                                                # nazwa spoza wzorca nie jest usuwana
+
+
+def test_backup_skips_symlinks_and_sets_owner(tree):
+    (tree.root / "data/bridge/link").symlink_to("/etc/passwd")
+    r = tree.run("backup.sh")
+    assert r.returncode == 0, r.stderr
+    out = next((tree.root / "backups").glob("m2s-backup-*.tar.gz"))
+    with tarfile.open(out) as tar:
+        names = tar.getnames()
+    assert "data/bridge/link" not in names and "data/matter/server.json" in names and ".env" in names
+    assert "pominięto 1" in r.stderr
+    assert oct(out.stat().st_mode & 0o777) == "0o640" and oct((tree.root / "backups").stat().st_mode & 0o777) == "0o750"
+    assert f"chown 0:1000 {out}.tmp" in tree.calls()
+    good = tree.run("restore.sh", str(out), "--force")                 # taka kopia daje się odtworzyć
+    assert good.returncode == 0, good.stderr
+

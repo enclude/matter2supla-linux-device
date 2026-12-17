@@ -11,6 +11,8 @@
 #
 # Użycie: sudo ./host/backup.sh           kopia z harmonogramu (pliki m2s-backup-*)
 #         sudo ./host/backup.sh --prune   tylko usuwa przeterminowane kopie ręczne
+#         sudo ./host/backup.sh --finish  wynik kopii ręcznej dla panelu (ExecStopPost jednostki
+#                                         m2s-backup-manual.service, zmienna SERVICE_RESULT)
 # Zmienne: M2S_BACKUP_DIR (domyślnie ./backups), M2S_BACKUP_KEEP (ile kopii zostawić, domyślnie 14),
 #          M2S_BACKUP_KIND=manual - kopia ręczna (zlecana z panelu WWW): pliki m2s-manual-*,
 #          zostają najwyżej M2S_MANUAL_KEEP (3) i znikają po M2S_MANUAL_DAYS (3) dniach;
@@ -18,10 +20,17 @@
 #          m2s-reset-*, zostaje najwyżej M2S_RESET_KEEP (5).
 #          Kopie wysłane z przeglądarki do odtworzenia (m2s-upload-*, host/maintenance.sh) znikają
 #          tak jak ręczne, po M2S_MANUAL_DAYS dniach.
+#
+# Katalog kopii należy do roota (root:1000, 0750), kopie są root:1000 0640: łącznik je czyta (pobieranie
+# z panelu), ale nie może ich zmienić - root je rozpakowuje przy odtworzeniu (host/lib-safe-io.sh).
+# Do archiwum trafiają tylko zwykłe pliki i katalogi: dowiązania i pliki specjalne w data/ i config/
+# są pomijane (odtworzenie i tak by takiej kopii nie przyjęło).
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$DIR"
+# shellcheck source=host/lib-safe-io.sh
+. host/lib-safe-io.sh
 DEST="${M2S_BACKUP_DIR:-$DIR/backups}"
 KEEP="${M2S_BACKUP_KEEP:-14}"
 MANUAL_KEEP="${M2S_MANUAL_KEEP:-3}"
@@ -39,10 +48,15 @@ prune_manual() {  # kopie ręczne są tymczasowe: znikają same po kilku dniach
     -mmin "+$((MANUAL_DAYS * 1440))" -delete
 }
 if [ "${1:-}" = --prune ]; then prune_manual; exit 0; fi
+if [ "${1:-}" = --finish ]; then
+  # Wynik dla panelu i zdjęcie zlecenia - także po błędzie, żeby jednostka .path nie ruszała w kółko.
+  # config/ należy do łącznika: zapis i usunięcie z prawami uid 1000, nie przez ścieżkę jako root.
+  printf '%s\n' "${SERVICE_RESULT:-unknown}" | tr -cd 'a-z-\n' | m2s_bridge_write config/backup-result 644 || true
+  m2s_as_bridge rm -f -- config/backup-request || true
+  exit 0
+fi
 
-mkdir -p "$DEST"
-chown 1000:1000 "$DEST"   # panel WWW (uid 1000) udostępnia kopie do pobrania
-chmod 700 "$DEST"
+m2s_backup_dir "$DEST"   # root:1000 0750 - panel WWW (gid 1000) udostępnia kopie do pobrania
 
 # Dataset sieci Thread osobno, czytelnie: plik ustawień OTBR jest przypisany do konkretnego
 # dongla, a dataset pozwala odtworzyć tę samą sieć także na innym donglu albo na pudełku radiowym.
@@ -54,8 +68,9 @@ elif [ -n "$(docker compose ps -q --status running bridge 2>/dev/null)" ]; then
   DATASET="$(docker compose exec -T bridge m2s-bridge radio-dataset 2>/dev/null | head -1 | tr -d '\r\n' || true)"
 fi
 if [[ "$DATASET" =~ ^[0-9a-fA-F]{20,}$ ]]; then
-  mkdir -p data/otbr
-  ( umask 077; echo "$DATASET" > data/otbr/dataset-active.txt )
+  [ -e data/otbr ] || [ -L data/otbr ] || mkdir -p data/otbr
+  printf '%s\n' "$DATASET" | m2s_root_write data/otbr/dataset-active.txt 600 \
+    || echo "UWAGA: nie zapisano datasetu Thread (data/otbr musi należeć do roota: sudo ./host/post-update.sh)" >&2
 else
   echo "UWAGA: nie udało się odczytać datasetu Thread (ani z otbr, ani z pudełka radiowego) - kopia bez niego" >&2
 fi
@@ -73,11 +88,12 @@ done
 # Historia energii (SQLite łącznika, data/bridge/energy.db): łącznik działa dalej, więc zamiast
 # pliku w trakcie zapisu do archiwum trafia jego spójna kopia, pod tą samą nazwą.
 ENERGY_TAR=()
+SKIP_DB=()
 SNAP=data/bridge/energy-backup.db
 if [ -f data/bridge/energy.db ] && [ -n "$(docker compose ps -q --status running bridge 2>/dev/null)" ]; then
   if docker compose exec -T bridge m2s-bridge energy-backup /data/energy-backup.db >/dev/null 2>&1 && [ -f "$SNAP" ]; then
-    ENERGY_TAR=(--exclude=data/bridge/energy.db --exclude=data/bridge/energy.db-wal --exclude=data/bridge/energy.db-shm
-                "--transform=s,^data/bridge/energy-backup\.db\$,data/bridge/energy.db,")
+    SKIP_DB+=(data/bridge/energy.db data/bridge/energy.db-wal data/bridge/energy.db-shm)
+    ENERGY_TAR=("--transform=s,^data/bridge/energy-backup\.db\$,data/bridge/energy.db,")
   else
     echo "UWAGA: nie udało się zrobić kopii historii energii - w archiwum będzie plik bazy w trakcie pracy" >&2
   fi
@@ -88,30 +104,42 @@ fi
 ZIGBEE_SNAP=data/zigbee/zigbee-backup.db
 if [ -f data/zigbee/zigbee.db ] && [ -n "$(docker compose ps -q --status running bridge 2>/dev/null)" ]; then
   if docker compose exec -T bridge m2s-bridge zigbee-backup /zigbee/zigbee-backup.db >/dev/null 2>&1 && [ -f "$ZIGBEE_SNAP" ]; then
-    ENERGY_TAR+=(--exclude=data/zigbee/zigbee.db --exclude=data/zigbee/zigbee.db-wal --exclude=data/zigbee/zigbee.db-shm
-                 "--transform=s,^data/zigbee/zigbee-backup\.db\$,data/zigbee/zigbee.db,")
+    SKIP_DB+=(data/zigbee/zigbee.db data/zigbee/zigbee.db-wal data/zigbee/zigbee.db-shm)
+    ENERGY_TAR+=("--transform=s,^data/zigbee/zigbee-backup\.db\$,data/zigbee/zigbee.db,")
   else
     echo "UWAGA: nie udało się zrobić kopii bazy sieci Zigbee - w archiwum będzie plik bazy w trakcie pracy" >&2
   fi
 fi
 
-INCLUDE="data config"
-[ -f .env ] && INCLUDE="$INCLUDE .env"
-# Bez dziennika kontrolera Matter (data/matter/logs): duży, a do odtworzenia niepotrzebny.
-( umask 077; tar --numeric-owner --exclude=data/matter/logs "${ENERGY_TAR[@]}" \
-    --exclude=config/backup-request --exclude=config/backup-result --exclude=config/maintenance-request \
-    --exclude=config/maintenance-result.json --exclude=config/maintenance.log --exclude='config/restore-upload.tar.gz*' \
-    --exclude=config/host-units -czpf "$OUT.tmp" $INCLUDE )
+# Lista elementów: tylko zwykłe pliki i katalogi (find bez podążania za dowiązaniami); pliki obsługi
+# zleceń panelu, dziennik kontrolera Matter (duży, a do odtworzenia niepotrzebny) i pliki baz
+# zastąpione spójną kopią są pomijane.
+SKIP=(data/matter/logs config/backup-request config/backup-result config/maintenance-request
+      config/maintenance-result.json config/maintenance.log 'config/restore-upload.tar.gz*' config/host-units
+      "${SKIP_DB[@]}")
+PRUNE=()
+for path in "${SKIP[@]}"; do PRUNE+=(-path "$path" -o); done
+TOP=(data config)
+[ -f .env ] && [ ! -L .env ] && TOP+=(.env)
+mkdir -p data config
+SKIPPED="$(find "${TOP[@]}" \( "${PRUNE[@]}" -false \) -prune -o ! -type f ! -type d -print | wc -l)"
+[ "$SKIPPED" = 0 ] || echo "UWAGA: pominięto $SKIPPED dowiązań albo plików specjalnych w data/ i config/" >&2
+( umask 077
+  find "${TOP[@]}" \( "${PRUNE[@]}" -false \) -prune -o \( -type f -o -type d \) -print0 \
+    | tar --null --no-recursion -T - --numeric-owner "${ENERGY_TAR[@]}" -czpf "$OUT.tmp" )
 rm -f "$SNAP" "$ZIGBEE_SNAP"
 restart; STOPPED=""; trap - EXIT
 
 tar -tzf "$OUT.tmp" >/dev/null   # kontrola, że archiwum da się odczytać
-mv "$OUT.tmp" "$OUT"
-chown 1000:1000 "$OUT"
-chmod 600 "$OUT"
+chown 0:1000 "$OUT.tmp"
+chmod 640 "$OUT.tmp"
+mv -f -- "$OUT.tmp" "$OUT"
 
 # Rotacja: zostają najnowsze kopie.
-ls -1t "$DEST"/$PREFIX-*.tar.gz 2>/dev/null | tail -n +"$((KEEP + 1))" | xargs -r rm -f
+# Nazwy z katalogu są sprawdzane przed usunięciem (nie są dzielone na słowa jak w xargs).
+ls -1t "$DEST"/$PREFIX-*.tar.gz 2>/dev/null | tail -n +"$((KEEP + 1))" | while IFS= read -r old; do
+  if [[ "${old##*/}" =~ ^$PREFIX-[0-9]{8}-[0-9]{6}\.tar\.gz$ ]]; then rm -f -- "$old"; fi
+done
 prune_manual
 
 echo "Kopia: $OUT ($(du -h "$OUT" | cut -f1)), plików: $(tar -tzf "$OUT" | wc -l), zachowanych kopii: $(ls -1 "$DEST"/$PREFIX-*.tar.gz | wc -l)"

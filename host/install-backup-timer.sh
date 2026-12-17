@@ -16,6 +16,8 @@
 set -euo pipefail
 [ "$(id -u)" -eq 0 ] || { echo "Uruchom przez sudo" >&2; exit 1; }
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=host/lib-safe-io.sh
+. "$DIR/host/lib-safe-io.sh"
 SYSTEMD="${M2S_SYSTEMD_DIR:-/etc/systemd/system}"
 if [ "${1:-}" = --refresh ]; then
   [ -f "$SYSTEMD/m2s-backup.timer" ] || { echo "Kopia zapasowa z harmonogramem nie jest zainstalowana - pomijam."; exit 0; }
@@ -70,7 +72,8 @@ WorkingDirectory=$DIR
 Environment=M2S_BACKUP_KIND=manual
 ExecStart=$DIR/host/backup.sh
 # Wynik dla panelu i zdjęcie zlecenia - także po błędzie, żeby jednostka .path nie ruszała w kółko.
-ExecStopPost=/bin/sh -c 'echo "\$\$SERVICE_RESULT" > "\$\$1/config/backup-result"; rm -f "\$\$1/config/backup-request"' sh $DIR
+# Zapis w config/ (katalog łącznika) z prawami uid 1000 - patrz host/lib-safe-io.sh.
+ExecStopPost=$DIR/host/backup.sh --finish
 UNIT
 cat > "$SYSTEMD/m2s-backup-manual.path" <<UNIT
 [Unit]
@@ -131,8 +134,8 @@ UNIT
 # Stare zlecenia nie mogą niczego wyzwolić przy instalacji.
 rm -f "$DIR/config/backup-request" "$DIR/config/maintenance-request"
 mkdir -p "$DIR/config"
-printf 'backup=1\nmaintenance=1\n' > "$DIR/config/host-units"
-chown 1000:1000 "$DIR/config/host-units" 2>/dev/null || true
+printf 'backup=1\nmaintenance=1\n' | m2s_bridge_write "$DIR/config/host-units" 644 \
+  || echo "UWAGA: nie zapisano config/host-units (panel nie pokaże przycisków kopii i odtworzenia)" >&2
 systemctl daemon-reload
 systemctl enable --now m2s-backup.timer m2s-backup-prune.timer m2s-backup-manual.path m2s-maintenance.path
 systemctl list-timers m2s-backup.timer --no-pager | head -3

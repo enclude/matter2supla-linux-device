@@ -35,6 +35,8 @@ done
 step() { echo; echo "== $*"; }
 # shellcheck source=host/lib-thread-mode.sh
 . host/lib-thread-mode.sh
+# shellcheck source=host/lib-safe-io.sh
+. host/lib-safe-io.sh
 
 step "1/7 Interfejs sieciowy"
 if [ -z "$IFACE" ] && [ -f .env ]; then IFACE="$(grep -E '^INFRA_IF=' .env | cut -d= -f2 || true)"; fi
@@ -54,6 +56,11 @@ if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1 ||
   systemctl enable --now docker
 fi
 docker --version
+# setpriv (util-linux): zlecenia z panelu zapisują pliki łącznika z jego prawami, nie jako root.
+if ! command -v setpriv >/dev/null; then
+  command -v apt-get >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq util-linux
+  command -v setpriv >/dev/null || { echo "Brak polecenia setpriv (pakiet util-linux) - zainstaluj je i uruchom skrypt ponownie." >&2; exit 1; }
+fi
 
 step "3/7 Radio Thread i ustawienia systemu"
 if [ -f .env ]; then
@@ -173,9 +180,11 @@ if [ ! -f config/devices.yaml ]; then
 else
   echo "config/devices.yaml już istnieje - bez zmian."
 fi
-mkdir -p data/otbr data/matter data/supla data/bridge data/zigbee config/supla backups
-chown -R 1000:1000 data/matter data/supla data/bridge data/zigbee config backups
-chmod 700 config/supla backups data/zigbee
+mkdir -p data/otbr data/matter data/supla data/bridge data/zigbee config/supla
+chown -h 0:0 data data/otbr && chmod go-w data data/otbr   # katalogi, w których skrypty hosta piszą jako root
+chown -R 1000:1000 data/matter data/supla data/bridge data/zigbee config
+chmod 700 config/supla data/zigbee
+m2s_backup_dir backups   # root:1000 0750 - łącznik tylko czyta kopie (host/lib-safe-io.sh)
 
 step "7/7 Sieć Thread i start usług (pierwsza budowa obrazów trwa kilka-kilkanaście minut)"
 ./host/init-thread.sh

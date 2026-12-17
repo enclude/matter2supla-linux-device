@@ -38,6 +38,8 @@ DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$DIR"
 # shellcheck source=host/lib-thread-mode.sh
 . host/lib-thread-mode.sh
+# shellcheck source=host/lib-safe-io.sh
+. host/lib-safe-io.sh
 MODE="$(thread_mode)"
 [ "$MODE" = unknown ] && MODE="$(usb_thread_detected && echo usb || echo box)"
 
@@ -102,7 +104,9 @@ for entry in config/* config/.[!.]*; do
   for k in "${KEEP[@]}"; do [ "$name" = "$k" ] && keep=1; done
   [ "$keep" = 1 ] || rm -rf -- "$entry"
 done
-rm -f config/supla/identity-status.json config/supla/new-identity
+# config/supla należy do uid 1000 - usuwanie z jego prawami (podstawiony katalog-dowiązanie nie prowadzi
+# do plików roota).
+m2s_as_bridge rm -f -- config/supla/identity-status.json config/supla/new-identity
 if [ "$DROP_IDENTITY" = 1 ] && [ -f .env ]; then
   sed -i -e 's/^SUPLA_SERVER=.*/SUPLA_SERVER=/' -e 's/^SUPLA_MAIL=.*/SUPLA_MAIL=/' .env
 fi
@@ -111,7 +115,8 @@ fi
 if [ "$DROP_IDENTITY" != 1 ] && [ -f config/devices.yaml ]; then
   if ! docker compose run --rm --no-deps -T bridge factory-channels; then
     echo "UWAGA: nie udało się przekształcić config/devices.yaml - przywracam go z kopii, kanały wskazują stare urządzenia." >&2
-    tar -xzf "$BACKUP" -C "$DIR" config/devices.yaml || true
+    # Sama treść pliku z kopii (bez metadanych z archiwum), zapisana z prawami łącznika.
+    tar -xzOf "$BACKUP" config/devices.yaml | m2s_bridge_write config/devices.yaml 644 || true
   fi
 fi
 echo "Stan początkowy gotowy."

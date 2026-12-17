@@ -14,7 +14,9 @@ Nazwa kopii musi pasować do wzorca nazw z `host/backup.sh`; host szuka jej wył
 katalogach kopii i przed rozpakowaniem sprawdza archiwum jeszcze raz (`host/lib-archive.sh`).
 
 Kopia wysłana z przeglądarki trafia do `config/restore-upload.tar.gz` (zapis strumieniowy z limitem
-rozmiaru, sprawdzenie zawartości przed zleceniem); host przenosi ją do `backups/m2s-upload-*.tar.gz`.
+rozmiaru, sprawdzenie zawartości przed zleceniem). Host czyta ją z prawami uid 1000 do własnego katalogu
+roboczego, usuwa oryginał, sprawdza i odtwarza tylko tę kopię, a sprawdzoną zapisuje w
+`backups/m2s-upload-*.tar.gz` (root:1000, 0640) - patrz `host/lib-safe-io.sh`.
 """
 
 from __future__ import annotations
