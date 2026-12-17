@@ -25,8 +25,9 @@ menu "Matter2Supla - pudełko radiowe Thread"
     config M2S_OTA_VERIFY_MIN
         int "Czas na potwierdzenie nowego firmware po OTA (minuty)"
         default 10
-        range 2 120
+        range 5 120
         help
+            Musi być wyraźnie dłuższy niż M2S_OTA_SOAK_S (domyślnie 3 min).
             Po aktualizacji nowy firmware musi w tym czasie spełnić warunki potwierdzenia
             (Wi-Fi z adresem i zapytanie właściciela albo M2S_OTA_SOAK_S ciągłego Wi-Fi),
             inaczej pudełko wraca do poprzedniej wersji. Pudełko bez ustawionego Wi-Fi nie
