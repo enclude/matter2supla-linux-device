@@ -103,6 +103,16 @@ async def test_waits_for_wizard_then_forms_network_on_chosen_channel(tmp_path):
     assert gateway.stopped
 
 
+async def test_start_log_shows_channel_and_pan(data_dir, caplog):
+    # Na sprzęcie dziennik pokazywał „kanał None”: status() podaje sieć dopiero w stanie „running”.
+    core, _ = make_core()
+    service = zb.ZigbeeService(SETTINGS, core, data_dir, factory_for(FakeGateway([], channel=20), []))
+    with caplog.at_level("INFO", logger="m2s_bridge.zigbee"):
+        task = await started(service)
+    assert "sieć działa (radio znp, kanał 20, PAN 0x1a62, urządzeń 0)" in caplog.text
+    await stop(task)
+
+
 async def test_takeover_writes_backup_to_radio_then_removes_key_file(tmp_path):
     core, _ = make_core()
     gateway = FakeGateway([])

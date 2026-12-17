@@ -360,19 +360,23 @@ class ZigbeeService:
             "topology_at": self.topology_at,
         }
         if self.running:
-            try:
-                state = self.gateway.application_controller.state
-                network, node = state.network_info, state.node_info
-                result["network"] = {
-                    "channel": int(network.channel),
-                    "pan_id": f"0x{int(network.pan_id):04x}",
-                    "extended_pan_id": str(network.extended_pan_id),
-                    "coordinator_ieee": str(node.ieee),
-                }
-            except Exception:  # noqa: BLE001 - stan sieci tylko dla informacji
-                result["network"] = None
+            result["network"] = self._network_info()
             result["devices"] = sum(1 for d in self._devices() if d is not None)
         return result
+
+    def _network_info(self) -> dict[str, Any] | None:
+        """Kanał, PAN i adres koordynatora z bramy (bez klucza sieci); także w trakcie startu."""
+        try:
+            state = self.gateway.application_controller.state
+            network, node = state.network_info, state.node_info
+            return {
+                "channel": int(network.channel),
+                "pan_id": f"0x{int(network.pan_id):04x}",
+                "extended_pan_id": str(network.extended_pan_id),
+                "coordinator_ieee": str(node.ieee),
+            }
+        except Exception:  # noqa: BLE001 - stan sieci tylko dla informacji
+            return None
 
     # --- pętla główna --------------------------------------------------------------------------
 
@@ -434,9 +438,11 @@ class ZigbeeService:
         await self.core.zigbee_connected(self, nodes)
         if self.on_connected is not None:
             await self.on_connected()
-        info = self.status().get("network") or {}
+        # status() pokazuje sieć dopiero w stanie „running”, a ten zaczyna się po powrocie z _start
+        info = self._network_info() or {}
         log.info(
-            "Zigbee: sieć działa (radio %s, kanał %s, urządzeń %d)", self.settings.radio, info.get("channel"), len(nodes)
+            "Zigbee: sieć działa (radio %s, kanał %s, PAN %s, urządzeń %d)",
+            self.settings.radio, info.get("channel"), info.get("pan_id"), len(nodes),
         )
         self._spawn(self._periodic(), "okresowe")
 
