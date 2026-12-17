@@ -73,9 +73,9 @@ Zmiana w `main` dochodzi na stronę bez ręcznych kroków. Serwer strony jest w 
 | --- | --- | --- | --- |
 | `update-page.sh` | ostatni commit `main` zmieniający `webflasher/site/`, `nginx.conf`, `Dockerfile`, `Dockerfile.dockerignore`, `diag/`, `docs/wspolne/` | wypakowuje ten commit, buduje obrazy strony i `diag` (`docker compose build` z wdrożonym `docker-compose.yml`, kontekst = wypakowany commit), restartuje kontenery, sprawdza odpowiedź strony i `/api/diag`; przy błędzie wraca do obrazów `:poprzednia` | ok. 1 min |
 | wydanie | `releases/latest/download/firmware.json` | `fetch-release.sh` | ok. 1 min |
-| `update-edge.sh` | ostatni commit `main` zmieniający firmware | budowa firmware w kontenerze ESP-IDF | ok. 25 min |
+| `update-edge.sh` | ostatni commit `main` zmieniający firmware | budowa firmware w kontenerze ESP-IDF | ok. 30 min |
 
-Zmiana strony jest więc publicznie widoczna najpóźniej ok. 11 minut po wypchnięciu do `main`, zmiana firmware - ok. 35 minut. Dziennik: `/var/log/matter2supla-webflasher.log` (wpisy tylko przy zmianach i błędach), szczegóły budów w `webflasher/logs/`, stan (wdrożone commity, nieudane próby) w `webflasher/state/`.
+Zmiana strony jest więc publicznie widoczna najpóźniej ok. 11 minut po wypchnięciu do `main`, zmiana firmware - ok. 40 minut. Dziennik: `/var/log/matter2supla-webflasher.log` (wpisy tylko przy zmianach i błędach), szczegóły budów w `webflasher/logs/`, stan (wdrożone commity, nieudane próby) w `webflasher/state/`.
 
 **Granica zaufania.** Z repozytorium pochodzi wyłącznie treść obrazów i firmware; budowy idą w kontenerach (BuildKit, kontener ESP-IDF bez uprawnień). Polecenia wykonywane na serwerze jako root - `docker-compose.yml` (porty, wolumeny, ograniczenia kontenerów: tylko do odczytu, `cap_drop: ALL` z minimum dla nginx, `no-new-privileges`) i skrypty automatu - są brane z wdrożonej kopii, nie z repozytorium. Nadpisanie gałęzi `main` (np. przejęte konto) daje więc najwyżej inną treść strony i firmware, a nie wykonanie poleceń na serwerze. Zmiany tych plików w repozytorium `update-page.sh` tylko zgłasza raz w dzienniku; wdraża się je ręcznie (niżej).
 
@@ -114,7 +114,7 @@ Przeglądarka zgłoszeń: osobny serwer nginx w tym samym kontenerze, port `DIAG
 ```bash
 cd webflasher
 docker compose up -d --build                  # strona na :3001, przeglądarka zgłoszeń na :3005
-./auto-update.sh                              # wydanie (jeśli ma firmware) i pierwsza budowa edge (ok. 20-30 min, obraz ESP-IDF ok. 12 GB)
+./auto-update.sh                              # strona z main, wydanie (jeśli ma firmware) i pierwsza budowa edge (ok. 30 min, obraz ESP-IDF ok. 12 GB)
 ```
 
 Web Serial działa tylko przez HTTPS (wyjątek: `http://localhost`). Bez sieci i budowy można wgrać własny zestaw: `build-all.sh <repozytorium> <pusty-katalog> <wersja>` i `firmware_tool.py install --src <katalog> --root firmware --channel edge`.
@@ -146,4 +146,5 @@ Powrót do poprzedniej wersji: `docker compose down` w `<katalog>/webflasher`, p
 - Wgrywanie z tej strony: `ot_rcp` na ESP32-C5 (UART) i C6 (UART) - płytki pracują jako radio (C6 z border routerem 2026-12-16). Pudełko Thread na ESP32-C6 i pudełko Zigbee na ESP32-C5 uruchomione na sprzęcie (2026-12-17), ale wgrane esptoolem; wgranie pudełka z tej strony z Improv - niesprawdzone. H2 i warianty USB - tylko zbudowane.
 - Nowa strona, zgłoszenia, podgląd na żywo, `/dev` i zestaw diagnostyczny: sprawdzone w Chromium bez okna (wygląd, brak błędów JavaScriptu) i z prawdziwą usługą `diag`; z płytką przez Web Serial niesprawdzone.
 - Budowa zestawu (`build-all.sh`) i `firmware_tool.py` (`assemble`, `verify`, `install`): sprawdzone lokalnie na pełnej budowie.
-- Automat (`auto-update.sh` z krokami) - sprawdzenie na serwerze strony opisuje raport wdrożenia; flashowanie płytki tą drogą wymaga prawdziwej płytki.
+- Wdrożenie na serwerze strony 2026-12-17: pierwsza budowa wersji rozwojowej na serwerze trwała ok. 31 minut (6 obrazów `ot_rcp` i 4 obrazy pudełek, limit 4 procesorów), `update-page.sh` zbudował i uruchomił stronę z `main` w ok. 15 s, `auto-update.sh` bez zmian kończy się po ok. 2 s bez wpisów. Wszystkie 18 plików pobrane z publicznego adresu mają rozmiary i sumy zgodne ze spisem (`firmware_tool.py verify`); `/api/diag` i `/api/live/` odpowiadają przez publiczny adres, przeglądarka zgłoszeń tylko z sieci lokalnej.
+- Formularz „Ustaw Wi-Fi” i ukrywanie hasła: sprawdzone w Chromium na atrapie portu szeregowego (wysłany wiersz zgodny z zasadami cudzysłowów, hasła nie ma na ekranie ani w żadnym wysłanym zgłoszeniu i fragmencie podglądu, także przy wyłączonej anonimizacji); z prawdziwym pudełkiem niesprawdzone.
