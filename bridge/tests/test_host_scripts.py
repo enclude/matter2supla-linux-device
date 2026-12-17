@@ -1378,3 +1378,94 @@ def test_update_git_checkout_never_writes_into_config(tree):
     assert (tree.root / "config/rules.json").is_symlink() and victim.read_text() == "NIETKNIĘTE\n"
     assert tree.text("config/devices.yaml") and not marker.exists()
     assert not list(tree.root.glob(".m2s-config-aside.*"))
+
+
+# --- przejście z wersji 0.5.x i świeża instalacja (sprawdzone też w kontenerze z systemd i Dockerem) ---
+
+
+def run_in_terminal(tree: Tree, script: str, *args: str, answer: str = "tak\n") -> tuple[int, str]:
+    """Skrypt z terminalem na standardowym wejściu (restore.sh --with-env pyta), z gotową odpowiedzią."""
+    import pty
+
+    master, slave = pty.openpty()
+    os.write(master, answer.encode())
+    full_env = {**os.environ, "PATH": f"{tree.bin}:{os.environ['PATH']}", "FAKE_LOG": str(tree.log),
+                "FAKE_PY": sys.executable, "FAKE_ROOT": str(tree.root), "FAKE_DATASET": DATASET}
+    full_env.pop("COMPOSE_PROFILES", None)
+    try:
+        r = subprocess.run(["bash", str(tree.root / "host" / script), *args], env=full_env, stdin=slave,
+                           capture_output=True, text=True, timeout=120)
+    finally:
+        os.close(master)
+        os.close(slave)
+    return r.returncode, r.stdout + r.stderr
+
+
+def test_restore_with_env_on_fresh_clone_without_env(tree):
+    """Przeniesienie instalacji 0.5.x: w nowym klonie nie ma jeszcze .env ani data/ - restore.sh --with-env
+    zakłada .env z dozwolonych kluczy kopii (wcześniej sed na brakującym pliku kończył skrypt bez słowa)."""
+    for name in (".env", "data", "config"):
+        path = tree.root / name
+        shutil.rmtree(path) if path.is_dir() else path.unlink()
+    old_env = ("INFRA_IF=end0\nM2S_WEB_PASSWORD=z-kopii\nRCP_DEVICE=/dev/thread-rcp\nM2S_VERSION=0.5.1\n"
+               "M2S_HOST_MAINTENANCE=1\nMATTER_VENDOR_ID=4939\nMATTER_FABRIC_ID=2\nM2S_CHANNEL_DELETION=off\n")
+    path = archive(tree.root.parent / "m2s-migracja.tar.gz", {**BACKUP_FILES, ".env": old_env})
+    code, out = run_in_terminal(tree, "restore.sh", str(path), "--with-env")
+    assert code == 0, out
+    env = tree.text(".env")
+    assert "INFRA_IF=end0" in env and "M2S_WEB_PASSWORD=z-kopii" in env and "RCP_DEVICE=/dev/thread-rcp" in env
+    # kontroler przeniesiony z bramki ESP: bez tych wartości założyłby nowy, pusty fabric
+    assert "MATTER_VENDOR_ID=4939" in env and "MATTER_FABRIC_ID=2" in env and "M2S_CHANNEL_DELETION=off" in env
+    # wersję obrazów wyznaczają pliki projektu tego hosta, zlecenia z panelu włącza się na każdym hoście osobno
+    assert "M2S_VERSION" not in env and "M2S_HOST_MAINTENANCE" not in env
+    assert oct((tree.root / ".env").stat().st_mode & 0o777) == "0o600"
+    assert tree.text("data/supla/guid_auth.yaml") == GUID_ARCHIVE
+
+
+def test_post_update_after_old_update_script(tree):
+    """Aktualizacja skryptem z 0.5.x nie uruchamia post-update.sh: uruchomiony potem ręcznie dopisuje profil
+    dongla (inaczej otbr nie wstanie przy następnym `docker compose up`) i oddaje łącznikowi data/bridge
+    założony przez Dockera jako root."""
+    tree.write(".env", "INFRA_IF=eth0\nM2S_WEB_PASSWORD=x\n")
+    (tree.root / ".env").chmod(0o600)
+    shutil.rmtree(tree.root / "data/bridge")
+    (tree.root / "data/bridge").mkdir()
+    units = tree.root.parent / "systemd"
+    units.mkdir()
+    r = tree.run("post-update.sh", env={"M2S_SYSTEMD_DIR": str(units)})
+    assert r.returncode == 0, r.stderr
+    assert "COMPOSE_PROFILES=usb-thread" in tree.text(".env")       # data/otbr z datasetem = dongle
+    if os.getuid() != 1000:                                           # w CI testy nie działają jako uid 1000
+        assert "chown -R -h 1000:1000 -- data/bridge" in tree.calls()
+
+
+def test_layout_refusal_gives_migration_in_safe_order(tree):
+    """Komunikat odmowy prowadzi przez przeniesienie: najpierw zatrzymanie także otbr z profilu, kopia danych,
+    nowy klon, odtworzenie danych, dopiero potem install.sh (nie tworzy nowej sieci Thread ani pustego fabricu)."""
+    (tree.root / "host/maintenance.sh").chmod(0o775)
+    r = tree.run("backup.sh")
+    assert r.returncode == 1 and "nie jest bezpieczny" in r.stderr
+    lines = r.stderr.splitlines()
+    pos = {key: next(i for i, line in enumerate(lines) if key in line)
+           for key in ("--profile usb-thread down", "tar -C", "git clone", "restore.sh /root/m2s-migracja.tar.gz --with-env",
+                       "install.sh")}
+    assert pos["--profile usb-thread down"] < pos["tar -C"] < pos["git clone"] < pos["restore.sh /root/m2s-migracja.tar.gz --with-env"] < pos["install.sh"]
+    assert "0.5.x" in r.stderr and "--force" not in r.stderr
+
+
+def test_chown_bridge_reports_missing_path(tree):
+    """Świeży klon nie ma config/ (katalog łącznika poza repozytorium): brakująca ścieżka to komunikat,
+    a nie ciche zakończenie skryptu przez set -e (tak kończył się install.sh na czystym systemie)."""
+    r = lib(tree, "set -e; m2s_chown_bridge data/supla brak; echo DALEJ")
+    assert r.returncode == 1 and "brak brak" in r.stderr and "DALEJ" not in r.stdout
+    install = (REPO / "host/install.sh").read_text()
+    mkdir = next(i for i, line in enumerate(install.splitlines()) if line.startswith("mkdir -p data/otbr"))
+    chown = next(i for i, line in enumerate(install.splitlines()) if line.startswith("m2s_chown_bridge"))
+    assert mkdir < chown and " config" in install.splitlines()[mkdir]
+
+
+def test_compose_otbr_rest_and_web_only_on_loopback():
+    """R4 L3: REST i WWW border routera (bez hasła) jawnie tylko na pętli zwrotnej, nie z domyślnych obrazu."""
+    compose = yaml.safe_load((REPO / "docker-compose.yml").read_text())
+    env = compose["services"]["otbr"]["environment"]
+    assert env["OT_REST_LISTEN_ADDR"] == "127.0.0.1" and env["OT_WEB_LISTEN_ADDR"] == "127.0.0.1"
