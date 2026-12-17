@@ -188,6 +188,69 @@ def test_ext_address_formats():
         "ext": None, "rloc16": 0x400, "age": None, "lqi": None, "rssi": None, "rx_on": False, "ftd": False, "child": False}
 
 
+def test_child_rssi_is_measured_by_the_child_not_by_the_border_router():
+    """Sytuacja z pierwszego wdrożenia na sprzęt (wartości RSSI z niego, adresy zmyślone): czujnik na baterii
+    jest dzieckiem border routera z REST OTBR (bez tablic). Mapa pokazała -22 dBm, a `ot-ctl neighbor table`
+    na border routerze avg -69 / last -66 dla tego samego dziecka. To dwa kierunki: -22 to AverageRssi z tablicy
+    sąsiadów czujnika (odbiór w czujniku od border routera), -69 to odbiór w border routerze od czujnika.
+    Mapa musi więc przypisać -22 stronie czujnika, a stronie border routera nic (nie zna jego pomiaru)."""
+    sensor = thread_node(20, SENSOR_EXT, 2, [
+        # NeighborTableStruct od urządzenia uśpionego: tylko rodzic; LQI 0-3 (mLinkQualityIn), RSSI int8
+        {"0": int(BR_EXT, 16), "1": 12, "2": 0x5400, "3": 913, "4": 77, "5": 3, "6": -22, "7": -20, "8": 0, "9": 0,
+         "10": True, "11": True, "12": True, "13": False},
+    ], product="MYGGSPRAY")
+    sensor["attributes"]["0/53/64"] = 0x5401
+    # GET /node z REST ot-br-posix (format z kluczami wielkimi literami, część pól pominięta)
+    otbr = parse_otbr_node({
+        "BaId": "00112233445566778899AABBCCDDEEFF", "State": "leader", "NumOfRouter": 1,
+        "RlocAddress": "fd00:db8:0:0:0:ff:fe00:5400", "ExtAddress": BR_EXT.lower(), "NetworkName": "OpenThread-xxxx",
+        "Rloc16": 21504, "LeaderData": {"PartitionId": 1, "Weighting": 64, "DataVersion": 1,
+                                        "StableDataVersion": 1, "LeaderRouterId": 21},
+        "ExtPanId": "DEAD00BEEF00CAFE",
+    })
+    data = build({20: sensor}, border_router=otbr)
+    child = link(data, "br", "n20")
+    assert child["child"] is True and child["via"] == "neighbor"
+    assert (child["a"], child["rssi_ab"], child["rssi_ba"]) == ("br", None, -22)
+    assert (child["quality_ab"], child["quality_ba"]) == (None, 3)
+    assert by_id(data)["n20"]["parent"] == "br"
+
+
+def test_rssi_falls_back_to_last_when_average_is_missing_or_invalid():
+    assert parse_neighbors([nb(BR_EXT, 0x5400, 3, None) | {"7": -66}])[0]["rssi"] == -66   # null w Matter
+    assert parse_neighbors([nb(BR_EXT, 0x5400, 3, None) | {"6": 127, "7": -66}])[0]["rssi"] == -66  # brak pomiaru OT
+    assert parse_neighbors([nb(BR_EXT, 0x5400, 3, None) | {"6": -69, "7": -66}])[0]["rssi"] == -69
+    assert parse_neighbors([nb(BR_EXT, 0x5400, 3, None) | {"6": 127, "7": 127}])[0]["rssi"] is None
+    box = thread_map.parse_box_diagnostics({
+        "self": {"ext_addr": BR_EXT, "rloc16": 0x5400, "role": "leader"},
+        "children": [{"ext_addr": SENSOR_EXT, "rloc16": 0x5401, "avg_rssi": 127, "last_rssi": -66,
+                      "link_quality_in": 2}],
+    })
+    assert box["neighbors"][0]["rssi"] == -66
+
+
+def test_unavailable_node_keeps_no_current_role():
+    """Węzeł niedostępny z zapamiętaną rolą lidera nie jest pokazywany jako lider; liderem zostaje ten,
+    na którego wskazują dostępne urządzenia (identyfikator routera-lidera 0/53/13)."""
+    nodes = hand_built()
+    nodes[11]["attributes"]["0/53/1"] = 6          # dawniej lider, teraz nie odpowiada
+    nodes[11]["attributes"]["0/53/64"] = 0x2C00
+    data = build(nodes)
+    stale = by_id(data)["n11"]
+    assert stale["available"] is False and stale["role"] is None and stale["last_role"] == "leader"
+    assert stale["leader"] is False and stale["kind"] == "router" and stale["parent"] is None
+    assert by_id(data)[f"x{BR_EXT}"]["leader"] is True   # 0/53/13 = 21 -> RLOC16 0x5400
+    assert data["center"] == f"x{BR_EXT}"
+    # niedostępne urządzenie końcowe nie dostaje rodzica z (nieaktualnego) RLOC16
+    nodes[20].update(available=False)
+    nodes[20]["attributes"]["0/53/64"] = 0x1001
+    nodes[2]["attributes"]["0/53/64"] = 0x1000
+    nodes[2]["attributes"]["0/53/7"] = [n for n in nodes[2]["attributes"]["0/53/7"] if not n["13"]]
+    data = build(nodes)
+    assert by_id(data)["n20"]["parent"] is None and link(data, "n2", "n20") is None
+    assert by_id(data)["n20"]["last_role"] == "sleepy_end_device" and by_id(data)["n20"]["kind"] == "sleepy"
+
+
 def test_parse_otbr_node_new_and_old_formats():
     assert parse_otbr_node({"extAddress": "0A0B0C0D0E0F1011", "rloc16": "0x5400", "state": "leader"}) == {
         "ext_address": BR_EXT, "rloc16": 0x5400, "role": "leader"}

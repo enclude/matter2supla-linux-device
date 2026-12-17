@@ -12,15 +12,15 @@ Zakładka „Mapa sieci” w panelu pokazuje, jak urządzenia Matter over Thread
 - **Routery** - urządzenia zasilane z sieci (gniazdka, żarówki). Przekazują dane innych urządzeń, więc łączą się z wieloma sąsiadami.
 - **Urządzenia końcowe i na baterii** (czujniki) - stoją zaraz za swoim routerem-rodzicem, połączone z nim jedną linią.
 - **Linie** - kolor to jakość łącza: zielona dobra, pomarańczowa średnia, czerwona przerywana słaba, szara kropkowana nieznana. Grubsze linie łączą rodzica z dzieckiem, cieńsze routery między sobą. Przełącznik „łącza między routerami” ukrywa te drugie, gdy mapa jest gęsta.
-- **Czerwony przerywany okrąg** - urządzenie nie odpowiada; jego łącza nie są pokazywane, bo byłyby nieaktualne.
+- **Czerwony przerywany okrąg** - urządzenie nie odpowiada; jego łącza i rola nie są pokazywane, bo byłyby nieaktualne (w szczegółach rola ma dopisek „ostatnio: …, nieaktualne”, a niedostępne urządzenie nigdy nie jest pokazywane jako lider sieci).
 
 Kliknięcie urządzenia zostawia na mapie tylko jego łącza i pokazuje pod mapą szczegóły: rolę w sieci, router-rodzica, adresy Thread (adres rozszerzony i RLOC16) oraz listę łączy z jakością i siłą sygnału. Niżej jest tabela „Łącza” z tymi samymi danymi dla wszystkich urządzeń - wygodniejsza na telefonie.
 
 ### Jakość łącza
 
-Jakość jest w skali 0-3, jak w Thread (3 = najlepsza), osobno dla obu kierunków: „3/2” znaczy, że to urządzenie odbiera drugie z jakością 3, a drugie odbiera je z jakością 2. Kolor linii odpowiada słabszemu kierunkowi. Sygnał podawany jest w dBm (np. -60 dBm jest lepsze niż -85 dBm).
+Jakość jest w skali 0-3, jak w Thread (3 = najlepsza), osobno dla obu kierunków: „3/2” znaczy, że to urządzenie odbiera drugie z jakością 3, a drugie odbiera je z jakością 2. Kolor linii odpowiada słabszemu kierunkowi. Sygnał (RSSI) podawany jest w dBm (np. -60 dBm jest lepsze niż -85 dBm), też osobno dla obu kierunków: „odbiór tutaj / po drugiej stronie”. Każde urządzenie mierzy tylko to, co samo odbiera (pola AverageRssi i LastRssi jego tablicy sąsiadów), więc kierunki mogą się wyraźnie różnić - np. gdy radio border routera nadaje mocniej niż czujnik na baterii.
 
-Łącza z border routerem mają po jego stronie „?”: łącznik zna tylko to, co podają urządzenia Matter, a border router nie jest urządzeniem Matter.
+Łącza z border routerem mają po jego stronie „?”: łącznik zna tylko to, co podają urządzenia Matter, a border router nie jest urządzeniem Matter (wyjątek: pudełko radiowe, które podaje własne tablice). Sygnał przy urządzeniu to więc odbiór w urządzeniu od border routera. `docker exec otbr ot-ctl neighbor table` pokazuje kierunek odwrotny (odbiór w border routerze), więc jego „Avg RSSI” nie musi się zgadzać z mapą.
 
 ## Odświeżanie
 

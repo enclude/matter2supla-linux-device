@@ -3182,7 +3182,9 @@ function mapLinkLines(d, id) {
     const span = el("div");
     span.append(el("b", null, mapName(other)), ": ", el("span", qClass(q), qText(q)),
       el("small", null, ` (${l[`quality_${mine}`] ?? "?"}/${l[`quality_${theirs}`] ?? "?"})` +
-        (l[`rssi_${mine}`] != null ? ` · sygnał ${l[`rssi_${mine}`]} dBm` : "") +
+        // RSSI mierzy urządzenie, które podało tablicę sąsiadów: osobno odbiór tutaj i po drugiej stronie.
+        (l[`rssi_${mine}`] != null || l[`rssi_${theirs}`] != null
+          ? ` · sygnał (odbiór tutaj / po drugiej stronie): ${l[`rssi_${mine}`] ?? "?"} / ${l[`rssi_${theirs}`] ?? "?"} dBm` : "") +
         (l[`lqi_${mine}`] != null ? ` · LQI ${l[`lqi_${mine}`]}` : "") + (l.child ? " · rodzic/dziecko" : "") +
         (l.via === "route" ? " · z tablicy tras" : l.via === "address" ? " · z adresu" : "")));
     return [linkQuality(l) ?? -1, span];
@@ -3223,7 +3225,9 @@ function mapDetail() {
   const d = mapUi.data, v = d && d.nodes.find((n) => n.id === mapUi.selected);
   if (!v) { box.replaceChildren(); return; }
   const zigbee = isZigbeeMap();
-  const facts = [["Rodzaj", kindLabel(v.kind)], ["Rola w sieci", zigbee && v.role === "coordinator" ? "koordynator sieci" : ROLE_LABEL[v.role] || "nieznana"]];
+  const role = zigbee && v.role === "coordinator" ? "koordynator sieci"
+    : ROLE_LABEL[v.role] || (v.last_role && ROLE_LABEL[v.last_role] ? `nieznana (ostatnio: ${ROLE_LABEL[v.last_role]}, nieaktualne)` : "nieznana");
+  const facts = [["Rodzaj", kindLabel(v.kind)], ["Rola w sieci", role]];
   if (v.detail) facts.push(["Opis", v.detail]);
   if (v.node_id && !zigbee) facts.push(["Węzeł Matter", v.node_id]);
   if (v.parent) facts.push([zigbee ? "Rodzic" : "Router-rodzic", mapName(v.parent)]);

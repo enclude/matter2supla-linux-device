@@ -16,9 +16,18 @@
 
 Model wyniku nie zależy od rodzaju sieci (ten sam widok posłuży mapie Zigbee):
   nodes: id, label, detail, kind (border_router | router | end_device | sleepy | unknown), role,
-         leader, parent, address, short_address, node_id, available, external
+         last_role, leader, parent, address, short_address, node_id, available, external
   links: a, b, quality_ab / quality_ba (0-3: jakość odbioru w `a` od `b` / w `b` od `a`),
-         rssi_ab / rssi_ba (dBm), age_s, child (łącze z rodzicem), via (neighbor | route)
+         rssi_ab / rssi_ba (dBm: sygnał odbierany w `a` od `b` / w `b` od `a`), age_s,
+         child (łącze z rodzicem), via (neighbor | route)
+
+RSSI to pola AverageRssi / LastRssi z NeighborTableStruct, czyli pomiar urządzenia, które podaje tablicę
+(connectedhomeip wpisuje tam `otNeighborInfo.mAverageRssi` / `mLastRssi`). Dla łącza urządzenia z border
+routerem z REST OTBR (bez tablic) znany jest więc tylko kierunek border router -> urządzenie; `ot-ctl neighbor
+table` na border routerze pokazuje kierunek odwrotny i może się różnić o kilkadziesiąt dB (inna moc nadajników).
+
+Urządzenie niedostępne: `role` = None (rola z pamięci kontrolera bywa nieaktualna, np. dawny lider), ostatnia
+znana rola w `last_role`; nie jest liderem ani nie dostaje rodzica z adresu.
 """
 
 from __future__ import annotations
@@ -117,6 +126,15 @@ def is_thread(attributes: dict[str, Any]) -> bool:
     return ROLE_ATTRIBUTE in attributes or NEIGHBOR_TABLE in attributes
 
 
+def _rssi(average: Any, last: Any) -> int | None:
+    """Sygnał w dBm: średni, a gdy go nie ma albo jest poza zakresem (OpenThread: 127 = brak pomiaru,
+    0 = jeszcze bez średniej) - ostatni. Wartości spoza -128..-1 odrzucane."""
+    for value in (_int(average), _int(last)):
+        if value is not None and -128 <= value < 0:
+            return value
+    return None
+
+
 def parse_neighbors(value: Any) -> list[dict[str, Any]]:
     """NeighborTableStruct: 0 ExtAddress, 1 Age, 2 Rloc16, 5 LQI, 6 AverageRssi, 7 LastRssi,
     10 RxOnWhenIdle, 11 FullThreadDevice, 13 IsChild. Wpisy bez adresu i bez RLOC16 są pomijane."""
@@ -127,16 +145,14 @@ def parse_neighbors(value: Any) -> list[dict[str, Any]]:
         ext, rloc = ext_address(entry.get("0")), _int(entry.get("2"))
         if ext is None and rloc is None:
             continue
-        rssi = _int(entry.get("6"))
-        if rssi is None or rssi == 0 or rssi < -128:
-            rssi = _int(entry.get("7"))
+        rssi = _rssi(entry.get("6"), entry.get("7"))
         lqi = _int(entry.get("5"))
         result.append({
             "ext": ext,
             "rloc16": rloc,
             "age": _int(entry.get("1")),
             "lqi": lqi if lqi is not None and 0 <= lqi <= 255 else None,
-            "rssi": rssi if rssi is not None and -128 <= rssi < 0 else None,
+            "rssi": rssi,
             "rx_on": entry.get("10") is True,
             "ftd": entry.get("11") is True,
             "child": entry.get("13") is True,
@@ -243,6 +259,9 @@ def build(
     observations: dict[tuple[str, str], dict[str, Any]] = {}
     parent: dict[str, str] = {}
     stale = [key for key, item in info.items() if not item["available"]]
+    for key in stale:
+        # Rola z pamięci kontrolera jest z czasu, gdy urządzenie odpowiadało (np. dawny lider).
+        info[key]["last_role"], info[key]["role"] = info[key]["role"], None
     for key in list(info):
         item = info[key]
         if not item["available"]:
@@ -270,6 +289,8 @@ def build(
     # Rodzic z RLOC16 (dziecko ma numer routera-rodzica w starszych bitach), gdy nie wynika z tablic.
     for key, item in info.items():
         rloc = item["rloc16"]
+        if not item["available"]:
+            continue  # adres niedostępnego urządzenia jest nieaktualny
         if key not in parent and rloc is not None and rloc & CHILD_MASK:
             owner = by_rloc.get(rloc & ~CHILD_MASK & 0xFFFF)
             if owner and owner != key:
@@ -282,13 +303,13 @@ def build(
         if ids:
             leader_id = max(set(ids), key=ids.count)
             owner = by_rloc.get(leader_id << 10)
-            if owner:
+            if owner and info[owner]["available"]:
                 leaders.add(owner)
 
     def kind_of(key: str, item: dict[str, Any]) -> str:
         if key == BORDER_ROUTER_ID:
             return "border_router"
-        role = item["role"]
+        role = item["role"] or item.get("last_role")  # kształt na mapie: ostatni znany rodzaj urządzenia
         if role in ROUTER_ROLES:
             return "router"
         if role == "sleepy_end_device":
@@ -322,6 +343,7 @@ def build(
             "detail": item["detail"],
             "kind": kind,
             "role": item["role"] or ("leader" if key in leaders else None),
+            "last_role": item.get("last_role"),
             "leader": key in leaders,
             "parent": parent.get(key) if kind in ("end_device", "sleepy", "unknown") else None,
             "address": item["ext"],
@@ -373,7 +395,7 @@ def build(
     if info and not any(n["has_tables"] for n in result_nodes):
         notes.append("Urządzenia nie podały jeszcze tablic sąsiadów - użyj „Odśwież”.")
     if stale:
-        notes.append(f"Niedostępnych urządzeń: {len(stale)} - bez ich łączy (dane byłyby nieaktualne).")
+        notes.append(f"Niedostępnych urządzeń: {len(stale)} - bez ich łączy i aktualnej roli (dane byłyby nieaktualne).")
     return {
         "network": "thread",
         "built_at": now,
@@ -430,14 +452,12 @@ def parse_box_diagnostics(data: Any, name: str = "", detail: str = "") -> dict[s
         other, rloc = ext_address(entry.get("ext_addr")), _int(entry.get("rloc16"))
         if other is None and rloc is None:
             return
-        rssi = _int(entry.get("avg_rssi"))
-        if rssi is None or rssi == 0 or rssi < -128:
-            rssi = _int(entry.get("last_rssi"))
+        rssi = _rssi(entry.get("avg_rssi"), entry.get("last_rssi"))
         lqi = _int(entry.get("link_quality_in"))
         neighbors[other or f"r{rloc}"] = {
             "ext": other, "rloc16": rloc, "age": _int(entry.get("age_s")),
             "lqi": lqi if lqi is not None and 0 <= lqi <= 3 else None,
-            "rssi": rssi if rssi is not None and -128 <= rssi < 0 else None,
+            "rssi": rssi,
             "rx_on": entry.get("rx_on_when_idle") is True, "ftd": entry.get("full_thread_device") is True,
             "child": child or entry.get("is_child") is True,
         }
