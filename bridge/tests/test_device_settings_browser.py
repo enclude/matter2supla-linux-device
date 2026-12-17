@@ -25,7 +25,7 @@ from m2s_bridge.panel_listener import PanelListener
 from m2s_bridge.web import create_app
 from m2s_bridge.zigbee_model import ZigbeeSettings
 
-from conftest import PANEL_PASSWORD
+from conftest import PANEL_PASSWORD, wait_js
 from test_device_settings import SettingsClient, fixture_node
 from test_manager import FakeMqtt
 from zigbee_fakes import FakeGateway, bulb_snapshot, factory_for
@@ -93,7 +93,7 @@ async def test_settings_in_browser(tmp_path):
             first = box.locator(".ds-row").nth(0).locator("select")
             assert await first.input_value() == "on"
             await first.select_option("off")
-            await page.wait_for_function("document.querySelector('.dev-settings .ds-status').textContent.includes('potwierdzone')")
+            await wait_js(page, "document.querySelector('.dev-settings .ds-status').textContent.includes('potwierdzone')")
             assert client.writes[-1] == (3, "1/6/16387", 0)
             await page.wait_for_timeout(2300)   # odświeżenie co 2 s
             assert "potwierdzone" in await box.locator(".ds-status").inner_text()
@@ -103,21 +103,21 @@ async def test_settings_in_browser(tmp_path):
             await level.locator("select").select_option("value")
             field = level.locator("input[type=number]")
             await field.wait_for()
-            await page.wait_for_function("document.activeElement && document.activeElement.type === 'number'")
+            await wait_js(page, "document.activeElement && document.activeElement.type === 'number'")
             await field.fill("40")
             await page.wait_for_timeout(2300)   # w trakcie wpisywania lista się nie przebudowuje
             assert await field.input_value() == "40"
             await field.press("Enter")
-            await page.wait_for_function("document.querySelector('.dev-settings .ds-status').textContent.includes('40%')")
+            await wait_js(page, "document.querySelector('.dev-settings .ds-status').textContent.includes('40%')")
             assert client.writes[-1] == (3, "1/8/16384", 102)
             # zła wartość nie idzie do urządzenia
             transition = box.locator(".ds-row", has_text="Czas przejścia poleceń bramki")
             await transition.locator("input").fill("99")
             await transition.locator("button", has_text="Zapisz").click()
-            await page.wait_for_function("document.querySelector('.dev-settings .ds-status').textContent.includes('0-60')")
+            await wait_js(page, "document.querySelector('.dev-settings .ds-status').textContent.includes('0-60')")
             await transition.locator("input").fill("1.5")
             await transition.locator("button", has_text="Zapisz").click()
-            await page.wait_for_function("document.querySelector('.dev-settings .ds-status').textContent.includes('Zapisano')")
+            await wait_js(page, "document.querySelector('.dev-settings .ds-status').textContent.includes('Zapisano')")
             assert manager.config.devices[0].transition == 15
             # urządzenie Zigbee: szczegóły sieci i przyciski
             zigbee = next(d for d in manager.config.devices if d.transport == "zigbee")

@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 from typing import Any
@@ -150,3 +151,14 @@ def config():
             ]
         }
     )
+
+
+async def wait_js(page: Any, expression: str, timeout: float = 30000) -> None:
+    """Jak `page.wait_for_function`, ale bez eval w stronie: Playwright sprawdza tam warunek przez eval,
+    a CSP panelu (bez 'unsafe-eval') go blokuje. `page.evaluate` idzie przez protokół DevTools, poza CSP."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout / 1000
+    while not await page.evaluate(expression):
+        if loop.time() > deadline:
+            raise AssertionError(f"przekroczony czas oczekiwania na: {expression}")
+        await asyncio.sleep(0.05)

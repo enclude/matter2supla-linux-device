@@ -130,3 +130,45 @@ async def test_inline_controls_read_only_without_password(tmp_path):
         await listener.close()
         await runner.cleanup()
     assert not errors, errors
+
+
+async def test_panel_works_under_content_security_policy(tmp_path):
+    """R4 L10: CSP z nonce dla skryptu i stylu, skróty atrybutów style - żadna zakładka nie łamie zasad."""
+    manager, client, runner, listener = await panel(tmp_path, PANEL_PASSWORD)
+    violations: list[str] = []
+    errors: list[str] = []
+    try:
+        async with playwright_api.async_playwright() as p:
+            browser = await browser_or_skip(p)
+            page = await browser.new_page()
+            page.on("console", lambda m: violations.append(m.text)
+                    if "Content Security Policy" in m.text or "Refused" in m.text else None)
+            page.on("pageerror", lambda err: errors.append(str(err)))
+            base = f"http://127.0.0.1:{listener.ports[0]}"
+            response = await page.goto(base + "/login")
+            assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
+            await page.fill("#password", PANEL_PASSWORD)
+            await page.click("button")
+            await page.wait_for_url(base + "/")
+            response = await page.goto(base + "/")
+            headers = response.headers
+            assert "script-src 'nonce-" in headers["content-security-policy"]
+            assert headers["x-frame-options"] == "DENY" and headers["x-content-type-options"] == "nosniff"
+            for tab in ("kanaly", "grupy", "energia", "mapa", "akcje", "parowanie", "radia", "aktualizacje",
+                        "system", "logi"):
+                await page.click(f'.tabs button[data-tab="{tab}"]')
+                await asyncio.sleep(0.3)
+            # atrybut style="margin-left:auto" działa (skrót w style-src)
+            assert await page.evaluate("getComputedStyle(document.getElementById('logout')).marginLeft") != "0px"
+            # zmiana (POST z nagłówkiem Origin) dalej przechodzi ochronę przed CSRF
+            dev = manager.config.devices[0]
+            status = await page.evaluate("""async (name) => (await fetch('/api/devices/' + name + '/caption',
+                { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ caption: 'Lampa' }) })).status""", dev.name)
+            assert status == 200
+            await browser.close()
+    finally:
+        await listener.close()
+        await runner.cleanup()
+    assert not violations, violations
+    assert not errors, errors

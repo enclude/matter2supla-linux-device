@@ -27,7 +27,7 @@ from m2s_bridge.panel_listener import PanelListener
 from m2s_bridge.tls import LocalCA, PanelTls, TlsSettings
 from m2s_bridge.web import create_app, host_allowed
 
-from conftest import PANEL_PASSWORD, make_node
+from conftest import PANEL_PASSWORD, make_node, wait_js
 from test_manager import FakeClient, FakeMqtt
 
 CODE = "MT:Y.K9042C00KA0648G00"   # kod jednorazowy z testów, nie z prawdziwego urządzenia
@@ -117,7 +117,7 @@ async def open_pairing(p, base, video_file, init_scripts, errors):
     await page.click("button")
     await page.wait_for_url(base + "/")
     await page.goto(base + "/#parowanie")
-    await page.wait_for_function("!document.getElementById('qr-live-button').hidden")
+    await wait_js(page, "!document.getElementById('qr-live-button').hidden")
     assert await page.evaluate("window.isSecureContext") is True
     return browser, page
 
@@ -134,7 +134,7 @@ async def test_live_scan_through_server_frames(tmp_path):
             assert await page.evaluate("'BarcodeDetector' in window") is False
             assert await page.locator("#qr-live-unavailable").is_hidden()
             await page.click("#qr-live-button")
-            await page.wait_for_function(f"document.getElementById('code').value === {CODE!r}", timeout=20000)
+            await wait_js(page, f"document.getElementById('code').value === {CODE!r}", timeout=20000)
             status = await page.locator("#qr-status").inner_text()
             assert "Rozpoznano kod parowania Matter" in status
             assert await page.evaluate("window.__cameraOn()") is False
@@ -165,44 +165,44 @@ async def test_live_scan_with_barcode_detector_and_camera_release(tmp_path):
             camera_on = "window.__cameraOn() && !document.getElementById('qr-live').hidden"
             # zmiana zakładki zwalnia aparat
             await page.click("#qr-live-button")
-            await page.wait_for_function(camera_on)
-            await page.wait_for_function("window.__detectCalls > 0")
+            await wait_js(page, camera_on)
+            await wait_js(page, "window.__detectCalls > 0")
             assert await page.evaluate("window.__detectorFormats") == ["qr_code"]
             await page.click(".tabs button[data-tab='kanaly']")
-            await page.wait_for_function("!window.__cameraOn()")
+            await wait_js(page, "!window.__cameraOn()")
             assert await page.locator("#qr-live").is_hidden()
             # przejście strony w tło
             await page.click(".tabs button[data-tab='parowanie']")
             await page.click("#qr-live-button")
-            await page.wait_for_function(camera_on)
+            await wait_js(page, camera_on)
             await page.evaluate("window.__hidden = true; document.dispatchEvent(new Event('visibilitychange'))")
-            await page.wait_for_function("!window.__cameraOn()")
+            await wait_js(page, "!window.__cameraOn()")
             assert "strona przeszła w tło" in await page.locator("#qr-status").inner_text()
             await page.evaluate("window.__hidden = false")
             # limit czasu
             await page.evaluate("QR_LIVE.timeoutMs = 1500")
             await page.click("#qr-live-button")
-            await page.wait_for_function(camera_on)
-            await page.wait_for_function("document.getElementById('qr-status').textContent.includes('w ciągu minuty')")
+            await wait_js(page, camera_on)
+            await wait_js(page, "document.getElementById('qr-status').textContent.includes('w ciągu minuty')")
             assert await page.evaluate("window.__cameraOn()") is False
             await page.evaluate("QR_LIVE.timeoutMs = 60000")
             # przycisk zamknięcia
             await page.click("#qr-live-button")
-            await page.wait_for_function(camera_on)
+            await wait_js(page, camera_on)
             await page.click("#qr-live-close")
-            await page.wait_for_function("!window.__cameraOn()")
+            await wait_js(page, "!window.__cameraOn()")
             # obcy kod: podpowiedź, skanowanie trwa; potem kod Matter
             await page.click("#qr-live-button")
-            await page.wait_for_function(camera_on)
+            await wait_js(page, camera_on)
             await page.evaluate(f"window.__detectTexts = [{OTHER!r}]")
-            await page.wait_for_function("document.getElementById('qr-live-hint').textContent.includes('nie jest kod Matter')")
+            await wait_js(page, "document.getElementById('qr-live-hint').textContent.includes('nie jest kod Matter')")
             assert await page.evaluate("window.__cameraOn()") is True
             await page.evaluate("window.__detectTexts = ['MT:ABC']")   # uszkodzony kod Matter też odrzucony
             calls = await page.evaluate("window.__detectCalls")
-            await page.wait_for_function(f"window.__detectCalls > {calls + 2}")
+            await wait_js(page, f"window.__detectCalls > {calls + 2}")
             assert await page.evaluate("document.getElementById('code').value") == ""
             await page.evaluate(f"window.__detectTexts = [{OTHER!r}, {CODE!r}]")
-            await page.wait_for_function(f"document.getElementById('code').value === {CODE!r}")
+            await wait_js(page, f"document.getElementById('code').value === {CODE!r}")
             assert "Rozpoznano kod parowania Matter" in await page.locator("#qr-status").inner_text()
             assert await page.evaluate("window.__cameraOn()") is False
             assert await page.evaluate("window.__vibrations") == 1
@@ -212,7 +212,7 @@ async def test_live_scan_with_barcode_detector_and_camera_release(tmp_path):
             # brak zgody na aparat
             await page.evaluate("window.__denyCamera = true")
             await page.click("#qr-live-button")
-            await page.wait_for_function("document.getElementById('qr-status').textContent.includes('Brak zgody')")
+            await wait_js(page, "document.getElementById('qr-status').textContent.includes('Brak zgody')")
             assert await page.locator("#qr-live").is_hidden()
             await browser.close()
     finally:
@@ -249,7 +249,7 @@ async def test_live_scan_hidden_on_plain_http(tmp_path):
             await page.click("button")
             await page.wait_for_url(base + "/")
             await page.goto(base + "/#parowanie")
-            await page.wait_for_function("!document.getElementById('qr-live-unavailable').hidden")
+            await wait_js(page, "!document.getElementById('qr-live-unavailable').hidden")
             assert await page.locator("#qr-live-button").is_hidden()
             assert await page.locator("#qr-camera-button").is_visible()
             await browser.close()

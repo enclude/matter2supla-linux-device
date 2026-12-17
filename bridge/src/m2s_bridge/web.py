@@ -203,6 +203,45 @@ def _authorized(request: web.Request, verify: Callable[[str], bool]) -> bool:
     return verify(given)
 
 
+_STYLE_ATTR_RE = re.compile(r'\sstyle="([^"]*)"')
+_CSP_HOST_RE = re.compile(r"[A-Za-z0-9.\-:\[\]]{1,262}")
+# Nagłówki każdej odpowiedzi panelu. Referrer-Policy `same-origin`, nie `no-referrer`: przy `no-referrer`
+# przeglądarka wysyła w POST z tej samej strony `Origin: null`, a ochrona przed CSRF wymaga zgodnego Origin.
+SECURITY_HEADERS = {
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "same-origin",
+}
+DEFAULT_CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+
+
+def html_with_csp(html: str, host: str) -> tuple[str, str]:
+    """Strona panelu z nonce dla wbudowanych <script> i <style> oraz nagłówek Content-Security-Policy.
+
+    Skrypty: tylko z tym nonce (bez zewnętrznych, bez `onclick=` i `javascript:`). Atrybuty `style="..."`
+    w HTML: skróty SHA-256 z 'unsafe-hashes' (liczone z wysyłanej strony). Obrazy także `data:` i `blob:`
+    (ikona strony, klatki aparatu), połączenia tylko do tej samej strony, także WebSocket (parowanie przez
+    Bluetooth telefonu). Aparat (getUserMedia) i Web Bluetooth nie mają dyrektyw CSP."""
+    nonce = secrets.token_urlsafe(18)
+    html = html.replace("<script>", f'<script nonce="{nonce}">').replace("<style>", f'<style nonce="{nonce}">')
+    hashes = sorted({"'sha256-" + base64.b64encode(hashlib.sha256(v.encode()).digest()).decode() + "'"
+                     for v in _STYLE_ATTR_RE.findall(html)})
+    style = f"'self' 'nonce-{nonce}'" + (" 'unsafe-hashes' " + " ".join(hashes) if hashes else "")
+    connect = "'self'"
+    if _CSP_HOST_RE.fullmatch(host or ""):
+        connect += f" wss://{host} ws://{host}"   # starsze przeglądarki nie liczą ws:// do 'self'
+    csp = (f"default-src 'self'; script-src 'nonce-{nonce}'; style-src {style}; img-src 'self' data: blob:; "
+           f"media-src 'self' blob:; connect-src {connect}; object-src 'none'; base-uri 'none'; "
+           "form-action 'self'; frame-ancestors 'none'")
+    return html, csp
+
+
+async def _security_headers(request: web.Request, response: web.StreamResponse) -> None:
+    for name, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(name, value)
+    response.headers.setdefault("Content-Security-Policy", DEFAULT_CSP)
+
+
 def _reject_constant(name: str) -> Any:
     raise ValueError(f"niedozwolona liczba w JSON: {name}")
 
@@ -526,11 +565,12 @@ def create_app(
             ca = ('<p class="ca">Ostrzeżenie przeglądarki o certyfikacie? '
                   '<a href="/api/tls/ca.crt">Pobierz certyfikat urzędu bramki</a> i zainstaluj go '
                   '(instrukcja w dokumentacji: Panel WWW, HTTPS).</p>')
+        page, csp = html_with_csp(html.replace("<!--ERROR-->", block).replace("<!--CA-->", ca), "")
         return web.Response(
-            text=html.replace("<!--ERROR-->", block).replace("<!--CA-->", ca),
+            text=page,
             status=status,
             content_type="text/html",
-            headers={"Cache-Control": "no-store"},
+            headers={"Cache-Control": "no-store", "Content-Security-Policy": csp},
         )
 
     @web.middleware
@@ -586,8 +626,10 @@ def create_app(
             )
 
     async def index(request: web.Request) -> web.Response:
-        html = resources.files("m2s_bridge").joinpath("web_ui.html").read_text(encoding="utf-8")
-        response = web.Response(text=html, content_type="text/html", headers={"Cache-Control": "no-store"})
+        html, csp = html_with_csp(resources.files("m2s_bridge").joinpath("web_ui.html").read_text(encoding="utf-8"),
+                                  request.host)
+        response = web.Response(text=html, content_type="text/html",
+                                headers={"Cache-Control": "no-store", "Content-Security-Policy": csp})
         token = request.cookies.get(SESSION_COOKIE, "")
         if auth.configured and sessions.renew(token):   # także hasło ustawione w panelu (nie tylko z .env)
             set_session_cookie(request, response, token)
@@ -1344,6 +1386,7 @@ def create_app(
         )
 
     app = web.Application(middlewares=[guard], client_max_size=MAX_UPLOAD_BYTES)
+    app.on_response_prepare.append(_security_headers)
     app.add_routes(
         [
             web.get("/", index),
