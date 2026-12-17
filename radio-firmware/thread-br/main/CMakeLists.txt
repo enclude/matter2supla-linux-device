@@ -6,4 +6,6 @@ idf_component_register(SRCS "main.c" "box.c" "auth.c" "wifi.c" "thread.c" "mdns_
                        PRIV_REQUIRES m2s_core openthread esp_wifi esp_netif esp_event nvs_flash
                                      esp_http_server esp_https_server app_update esp_app_format esp_coex esp_timer
                                      json mbedtls vfs esp_partition esp_driver_uart
-                                     esp_driver_usb_serial_jtag esp_driver_gpio mdns led_strip)
+                                     esp_driver_usb_serial_jtag esp_driver_gpio mdns led_strip bootloader_support)
+# Opis M2S (numer bezpieczeństwa) zostaje w obrazie zawsze - czyta go OTA z przychodzącego pliku.
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-u m2s_fw_desc")

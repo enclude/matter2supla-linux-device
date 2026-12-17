@@ -238,9 +238,24 @@ static void cmd_status(void)
     }
     printf("Właściciel: %s, okno przejęcia: %lld s\n", auth_is_claimed() ? "tak" : "brak",
            (long long)auth_window_left_s());
-    char fp[96];
-    tls_cert_fingerprint_pretty(fp, sizeof(fp));
-    printf("Certyfikat TLS (SHA-256): %s\n", fp);
+    printf("OTA: numer bezpieczeństwa %u, najwyższy potwierdzony %u, obrazy %s\n", (unsigned)ota_security_version(),
+           (unsigned)ota_min_security_version(),
+#if CONFIG_SECURE_SIGNED_ON_UPDATE
+           "podpisane"
+#else
+           "bez podpisu"
+#endif
+    );
+    if (tls_cert_ready()) {
+        char fp[96];
+        tls_cert_fingerprint_pretty(fp, sizeof(fp));
+        printf("Certyfikat TLS (SHA-256): %s\n", fp);
+        printf("API HTTPS: %s\n", http_api_running() ? "działa" : "nie działa (błąd startu serwera)");
+    } else {
+        printf("Certyfikat TLS: %s (%s) - API HTTPS wyłączone. Następny start spróbuje ponownie; "
+               "nowy klucz tylko po `factory-reset yes` (łącznik trzeba wtedy przejąć ponownie).\n",
+               tls_cert_state_text(), esp_err_to_name(tls_cert_error()));
+    }
 }
 
 static void factory_reset(void)

@@ -272,6 +272,7 @@ static esp_err_t h_status(httpd_req_t *req)
     esp_ota_get_state_partition(run, &st);
     cJSON_AddStringToObject(ota, "running", run ? run->label : "");
     cJSON_AddBoolToObject(ota, "pending_verify", st == ESP_OTA_IMG_PENDING_VERIFY);
+    cJSON_AddNumberToObject(ota, "security_version", ota_security_version());
     return send_cjson(req, "200 OK", o);
 }
 
@@ -591,10 +592,12 @@ static esp_err_t h_server_error(httpd_req_t *req, httpd_err_code_t code)
 
 esp_err_t http_api_start(void)
 {
-    esp_err_t e = tls_cert_init();
-    if (e != ESP_OK) {
-        return e;
+    if (!tls_cert_ready()) {
+        // Bez certyfikatu nie ma API (zwykłego HTTP nie ma wcale); stan widać w konsoli (`status`).
+        ESP_LOGE(TAG, "API HTTPS nie wystartuje: %s", tls_cert_state_text());
+        return ESP_ERR_INVALID_STATE;
     }
+    esp_err_t e;
     httpd_ssl_config_t cfg = HTTPD_SSL_CONFIG_DEFAULT();
     cfg.servercert = tls_cert_der(&cfg.servercert_len);
     cfg.prvtkey_pem = tls_key_der(&cfg.prvtkey_len);  // mbedTLS przyjmuje też DER

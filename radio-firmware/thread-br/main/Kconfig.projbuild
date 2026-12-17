@@ -42,6 +42,16 @@ menu "Matter2Supla - pudełko radiowe Thread"
             inaczej pudełko wraca do poprzedniej wersji. Pudełko bez ustawionego Wi-Fi nie
             wraca - potwierdza obraz po M2S_OTA_SOAK_S.
 
+    config M2S_FW_SECURITY_VERSION
+        int "Numer bezpieczeństwa firmware (anty-rollback OTA)"
+        default 1
+        range 1 1000000
+        help
+            Zapisywany w obrazie (m2s_fw_desc). Pudełko przyjmuje przez OTA tylko obraz z numerem
+            nie mniejszym niż działający i niż najwyższy potwierdzony (NVS). Podnieść w wydaniu,
+            które poprawia błąd bezpieczeństwa - starsze, podatne obrazy przestaną być przyjmowane.
+            Bootloader numeru nie sprawdza; wgranie przez USB omija tę kontrolę.
+
     config M2S_OTA_MIN_UPTIME_S
         int "Najkrótszy czas pracy przed potwierdzeniem firmware (sekundy)"
         default 60

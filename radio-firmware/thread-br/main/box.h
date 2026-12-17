@@ -127,8 +127,21 @@ void mdns_svc_init(void);
 void mdns_svc_update(const thread_status_t *ts);
 
 // ---- certyfikat TLS (tls_cert.c) ----
-/** Wczytuje albo (pierwszy start) tworzy klucz i certyfikat. Wołać po starcie Wi-Fi (RNG). */
+typedef enum {
+    TLS_CERT_NONE,
+    TLS_CERT_OK,           // wczytany z NVS
+    TLS_CERT_NEW,          // utworzony przy tym starcie i zapisany
+    TLS_CERT_LOAD_FAILED,  // błąd odczytu albo wpis uszkodzony - HTTPS wyłączone, wpis nietknięty
+    TLS_CERT_GEN_FAILED,
+    TLS_CERT_SAVE_FAILED,  // nowy klucz niezapisany - HTTPS wyłączone (klucz zmieniłby się po restarcie)
+} tls_cert_state_t;
+/** Wczytuje albo (brak wpisu w NVS) tworzy klucz i certyfikat. Wołać przed startem Wi-Fi i Thread
+ *  (tworzenie klucza włącza na chwilę źródło entropii SAR ADC). Błąd = nie uruchamiać HTTPS. */
 esp_err_t tls_cert_init(void);
+bool tls_cert_ready(void);
+tls_cert_state_t tls_cert_state(void);
+esp_err_t tls_cert_error(void);
+const char *tls_cert_state_text(void);
 const uint8_t *tls_cert_der(size_t *len);
 const uint8_t *tls_key_der(size_t *len);
 /** SHA-256 certyfikatu (DER) jako 64 małe cyfry hex - to przypina łącznik. */
@@ -147,6 +160,10 @@ esp_err_t ota_handle_upload(struct httpd_req *req, char *version, size_t version
  * w m2s_ota_decide). `local_ok` = stos OpenThread odpowiada i serwer HTTP działa.
  */
 void ota_check_pending(bool local_ok);
+/** Numer bezpieczeństwa działającego firmware (CONFIG_M2S_FW_SECURITY_VERSION). */
+uint32_t ota_security_version(void);
+/** Najwyższy potwierdzony numer zapisany w NVS (0 = brak). */
+uint32_t ota_min_security_version(void);
 void ota_schedule_reboot(int delay_ms);
 
 // ---- port szeregowy: Improv + konsola (serial.c) ----

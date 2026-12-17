@@ -4,6 +4,17 @@
 // Aktualizacja firmware przez HTTP (POST /api/ota, treść = plik aplikacji .bin) z wycofaniem:
 // nowy obraz musi w CONFIG_M2S_OTA_VERIFY_MIN minut połączyć się z Wi-Fi i uruchomić API,
 // inaczej bootloader wraca do poprzedniego (CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE).
+//
+// Anty-rollback bez eFuse: obraz niesie numer bezpieczeństwa (m2s_fw_desc, CONFIG_M2S_FW_SECURITY_VERSION).
+// Przyjmowany jest tylko obraz z numerem >= max(numer działającego firmware, najwyższy potwierdzony
+// numer z NVS). NVS podnosi się, gdy działający obraz jest potwierdzony; `factory-reset yes` go
+// kasuje, ale zostaje próg działającego firmware. Bootloader numeru nie sprawdza (to robi dopiero
+// anty-rollback ESP-IDF z wypalaniem eFuse - celowo pominięty), więc chroni to tylko drogę przez OTA.
+//
+// Tryb podpisu: obraz musi mieć blok podpisu Secure Boot V2 dokładnie wtedy, gdy działający firmware
+// jest podpisany. W firmware niepodpisanym to zamyka najprostszą drogę do zablokowania właściciela
+// (wgranie obrazu podpisanego obcym kluczem - potem tylko obrazy z tym kluczem przechodzą); zmiana
+// z niepodpisanego na podpisany wymaga więc jednorazowego wgrania przez USB.
 
 #include <string.h>
 
@@ -16,11 +27,79 @@
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "m2s_api.h"
+#include "m2s_fw.h"
+#include "nvs.h"
 #include "sdkconfig.h"
 
 #define TAG "m2s_ota"
 #define CHUNK 4096
 #define MAX_TIMEOUTS 5
+#define NVS_NS "m2s"
+#define NVS_MIN_SECVER "fw_minsec"
+
+#if CONFIG_SECURE_SIGNED_ON_UPDATE
+#define RUNNING_SIGNED true
+#else
+#define RUNNING_SIGNED false
+#endif
+
+// Opis M2S zaraz po esp_app_desc_t (sekcja z linkera ESP-IDF, `-u m2s_fw_desc` w CMakeLists.txt).
+const __attribute__((section(".rodata_custom_desc"))) m2s_fw_desc_t m2s_fw_desc = {
+    .magic = M2S_FW_DESC_MAGIC,
+    .security_version = CONFIG_M2S_FW_SECURITY_VERSION,
+};
+_Static_assert(sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t) + sizeof(esp_app_desc_t) ==
+                   M2S_FW_DESC_OFFSET,
+               "położenie opisu M2S w obrazie");
+
+uint32_t ota_security_version(void)
+{
+    return m2s_fw_desc.security_version;
+}
+
+uint32_t ota_min_security_version(void)
+{
+    uint32_t v = 0;
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_u32(h, NVS_MIN_SECVER, &v);
+        nvs_close(h);
+    }
+    return v;
+}
+
+// Tylko w górę; wołane, gdy działający obraz jest potwierdzony.
+static void raise_min_security_version(void)
+{
+    uint32_t mine = ota_security_version();
+    if (ota_min_security_version() >= mine) {
+        return;
+    }
+    nvs_handle_t h;
+    esp_err_t e = nvs_open(NVS_NS, NVS_READWRITE, &h);
+    if (e == ESP_OK) {
+        e = nvs_set_u32(h, NVS_MIN_SECVER, mine);
+        if (e == ESP_OK) {
+            e = nvs_commit(h);
+        }
+        nvs_close(h);
+    }
+    if (e == ESP_OK) {
+        ESP_LOGW(TAG, "najniższy przyjmowany numer bezpieczeństwa firmware: %u", (unsigned)mine);
+    } else {
+        ESP_LOGE(TAG, "nie udało się zapisać numeru bezpieczeństwa: %s", esp_err_to_name(e));
+    }
+}
+
+// Kopiuje część fragmentu [off, off + n) obrazu, która wpada w [want, want + cap).
+static void capture(uint8_t *dst, size_t want, size_t cap, size_t off, const char *src, size_t n)
+{
+    size_t lo = off > want ? off : want;
+    size_t hi = off + n < want + cap ? off + n : want + cap;
+    if (lo < hi) {
+        memcpy(dst + (lo - want), src + (lo - off), hi - lo);
+    }
+}
 
 static int recv_some(httpd_req_t *req, char *buf, size_t len)
 {
@@ -42,7 +121,7 @@ esp_err_t ota_handle_upload(httpd_req_t *req, char *version, size_t version_cap,
         return ESP_FAIL;
     }
     size_t total = req->content_len;
-    const size_t head = sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t) + sizeof(esp_app_desc_t);
+    const size_t head = M2S_FW_DESC_OFFSET + sizeof(m2s_fw_desc_t);
     if (total < head) {
         *err = "image_too_small";
         return ESP_ERR_INVALID_SIZE;
@@ -87,13 +166,45 @@ esp_err_t ota_handle_upload(httpd_req_t *req, char *version, size_t version_cap,
         *err = "wrong_project";
         return ESP_ERR_INVALID_ARG;
     }
+    uint32_t required = ota_min_security_version();
+    if (required < ota_security_version()) {
+        required = ota_security_version();
+    }
+    uint32_t secver;
+    switch (m2s_fw_check_secver((const uint8_t *)buf + M2S_FW_DESC_OFFSET, got - M2S_FW_DESC_OFFSET, required,
+                                &secver)) {
+    case M2S_FW_NO_SECVER:
+        free(buf);
+        *err = "no_security_version";
+        return ESP_ERR_INVALID_ARG;
+    case M2S_FW_TOO_OLD:
+        free(buf);
+        ESP_LOGE(TAG, "odrzucono obraz z numerem bezpieczeństwa %u (wymagany co najmniej %u)", (unsigned)secver,
+                 (unsigned)required);
+        *err = "version_too_old";
+        return ESP_ERR_INVALID_VERSION;
+    case M2S_FW_OK:
+    default:
+        break;
+    }
     strlcpy(version, ad->version, version_cap);
-    ESP_LOGW(TAG, "aktualizacja do wersji %s (%u B) na partycję %s", version, (unsigned)total, part->label);
+    ESP_LOGW(TAG, "aktualizacja do wersji %s (numer bezpieczeństwa %u, %u B) na partycję %s", version,
+             (unsigned)secver, (unsigned)total, part->label);
+    // Początek ostatniego sektora - tam byłby blok podpisu (sprawdzane po odebraniu całości).
+    uint8_t *sig = calloc(1, M2S_SBV2_CHECK_LEN);
+    if (!sig) {
+        free(buf);
+        *err = "no_memory";
+        return ESP_ERR_NO_MEM;
+    }
+    const size_t sig_off = total >= M2S_SBV2_SECTOR ? total - M2S_SBV2_SECTOR : 0;
+    capture(sig, sig_off, M2S_SBV2_CHECK_LEN, 0, buf, got);
 
     esp_ota_handle_t h;
     esp_err_t e = esp_ota_begin(part, OTA_WITH_SEQUENTIAL_WRITES, &h);
     if (e != ESP_OK) {
         free(buf);
+        free(sig);
         *err = "ota_begin_failed";
         return e;
     }
@@ -108,16 +219,26 @@ esp_err_t ota_handle_upload(httpd_req_t *req, char *version, size_t version_cap,
             *err = "receive_failed";
             break;
         }
+        capture(sig, sig_off, M2S_SBV2_CHECK_LEN, written, buf, (size_t)r);
         e = esp_ota_write(h, buf, (size_t)r);
         written += (size_t)r;
     }
     free(buf);
+    bool image_signed = m2s_fw_has_sbv2_sector(total, sig, M2S_SBV2_CHECK_LEN);
+    free(sig);
     if (e != ESP_OK) {
         esp_ota_abort(h);
         if (!*err) {
             *err = "write_failed";
         }
         return e;
+    }
+    if (image_signed != RUNNING_SIGNED) {
+        esp_ota_abort(h);
+        ESP_LOGE(TAG, "obraz %s, a działający firmware %s - odrzucony", image_signed ? "podpisany" : "bez podpisu",
+                 RUNNING_SIGNED ? "podpisany" : "bez podpisu");
+        *err = "signature_mode_mismatch";
+        return ESP_ERR_INVALID_ARG;
     }
     e = esp_ota_end(h);
     if (e != ESP_OK) {
@@ -159,6 +280,7 @@ void ota_check_pending(bool local_ok)
     esp_ota_img_states_t st;
     const esp_partition_t *running = esp_ota_get_running_partition();
     if (esp_ota_get_state_partition(running, &st) != ESP_OK || st != ESP_OTA_IMG_PENDING_VERIFY) {
+        raise_min_security_version();  // obraz potwierdzony wcześniej albo wgrany przez USB
         done = true;
         return;
     }
@@ -173,6 +295,7 @@ void ota_check_pending(bool local_ok)
                            (int64_t)CONFIG_M2S_OTA_VERIFY_MIN * 60 * 1000)) {
     case M2S_OTA_CONFIRM:
         esp_ota_mark_app_valid_cancel_rollback();
+        raise_min_security_version();
         ESP_LOGW(TAG, "nowy firmware potwierdzony (%s)",
                  !in.wifi_configured ? "Wi-Fi nieustawione, próba bez sieci"
                  : in.owner_request_seen ? "Wi-Fi i zapytanie właściciela" : "nieprzerwane Wi-Fi przez czas próby");
