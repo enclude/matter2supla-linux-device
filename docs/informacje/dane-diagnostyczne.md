@@ -68,8 +68,8 @@ Strona `/dev` panelu ([Panel WWW](../instrukcja/panel.md#diagnostyka-strona-dev)
 | serwer i e-mail konta SUPLA, inne adresy e-mail | `[serwer SUPLA]`, `[e-mail]` |
 | nazwy kanałów, nazwy lokalne, etykiety i miejsca z urządzeń, nazwy pilotów | `[nazwa 1]`, `[nazwa 2]`... (ta sama nazwa - ten sam numer) |
 | numery seryjne i identyfikatory egzemplarza urządzeń | `[nr seryjny 1]`... |
-| adresy IEEE urządzeń Zigbee (także w postaci numeru węzła łącznika) | `[IEEE 1]`... (ten sam adres - ten sam numer) |
-| nazwa hosta, nazwy `.local` | `[host]` |
+| adresy IEEE urządzeń Zigbee (także w postaci numeru węzła łącznika i końcówki `zb...` nazwy technicznej kanału) | `[IEEE 1]`... (ten sam adres - ten sam numer) |
+| nazwa hosta, nazwy `.local`, końcówka nazwy pudełka radiowego (`m2s-radio-...`, „Matter2Supla Radio ...”) | `[host]`, `xxxxxx` |
 | PAN ID, rozszerzony PAN ID, identyfikatory pudełek i inne identyfikatory 16-znakowe | `[PAN ID]`, `[id]`, `[id pudełka]` |
 | skrócony identyfikator fabric Matter, odcisk tożsamości SUPLA | `[fabric]`, `[id]` |
 | adresy IPv4 | zostają 2 pierwsze liczby (`192.168.x.x`); pętla zwrotna bez zmian |
