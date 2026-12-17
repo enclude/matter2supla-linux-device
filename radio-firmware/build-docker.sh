@@ -14,6 +14,12 @@
 #   version.txt, idf-version.txt, SHA256SUMS
 # Katalogi budowy są w /tmp kontenera (nie w repozytorium). Najpierw uruchamiane są testy
 # czystego C (thread-br/test/run-host-tests.sh).
+#
+# Podpisane obrazy (opcja): M2S_SIGNING_KEY=/ścieżka/klucz.pem ./radio-firmware/build-docker.sh <katalog>
+# Klucz RSA-3072 w PEM (schemat Secure Boot V2 RSA, bez sprzętowego Secure Boot) jest podłączany
+# do kontenera tylko do odczytu i nie trafia do katalogu wyjściowego. Firmware zbudowany z kluczem
+# przyjmuje przez OTA wyłącznie obrazy podpisane tym samym kluczem. Bez zmiennej - obrazy
+# niepodpisane (każdy, kto ma token pudełka, może wgrać dowolny obraz tego projektu). README: „OTA”.
 set -euo pipefail
 
 TARGETS=(esp32c6 esp32c5)
@@ -27,9 +33,16 @@ if [ "${1:-}" != "--inside" ]; then
   # Wersja z git describe całego repozytorium (np. v0.6.0-12-gabc1234, z -dirty przy zmianach).
   VERSION="$(git -C "$HERE" describe --tags --always --dirty 2>/dev/null || echo unknown)"
   NAME="m2s-radio-build-$$"
+  KEY_ARGS=()
+  if [ -n "${M2S_SIGNING_KEY:-}" ]; then
+    KEY="$(cd "$(dirname "$M2S_SIGNING_KEY")" && pwd)/$(basename "$M2S_SIGNING_KEY")"
+    [ -r "$KEY" ] || { echo "Nie mogę odczytać klucza: $M2S_SIGNING_KEY" >&2; exit 1; }
+    case "$KEY" in "$HERE"/*|"$OUT"/*) echo "Klucz nie może leżeć w repozytorium ani w katalogu wyjściowym" >&2; exit 1;; esac
+    KEY_ARGS=(-v "$KEY:/key/signing.pem:ro" -e M2S_SIGNED=1)
+  fi
   trap 'docker rm -f "$NAME" >/dev/null 2>&1 || true' EXIT
   docker run --rm --name "$NAME" \
-    -v "$HERE:/src:ro" -v "$OUT:/out" \
+    -v "$HERE:/src:ro" -v "$OUT:/out" "${KEY_ARGS[@]}" \
     -e M2S_FW_VERSION="$VERSION" -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
     "$IMAGE" bash /src/build-docker.sh --inside
   exit 0
@@ -53,12 +66,22 @@ for target in "${TARGETS[@]}"; do
   (cd /src/thread-br && tar --exclude=build --exclude=managed_components --exclude=sdkconfig \
       --exclude=sdkconfig.old --exclude=dependencies.lock -cf - .) | tar -xf - -C "$work"
   cd "$work"
+  if [ "${M2S_SIGNED:-0}" = 1 ]; then
+    # Sprawdzanie podpisu przy aktualizacji, bez sprzętowego Secure Boot (bootloader i eFuse bez zmian).
+    printf '%s\n' "CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT=y" "CONFIG_SECURE_SIGNED_APPS_RSA_SCHEME=y" \
+      "CONFIG_SECURE_SIGNED_ON_UPDATE_NO_SECURE_BOOT=y" "CONFIG_SECURE_BOOT_BUILD_SIGNED_BINARIES=y" \
+      "CONFIG_SECURE_BOOT_SIGNING_KEY=\"/key/signing.pem\"" >> sdkconfig.defaults
+  fi
   idf.py set-target "$target" >/dev/null
   idf.py build > "/tmp/build-$target.log" 2>&1 || { tail -60 "/tmp/build-$target.log"; exit 1; }
   for opt in CONFIG_OPENTHREAD_RADIO_NATIVE CONFIG_ESP_COEX_SW_COEXIST_ENABLE CONFIG_OPENTHREAD_BORDER_ROUTER \
-             CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE; do
+             CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE CONFIG_ESP_HTTPS_SERVER_ENABLE; do
     grep -q "^$opt=y" sdkconfig || { echo "$target: brak $opt=y w sdkconfig" >&2; exit 1; }
   done
+  if [ "${M2S_SIGNED:-0}" = 1 ]; then
+    grep -q "^CONFIG_SECURE_SIGNED_ON_UPDATE_NO_SECURE_BOOT=y" sdkconfig || { echo "$target: podpis nie włączony" >&2; exit 1; }
+    echo "  obraz podpisany, OTA przyjmuje tylko obrazy z tym samym kluczem"
+  fi
   name="m2s-thread-br-$target"
   (cd build && python -m esptool --chip "$target" merge_bin -o "/out/$name.bin" @flash_args >/dev/null)
   cp build/m2s_thread_br.bin "/out/$name-ota.bin"
@@ -91,7 +114,7 @@ done
   echo '  ]'
   echo '}'
 } > /out/manifest.json
-echo "$M2S_FW_VERSION" > /out/version.txt
+if [ "${M2S_SIGNED:-0}" = 1 ]; then echo "$M2S_FW_VERSION signed" > /out/version.txt; else echo "$M2S_FW_VERSION" > /out/version.txt; fi
 echo "$IDF_VERSION" > /out/idf-version.txt
 (cd /out && sha256sum ./*.bin > SHA256SUMS)
 chown -R "$HOST_UID:$HOST_GID" /out
