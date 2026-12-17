@@ -1,11 +1,11 @@
 # Parowanie
 
-Urządzenie Matter parujesz w panelu, kodem z naklejki albo zdjęciem kodu QR. Są trzy drogi; sprawdzona na sprzęcie jest pierwsza.
+Urządzenie Matter parujesz w panelu kodem z naklejki: wpisanym, odczytanym na żywo aparatem telefonu albo ze zdjęcia kodu QR. Drogi są cztery; na sprzęcie sprawdzone są dwie pierwsze.
 
 | Droga | Wymaga | Stan |
 | --- | --- | --- |
 | **Bezpośrednio do własnej sieci Thread** | Bluetooth w hoście, dataset Thread zapisany w kontrolerze | sprawdzone na RPi 4B (GRILLPLATS, KAJPLATS, czujniki IKEA, w tym MYGGSPRAY 2026-12-16) |
-| **Bezpośrednio, Bluetooth telefonu** zamiast adaptera serwera ([niżej](#bluetooth-telefonu-zamiast-serwera)) | Chrome na Androidzie, panel po HTTPS, kontroler w trybie pośrednika | **niesprawdzone na telefonie** - napisane, sprawdzone testami z atrapą kontrolera i stroną w Chromium bez okna |
+| **Bezpośrednio, Bluetooth telefonu** zamiast adaptera serwera ([niżej](#bluetooth-telefonu-zamiast-serwera)) | Chrome na Androidzie, panel po HTTPS, kontroler w trybie pośrednika | sprawdzone na telefonie 2026-12-17 (Chrome 159 na Androidzie, IKEA MYGGSPRAY, za pierwszym razem) |
 | **Urządzenie Matter na Wi-Fi** (np. Sonoff MINI-RBS) | Bluetooth w hoście, sieć Wi-Fi zapisana w panelu ([niżej](#urządzenia-matter-na-wi-fi)) | **niesprawdzone na sprzęcie** - napisane; polecenie kontrolera sprawdzone na uruchomionym lokalnie kontrolerze bez radia |
 | **Urządzenie jest już w sieci** (udostępnione z innej aplikacji, np. IKEA) | kod wygenerowany w tamtej aplikacji | **niesprawdzone**; urządzenie zostaje w sieci Thread tamtego huba, dongle nie bierze udziału |
 
@@ -31,13 +31,25 @@ Dla innych urządzeń sposób wejścia w tryb parowania i resetu podaje instrukc
 1. Otwórz panel i przejdź do zakładki „Parowanie”.
 
    ![Panel WWW - parowanie](../img/panel-parowanie.png)
-2. Podaj kod: wpisz `MT:…` / kod numeryczny albo użyj „Zrób zdjęcie kodu QR” (telefon; panel musi być dostępny z LAN: [Panel WWW](../instrukcja/panel.md#z-sieci-lan---z-hasłem)). Kod QR jest na naklejce urządzenia.
+2. Podaj kod: wpisz `MT:…` / kod numeryczny, naciśnij „Skanuj kod aparatem” ([niżej](#skanowanie-kodu-qr-aparatem); panel po `https://`) albo „Zrób zdjęcie kodu QR” (telefon; panel musi być dostępny z LAN: [Panel WWW](../instrukcja/panel.md#z-sieci-lan---z-hasłem)). Kod QR jest na naklejce urządzenia.
 3. Opcjonalnie wpisz **„Nazwa”** (np. „Lampa salon”) - [niżej](#pole-nazwa).
 4. Pole „Urządzenie jest już w sieci…” zostaw **odznaczone** (parowanie przez Bluetooth).
 5. Wybierz w polu „Po sparowaniu”, co ma się stać z urządzeniem: osobny kanał SUPLA (domyślnie), dodanie światła do [grupy świateł](../instrukcja/kanaly.md#grupy-świateł), roleta na dwóch przekaźnikach, brak kanału albo zastąpienie urządzenia w istniejącym kanale ([niżej](#zamiana-urządzenia-i-ponowne-parowanie)). Kanał SUPLA jest trwały, więc światło przeznaczone tylko do grupy i podwójny przekaźnik sterujący roletą trzeba wskazać tu, przed parowaniem - z domyślnym wyborem każdy przekaźnik dostanie własny kanał i rolety z nich już nie będzie. Urządzenie sparowane „bez kanału” można zamienić w roletę później, z listy urządzeń bez kanału ([roleta na dwóch przekaźnikach](../informacje/urzadzenia.md#roleta-na-dwóch-przekaźnikach)).
 6. „Sparuj”. Parowanie trwa do kilku minut (limit: 5 minut); wynik pojawi się pod formularzem.
 
 Po udanym parowaniu urządzenie obsługiwanego typu samo pojawia się w „Kanały SUPLA”, a `supla-device` restartuje się z nową konfiguracją. Sprawdź działanie przyciskami Włącz/Wyłącz, potem ustaw funkcję kanału w SUPLA Cloud.
+
+### Skanowanie kodu QR aparatem
+
+Przycisk „Skanuj kod aparatem” jest widoczny, gdy panel jest otwarty po `https://` (także z klikniętym ostrzeżeniem o certyfikacie) i przeglądarka udostępnia aparat. Otwiera podgląd z tylnego aparatu: wystarczy skierować telefon na kod QR z naklejki (z odległości ok. 10-20 cm), a kod odczyta się sam - bez robienia zdjęcia. Przy pierwszym użyciu przeglądarka pyta o zgodę na aparat. Gdy telefon ma latarkę dostępną dla przeglądarki, obok jest przycisk „Latarka”.
+
+- Odczytany kod trafia do pola „Kod parowania” (komunikat „Rozpoznano kod parowania Matter”), telefon krótko wibruje, a aparat się wyłącza.
+- Przyjmowany jest tylko poprawny kod Matter (`MT:…`); inny kod QR (np. adres strony z opakowania) daje podpowiedź „to nie jest kod Matter”, a skanowanie trwa dalej.
+- Aparat wyłącza się też po „Zamknij aparat”, przejściu do innej zakładki panelu, przełączeniu aplikacji lub wygaszeniu ekranu i po minucie bez odczytu (wtedy podpowiedź, by zrobić zdjęcie albo wpisać kod).
+- Kod odczytuje przeglądarka, jeśli ma wbudowany czytnik kodów (`BarcodeDetector` - według dokumentacji Chrome na Androidzie z usługami Google Play; Chrome na Windows i Linuksie, Firefox i Safari go nie mają). W pozostałych przeglądarkach panel co ok. pół sekundy wysyła zmniejszoną klatkę podglądu do łącznika, który odczytuje ją tak samo jak zdjęcie (lokalnie, bez zapisywania, bez wpisu kodu do dziennika).
+- Po zwykłym `http://` przycisku nie ma - przeglądarki dają aparat tylko bezpiecznym stronom. Wtedy działa „Zrób zdjęcie kodu QR” i „Wybierz zdjęcie z galerii”, jak dotąd; obie drogi zostają też przy `https://`, np. gdy aparat nie łapie ostrości z bliska.
+
+**Stan:** napisane i sprawdzone testami (Chromium bez okna z atrapą aparatu: odczyt przez łącznik od początku do końca, gałąź z wbudowanym czytnikiem na atrapie, zwalnianie aparatu); na telefonie jeszcze niesprawdzone.
 
 ### Pole „Nazwa”
 
@@ -57,31 +69,30 @@ Puste pole: kanały dostają nazwę z modelu urządzenia, jak dotąd. Kanały no
 
 Serwer nie musi mieć Bluetootha: radiem przy parowaniu może być telefon z Androidem, na którym otwarty jest panel. Kontroler (`matterjs-server`) działa wtedy jako pośrednik Bluetooth i zleca operacje stronie panelu w Chrome (Web Bluetooth), a łącznik przekazuje je przez zalogowaną sesję panelu. Sieć Thread i Wi-Fi przekazuje urządzeniu kontroler, jak zwykle. Szczegóły techniczne: [Bluetooth telefonu: protokół i projekt](../dla-rozwijajacych/ble-przez-telefon.md).
 
-**Stan: niesprawdzone na telefonie i z prawdziwym urządzeniem.** Sprawdzone tylko testami: atrapa kontrolera z poleceniami w kolejności jak przy prawdziwym parowaniu i strona panelu w Chromium bez okna z atrapą Web Bluetooth.
+**Stan: sprawdzone na sprzęcie 2026-12-17.** Chrome 159 na Androidzie, czujnik ruchu IKEA MYGGSPRAY, kontroler w trybie pośrednika, radio Thread ESP32-C6 po USB: parowanie udało się za pierwszym razem i trwało 86 s (uwierzytelnienie kodem ok. 8 s), czujnik dołączył do sieci Thread bramki. Bluetooth działał na stronie z klikniętym ostrzeżeniem o certyfikacie, **bez instalowania urzędu bramki**. Wyniki pomiarów: [Bluetooth telefonu: protokół i projekt](../dla-rozwijajacych/ble-przez-telefon.md#pomiary-na-sprzęcie-2026-12-17).
 
 Wymagania:
 
 - Chrome na Androidzie (iPhone i Firefox nie mają Web Bluetooth);
-- panel otwarty po `https://` ([Panel WWW, HTTPS](../instrukcja/panel.md#https)) - przeglądarka udostępnia Bluetooth tylko bezpiecznym stronom;
+- panel otwarty po `https://` ([Panel WWW, HTTPS](../instrukcja/panel.md#https)) - przeglądarka udostępnia Bluetooth tylko bezpiecznym stronom. Certyfikat:
+    1. **wystarczy kliknąć ostrzeżenie** (Zaawansowane → Przejdź do strony) - sprawdzone; przy pierwszym wejściu warto porównać odcisk SHA-256 urzędu (w szczegółach certyfikatu w przeglądarce: certyfikat na górze łańcucha) z odciskiem z `docker compose logs bridge | grep odcisk` ([dlaczego](../informacje/bezpieczenstwo.md#https-i-urząd-certyfikacji-bramki));
+    2. opcjonalnie: urząd bramki zainstalowany w telefonie - ostrzeżenie znika ([instrukcja](../instrukcja/panel.md#certyfikat-urzędu-w-telefonie-i-komputerze));
+    3. opcjonalnie: własny certyfikat publiczny dla nazwy w swojej domenie - bez ostrzeżenia i bez urzędu w telefonie ([przykład](../instrukcja/panel.md#przykład-certyfikat-lets-encrypt-dla-nazwy-w-swojej-domenie));
 - kontroler w trybie pośrednika: w `.env` `COMPOSE_FILE=docker-compose.yml:docker-compose.ble-proxy.yml` **zamiast** `docker-compose.bluetooth.yml` i `docker compose up -d`. Kontroler nie używa naraz pośrednika i Bluetootha serwera - w tym trybie adapter serwera jest nieużywany. Powrót: z powrotem `docker-compose.bluetooth.yml` w `COMPOSE_FILE` i `docker compose up -d`. Sparowane urządzenia zostają w obu przypadkach.
 
-Parowanie: zakładka „Parowanie” pokazuje „Bluetooth: ten telefon”. Wpisz kod (albo zrób zdjęcie kodu QR), „Sparuj”, a w oknie Chrome wybierz urządzenie - często jako „Nieznane urządzenie” albo bez nazwy; to, które właśnie włączyłeś do prądu, zwykle jest na górze listy (najsilniejszy sygnał). Trzymaj telefon przy urządzeniu, nie wygaszaj ekranu (panel prosi o blokadę wygaszania) i nie przełączaj aplikacji do końca parowania. Pole „Na liście pokaż tylko urządzenia ogłaszające usługę Matter” zawęża listę - jeśli po jego zaznaczeniu urządzenia nie ma, odznacz je (część urządzeń nie podaje usługi w ogłoszeniu w formie, którą Chrome filtruje).
+Parowanie:
+
+1. Otwórz panel na telefonie (`https://<adres-bramki>:8099`, zaloguj się) i przejdź do zakładki „Parowanie”. Ma być „Bluetooth: ten telefon”; w razie wątpliwości rozwiń „Bluetooth tego telefonu - diagnostyka” (wiersz „Kontroler w trybie pośrednika: tak”).
+2. Wprowadź urządzenie w tryb parowania (po resecie fabrycznym) i połóż telefon obok niego.
+3. Podaj kod: „Skanuj kod aparatem”, zdjęcie albo wpisanie ręczne.
+4. „Sparuj”, a w oknie Chrome wybierz urządzenie - często jako „Nieznane urządzenie” albo bez nazwy; to, które właśnie włączyłeś do prądu, zwykle jest na górze listy (najsilniejszy sygnał). Pole „Na liście pokaż tylko urządzenia ogłaszające usługę Matter” zawęża listę - jeśli po jego zaznaczeniu urządzenia nie ma, odznacz je (część urządzeń nie podaje usługi w ogłoszeniu w formie, którą Chrome filtruje).
+5. Do końca parowania (ok. 1,5 minuty) trzymaj telefon przy urządzeniu, nie wygaszaj ekranu (panel prosi o blokadę wygaszania) i nie przełączaj aplikacji. Postęp jest pod formularzem i w zakładce „Logi”.
+
+Parowanie przez telefon jest wolniejsze niż przez adapter serwera: Chrome nie podaje stronie rozmiaru pakietu Bluetooth, więc dane idą porcjami po 20 bajtów. Ostrzeżenie kontrolera o przekroczonym czasie sprawdzania unieważnionych certyfikatów (DCL) jest niegroźne - kontroler przyjmuje wtedy certyfikat urządzenia bez tego sprawdzenia.
 
 Panel parowania przez telefon prowadzi jedna osoba naraz; druga dostaje komunikat, że parowanie trwa.
 
-### Pierwszy test na telefonie (lista dla właściciela)
-
-Po kolei; przy każdym kroku zapisz „działa” albo dokładny komunikat. Kroki 1-3 trwają ok. 2 minuty i nie wymagają zmiany trybu kontrolera.
-
-1. **Próba bez instalowania urzędu.** Na telefonie otwórz `http://<adres-rpi>:8099` - ma przekierować na `https://`. Chrome pokaże ostrzeżenie o certyfikacie: Zaawansowane → Przejdź do strony. Zaloguj się.
-2. Zakładka „Parowanie” → „Bluetooth tego telefonu - diagnostyka”: zanotuj wszystkie wiersze (bezpieczne połączenie, Web Bluetooth, Bluetooth włączony, watchAdvertisements, maxWriteWithoutResponseSize, Wake Lock).
-3. „Próba Bluetooth”: czy pojawia się okno wyboru urządzeń? Wybierz urządzenie IKEA po resecie fabrycznym (w trybie parowania): czy wynik pokazuje `gatt: połączono`, `matter_service: jest (FFF6)` i jaką liczbę `max_write`? Wynik jest też w zakładce „Logi” (dziennik łącznika, „bluetooth telefonu: próba”). **To odpowiada na pytanie, czy Chrome pozwala na Web Bluetooth na stronie z klikniętym ostrzeżeniem certyfikatu.**
-4. Jeśli w kroku 3 okna wyboru nie było: zainstaluj certyfikat urzędu bramki (System → HTTPS i certyfikat, porównaj odcisk z `docker compose logs bridge | grep odcisk`), otwórz panel ponownie (bez ostrzeżenia) i powtórz krok 3.
-5. Przełącz kontroler w tryb pośrednika (`docker-compose.ble-proxy.yml` w `COMPOSE_FILE`, `docker compose up -d`). W panelu „Parowanie” ma być „Bluetooth: ten telefon”, a w diagnostyce „Kontroler w trybie pośrednika: tak”.
-6. Sparuj urządzenie (zresetowane gniazdko albo żarówka IKEA) z telefonu, telefon blisko urządzenia. Obserwuj komunikaty pod formularzem i zakładkę „Logi” (łącznik: „bluetooth telefonu: kontroler zleca …”, kontroler: „commissioning step”). Zanotuj czas parowania i to, czy lista w oknie wyboru była czytelna (nazwa urządzenia, ile innych urządzeń).
-7. Powtórz z zaznaczonym „Na liście pokaż tylko urządzenia ogłaszające usługę Matter” - czy urządzenie jest na liście?
-8. W trakcie drugiego parowania wygaś ekran na kilka sekund: czy parowanie przetrwało, jaki komunikat?
-9. Na koniec wróć do Bluetootha serwera (`docker-compose.bluetooth.yml`) albo zostaw tryb telefonu - decyzja po teście. Jeśli urząd był instalowany tylko na próbę: usuń go z telefonu (Zaufane dane logowania → Użytkownik).
+Niesprawdzone: filtr „tylko urządzenia ogłaszające usługę Matter” na urządzeniach IKEA, wygaszenie ekranu w trakcie parowania, inne urządzenia niż MYGGSPRAY.
 
 ## Zamiana urządzenia i ponowne parowanie
 
@@ -91,7 +102,7 @@ Po kolei; przy każdym kroku zapisz „działa” albo dokładny komunikat. Krok
 
 Szczegóły i zasady: [Kanały: zamiana i odłączanie](../instrukcja/kanaly.md#zasady-zamiany-i-odłączania).
 
-**Stan:** napisane i sprawdzone testami jednostkowymi; na prawdziwym parowaniu i w SUPLA niesprawdzone. Odczyt certyfikatu z urządzeń IKEA nie był jeszcze próbowany.
+**Stan:** rozpoznanie ponownie sparowanego urządzenia **sprawdzone na sprzęcie 2026-12-17**: czujnik IKEA MYGGSPRAY po resecie i ponownym parowaniu (nowy numer węzła) przejął swój dawny kanał SUPLA i nazwę, nowy kanał nie powstał, a stary węzeł został usunięty z kontrolera. Zamiana na inne urządzenie i podłączanie do odłączonego kanału: napisane i sprawdzone testami jednostkowymi, na sprzęcie niesprawdzone.
 
 ## Urządzenia Matter na Wi-Fi
 
@@ -136,7 +147,7 @@ Nazwę kanałów z wiersza poleceń ustawia się po parowaniu w panelu - `commis
 
 ## Ile to trwa i jak to śledzić
 
-Udane parowanie przez Bluetooth trwa ok. 2 minut na urządzenie: dane idą małymi porcjami, a kroków jest kilkanaście (uwierzytelnienie kodem, sprawdzenie certyfikatów, przekazanie sieci Thread, ponowne połączenie już przez Thread). Postęp widać w panelu w zakładce „Logi” (źródło „Kontroler Matter”, filtr `commissioning step`).
+Udane parowanie przez Bluetooth trwa ok. 1,5-2 minut na urządzenie (przez telefon zmierzone 86 s): dane idą małymi porcjami, a kroków jest kilkanaście (uwierzytelnienie kodem, sprawdzenie certyfikatów, przekazanie sieci Thread, ponowne połączenie już przez Thread). Postęp widać w panelu w zakładce „Logi” (źródło „Kontroler Matter”, filtr `commissioning step`).
 
 ![Panel WWW - logi](../img/panel-logi.png)
 

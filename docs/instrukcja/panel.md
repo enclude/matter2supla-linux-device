@@ -17,7 +17,7 @@ Zrzuty ekranu pokazują panel na przykładowych danych (skrypt [`docs/img/make_s
 | **Energia** | moc i zużycie energii liczników na wykresach (24 h, dzień, miesiąc, rok): [Wykresy energii](energia.md) |
 | **Mapa sieci** | urządzenia Thread albo Zigbee, ich role i jakość łączy między nimi: [Mapa sieci](mapa-sieci.md) |
 | **Akcje** | piloty (gesty przycisków → akcje na kanałach), reguły czujników i reguły progowe z oknami godzinowymi, powiadomienia Pushover i ostatnie zdarzenia: [Akcje lokalne](akcje-lokalne.md), [Powiadomienia](powiadomienia.md). Napisane i sprawdzone testami, bez prawdziwych pilotów |
-| **Parowanie** | formularz parowania (kod albo zdjęcie kodu QR, nazwa, cel parowania), sieć Wi-Fi dla urządzeń Matter na Wi-Fi, dataset sieci Thread, sieć Zigbee (gdy włączona: stan, kreator, parowanie, kanał radiowy - [Zigbee](zigbee.md)): [niżej](#parowanie-urządzenia) |
+| **Parowanie** | formularz parowania (kod, skanowanie aparatem albo zdjęcie kodu QR, nazwa, cel parowania), sieć Wi-Fi dla urządzeń Matter na Wi-Fi, dataset sieci Thread, sieć Zigbee (gdy włączona: stan, kreator, parowanie, kanał radiowy - [Zigbee](zigbee.md)): [niżej](#parowanie-urządzenia) |
 | **Radia** | pudełka radiowe Thread w sieci: przejęcie, wybór radia Thread (nowa sieć, przeniesienie z dongla, kopia), trasa do sieci Thread na serwerze, aktualizacja firmware, inne routery graniczne Thread w domu: [Pudełko radiowe w sieci](../pierwsze-kroki/pudelko-radiowe.md). Wykrzyknik przy zakładce oznacza problem z przejętym pudełkiem (zniknęło z sieci, odrzuca token). Napisane i sprawdzone testami, bez prawdziwego pudełka |
 | **Aktualizacje** | wersje firmware urządzeń Matter, sprawdzanie i aktualizacja z potwierdzeniem, postęp i wyniki: [Aktualizacje](aktualizacje.md#firmware-urządzeń-matter). Liczba przy zakładce to liczba dostępnych aktualizacji, „…” - aktualizacja w toku |
 | **System** | konto SUPLA ([Pierwsze uruchomienie](../pierwsze-kroki/pierwsze-uruchomienie.md#3-wpisz-konto-supla)), kopie zapasowe, odtworzenie, stan początkowy i tożsamość SUPLA ([niżej](#kopie-zapasowe)) |
@@ -80,6 +80,7 @@ Jak to działa:
 - Ciasteczko sesji ustawione po HTTPS ma flagę `Secure` (przeglądarka nie wyśle go otwartym tekstem).
 - `M2S_WEB_TLS=off` w `.env` wyłącza HTTPS - panel działa wtedy tylko po HTTP, jak przed zmianą. Zmiana wymaga `docker compose up -d bridge`.
 - Istniejące instalacje po aktualizacji też dostają HTTPS (domyślnie `on`): przy pierwszym wejściu z sieci przeglądarka pokaże ostrzeżenie o certyfikacie, dopóki nie zainstalujesz urzędu bramki albo nie podasz własnego certyfikatu (niżej). Kto tego nie chce, ustawia `M2S_WEB_TLS=off`.
+- Do parowania przez Bluetooth telefonu **wystarczy kliknąć ostrzeżenie** (sprawdzone 2026-12-17 w Chrome 159 na Androidzie, bez instalowania urzędu); urząd bramki i własny certyfikat są opcjonalne i usuwają samo ostrzeżenie. Zalecenia: [Bezpieczeństwo](../informacje/bezpieczenstwo.md#https-i-urząd-certyfikacji-bramki).
 
 Skąd certyfikat, w kolejności:
 
@@ -167,7 +168,7 @@ W stopce widać wersję łącznika - nazwa z wersją jest odnośnikiem do repozy
 
 ![Sekcja „Parowanie urządzenia”](../img/panel-parowanie.png)
 
-Formularz przyjmuje kod `MT:…` albo kod numeryczny. Kod jest widoczny w polu (żeby dało się go sprawdzić przed parowaniem), nie trafia do dziennika ani do zapisanych plików. Kod można wpisać, albo odczytać ze zdjęcia: „Zrób zdjęcie kodu QR” (aparat telefonu) / „Wybierz zdjęcie z galerii”. Zdjęcie jest dekodowane lokalnie w łączniku i nigdzie nie jest zapisywane; limit rozmiaru to 12 MB (przeglądarka zmniejsza zdjęcie przed wysłaniem).
+Formularz przyjmuje kod `MT:…` albo kod numeryczny. Kod jest widoczny w polu (żeby dało się go sprawdzić przed parowaniem), nie trafia do dziennika ani do zapisanych plików. Kod można wpisać, zeskanować na żywo („Skanuj kod aparatem” - tylko po `https://`; podgląd z aparatu, kod odczytuje się sam: [Parowanie](../pierwsze-kroki/parowanie.md#skanowanie-kodu-qr-aparatem)) albo odczytać ze zdjęcia: „Zrób zdjęcie kodu QR” (aparat telefonu) / „Wybierz zdjęcie z galerii”. Zdjęcie i klatki podglądu są dekodowane lokalnie w łączniku i nigdzie nie są zapisywane; limit rozmiaru zdjęcia to 12 MB (przeglądarka zmniejsza zdjęcie przed wysłaniem).
 
 Pole „Nazwa” (opcjonalne, do 100 znaków) nadaje nowym kanałom nazwę lokalną, która jest też ich nazwą początkową w SUPLA: gniazdko dostaje samą nazwę, licznik tę nazwę z dopiskiem „licznik”, kolejne przekaźniki numer, czujniki kilku rodzajów dopisek rodzaju; światło dodawane do grupy albo urządzenie bez kanału dostaje ją jako nazwę w panelu. Puste pole - nazwa z modelu urządzenia. Szczegóły: [Parowanie](../pierwsze-kroki/parowanie.md#pole-nazwa).
 

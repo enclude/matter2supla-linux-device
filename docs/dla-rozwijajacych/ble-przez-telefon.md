@@ -2,7 +2,7 @@
 
 Strona opisuje, jak telefon z przeglądarką (Web Bluetooth) zastępuje adapter Bluetooth serwera przy parowaniu urządzeń Matter. Instrukcja dla użytkownika: [Parowanie, Bluetooth telefonu](../pierwsze-kroki/parowanie.md#bluetooth-telefonu-zamiast-serwera).
 
-**Stan (2026-12-17):** protokół sprawdzony w źródłach `matterjs-server` 1.6.1 (to jest dziś `:stable`) i Chromium; łącznik i strona napisane i sprawdzone testami z atrapą kontrolera i skryptowanym „telefonem” na poziomie protokołu. **Na telefonie i z prawdziwym urządzeniem nic nie było uruchamiane.**
+**Stan (2026-12-17):** protokół sprawdzony w źródłach `matterjs-server` 1.6.1 (to jest dziś `:stable`) i Chromium; łącznik i strona sprawdzone testami z atrapą kontrolera i skryptowanym „telefonem” na poziomie protokołu oraz **na sprzęcie**: prawdziwe parowanie czujnika IKEA MYGGSPRAY przez Chrome 159 na Androidzie udało się za pierwszym razem ([pomiary niżej](#pomiary-na-sprzęcie-2026-12-17)).
 
 ## Skąd telefon w parowaniu
 
@@ -99,7 +99,7 @@ Kontroler nigdy nie wysyła `request_mtu`, `write_characteristic` ani `subscribe
 | C1/C2/C3 | nie ma ich na liście blokad (ani w Chromium) | - |
 | zapis z potwierdzeniem | `writeValueWithResponse` | kolejka: Chromium pozwala na jedną operację naraz na charakterystyce („GATT operation already in progress”) |
 | wskazania C2 | `startNotifications()` na Androidzie zapisuje CCCD `0x0002`, gdy charakterystyka ma tylko INDICATE | - |
-| MTU | brak API; Chrome na Androidzie sam prosi o MTU 517. Nowe `BluetoothRemoteGATTServer.maxWriteWithoutResponseSize` (= MTU - 3) jest w Chromium oznaczone jako stabilne, ale od której wersji Chrome - niesprawdzone | `mtu = maxWriteWithoutResponseSize + 3`, gdy właściwość jest, inaczej 23 (segment 20 B: wolniej, ale zawsze działa) |
+| MTU | brak API; Chrome na Androidzie sam prosi o MTU 517. Nowe `BluetoothRemoteGATTServer.maxWriteWithoutResponseSize` (= MTU - 3) jest w kodzie Chromium oznaczone jako stabilne, ale **Chrome 159 na Androidzie go nie ma** (sprawdzone 2026-12-17) | `mtu = maxWriteWithoutResponseSize + 3`, gdy właściwość jest, inaczej 23 (segment 20 B: wolniej, ale działa - parowanie 86 s) |
 | rozłączenie | zdarzenie `gattserverdisconnected` | zdarzenie `disconnected` do kontrolera |
 
 Dodatkowo:
@@ -108,7 +108,7 @@ Dodatkowo:
 - Okno wyboru Chrome samo prosi o brakujące uprawnienia Androida (Urządzenia w pobliżu, na starszych wersjach Lokalizacja).
 - Ekran: Wake Lock (`navigator.wakeLock`, stabilne, tylko bezpieczny kontekst) trzyma ekran włączony; przejście do innej aplikacji może zerwać połączenie, a łącznik rozłącza kontroler po 15 s bez odpowiedzi telefonu (heartbeat WebSocket).
 - iOS: Safari i Chrome na iOS (WebKit) nie mają Web Bluetooth. Przeglądarki typu Bluefy - niesprawdzone.
-- **Certyfikat z ostrzeżeniem:** w kodzie Chromium bezpieczny kontekst zależy od schematu, a Web Bluetooth nie sprawdza stanu certyfikatu - więc po kliknięciu „przejdź mimo to” Web Bluetooth **prawdopodobnie** działa, ale to niesprawdzone na telefonie (wiadomo, że np. rejestracja Service Workera przy błędzie certyfikatu się nie udaje). Pierwszy test właściciela odpowiada na to pytanie wierszem diagnostyki w panelu. Pewna droga: urząd bramki zainstalowany w telefonie albo certyfikat publiczny ([Panel WWW, HTTPS](../instrukcja/panel.md#https)).
+- **Certyfikat z ostrzeżeniem:** w kodzie Chromium bezpieczny kontekst zależy od schematu, a Web Bluetooth nie sprawdza stanu certyfikatu. **Sprawdzone 2026-12-17:** w Chrome 159 na Androidzie Web Bluetooth działa na stronie panelu po kliknięciu ostrzeżenia o certyfikacie urzędu bramki, bez instalowania urzędu (inne funkcje bywają przy błędzie certyfikatu zablokowane, np. rejestracja Service Workera - panel ich nie używa). Urząd bramki albo certyfikat publiczny ([Panel WWW, HTTPS](../instrukcja/panel.md#https)) usuwają samo ostrzeżenie.
 
 ## Łącznik
 
@@ -128,10 +128,28 @@ Kolejność po „Sparuj” w trybie telefonu: `requestDevice` (gest) → Wake L
 - Ramki `0x01`: kolejka zapisów C1 jeden po drugim; błąd zapisu = rozłączenie i zdarzenie `disconnected`.
 - Wiersz diagnostyki: bezpieczny kontekst, Web Bluetooth, `getAvailability()`, `watchAdvertisements`, `maxWriteWithoutResponseSize`, Wake Lock.
 
+## Pomiary na sprzęcie (2026-12-17)
+
+Telefon z Androidem, Chrome 159; panel po HTTPS z certyfikatem urzędu bramki, ostrzeżenie kliknięte, urząd **niezainstalowany**; kontroler `matterjs-server` w trybie pośrednika (`docker-compose.ble-proxy.yml`) na Raspberry Pi; radio Thread ESP32-C6 z `ot_rcp` po USB; urządzenie: czujnik ruchu IKEA MYGGSPRAY po resecie fabrycznym.
+
+| Co | Wynik |
+| --- | --- |
+| Web Bluetooth na stronie z klikniętym ostrzeżeniem certyfikatu | działa (okno wyboru urządzeń, połączenie GATT) |
+| `watchAdvertisements()` | niedostępne (bez flagi eksperymentalnej) - kontroler dostaje ogłoszenie złożone z kodu parowania |
+| `maxWriteWithoutResponseSize` | niedostępne - strona zgłasza ATT MTU 23, segment BTP 20 B |
+| ogłoszenie złożone z kodu (`POST /api/ble-phone/advert`) | kontroler je przyjął i połączył się z wybranym urządzeniem |
+| PASE (uwierzytelnienie kodem) | ok. 8 s |
+| całe parowanie | 86 s, za pierwszym razem; wolno przez segmenty 20 B |
+| sieć Thread | czujnik dołączył do sieci Thread radia ESP32-C6 |
+| sprawdzenie unieważnień w DCL | przekroczony czas; kontroler przyjął atestację bez niego (zachowanie kontrolera, niegroźne ostrzeżenie w dzienniku) |
+
+Na tym samym sprzęcie sprawdzone też rozpoznanie urządzenia po odcisku DAC przy ponownym parowaniu (nowy numer węzła przejął dawny kanał SUPLA i nazwę, bez nowego kanału, stary węzeł usunięty z kontrolera) - [Parowanie](../pierwsze-kroki/parowanie.md#zamiana-urządzenia-i-ponowne-parowanie).
+
 ## Ryzyka i rzeczy niesprawdzone
 
-- Całość na telefonie: Web Bluetooth po kliknięciu ostrzeżenia certyfikatu, zaufanie Chrome na Androidzie do urzędu dodanego przez użytkownika i jego ograniczeń nazw, stabilność połączenia BLE telefon ↔ urządzenie IKEA (na RPi 4 bywało niestabilne), wybór urządzenia z listy bez filtra.
+- Zaufanie Chrome na Androidzie do urzędu dodanego przez użytkownika i jego ograniczeń nazw (do parowania niepotrzebne - wystarcza kliknięcie ostrzeżenia).
+- Stabilność połączenia BLE telefon ↔ urządzenie przy innych urządzeniach niż MYGGSPRAY (na RPi 4 z gniazdkiem GRILLPLATS bywało niestabilne) i wybór urządzenia z listy bez filtra przy wielu urządzeniach w pobliżu.
 - Czy urządzenia IKEA mają `fff6` na liście UUID (wtedy filtr zadziała) i jaką nazwę pokazują w oknie wyboru.
-- Czy Chrome na Androidzie, którego używa właściciel, ma już `maxWriteWithoutResponseSize`; bez niego segment 20 B (parowanie wolniejsze, ale w granicach czasu).
+- Czy nowsze wersje Chrome dodadzą `maxWriteWithoutResponseSize`; strona użyje go sama (segment do 244 B, parowanie szybsze).
 - Zachowanie przy wygaszeniu ekranu i przełączeniu aplikacji w trakcie parowania.
 - Czy nieudane skanowanie przez pośrednika przerywa całe parowanie, czy tylko gałąź Bluetooth wykrywania (nieprześledzone w źródłach).

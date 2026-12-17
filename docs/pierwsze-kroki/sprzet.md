@@ -44,7 +44,7 @@ Zamiast dongla USB radiem Thread może być płytka **ESP32-C6 albo ESP32-C5 z w
 
 - konto w SUPLA Cloud (albo własny serwer SUPLA) z włączoną rejestracją nowych urządzeń,
 - komputer z Chrome albo Edge do wgrania firmware radia,
-- telefon, jeśli chcesz parować zdjęciem kodu QR (panel musi być wtedy dostępny z sieci LAN),
+- telefon, jeśli chcesz odczytywać kod QR aparatem (na żywo po HTTPS albo zdjęciem; panel musi być wtedy dostępny z sieci LAN); telefon z Androidem i Chrome może też zastąpić Bluetooth serwera przy parowaniu ([Bluetooth telefonu](parowanie.md#bluetooth-telefonu-zamiast-serwera)),
 - urządzenia Matter: [Obsługiwane urządzenia](../informacje/urzadzenia.md).
 
 Dalej: [Radio Thread](radio.md).

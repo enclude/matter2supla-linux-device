@@ -7,7 +7,7 @@ Matter2Supla Linux to bramka między urządzeniami **Matter** (przez Thread i pr
 - Jest kontrolerem Matter i border routerem Thread: urządzenia parujesz przez Bluetooth komputera prosto do własnej sieci Thread, nie z hubem producenta.
 - Tworzy kanał SUPLA dla każdej funkcji urządzenia. Wszystkie kanały należą do jednego urządzenia SUPLA „Matter2Supla”, więc gniazdko, żarówka albo czujnik wyglądają w aplikacji SUPLA jak każde inne urządzenie SUPLA.
 - Działa w obie strony: stany i pomiary idą do SUPLA, a włączanie, ściemnianie, biel i kolor wracają do urządzenia.
-- Ma własny panel WWW: parowanie kodem albo zdjęciem kodu QR, lista kanałów ze sterowaniem, grupy świateł, kanały wirtualne, zamiana i odłączanie urządzeń, dziennik, diagnostyka i kopie zapasowe.
+- Ma własny panel WWW: parowanie kodem, skanowaniem kodu QR aparatem albo zdjęciem kodu, także przez Bluetooth telefonu, lista kanałów ze sterowaniem, grupy świateł, kanały wirtualne, zamiana i odłączanie urządzeń, dziennik, diagnostyka i kopie zapasowe.
 - Codziennie robi kopię zapasową. Panel informuje o nowym wydaniu, a aktualizację uruchamiasz jednym poleceniem na komputerze, bez kasowania ustawień.
 - Składa się z gotowych, otwartych projektów (OpenThread Border Router, `matterjs-server`, Mosquitto, `supla-device`) uruchamianych w Dockerze. Własny jest łącznik między nimi i panel.
 
