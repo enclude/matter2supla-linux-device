@@ -3,7 +3,7 @@
 Bramka może obsługiwać także urządzenia Zigbee: gniazdka, żarówki, czujniki. Kontrolerem sieci Zigbee jest sam łącznik (`bridge`) - parowanie, sterowanie, grupy i mapa sieci są w tym samym panelu co urządzenia Matter, bez Zigbee2MQTT ani innego programu. Urządzenie Zigbee dostaje w SUPLA kanał tego samego typu co odpowiadające mu urządzenie Matter (gniazdko - przekaźnik, żarówka z regulacją bieli - ściemniacz CCT itd.).
 
 !!! warning "Stan sprawdzenia: żarówka na sprzęcie, reszta testami"
-    Moduł Zigbee sprawdzony od początku do końca na sprzęcie 2026-12-17 z płytką ESP32-C5 (`ot_rcp` po USB, Ziggurat): sieć utworzona z panelu na kanale 12, przetrwała restarty, żarówka Adeo ZBEK-5 (biel regulowana) sparowana w ok. 4 s, kanał SUPLA utworzony, sterowanie z panelu, SUPLA Cloud i aplikacji działa, stan zwrotny po ok. 50-100 ms. Niesprawdzone: grupy, przejęcie sieci z Zigbee2MQTT, dongle Sonoff po USB, urządzenia na baterii (uśpione). Wcześniej na tym samym sprzęcie (Raspberry Pi, dodatek `docker-compose.zigbee-esp.yml`): skan zakłóceń, otwarcie sieci na 60 s, kopia w `host/backup.sh`, praca obok Thread i urządzeń Matter. Reszta jest sprawdzona testami jednostkowymi (atrapa sieci i urządzeń), testami z prawdziwymi bibliotekami `zha` i `zigpy` bez radia oraz wyrenderowaniem panelu na przykładowych danych. Ustawienia w urządzeniu ([niżej](#ustawienia-w-urządzeniu)) są sprawdzone tylko testami.
+    Moduł Zigbee sprawdzony od początku do końca na sprzęcie 2026-12-17 z płytką ESP32-C5 (`ot_rcp` po USB, Ziggurat): sieć utworzona z panelu na kanale 12, przetrwała restarty, żarówka Adeo ZBEK-5 (biel regulowana) sparowana w ok. 4 s, kanał SUPLA utworzony, sterowanie z panelu, SUPLA Cloud i aplikacji działa, stan zwrotny po ok. 50-100 ms. Niesprawdzone: grupy, przejęcie sieci z Zigbee2MQTT, dongle Sonoff po USB, urządzenia na baterii (uśpione). Tego samego dnia właściciel sprawdził na tej żarówce ustawienie „Po powrocie zasilania” ([niżej](#ustawienia-w-urządzeniu)). Wcześniej na tym samym sprzęcie (Raspberry Pi, dodatek `docker-compose.zigbee-esp.yml`): skan zakłóceń, otwarcie sieci na 60 s, kopia w `host/backup.sh`, praca obok Thread i urządzeń Matter. Reszta jest sprawdzona testami jednostkowymi (atrapa sieci i urządzeń), testami z prawdziwymi bibliotekami `zha` i `zigpy` bez radia oraz wyrenderowaniem panelu na przykładowych danych. Szybkie wykrywanie niedostępności ([Dostępność](#dostępność)) jest napisane i sprawdzone testami; na sprzęcie niesprawdzone.
 
 Zigbee jest dodatkiem: bez niego bramka działa jak dotąd, a gdy radio Zigbee nie odpowiada, część Matter pracuje normalnie (łącznik ponawia start radia w tle).
 
@@ -102,6 +102,8 @@ W szczegółach kanału (zakładka „Kanały”, przycisk „Szczegóły”) ur
 
 Zachowanie po powrocie zasilania, jasność po włączeniu i czas włączania ustawia się w szczegółach kanału, tak samo dla Zigbee i Matter - opis: [Ustawienia w urządzeniu](kanaly.md#ustawienia-w-urządzeniu). Dla Zigbee to standardowe atrybuty ZCL (On/Off `0x4003`, Level Control `0x0010`, `0x0011`, `0x4000`, Color Control `0x4010`), zapisywane wprost i potwierdzane odczytem. Przycisk **Odczytaj z urządzenia** pyta urządzenie o wszystkie te atrybuty - także o te, których łącznik jeszcze nie zna; których urządzenie nie ma, znikają z listy. Ustawienia producentów zapisane we własnych atrybutach (np. „power on state” w gniazdkach Tuya, opcje Aqara) nie są obsługiwane.
 
+**Sprawdzone na sprzęcie (2026-12-17, właściciel, żarówka Zigbee Adeo ZBEK-5):** „Po powrocie zasilania” działa w obie strony - ustawione „wyłączona”: po odłączeniu i ponownym włączeniu prądu żarówka zostaje zgaszona; ustawione „włączona”: po powrocie prądu się zapala. Zapis potwierdzony odczytem z urządzenia w ok. 200 ms, żarówka po powrocie zasilania wróciła do sieci w ciągu kilku sekund. Pozostałe ustawienia (jasność i barwa po powrocie zasilania, jasność po włączeniu, czas włączania i wyłączania) żarówka zwraca przy odczycie, ale ich działania jeszcze nie sprawdzano. Na urządzeniach Matter niesprawdzone.
+
 ## Grupy świateł
 
 Grupa świateł może łączyć żarówki Matter i Zigbee tego samego rodzaju (np. z regulacją bieli). Dla członków Zigbee łącznik zakłada dodatkowo **natywną grupę Zigbee** (nazwa `m2s:<nazwa grupy>`), więc gdy w grupie są co najmniej dwie żarówki Zigbee, dostają jedną ramkę grupową i reagują razem. Żarówki Matter dostają polecenie osobno, jak dotąd. Opis grup: [Grupy świateł](kanaly.md#grupy-świateł).
@@ -125,7 +127,24 @@ Zakładka „Mapa sieci” ma przełącznik **Thread (Matter) / Zigbee**. Mapa Z
 
 ## Dostępność
 
-Urządzenie Zigbee bez znaku życia przechodzi w stan „niedostępne”, a jego kanał w SUPLA w offline: urządzenie zasilane z sieci po 10 minutach, na baterii po 6 godzinach (zmienne `M2S_ZIGBEE_MAINS_TIMEOUT` i `M2S_ZIGBEE_BATTERY_TIMEOUT` w sekundach). Kanały czujników (`...Parsed`) - tak jak dla Matter - nie przechodzą w offline, tylko pokazują brak pomiaru ([Dostępność](../informacje/jak-to-dziala.md#dostępność-offline)).
+Urządzenie Zigbee bez znaku życia przechodzi w stan „niedostępne”, a jego kanał w SUPLA w offline. Kanały czujników (`...Parsed`) - tak jak dla Matter - nie przechodzą w offline, tylko pokazują brak pomiaru ([Dostępność](../informacje/jak-to-dziala.md#dostępność-offline)).
+
+**Urządzenia zasilane z sieci** (gniazdka, żarówki, przekaźniki - w sieci Zigbee to routery) łącznik sprawdza sam:
+
+- każda ramka od urządzenia (raport, odpowiedź, ogłoszenie) to znak życia;
+- urządzenie, które milczy 60 s (`M2S_ZIGBEE_PING`), dostaje pytanie - odczyt jednego atrybutu (wersja ZCL z klastra Basic, a gdy go nie ma - stan On/Off). Gniazdko, które samo raportuje np. moc co kilka sekund, nie dostaje pytań wcale;
+- bez odpowiedzi łącznik pyta ponownie po 30 s; **po dwóch nieudanych pytaniach z rzędu** (`M2S_ZIGBEE_PING_FAILURES`) urządzenie jest niedostępne. Odłączone z prądu urządzenie przechodzi w offline po **ok. 1,5-2 minutach** (dokładnie: od ostatniej ramki 60 s + do 8 s na odpowiedź + 30 s + do 8 s, plus do 5 s taktu);
+- komenda, zapis ustawienia albo odczyt, na które urządzenie nie odpowiedziało, to mocna przesłanka: łącznik od razu wysyła jedno pytanie i gdy też zostanie bez odpowiedzi, urządzenie jest niedostępne bez czekania. Błąd komendy widać w panelu („komenda nie została wykonana”), a SUPLA dostaje z powrotem faktyczny stan. Odmowa urządzenia (odpowiedź z kodem błędu) to znak życia, nie brak dostępności;
+- niedostępne urządzenie łącznik sprawdza dalej co 5 minut (na wypadek powrotu bez ogłoszenia się) i odrzuca komendy do niego od razu;
+- **powrót:** urządzenie po powrocie zasilania ogłasza się w sieci (w dzienniku zigpy „Device 0x... joined the network”). Łącznik po ok. 1 s odczytuje wprost z urządzenia jego stan (włączone/wyłączone, jasność, barwa, pozycja rolety - te atrybuty, które urządzenie już zgłaszało) i dopiero ze świeżym stanem przywraca kanał, zwykle w 1-2 s. To ważne przy ustawieniu „Po powrocie zasilania”: żarówka mogła się zapalić albo zgasić inaczej, niż pamięta łącznik. Ten sam odczyt jest po każdym ponownym dołączeniu, także gdy łącznik nie zdążył uznać urządzenia za niedostępne (krótka przerwa w zasilaniu). W dzienniku: „stan odczytany po ponownym dołączeniu”.
+
+Żeby nie zalać sieci przy wielu urządzeniach: najwyżej 5 nowych pytań co 5 s, startujących co sekundę, najwyżej 2 naraz; przy ponad 60 urządzeniach zasilanych z sieci próg ciszy rośnie do 1 s na urządzenie (np. 120 s przy 120 urządzeniach). Pytanie trafia tylko do urządzenia, które milczy - urządzenie odpowiadające odzywa się więc raz na minutę.
+
+**Urządzenia na baterii** (czujniki, piloty) śpią i budzą się tylko na chwilę, więc pytanie i tak by do nich nie doszło - łącznik ich nie pyta. Zostaje im czas biblioteki `zha`: niedostępne po 6 godzinach bez żadnej ramki (`M2S_ZIGBEE_BATTERY_TIMEOUT`). Krótszego progu celowo nie ustawiamy: wiele czujników odzywa się tylko przy zdarzeniu albo raporcie co godzinę lub rzadziej, więc krótszy próg dawałby fałszywe „niedostępne”.
+
+Biblioteka `zha` sama też sprawdza urządzenia zasilane z sieci, ale ostrożnie: dopiero po `M2S_ZIGBEE_MAINS_TIMEOUT` ciszy (u nas 600 s, w `zha` domyślnie 2 godziny), potem co 30-45 s dwa pytania, więc w praktyce po kilkunastu minutach. Zostaje to jako zabezpieczenie, a przy `M2S_ZIGBEE_PING=0` (sprawdzanie łącznika wyłączone) jest jedynym mechanizmem.
+
+Grupa świateł jest dostępna, dopóki odpowiada choć jedno jej światło (tak samo jak dla Matter); polecenie grupy trafia tylko do dostępnych świateł. Ramka do natywnej grupy Zigbee nie ma potwierdzenia, więc nie wykrywa niedostępnych członków - robi to sprawdzanie każdego światła z osobna.
 
 ## Kopia zapasowa
 
@@ -140,7 +159,9 @@ Zmienne w `.env` (dodatki compose ustawiają radio i ścieżkę same):
 | `M2S_ZIGBEE_RADIO` | `znp`, `ezsp` (dodatek usb) albo `ziggurat` (dodatek esp); puste = Zigbee wyłączone |
 | `M2S_ZIGBEE_CHANNEL` | kanał proponowany w kreatorze nowej sieci (11-26) |
 | `ZIGBEE_DEVICE`, `ZIGBEE_RCP_DEVICE` | port radia na hoście, domyślnie `/dev/zigbee` i `/dev/zigbee-rcp` |
-| `M2S_ZIGBEE_MAINS_TIMEOUT`, `M2S_ZIGBEE_BATTERY_TIMEOUT` | czas bez znaku życia do stanu „niedostępne” (s), domyślnie 600 i 21600 |
+| `M2S_ZIGBEE_PING` | cisza (s), po której łącznik pyta urządzenie zasilane z sieci; domyślnie 60, 30-3600, `0` wyłącza ([Dostępność](#dostępność)) |
+| `M2S_ZIGBEE_PING_FAILURES` | nieudane pytania z rzędu do stanu „niedostępne”, domyślnie 2 (1-10) |
+| `M2S_ZIGBEE_MAINS_TIMEOUT`, `M2S_ZIGBEE_BATTERY_TIMEOUT` | czas bez znaku życia do stanu „niedostępne” według biblioteki `zha` (s), domyślnie 600 (zabezpieczenie dla zasilanych z sieci) i 21600 (na baterii) |
 
 ## Licencje bibliotek Zigbee
 
