@@ -284,7 +284,8 @@ def overview(manager: Any, panel: dict[str, Any]) -> list[dict[str, Any]]:
         ["połączenie", "połączony" if manager.core.matter is not None else "brak połączenia"],
         ["adres", manager.config.matter.url],
         ["wersja", info.get("sdk_version") or "?"],
-        ["schemat", f"{info.get('schema_version')} (najstarszy obsługiwany {info.get('min_supported_schema_version')})"],
+        ["schemat", str(info.get("schema_version", "?")) + (f" (najstarszy obsługiwany {info['min_supported_schema_version']})"
+                                                         if info.get("min_supported_schema_version") is not None else "")],
         ["fabric", f"{info.get('fabric_id')}, skrócony identyfikator {info.get('compressed_fabric_id')}"],
         ["dataset Thread w kontrolerze", _yes(info.get("thread_credentials_set"))],
         ["sieć Wi-Fi w kontrolerze", (info.get("wifi_ssid") or "tak") if info.get("wifi_credentials_set") else "nie"],
