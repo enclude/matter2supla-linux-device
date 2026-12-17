@@ -224,7 +224,7 @@
   .rule-form { display: grid; gap: 10px; padding-top: 8px; }
   .rule-form .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px 12px; align-items: end; }
   .rule-form .field { margin: 0; }
-  .rule-form input[type=number], .rule-form input[type=time] { font: inherit; width: 100%; padding: 7px 9px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+  .rule-form input[type=number] { font: inherit; width: 100%; padding: 7px 9px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
   .days { display: flex; flex-wrap: wrap; gap: 4px 12px; }
   .days label { font-weight: 400; display: flex; gap: 4px; align-items: center; margin: 0; }
   .bind.hot { background: color-mix(in srgb, var(--accent) 12%, transparent); border-radius: 6px; }
@@ -2705,7 +2705,7 @@ function actionsRender() {
 
 // --- Akcje lokalne: reguły -----------------------------------------------------------------------
 const DAY_LABELS = ["pn", "wt", "śr", "cz", "pt", "sb", "nd"];
-const minuteText = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const minuteText = (m) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
 
 function field(label, control, hint) {
   const box = el("div", "field");
@@ -2727,8 +2727,14 @@ function windowEditor(win) {
   const box = el("div", "grid");
   const use = el("input"); use.type = "checkbox"; use.checked = !!win;
   const useLabel = el("label", "check"); useLabel.append(use, el("span", null, "Tylko w godzinach"));
-  const from = el("input"); from.type = "time"; from.value = minuteText(win ? win.from : 22 * 60);
-  const to = el("input"); to.type = "time"; to.value = minuteText(win ? win.to : 6 * 60);
+  // Pole tekstowe GG:MM zamiast type=time: zawsze zapis 24-godzinny, niezależnie od języka przeglądarki.
+  const timeInput = (minutes) => {
+    const input = el("input"); input.type = "text"; input.inputMode = "numeric"; input.maxLength = 5; input.placeholder = "GG:MM";
+    input.value = minuteText(minutes);
+    return input;
+  };
+  const from = timeInput(win ? win.from : 22 * 60);
+  const to = timeInput(win ? win.to : 6 * 60);
   const days = el("div", "days");
   const boxes = DAY_LABELS.map((d, i) => {
     const c = el("input"); c.type = "checkbox"; c.checked = !win || !!(win.days & (1 << i));
