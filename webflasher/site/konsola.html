@@ -10,6 +10,7 @@
 <meta name="theme-color" content="#0d3b2e">
 <link rel="icon" href="wspolne/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
+<script src="redact.js" defer></script>
 <script src="console.js" defer></script>
 </head>
 <body data-source="konsola strony wgrywania">
@@ -71,13 +72,26 @@
     </div>
     <p class="muted status" id="console-status" role="status"></p>
 
+    <section class="card spaced" id="wifi-card" aria-labelledby="k-wifi">
+      <p class="kicker">Pudełko radiowe · bez Improv</p>
+      <h2 id="k-wifi">Ustaw Wi-Fi pudełka</h2>
+      <p class="muted">Dla pudełka podłączonego gniazdem UART (115200 bodów, po „Połącz”). Strona najpierw sprawdza, czy płytka odpowiada jak pudełko, potem wysyła mu polecenie <code>wifi</code>. Hasło idzie tylko do płytki: nie trafia do zapisu konsoli, pliku, zgłoszenia ani podglądu na żywo (pudełko w echu pokazuje gwiazdki). Pudełko zapisuje sieć dopiero po udanym połączeniu. Druga droga: przycisk wgrywania na stronie instalacji i „Connect to Wi-Fi” (Improv).</p>
+      <form id="wifi-form" class="wifiform" autocomplete="off">
+        <label>Nazwa sieci (SSID)<input type="text" class="field" id="wifi-ssid" maxlength="32" required spellcheck="false" autocomplete="off"></label>
+        <label>Hasło (puste dla sieci otwartej)<input type="password" class="field" id="wifi-pass" maxlength="64" autocomplete="new-password"></label>
+        <button type="submit" class="btn primary" id="wifi-set">Ustaw Wi-Fi</button>
+      </form>
+      <p class="muted status" id="wifi-result" role="status"></p>
+      <div class="wifibox" id="wifi-box" hidden></div>
+    </section>
+
     <div class="duo" id="send-controls">
       <section class="card" aria-labelledby="k-send">
         <p class="kicker">Zgłoszenie</p>
         <h2 id="k-send">Wyślij zapis do nas</h2>
         <p class="muted">Zapis konsoli trafia do autorów razem z opisem; dostaniesz numer zgłoszenia do podania w wiadomości albo w zgłoszeniu na GitHubie.</p>
         <input type="text" class="field" id="console-note" maxlength="500" aria-label="Opis problemu" placeholder="Opis problemu (opcjonalnie; możesz dopisać, jak się z Tobą skontaktować)">
-        <label class="check"><input type="checkbox" id="console-anon" checked> ukryj dane prywatne: nazwę sieci Wi-Fi i Thread, hasła z wpisanych poleceń, klucz sieci Thread i dataset (długie ciągi szesnastkowe), identyfikator i nazwę pudełka, adresy IP i MAC; z odcisku certyfikatu zostają 4 pierwsze bajty (dotyczy też pobranego pliku i podglądu na żywo)</label>
+        <label class="check"><input type="checkbox" id="console-anon" checked> ukryj dane prywatne: nazwę sieci Wi-Fi i Thread, identyfikator i nazwę pudełka, adresy IP i MAC, pozostałe długie ciągi szesnastkowe; z odcisku certyfikatu zostają 4 pierwsze bajty (dotyczy też pobranego pliku i podglądu na żywo). Hasło Wi-Fi, klucz sieci Thread, PSKc i dataset są ukrywane zawsze.</label>
         <div class="row"><button type="button" class="btn primary" id="console-send" disabled>Wyślij do nas</button></div>
       </section>
       <section class="card" aria-labelledby="k-live" id="live-controls">

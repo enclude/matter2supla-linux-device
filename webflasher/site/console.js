@@ -59,8 +59,9 @@
   }
 
   function addLine(text) {
+    text = R.scrub(text);
     const line = stamp() + text;
-    learnLine(line);
+    R.learnLine(line);
     lines.push(line);
     if (lines.length > MAX_LINES) {
       firstIndex += lines.length - MAX_LINES;
@@ -210,7 +211,7 @@
 
   async function sendCommand(text) {
     if (!port || !port.writable) return false;
-    learnCommand(text);
+    R.learnCommand(text);
     // Pudełko samo wypisuje przyjęte polecenie (z hasłem Wi-Fi zastąpionym gwiazdkami), więc strona go nie powtarza.
     const w = port.writable.getWriter();
     try {
@@ -224,82 +225,9 @@
     }
   }
 
-  // ---- Anonimizacja (pole „console-anon”): plik, zgłoszenie i podgląd na żywo ----
-  // Strona nie zna danych pudełka, więc prywatne wartości wycina ze znanych wierszy (formaty z radio-firmware/thread-br,
-  // ESP-IDF i OpenThread CLI) oraz z poleceń wpisanych w polu konsoli; każda rozpoznana wartość jest potem zastępowana
-  // w całym zapisie. Potem wzorce ogólne: klucze i datasety (długie ciągi szesnastkowe), identyfikatory, adresy.
-  // Pudełko nie wypisuje hasła Wi-Fi ani tokenu właściciela; klucz sieci Thread tylko na polecenie (`ot networkkey`,
-  // `ot dataset active`) - te wartości łapią wzorce ciągów szesnastkowych.
-  const VALUE_LINES = [
-    [/(wifi:connected with )(.+?)(?=, aid = \d)/, "[sieć Wi-Fi]"], // ESP-IDF po połączeniu z siecią
-    [/(Thread: rola \S+, sieć )(?!\(brak\))(.+?)(?=, kanał \d)/, "[sieć Thread]"], // status pudełka
-    [/((?:^|\] |> )Network Name: )(.+)$/, "[sieć Thread]"], // ot dataset active
-    [/(\bid )([0-9a-f]{12})(?![0-9a-f])/, "[id]"], // baner i status pudełka (adres MAC)
-  ];
-  const learned = new Set(); // wartości rozpoznane od otwarcia strony (zostają po „Wyczyść”)
-
-  function learn(s) {
-    s = (s || "").trim();
-    if (s.length >= 3 && s.charAt(0) !== "[") learned.add(s);
-  }
-
-  function learnLine(line) {
-    for (const [re] of VALUE_LINES) {
-      const m = re.exec(line);
-      if (m) learn(m[2]);
-    }
-  }
-
-  // Argumenty w cudzysłowach jak w konsoli pudełka (\" i \\ wewnątrz).
-  function quotedArgs(s) {
-    const outArgs = [];
-    const re = /"((?:[^"\\]|\\.)*)"|(\S+)/g;
-    let m;
-    while ((m = re.exec(s))) outArgs.push(m[1] !== undefined ? m[1].replace(/\\(.)/g, "$1") : m[2]);
-    return outArgs;
-  }
-
-  function learnCommand(cmd) {
-    const a = quotedArgs(cmd.trim());
-    if (a[0] === "wifi") a.slice(1).forEach(learn); // nazwa sieci i hasło
-    if (a[0] === "ot" && (a[1] === "networkkey" || a[1] === "pskc" || a[1] === "networkname")) a.slice(2).forEach(learn);
-  }
-
-  function escapeRe(s) {
-    return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  }
-
-  function anonymize(text) {
-    text = text.split("\n").map((line) => {
-      for (const [re, tag] of VALUE_LINES) line = line.replace(re, (m, pre, val) => (val ? pre + tag : m));
-      return line;
-    }).join("\n");
-    Array.from(learned).sort((a, b) => b.length - a.length).forEach((s) => { text = text.replace(new RegExp(escapeRe(s), "g"), "[ukryte]"); });
-    // Odcisk certyfikatu TLS pudełka: nie jest tajny (zna go każdy w sieci lokalnej), ale identyfikuje pudełko;
-    // zostają 4 pierwsze bajty - wystarczą do porównania z panelem bramki. Skrócony odcisk czeka pod znacznikiem,
-    // żeby nie wziął go za adres IPv6 wzorzec niżej.
-    const prints = [];
-    text = text.replace(/\b((?:[0-9A-F]{2}:){4})(?:[0-9A-F]{2}:){27}[0-9A-F]{2}\b/g, (m, pre) => "\u0001" + (prints.push(pre + "[...]") - 1) + "\u0001");
-    return text
-      // Echo polecenia wifi (pudełko i tak zastępuje je kropkami i gwiazdkami) - na wypadek starszego firmware.
-      .replace(/(\bwifi\s+)"(?:[^"\\]|\\.)*"(\s+"(?:[^"\\]|\\.)*")?/g, (m, pre, pass) => pre + '"[ukryte]"' + (pass ? ' "[ukryte]"' : ""))
-      .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[e-mail]")
-      // nazwa hosta pudełka: końcówka adresu MAC
-      .replace(/\bm2s-radio-[0-9a-f]{6}\b/gi, "m2s-radio-xxxxxx")
-      // adres MAC: zostają trzy pierwsze bajty (producent układu)
-      .replace(/\b((?:[0-9a-f]{2}[:-]){3})(?:[0-9a-f]{2}[:-]){2}[0-9a-f]{2}\b/gi, "$1xx:xx:xx")
-      // adresy IPv6 (pełne i skrócone z „::”), także prefiksy OMR i mesh-local
-      .replace(/\b(?:[0-9a-f]{0,4}:){3,7}[0-9a-f]{1,4}(?:\/\d{1,3})?(?:%\w+)?/gi, "[adres IPv6]")
-      .replace(/(?<![\w:])[0-9a-f]{1,4}(?::[0-9a-f]{1,4})*::(?:[0-9a-f]{1,4}:)*[0-9a-f]{0,4}(?:\/\d{1,3})?/gi, (m) => (m.length > 3 && /\d/.test(m) ? "[adres IPv6]" : m))
-      // adres IPv4: zostają dwie pierwsze liczby (sieć domowa czy publiczna)
-      .replace(/\b(\d{1,3}\.\d{1,3})\.\d{1,3}\.\d{1,3}\b/g, "$1.x.x")
-      // klucz sieci Thread i PSKc (32 znaki), dataset TLV i inne długie ciągi; skrót pliku ELF zostaje
-      .replace(/(?<!(?:SHA256:|ELF) *)\b[0-9a-f]{32,}\b/gi, (m) => (m.length === 32 ? "[klucz]" : "[dane]"))
-      // 16 znaków: rozszerzony PAN ID, adresy rozszerzone 802.15.4
-      .replace(/\b(0x)?[0-9a-f]{16}\b/gi, "[id]")
-      .replace(/OpenThread-[0-9a-f]{4}/gi, "[sieć Thread]")
-      .replace(/\u0001(\d+)\u0001/g, (m, i) => prints[Number(i)] || "");
-  }
+  // ---- Ukrywanie danych (redact.js): scrub zawsze przy zapisie wiersza, anonymize przy zaznaczonym „console-anon” ----
+  const R = window.M2sRedact.createRedactor();
+  const anonymize = R.anonymize;
 
   function anonOn() {
     const c = el("console-anon");
@@ -450,6 +378,119 @@
     liveStatus("Podgląd zakończony.");
   }
 
+  // ---- Wi-Fi pudełka z formularza (bez Improv) ----
+  // Hasło trafia tylko do portu szeregowego: nie ma go w historii ani w zapisie (R.addSecret zastępuje je zawsze,
+  // a pudełko w echu polecenia i tak pokazuje gwiazdki). Formularz wysyła dane tylko do płytki, która odpowiada jak
+  // pudełko radiowe (baner z `status`), tak jak host/lib-radio-box.py.
+  const BOX_FIRST = /Matter2Supla (Thread BR|Zigbee RCP) (\S+) \((\S+)\), id ([0-9a-f]{12}), (\S+?)\.local/;
+  const BOX_WIFI = /Wi-Fi: (nieustawione|połączone|brak połączenia)\s*([0-9.]*)/;
+  const BOX_OWNER = /Właściciel: (tak|brak), okno przejęcia: (-?\d+) s/;
+  const BOX_CERT = /Certyfikat TLS \(SHA-256\): ((?:[0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2})/;
+
+  function waitLines(ms, until) {
+    return new Promise((resolve) => {
+      const got = [];
+      let done = false;
+      const finish = () => { if (!done) { done = true; listeners.splice(listeners.indexOf(fn), 1); resolve(got); } };
+      const fn = (text) => { got.push(text); if (until && until(text)) finish(); };
+      listeners.push(fn);
+      setTimeout(finish, ms);
+    });
+  }
+
+  async function boxStatus() {
+    const wait = waitLines(3500, (t) => /^API HTTPS:|^Certyfikat TLS:/.test(t));
+    await sendCommand("status");
+    const found = {};
+    for (const t of await wait) {
+      let m;
+      if ((m = BOX_FIRST.exec(t))) Object.assign(found, { kind: m[1] === "Thread BR" ? "pudełko Thread" : "pudełko Zigbee", version: m[2], chip: m[3], id: m[4], host: m[5] });
+      else if ((m = BOX_WIFI.exec(t))) Object.assign(found, { wifi: m[1], ip: m[2] && m[2] !== "0.0.0.0" ? m[2] : "" });
+      else if ((m = BOX_OWNER.exec(t))) Object.assign(found, { owner: m[1] === "tak", window: Math.max(0, Number(m[2])) });
+      else if ((m = BOX_CERT.exec(t))) found.cert = m[1].toUpperCase();
+    }
+    return found.id ? found : null;
+  }
+
+  function wifiResult(text, bad) {
+    const r = el("wifi-result");
+    r.textContent = text;
+    r.classList.toggle("bad", Boolean(bad));
+  }
+
+  function showBox(b) {
+    const box = el("wifi-box");
+    box.textContent = "";
+    const rows = [
+      ["Pudełko", b.kind + " " + b.version + ", " + b.chip],
+      ["Identyfikator", b.id],
+      ["Nazwa w sieci", b.host + ".local"],
+      ["Adres", b.ip || "(brak - Wi-Fi " + (b.wifi || "?") + ")"],
+      ["Właściciel", b.owner ? "przejęte przez bramkę" : "brak - okno przejęcia: " + (b.window || 0) + " s"],
+      ["Odcisk certyfikatu", b.cert || "(brak)"],
+    ];
+    const dl = document.createElement("dl");
+    for (const [k, v] of rows) {
+      const dt = document.createElement("dt");
+      dt.textContent = k;
+      const dd = document.createElement("dd");
+      dd.textContent = v;
+      dl.append(dt, dd);
+    }
+    box.appendChild(dl);
+    const p = document.createElement("p");
+    p.className = "muted";
+    p.textContent = b.owner
+      ? "Pudełko ma już właściciela. Bramka znajdzie je pod nowym adresem sama (ten sam certyfikat)."
+      : "Teraz w panelu bramki: zakładka „Radia”, „Przejmij” (w ciągu " + Math.max(1, Math.round((b.window || 0) / 60)) + " min, potem „claim-window” w konsoli). Porównaj odcisk w okienku przejęcia z odciskiem powyżej; przy ponownym przejęciu panel poprosi o przepisanie go.";
+    box.appendChild(p);
+    box.hidden = false;
+  }
+
+  async function setWifi(ev) {
+    ev.preventDefault();
+    if (!port) { wifiResult("Najpierw „Połącz” i wybierz port pudełka (115200 bodów).", true); return; }
+    const ssid = el("wifi-ssid").value;
+    const pass = el("wifi-pass");
+    let line;
+    try {
+      line = window.M2sRedact.wifiLine(ssid, pass.value);
+    } catch (e) {
+      wifiResult(e.message, true);
+      return;
+    }
+    if (pass.value) R.addSecret(pass.value);
+    pass.value = "";
+    el("wifi-set").disabled = true;
+    el("wifi-box").hidden = true;
+    try {
+      wifiResult("Sprawdzanie, czy to pudełko radiowe...");
+      if (!(await boxStatus())) {
+        wifiResult("Płytka nie odpowiada jak pudełko radiowe (inny firmware, prędkość inna niż 115200 albo port wbudowanego USB) - dane sieci nie zostały wysłane.", true);
+        return;
+      }
+      wifiResult("Łączenie z siecią (do 30 s)...");
+      const wait = waitLines(45000, (t) => /Wi-Fi połączone i zapisane|Nie udało się połączyć|^Użycie: wifi|^Niezamknięty cudzysłów/.test(t));
+      await sendCommand(line);
+      line = "";
+      const got = (await wait).join("\n");
+      if (/Wi-Fi połączone i zapisane/.test(got)) {
+        wifiResult("Wi-Fi połączone i zapisane.");
+        await new Promise((r) => setTimeout(r, 1500));
+        const b = await boxStatus();
+        if (b) showBox(b);
+      } else if (/Nie udało się połączyć/.test(got)) {
+        wifiResult("Nie udało się połączyć - pudełko zostaje przy poprzednich ustawieniach. Sprawdź nazwę i hasło (wielkość liter) oraz pasmo 2,4 GHz.", true);
+      } else if (/Użycie: wifi|Niezamknięty/.test(got)) {
+        wifiResult("Pudełko odrzuciło polecenie (nazwa 1-32 znaki, hasło 8-64).", true);
+      } else {
+        wifiResult("Brak odpowiedzi pudełka w 45 s - zajrzyj do zapisu konsoli wyżej.", true);
+      }
+    } finally {
+      el("wifi-set").disabled = false;
+    }
+  }
+
   window.M2sConsole = {
     send: sendCommand,
     connected: () => port !== null,
@@ -477,7 +518,7 @@
 
   if (!("serial" in navigator)) {
     el("console-controls").hidden = true;
-    for (const id of ["live-controls", "send-controls"]) if (el(id)) el(id).hidden = true;
+    for (const id of ["live-controls", "send-controls", "wifi-card"]) if (el(id)) el(id).hidden = true;
     setStatus("Ta przeglądarka nie ma dostępu do portu szeregowego. Otwórz stronę w Chrome albo Edge na komputerze.", true);
     return;
   }
@@ -488,6 +529,7 @@
   el("console-clear").addEventListener("click", () => { firstIndex += lines.length; lines.length = 0; out.textContent = ""; updateButtons(); });
   el("console-save").addEventListener("click", () => saveText(logText(), "matter2supla-konsola-"));
   if (el("console-send")) el("console-send").addEventListener("click", sendLog);
+  if (el("wifi-form")) el("wifi-form").addEventListener("submit", setWifi);
   el("console-input").addEventListener("keydown", (ev) => {
     const input = ev.target;
     if (ev.key === "ArrowUp" || ev.key === "ArrowDown") {

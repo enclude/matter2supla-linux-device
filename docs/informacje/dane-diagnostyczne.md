@@ -21,6 +21,8 @@ Usługa zgłoszeń nie zapisuje adresu IP ani nagłówków przeglądarki (serwer
 
 ## Ukrywanie danych prywatnych
 
+**Zawsze, bez względu na ustawienia:** hasło Wi-Fi (z formularza „Ustaw Wi-Fi” i z wpisanego polecenia `wifi`), klucz sieci Thread, PSKc i dataset w postaci szesnastkowej są usuwane z każdego wiersza konsoli, zanim strona go zapamięta - nie ma ich na ekranie, w pliku, zgłoszeniu ani podglądzie na żywo. Formularz „Ustaw Wi-Fi” wysyła hasło tylko do płytki.
+
 Pole „ukryj dane prywatne” jest domyślnie zaznaczone i dotyczy pliku, zgłoszenia i podglądu na żywo. Przeglądarka przed wysłaniem zastępuje:
 
 | Dane | Zastąpienie |

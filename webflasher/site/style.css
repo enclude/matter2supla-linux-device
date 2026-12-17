@@ -255,3 +255,11 @@ footer p { margin-bottom: 8px; }
 .badge.stable { background: var(--ok-bg); border-color: transparent; color: var(--ok); }
 .board code { background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.18); color: var(--board-ink); }
 h2.section.spaced { margin-top: 28px; }
+.wifiform { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 12px; align-items: end; margin-top: 12px; }
+.wifiform label { font-size: 13.5px; color: var(--muted); }
+.wifiform .field { margin-top: 4px; }
+@media (max-width: 700px) { .wifiform { grid-template-columns: 1fr; } }
+.wifibox { margin-top: 10px; padding: 12px 14px; border-radius: 10px; background: var(--sunk); border: 1px solid var(--line); }
+.wifibox dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0 0 8px; font-size: 14px; }
+.wifibox dt { color: var(--muted); }
+.wifibox dd { margin: 0; font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; }

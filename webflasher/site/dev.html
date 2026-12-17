@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="style.css">
 <script type="module" src="ewt/install-button.js"></script>
 <script src="fw.js" defer></script>
+<script src="redact.js" defer></script>
 <script src="console.js" defer></script>
 <script src="dev.js" defer></script>
 </head>
@@ -156,7 +157,7 @@
         <p class="kicker">Zgłoszenie i podgląd na żywo</p>
         <h3 id="d-send">Cały zapis konsoli</h3>
         <input type="text" class="field" id="console-note" maxlength="500" aria-label="Opis problemu" placeholder="Opis problemu (opcjonalnie)">
-        <label class="check"><input type="checkbox" id="console-anon" checked> ukryj dane prywatne (sieci Wi-Fi i Thread, klucze i dataset, identyfikator i nazwę pudełka, adresy IP i MAC; z odcisku certyfikatu zostają 4 bajty) - dotyczy pliku, zgłoszenia i podglądu</label>
+        <label class="check"><input type="checkbox" id="console-anon" checked> ukryj dane prywatne (sieci Wi-Fi i Thread, identyfikator i nazwę pudełka, adresy IP i MAC; z odcisku certyfikatu zostają 4 bajty) - dotyczy pliku, zgłoszenia i podglądu; hasło Wi-Fi i klucze sieci Thread są ukrywane zawsze</label>
         <div class="row" id="live-controls">
           <button type="button" class="btn primary" id="console-send" disabled>Wyślij zapis do nas</button>
           <button type="button" class="btn" id="live-start">Udostępnij podgląd na żywo</button>

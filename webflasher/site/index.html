@@ -167,7 +167,7 @@
             <li>Podłącz płytkę kablem USB do komputera gniazdem <strong>UART</strong> (mostek USB-UART). Przez nie działa ustawianie Wi-Fi i konsola; wbudowany port USB układu tu nie wystarczy.</li>
             <li>Kliknij „Wgraj pudełko radiowe” i wybierz port. Przy pierwszej instalacji zaznacz „Erase device” - usuwa stare dane, np. po <code>ot_rcp</code>. Przy ponownym wgraniu kasowanie usuwa też Wi-Fi, właściciela, sieć Thread i <strong>certyfikat</strong> pudełka (powstanie nowy - patrz krok 3).</li>
             <li>Po wgraniu okienko samo zapyta o sieć Wi-Fi: wybierz ją z listy i wpisz hasło. Pudełko zapisuje sieć dopiero po udanym połączeniu i pokazuje swój adres.</li>
-            <li>Jeśli okienko nie zapyta o Wi-Fi, otwórz zakładkę <a href="konsola.html">Konsola</a> i wpisz <code>wifi "nazwa sieci" "hasło"</code>.</li>
+            <li>Jeśli okienko nie zapyta o Wi-Fi: zakładka <a href="konsola.html#wifi-card">Konsola</a>, „Połącz” i formularz <strong>„Ustaw Wi-Fi”</strong> (hasło trafia tylko do płytki). Pudełko już wgrane wcześniej: kliknij przycisk wgrywania, wybierz port i „Connect to Wi-Fi” (Improv; z tej strony jeszcze niesprawdzone na płytce).</li>
           </ol>
           <div class="install">
             <esp-web-install-button manifest="firmware/current/manifest-thread-br.json" data-kind="thread-br">
@@ -271,7 +271,7 @@
           <ol class="steps">
             <li>Podłącz płytkę kablem USB do komputera gniazdem <strong>UART</strong>.</li>
             <li>Kliknij „Wgraj pudełko Zigbee”, wybierz port, przy pierwszej instalacji zaznacz „Erase device”.</li>
-            <li>Po wgraniu okienko zapyta o sieć Wi-Fi. Jeśli nie zapyta, w zakładce <a href="konsola.html">Konsola</a> wpisz <code>wifi "nazwa sieci" "hasło"</code>.</li>
+            <li>Po wgraniu okienko zapyta o sieć Wi-Fi (Improv). Jeśli nie zapyta: zakładka <a href="konsola.html#wifi-card">Konsola</a>, formularz <strong>„Ustaw Wi-Fi”</strong>.</li>
           </ol>
           <div class="install">
             <esp-web-install-button manifest="firmware/current/manifest-zigbee-rcp.json" data-kind="zigbee-rcp">
@@ -321,7 +321,7 @@
         <dt>Port jest zajęty</dt>
         <dd>Zamknij inne programy korzystające z portu: monitor szeregowy, Arduino IDE, ESPHome, a także zakładkę Konsola tej strony (przycisk „Rozłącz”).</dd>
         <dt>Pudełko nie zapytało o Wi-Fi</dt>
-        <dd>Sprawdź, czy płytka jest podłączona gniazdem UART. Kliknij przycisk wgrywania jeszcze raz i wybierz „Connect to Wi-Fi” albo ustaw sieć w Konsoli poleceniem <code>wifi</code>.</dd>
+        <dd>Sprawdź, czy płytka jest podłączona gniazdem UART. Kliknij przycisk wgrywania jeszcze raz i wybierz „Connect to Wi-Fi” albo ustaw sieć formularzem „Ustaw Wi-Fi” w zakładce <a href="konsola.html#wifi-card">Konsola</a>.</dd>
         <dt>Bramka nie widzi pudełka albo pisze o innym certyfikacie</dt>
         <dd>Zakładka <a href="konsola.html">Konsola</a>, polecenie <code>status</code>: pokaże Wi-Fi, adres, właściciela i odcisk certyfikatu do przepisania w panelu.</dd>
         <dt>Chcesz, żebyśmy zobaczyli, co wypisuje płytka</dt>

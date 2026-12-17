@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Strona wgrywania: test ukrywania danych w konsoli (hasło Wi-Fi i klucze sieci Thread nie mogą trafić do zapisu,
+# zgłoszenia ani podglądu na żywo), składnia skryptów i budowa obrazów strony. Samą stronę wdraża serwer strony
+# z gałęzi main (webflasher/update-page.sh) - ten workflow niczego nie publikuje.
+name: Strona wgrywania
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "webflasher/**"
+      - "!webflasher/README.md"
+      - ".github/workflows/webflasher.yml"
+  pull_request:
+    paths:
+      - "webflasher/**"
+      - ".github/workflows/webflasher.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Testy strony
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ukrywanie danych w konsoli
+        run: node webflasher/test/redact-test.js
+      - name: Składnia JavaScript i skryptów
+        run: |
+          for f in webflasher/site/*.js; do node --check "$f"; done
+          for f in webflasher/*.sh; do bash -n "$f"; done
+          python3 -m py_compile webflasher/firmware_tool.py webflasher/diag/diag_server.py
+      - name: Budowa obrazów strony
+        run: docker compose -f webflasher/docker-compose.yml build
