@@ -131,6 +131,7 @@ Uzupełnij `.env`:
 | `SUPLA_SERVER`, `SUPLA_MAIL` | opcjonalne; wygodniej wpisać konto w panelu (dane z panelu mają pierwszeństwo) |
 | `M2S_WEB_PASSWORD` | hasło panelu; wymagane, gdy panel ma być dostępny z LAN ([Panel WWW](../instrukcja/panel.md#dostęp)) |
 | `TZ` | strefa czasowa, domyślnie `Europe/Warsaw` |
+| `MATTER_VENDOR_ID`, `MATTER_FABRIC_ID` | nie wpisuj ręcznie; dopisuje je [przeniesienie z bramki ESP](../instrukcja/import-z-esp.md) (kontroler Matter z bramki ESP) i od tej chwili muszą zostać - bez nich kontroler założyłby nowy, pusty fabric |
 
 Dla parowania przez Bluetooth dopisz do `.env` wiersz, który na stałe dołącza dodatek `docker-compose.bluetooth.yml`:
 
