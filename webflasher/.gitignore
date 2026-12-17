@@ -1,3 +1,7 @@
-# Plik wersji z pack.sh (tylko w paczce do wdrożenia) i ustawienia lokalne.
+# Na serwerze strony: katalog kanałów firmware, dzienniki budowy, stan automatu, blokada auto-update.sh, ustawienia lokalne.
+firmware/
+logs/
+state/
+.auto-update.lock
 fw-version.txt
 .env
