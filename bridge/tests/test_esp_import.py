@@ -87,6 +87,54 @@ def test_structure_errors_with_valid_hash():
         esp_import.parse_backup(_rehash(bytes(bad) + valid))
 
 
+def test_tlv_decoder_limits():
+    """L3: głębokie zagnieżdżenie, ucięte liczby i długości dają TlvError, nie RecursionError ani struct.error."""
+    for raw in (b"\x15" * 5000, b"\x0a\x00", b"\x0b\x00\x00", b"\x0d\x01", b"\x11", b"\x15"):
+        with pytest.raises(esp_import.TlvError):
+            esp_import.decode_tlv(raw)
+    many = b"\x16" + b"\x14" * (esp_import.TLV_MAX_ITEMS + 1) + b"\x18"
+    with pytest.raises(esp_import.TlvError, match="za dużo"):
+        esp_import.decode_tlv(many)
+    assert esp_import.decode_tlv(b"\x15\x15\x18\x18") == [(None, [])]
+
+
+@pytest.mark.parametrize("key, value", [
+    ("f/1/r", b"\x0a\x00"),            # ucięta liczba float w certyfikacie głównym
+    ("f/1/m", b"\x15" * 5000),          # zagnieżdżenie TLV bez końca
+    ("f/1/n", b"\x15" * 5000),
+    ("f/1/k/0", b"\x0b\x00"),
+    ("f/1/n", b"\x15\x36\x06" + b"\x0d\xff" + b"\x18\x18"),
+])
+def test_corrupt_matter_entries_give_plan_problem(key, value):
+    """Kopia z poprawną sumą kontrolną, ale niespójnymi danymi fabric: problem planu, nie wyjątek."""
+    builder = eb.full()
+    builder.blob("CHIP_KVS", key, value)
+    plan = plan_of(builder)
+    assert not plan.ok and plan.problems and plan.files == []
+
+
+def test_fuzz_truncations_and_bit_flips_only_give_import_problems():
+    """Ucięcia, przekłamane bity i bajty (z przeliczoną sumą SHA-256, żeby dotrzeć za kontrolę pliku) dają
+    plan z problemami albo poprawny plan - nigdy wyjątek."""
+    import random
+
+    body = eb.full().build()[:-32]
+    rng = random.Random(20261217)
+    for i in range(600):
+        data = bytearray(body)
+        if i % 3 == 0:
+            data = data[:rng.randrange(1, len(data))]
+        elif i % 3 == 1:
+            for _ in range(rng.randrange(1, 6)):
+                pos = rng.randrange(len(data))
+                data[pos] ^= 1 << rng.randrange(8)
+        else:
+            data[rng.randrange(esp_import.HEADER, len(data))] = rng.randrange(256)
+        plan = esp_import.build_plan(_rehash(bytes(data)), now=NOW, include_wifi=True)
+        assert isinstance(plan, esp_import.ImportPlan)
+        assert plan.ok or plan.problems
+
+
 def test_newer_firmware_is_refused_dev_build_is_noted():
     plan = plan_of(eb.minimal(firmware="v0.1.39"))
     assert not plan.ok and "nowszego" in plan.problems[0]

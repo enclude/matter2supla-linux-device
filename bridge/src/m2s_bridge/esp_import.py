@@ -41,6 +41,7 @@ import dataclasses
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import struct
@@ -63,6 +64,8 @@ from .config import (
     parse_config,
 )
 from .supla_config import LOCK_FILE_NAME, build_supla_config, check_lock, lock_entries
+
+log = logging.getLogger(__name__)
 
 # ---- zgodność z firmware ---------------------------------------------------------------------------------------------------
 
@@ -409,13 +412,19 @@ class TlvError(ValueError):
     pass
 
 
+TLV_MAX_DEPTH = 16       # certyfikaty i dane fabric Matter mają zagnieżdżenie 3-4
+TLV_MAX_ITEMS = 4096     # najwięcej elementów jednego kontenera
+
+
 def decode_tlv(data: bytes) -> Any:
     """Pierwszy element TLV Matter. Kontenery jako listy par (znacznik, wartość); znacznik kontekstowy to liczba."""
     value, _pos = _tlv_element(data, 0)
     return value[1]
 
 
-def _tlv_element(data: bytes, pos: int) -> tuple[tuple[Any, Any], int]:
+def _tlv_element(data: bytes, pos: int, depth: int = 0) -> tuple[tuple[Any, Any], int]:
+    if depth > TLV_MAX_DEPTH:
+        raise TlvError("zbyt głębokie zagnieżdżenie TLV")
     if pos >= len(data):
         raise TlvError("koniec danych TLV")
     control = data[pos]
@@ -440,12 +449,15 @@ def _tlv_element(data: bytes, pos: int) -> tuple[tuple[Any, Any], int]:
         return (tag, value), pos + size
     if etype in (0x08, 0x09):
         return (tag, etype == 0x09), pos
-    if etype == 0x0A:
-        return (tag, struct.unpack_from("<f", data, pos)[0]), pos + 4
-    if etype == 0x0B:
-        return (tag, struct.unpack_from("<d", data, pos)[0]), pos + 8
+    if etype in (0x0A, 0x0B):
+        size = 4 if etype == 0x0A else 8
+        if pos + size > len(data):
+            raise TlvError("ucięta liczba zmiennoprzecinkowa TLV")
+        return (tag, struct.unpack_from("<f" if size == 4 else "<d", data, pos)[0]), pos + size
     if 0x0C <= etype <= 0x13:
         size = 1 << (etype & 0x03)
+        if pos + size > len(data):
+            raise TlvError("ucięta długość napisu TLV")
         length = int.from_bytes(data[pos:pos + size], "little")
         pos += size
         if pos + length > len(data):
@@ -461,7 +473,9 @@ def _tlv_element(data: bytes, pos: int) -> tuple[tuple[Any, Any], int]:
                 raise TlvError("niezamknięty kontener TLV")
             if data[pos] == 0x18:
                 return (tag, items), pos + 1
-            item, pos = _tlv_element(data, pos)
+            if len(items) >= TLV_MAX_ITEMS:
+                raise TlvError("za dużo elementów kontenera TLV")
+            item, pos = _tlv_element(data, pos, depth + 1)
             items.append(item)
     raise TlvError(f"nieznany typ elementu TLV 0x{etype:02x}")
 
@@ -567,7 +581,7 @@ def extract_matter(backup: Backup, problems: list[str]) -> MatterIdentity | None
             if cert_public_key(raw[f"f/{index:x}/r"]) == root_pub:
                 chosen = index
                 break
-        except TlvError:
+        except (TlvError, struct.error, IndexError):
             continue
     if chosen is None:
         problems.append("w tabeli fabric kontrolera Matter nie ma fabric podpisanego przez jego CA")
@@ -823,6 +837,11 @@ def _base_config(existing: str | None, problems: list[str]) -> Config:
     return current
 
 
+# Błędy, które mogą wyjść z dekodowania niespójnej (choć z poprawną sumą kontrolną) kopii - zamieniane na problem planu.
+_DATA_ERRORS = (struct.error, RecursionError, OverflowError, TypeError, ValueError, IndexError, KeyError,
+                UnicodeError, AttributeError)
+
+
 def build_plan(
     data: bytes,
     *,
@@ -830,7 +849,26 @@ def build_plan(
     include_wifi: bool = False,
     now: datetime | None = None,
 ) -> ImportPlan:
-    """Plan importu z treści pliku `.m2s`. Nie dotyka dysku; `existing_devices_yaml` to obecny config/devices.yaml."""
+    """Plan importu z treści pliku `.m2s`. Nie dotyka dysku; `existing_devices_yaml` to obecny config/devices.yaml.
+    Każdy błąd danych kończy się planem z problemem (nigdy wyjątkiem): plik pochodzi z zewnątrz."""
+    try:
+        return _build_plan(data, existing_devices_yaml=existing_devices_yaml, include_wifi=include_wifi, now=now)
+    except EspImportError as err:
+        return ImportPlan(firmware="?", problems=[str(err)])
+    except _DATA_ERRORS as err:
+        log.warning("import kopii ESP: niespójne dane (%s)", type(err).__name__)
+        detail = str(err)[:200]
+        return ImportPlan(firmware="?", problems=[
+            f"kopia ma niespójne dane i nie da się jej zaimportować ({type(err).__name__}{': ' + detail if detail else ''})"])
+
+
+def _build_plan(
+    data: bytes,
+    *,
+    existing_devices_yaml: str | None,
+    include_wifi: bool,
+    now: datetime | None,
+) -> ImportPlan:
     try:
         backup = parse_backup(data)
     except EspImportError as err:
