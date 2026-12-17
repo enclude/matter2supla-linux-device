@@ -49,6 +49,8 @@ static const struct {
     {411, "length_required", "411 Length Required"},
     {413, "body_too_large", "413 Payload Too Large"},
     {414, "uri_too_long", "414 URI Too Long"},
+    {421, "bad_host", "421 Misdirected Request"},
+    {429, "rate_limited", "429 Too Many Requests"},
     {431, "header_too_large", "431 Request Header Fields Too Large"},
     {500, "internal", "500 Internal Server Error"},
     {501, "not_implemented", "501 Not Implemented"},
@@ -74,4 +76,77 @@ const char *m2s_http_status_line(int status)
         }
     }
     return "500 Internal Server Error";
+}
+
+bool m2s_json_depth_ok(const char *s, size_t len, int max_depth)
+{
+    int depth = 0;
+    bool in_str = false;
+    bool esc = false;
+    for (size_t i = 0; i < len; i++) {
+        char c = s[i];
+        if (in_str) {
+            if (esc) {
+                esc = false;
+            } else if (c == '\\') {
+                esc = true;
+            } else if (c == '"') {
+                in_str = false;
+            }
+        } else if (c == '"') {
+            in_str = true;
+        } else if (c == '[' || c == '{') {
+            if (++depth > max_depth) {
+                return false;
+            }
+        } else if ((c == ']' || c == '}') && depth > 0) {
+            depth--;
+        }
+    }
+    return true;
+}
+
+bool m2s_rate_take(m2s_rate_t *r, int64_t now_ms, int capacity, int64_t refill_ms)
+{
+    if (!r->started) {
+        r->started = true;
+        r->tokens = capacity;
+        r->last_ms = now_ms;
+    }
+    if (refill_ms > 0 && now_ms > r->last_ms) {
+        int64_t add = (now_ms - r->last_ms) / refill_ms;
+        if (add > 0) {
+            r->tokens = (r->tokens + add > capacity) ? capacity : (int)(r->tokens + add);
+            r->last_ms += add * refill_ms;
+        }
+    }
+    if (r->tokens >= capacity) {
+        r->last_ms = now_ms;  // pełny kubełek - odliczanie od teraz
+    }
+    if (r->tokens <= 0) {
+        return false;
+    }
+    r->tokens--;
+    return true;
+}
+
+m2s_ota_action_t m2s_ota_decide(const m2s_ota_inputs_t *in, int64_t min_uptime_ms, int64_t soak_ms,
+                                int64_t deadline_ms)
+{
+    bool past_deadline = in->now_ms >= deadline_ms;
+    if (in->now_ms < min_uptime_ms) {
+        return M2S_OTA_WAIT;
+    }
+    if (!in->wifi_configured) {
+        if (in->local_ok && in->now_ms >= soak_ms) {
+            return M2S_OTA_CONFIRM;
+        }
+        return past_deadline ? M2S_OTA_ROLLBACK : M2S_OTA_WAIT;
+    }
+    bool wifi_up = in->wifi_up_since_ms >= 0;
+    if (in->local_ok && wifi_up &&
+        (in->owner_request_seen || in->now_ms - in->wifi_up_since_ms >= soak_ms)) {
+        return M2S_OTA_CONFIRM;
+    }
+    return past_deadline ? M2S_OTA_ROLLBACK : M2S_OTA_WAIT;
 }
