@@ -1,24 +1,49 @@
-# Strona do wgrywania firmware radia (ot_rcp i pudełko radiowe). Web Serial wymaga HTTPS, więc przed
+# Strona do wgrywania firmware radia (ot_rcp i pudełka radiowe). Web Serial wymaga HTTPS, więc przed
 # kontenerem musi stać serwer pośredniczący z certyfikatem (wyjątek: http://localhost do prób lokalnych).
-# Kontekst budowy to katalog główny repozytorium (strona buduje też firmware z radio-firmware/).
+# Kontekst budowy to katalog główny repozytorium (kroje i ikona z docs/wspolne/).
+# Firmware nie jest częścią obrazu: leży w katalogu FIRMWARE_DIR (domyślnie ./firmware), który wypełniają
+# fetch-release.sh (wydanie) i update-edge.sh (gałąź main), oba uruchamiane przez auto-update.sh.
+# Obrazy strony buduje z gałęzi main update-page.sh (ten plik bierze z wdrożonej kopii, nie z repozytorium).
 # Stała nazwa projektu: kontener jest ten sam niezależnie od katalogu, w którym leży ten plik.
 name: matter2supla-webflasher
 services:
   webflasher:
     build:
-      context: ..
+      # WEBFLASHER_SRC: katalog z wypakowanym commitem (update-page.sh); domyślnie to repozytorium.
+      context: ${WEBFLASHER_SRC:-..}
       dockerfile: webflasher/Dockerfile
-      args:
-        # Wersja firmware pudełka; puste = z .git albo z webflasher/fw-version.txt (fw-version.sh).
-        M2S_FW_VERSION: ${M2S_FW_VERSION:-}
     image: matter2supla-webflasher:local
     ports:
       - "${WEBFLASHER_PORT:-3001}:80"
+      # Podgląd zgłoszeń diagnostycznych - tylko w sieci lokalnej, nie podpinać pod serwer pośredniczący.
+      - "${DIAG_VIEW_PORT:-3005}:8081"
+    volumes:
+      - ${FIRMWARE_DIR:-./firmware}:/usr/share/nginx/html/firmware:ro
+      - diag-data:/srv/zgloszenia:ro
+    depends_on: [diag]
     restart: unless-stopped
     read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
     tmpfs:
       - /var/cache/nginx
       - /var/run
     logging:
       driver: json-file
       options: { max-size: "5m", max-file: "2" }
+  # Zgłoszenia diagnostyczne i podgląd konsoli na żywo. Port nie jest wystawiony; ruch idzie przez nginx (/api/diag, /api/live/).
+  diag:
+    build: ${WEBFLASHER_SRC:-..}/webflasher/diag
+    image: matter2supla-webflasher-diag:local
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - diag-data:/data
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "2" }
+volumes:
+  diag-data:

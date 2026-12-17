@@ -1,17 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Kontekst budowy webflasher/Dockerfile to katalog główny repozytorium; trafia do niego tylko to, czego
-# potrzebuje strona: webflasher/, radio-firmware/, docs/wspolne/ (kroje i ikona) i .git (wersja firmware).
+# potrzebuje strona: webflasher/nginx.conf, webflasher/site/ i docs/wspolne/ (kroje i ikona).
 *
-!.git
-!webflasher
-!radio-firmware
+!webflasher/nginx.conf
+!webflasher/site
 !docs/wspolne
-webflasher/.env
-webflasher/docker-compose.yml
-radio-firmware/out
-radio-firmware/**/build
-radio-firmware/**/managed_components
-radio-firmware/**/sdkconfig
-radio-firmware/**/sdkconfig.old
-radio-firmware/**/dependencies.lock
