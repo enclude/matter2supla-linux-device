@@ -897,6 +897,14 @@ def create_app(
         message = await manager.detach(request.match_info["name"], bool(data.get("remove")))
         return web.json_response({"ok": True, "message": message})
 
+    async def device_remove_supla(request: web.Request) -> web.Response:
+        """Usunięcie kanału z SUPLA z panelu (historia kanału w SUPLA przepada) - tylko z potwierdzeniem."""
+        data = await body(request)
+        if data.get("confirm") is not True:
+            raise ManagerError("usunięcie kanału z SUPLA wymaga potwierdzenia")
+        message = await manager.remove_channel(request.match_info["name"])
+        return web.json_response({"ok": True, "message": message})
+
     async def device_to_group(request: web.Request) -> web.Response:
         await body(request)
         group = await manager.convert_to_group(request.match_info["name"])
@@ -1410,6 +1418,7 @@ def create_app(
             web.post("/api/devices/{name}/cover", device_cover),
             web.post("/api/devices/{name}/replace", device_replace),
             web.post("/api/devices/{name}/detach", device_detach),
+            web.post("/api/devices/{name}/remove-supla", device_remove_supla),
             web.post("/api/devices/{name}/to-group", device_to_group),
             web.post("/api/nodes/{node_id}/remove", node_remove),
         ]
