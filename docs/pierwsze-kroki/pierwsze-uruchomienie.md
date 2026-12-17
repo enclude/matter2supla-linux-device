@@ -13,7 +13,7 @@ Zanotuj przy okazji **adres serwera SUPLA** (np. `svrXX.supla.org`); widać go w
 `host/install.sh` na końcu wypisuje adres panelu:
 
 - **z opcją `--lan`:** `http://<adres-rpi>:8099`; hasło jest w pliku `.env` w katalogu projektu (zmienna `M2S_WEB_PASSWORD`),
-- **bez `--lan`:** panel działa tylko na samym hoście (`127.0.0.1:8099`), bez hasła. Z innego komputera otwórz go przez tunel SSH: `ssh -L 8099:127.0.0.1:8099 <użytkownik>@<adres-rpi>` i wejdź na `http://localhost:8099`.
+- **bez `--lan`:** panel działa tylko na samym hoście (`127.0.0.1:8099`); dopóki nie ustawisz hasła (baner u góry panelu), jest tylko do podglądu. Z innego komputera otwórz go przez tunel SSH: `ssh -L 8099:127.0.0.1:8099 <użytkownik>@<adres-rpi>` i wejdź na `http://localhost:8099`.
 
 Panel z sieci LAN pyta o hasło (formularz z samym hasłem). Zalogowana przeglądarka pamięta sesję przez 180 dni.
 

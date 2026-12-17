@@ -36,7 +36,7 @@ Skrót dla Raspberry Pi; wersja krok po kroku, z wyjaśnieniami: [docs/pierwsze-
    sudo ./host/install.sh --lan              # bez --lan panel działa tylko lokalnie (127.0.0.1)
    ```
 
-   Katalog projektu musi należeć do roota (skrypty hosta działają jako root i sprawdzają to przy każdym uruchomieniu); nie instaluj w katalogu domowym. Opis: [docs/informacje/bezpieczenstwo.md](docs/informacje/bezpieczenstwo.md).
+   Katalog projektu musi należeć do roota (skrypty hosta działają jako root i sprawdzają to przy każdym uruchomieniu); nie instaluj w katalogu domowym. Instalację w złym miejscu przenosi się nowym klonem i `host/restore.sh` (polecenia podaje komunikat skryptu). Bez `--lan` panel bez hasła jest tylko do podglądu, a pierwsze hasło ustawia się w nim z samego urządzenia. Odtwarzanie i stan początkowy z panelu są domyślnie wyłączone (`M2S_HOST_MAINTENANCE=1` w `.env` je włącza); kopie działają zawsze. Opis: [docs/informacje/bezpieczenstwo.md](docs/informacje/bezpieczenstwo.md).
 
    Skrypt instaluje Dockera, ustawia system, rozpoznaje dongle, tworzy sieć Thread, uruchamia usługi i włącza codzienną kopię zapasową. Można go uruchamiać ponownie - niczego istniejącego nie nadpisuje. Na końcu wypisuje adres panelu.
 

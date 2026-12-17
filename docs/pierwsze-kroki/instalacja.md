@@ -17,7 +17,9 @@ sudo ./host/install.sh --lan [interfejs]
 
 Skrypt wykonuje punkty 2 oraz 4-10 tej instrukcji i włącza codzienną kopię zapasową. Jest bezpieczny do ponownego uruchomienia: istniejących plików `.env` i `config/devices.yaml` nie zmienia, a sieci Thread, która już istnieje, nie tworzy od nowa. Wymaga, żeby w chwili uruchomienia podłączony był dokładnie jeden adapter szeregowy USB (dongle).
 
-Katalog projektu musi należeć do roota i nie może być zapisywalny dla innych - łącznie z katalogami nadrzędnymi. Skrypt sprawdza to na początku i odmawia pracy np. w katalogu domowym zwykłego użytkownika, podając polecenie przeniesienia do `/opt/matter2supla`. Opcja `--fix-owner` ustawia właściciela i prawa w katalogu projektu (bez zmian w danych łącznika). Powód: [Bezpieczeństwo](../informacje/bezpieczenstwo.md).
+Katalog projektu musi należeć do roota i nie może być zapisywalny dla innych - łącznie z katalogami nadrzędnymi. Skrypt sprawdza to na początku i odmawia pracy np. w katalogu domowym zwykłego użytkownika, podając polecenia przeniesienia danych do nowego klonu w `/opt/matter2supla`. Powód: [Bezpieczeństwo](../informacje/bezpieczenstwo.md#katalog-projektu-należy-do-roota).
+
+Odtwarzanie i stan początkowy z panelu są po instalacji wyłączone (kopie działają); włączenie: [Bezpieczeństwo](../informacje/bezpieczenstwo.md#zlecenia-z-panelu-do-hosta-domyślnie-wyłączone).
 
 Na końcu skrypt wypisuje adres panelu („Gotowe. Panel: http://...:8099”) i miejsce hasła albo polecenie tunelu SSH, gdy panel działa tylko lokalnie.
 
@@ -59,7 +61,7 @@ sudo git clone https://github.com/enclude/matter2supla-linux-device.git /opt/mat
 cd /opt/matter2supla
 ```
 
-Projekt pobiera root do `/opt/matter2supla`: skrypty hosta działają jako root i wymagają, żeby nikt inny nie mógł zmieniać ich plików ([Bezpieczeństwo](../informacje/bezpieczenstwo.md)). Wszystkie dalsze polecenia wykonuj w tym katalogu. Skrypty potrzebują też `python3` i `setpriv` (w Raspberry Pi OS są zawsze; `host/install.sh` doinstaluje `python3-minimal`).
+Projekt pobiera root do `/opt/matter2supla`: skrypty hosta działają jako root i wymagają, żeby nikt inny nie mógł zmieniać ich plików ([Bezpieczeństwo](../informacje/bezpieczenstwo.md)). Wszystkie dalsze polecenia wykonuj w tym katalogu. Skrypty potrzebują też `python3` (`host/install.sh` doinstaluje go, jeśli go nie ma).
 
 ## 4. Ustawienia sieci hosta (sysctl)
 
@@ -116,7 +118,7 @@ Po co: `/dev/ttyUSB0` może zmienić numer po restarcie lub wpięciu innego urz�
 
 ```bash
 cp .env.example .env
-cp config/devices.example.yaml config/devices.yaml
+cp devices.example.yaml config/devices.yaml
 mkdir -p data/otbr data/matter data/supla config/supla
 sudo chown -R 1000:1000 data/matter data/supla config
 ```

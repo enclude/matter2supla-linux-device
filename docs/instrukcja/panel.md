@@ -29,7 +29,7 @@ Wybrana zakładka jest zapisana w adresie strony (np. `#grupy`), więc odśwież
 
 ### Domyślnie: tylko lokalnie
 
-Panel nasłuchuje na `127.0.0.1:8099`, bez hasła. Z innego komputera otwórz go przez tunel SSH:
+Panel nasłuchuje na `127.0.0.1:8099`. Bez hasła działa tylko do podglądu - u góry pokazuje baner, w którym ustawia się pierwsze hasło (tylko wprost z tego urządzenia, także przez tunel SSH niżej; przez pośrednika na tym samym hoście - nie). Po ustawieniu hasła panel wymaga logowania. Hasło z `.env` (`M2S_WEB_PASSWORD`) ma pierwszeństwo ([Bezpieczeństwo](../informacje/bezpieczenstwo.md#panel-www)). Z innego komputera otwórz panel przez tunel SSH:
 
 ```bash
 ssh -L 8099:127.0.0.1:8099 <użytkownik>@<adres-rpi>

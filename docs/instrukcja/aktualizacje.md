@@ -54,6 +54,12 @@ sudo ./host/update.sh --check     # tylko pokaż wersję zainstalowaną i najnow
 sudo ./host/update.sh             # porównuje wersję z najnowszym wydaniem; aktualizuje tylko gdy jest nowsze (z pytaniem)
 sudo ./host/update.sh 0.3.0       # konkretna wersja (także powrót do starszej)
 sudo ./host/update.sh --yes       # bez pytania
+sudo ./host/update.sh --without-backup   # tylko gdy kopia stanu się nie udaje, a aktualizacja jest pilna
+```
+
+Gdy kopia stanu przed aktualizacją się nie uda, skrypt kończy pracę, niczego nie zmieniając. `--without-backup` pozwala mimo to zaktualizować (głośne ostrzeżenie; kopia plików projektu i tak powstaje, więc kod i obrazy da się wycofać). Aktualizacja nie zmienia `data/` ani `config/`: w repozytorium nie ma plików w `config/`, a na czas zmiany wersji `git` dostaje odsunięty `config/` i ustawienia wyłączające wszystko, co mogłoby uruchomić polecenie.
+
+```bash
 ```
 
 Skrypt uruchamia wyłącznie użytkownik - nie ma timera ani wywołania z panelu.
@@ -65,16 +71,17 @@ Skrypt uruchamia wyłącznie użytkownik - nie ma timera ani wywołania z panelu
     Uruchom raz `sudo ./host/post-update.sh` - odświeża jednostki systemd (z zachowaniem harmonogramu kopii) i dodaje obsługę odtworzenia i stanu początkowego z panelu ([Kopia zapasowa](kopia-zapasowa.md#odtworzenie-z-panelu)). Kolejne aktualizacje robią to same: `host/update.sh` po udanej aktualizacji uruchamia `host/post-update.sh` z nowej wersji.
 
 !!! note "Po aktualizacji do wersji z poprawkami bezpieczeństwa skryptów hosta (grudzień 2026)"
-    `host/update.sh` uruchamia na końcu `host/post-update.sh` z nowej wersji, a ten ponownie instaluje jednostki systemd (nowy `ExecStopPost` kopii ręcznej bez zapisu roota przez `config/`), ustawia właściciela `backups/` i `backups-update/` na `root:1000` (0750, kopie 0640) oraz `data/` i `data/otbr` na roota. Jeśli aktualizacja szła inaczej (np. `git pull`), uruchom raz `sudo ./host/post-update.sh`. Skrypty hosta potrzebują polecenia `setpriv` (pakiet `util-linux`, w Debianie i Raspberry Pi OS instalowany zawsze).
+    `host/update.sh` uruchamia na końcu `host/post-update.sh` z nowej wersji, a ten ponownie instaluje jednostki systemd (nowy `ExecStopPost` kopii ręcznej bez zapisu roota przez `config/`), ustawia właściciela `backups/` i `backups-update/` na `root:1000` (0750, kopie 0640) oraz `data/` i `data/otbr` na roota. Jeśli aktualizacja szła inaczej (np. `git pull`), uruchom raz `sudo ./host/post-update.sh`. Skrypty hosta potrzebują `python3` (instaluje go `host/install.sh`).
 
 !!! warning "Katalog projektu musi należeć do roota (grudzień 2026)"
-    Skrypty hosta działają jako `root` i odmawiają pracy, gdy katalog projektu, jego katalogi nadrzędne albo pliki wykonywane przez roota (`host/`, pliki Compose, `bridge/`, `supla-device/`, `.git`) może zmienić ktoś inny niż root, a `.env` nie ma praw `root:root 0600`. Komunikat podaje polecenie naprawy. Zalecane miejsce to `/opt/matter2supla`:
+    Skrypty hosta działają jako `root` i odmawiają pracy, gdy katalog projektu, jego katalogi nadrzędne albo pliki wykonywane przez roota (`host/`, pliki Compose, `bridge/`, `supla-device/`, `.git`) może zmienić ktoś inny niż root, a `.env` nie ma praw `root:root 0600` (pełna lista: [Bezpieczeństwo](../informacje/bezpieczenstwo.md#katalog-projektu-należy-do-roota)).
 
-    ```bash
-    sudo ./host/install.sh --fix-owner       # ustawia właściciela i prawa w katalogu projektu
-    ```
+    Naprawa to **nowy klon repozytorium w `/opt/matter2supla` i przeniesienie samych danych** (`config/`, `data/`, `.env`) przez `host/restore.sh` - komunikat skryptu podaje gotowe polecenia. Zmiana właściciela starego katalogu (dawne `--fix-owner`, usunięte) nie wystarcza: nie wiadomo, co w nim zmieniono, póki nie należał do roota. Skrypty potrzebują też `python3` (instaluje go `host/install.sh`). Repozytorium git w katalogu roota jest aktualizowane jako root (`safe.directory`); dawna ścieżka z repozytorium należącym do zwykłego użytkownika została usunięta. Kopie wysłane wcześniej z panelu (`backups/m2s-upload-…`) `host/post-update.sh` przenosi do `backups-upload/`.
 
-    Projekt w katalogu domowym (np. `/home/pi/matter2supla`) trzeba najpierw przenieść: `sudo mv /home/pi/matter2supla /opt/matter2supla`, potem `cd /opt/matter2supla && sudo ./host/install.sh --fix-owner`. Skrypty potrzebują też `python3` (instaluje go `host/install.sh`). Repozytorium git w katalogu roota jest aktualizowane jako root (`safe.directory`); dawna ścieżka z repozytorium należącym do zwykłego użytkownika została usunięta. Kopie wysłane wcześniej z panelu (`backups/m2s-upload-…`) `host/post-update.sh` przenosi do `backups-upload/`.
+!!! warning "Odtwarzanie z panelu domyślnie wyłączone (grudzień 2026)"
+    Zlecenia odtworzenia i stanu początkowego z panelu do hosta (`m2s-maintenance.path`) są teraz włączane jawnie: `M2S_HOST_MAINTENANCE=1` w `.env`. Przy aktualizacji `host/post-update.sh` wyłącza tę jednostkę, jeśli zmiennej nie ma albo ma inną wartość niż `1`, i wypisuje o tym komunikat. Włączenie: [Bezpieczeństwo](../informacje/bezpieczenstwo.md#zlecenia-z-panelu-do-hosta-domyślnie-wyłączone). Kopie (codzienne i „Zrób kopię teraz”) działają bez zmian.
+
+    Przy tej samej aktualizacji konfiguracja brokera przenosi się z `config/mosquitto/` do `mosquitto/` w katalogu projektu (należy do roota), a wzór `config/devices.example.yaml` do `devices.example.yaml`; `host/post-update.sh` usuwa stare pliki z `config/`. Własne zmiany w `config/mosquitto/mosquitto.conf` trzeba przenieść ręcznie do `mosquitto/mosquitto.conf`.
 
 !!! note "Po aktualizacji z wersji 0.4.0 lub starszej"
     Uruchom raz `sudo ./host/install-backup-timer.sh` - instaluje jednostki systemd potrzebne przyciskowi „Zrób kopię teraz” w panelu ([Kopia zapasowa](kopia-zapasowa.md#kopia-ręczna-z-panelu)). Harmonogram codziennych kopii zostaje bez zmian.

@@ -50,7 +50,10 @@ W panelu, w zakładce „System”, przycisk „Zrób kopię teraz” zleca kopi
 
 - mają nazwy `m2s-manual-…` i leżą w tym samym katalogu;
 - zostają najwyżej trzy - czwarta zastępuje najstarszą (`M2S_MANUAL_KEEP`);
-- każda usuwa się sama po 3 dniach od utworzenia (`M2S_MANUAL_DAYS`; sprawdza to co godzinę timer `m2s-backup-prune.timer`).
+- każda usuwa się sama po 3 dniach od utworzenia (`M2S_MANUAL_DAYS`; sprawdza to co godzinę timer `m2s-backup-prune.timer`);
+- można ją zlecić najwyżej raz na 10 minut, także po nieudanej próbie - pilnuje tego panel i niezależnie host (`M2S_MANUAL_GAP_MIN`, plik `logs/backup-manual.last`).
+
+Każda kopia (ręczna i z harmonogramu) jest po utworzeniu sprawdzana tak samo jak przy odtwarzaniu (niżej, „Kontrola archiwum”); kopia, której nie dałoby się odtworzyć, kończy się błędem i nie trafia do katalogu kopii. Pliki o nazwach, których odtworzenie by nie przyjęło (np. ze znakiem nowego wiersza albo spoza ASCII), są pomijane i liczone: skrypt wypisuje wtedy „KOPIA NIEPEŁNA - pominięto N”, a panel pokazuje przy kopii „kopia niepełna: N pominiętych plików” (lista w `config/backup-status`).
 
 Jak to działa: panel zapisuje plik `config/backup-request`, a jednostka systemd `m2s-backup-manual.path` na hoście uruchamia wtedy `host/backup.sh`. Kontener panelu nie dostaje dostępu do Dockera; w katalogu `data/` zapisuje tylko własny `data/bridge` (historia energii), a `data/matter` ma do odczytu (dziennik kontrolera). Jednostki instaluje `host/install-backup-timer.sh` (robi to też `host/install.sh`); **po aktualizacji ze starszej wersji trzeba uruchomić go raz ręcznie** - bez tego panel po 2 minutach pokaże, że host nie podjął zlecenia. Kopię ręczną można też zrobić z konsoli: `sudo M2S_BACKUP_KIND=manual ./host/backup.sh`.
 
@@ -61,7 +64,7 @@ sudo ./host/install-backup-timer.sh daily 14     # codziennie o 03:30, 14 ostatn
 sudo ./host/install-backup-timer.sh weekly 8     # albo: w niedzielę o 03:30, 8 kopii
 ```
 
-Skrypt tworzy jednostki systemd `m2s-backup.service` i `m2s-backup.timer` i włącza timer, a także jednostki kopii ręcznej z panelu (`m2s-backup-manual.path`, `m2s-backup-manual.service`, `m2s-backup-prune.timer`) oraz zleceń odtworzenia i stanu początkowego z panelu (`m2s-maintenance.path`, `m2s-maintenance.service`). Zapisuje też plik `config/host-units` - po nim panel poznaje, że jednostki są zainstalowane. Kontrola:
+Skrypt tworzy jednostki systemd `m2s-backup.service` i `m2s-backup.timer` i włącza timer, a także jednostki kopii ręcznej z panelu (`m2s-backup-manual.path`, `m2s-backup-manual.service`, `m2s-backup-prune.timer`) oraz - tylko przy `M2S_HOST_MAINTENANCE=1` w `.env` - zleceń odtworzenia i stanu początkowego z panelu (`m2s-maintenance.path`, `m2s-maintenance.service`; domyślnie wyłączone, [Bezpieczeństwo](../informacje/bezpieczenstwo.md#zlecenia-z-panelu-do-hosta-domyślnie-wyłączone)). Zapisuje też plik `config/host-units` - po nim panel poznaje, że jednostki są zainstalowane. Kontrola:
 
 ```bash
 systemctl list-timers m2s-backup.timer
@@ -86,6 +89,9 @@ Kopia leżąca na tej samej karcie SD nie chroni przed jej awarią. Możliwości
 
 ## Odtworzenie z panelu
 
+!!! note "Domyślnie wyłączone"
+    Odtwarzanie i stan początkowy z panelu działają dopiero po dopisaniu `M2S_HOST_MAINTENANCE=1` do `.env` i `sudo ./host/install-backup-timer.sh --refresh`. Bez tego panel pokazuje polecenia do uruchomienia na hoście i sposób włączenia ([Bezpieczeństwo](../informacje/bezpieczenstwo.md#zlecenia-z-panelu-do-hosta-domyślnie-wyłączone)).
+
 W zakładce „System”:
 
 - przy każdej kopii na liście jest przycisk „Odtwórz…” - lista obejmuje kopie z `backups/` oraz z `backups-update/` (sprzed aktualizacji, sprzed resetu i odtworzenia),
@@ -101,16 +107,16 @@ Co się dzieje po potwierdzeniu:
 
 1. Łącznik sprawdza archiwum bez rozpakowania (niżej, „Kontrola archiwum”). Wysyłany plik zapisuje strumieniowo do `config/restore-upload.tar.gz`, z limitem 512 MB (zmienna `M2S_RESTORE_MAX_MB` w środowisku łącznika) i kontrolą wolnego miejsca. Naraz można wysyłać jeden plik.
 2. Łącznik zapisuje zlecenie w `config/maintenance-request`, a jednostka `m2s-maintenance.path` uruchamia na hoście `host/maintenance.sh`.
-3. Host sprawdza zlecenie, kopiuje archiwum (z prawami łącznika, uid 1000) do własnego katalogu roboczego, do którego łącznik nie ma dostępu, i dalej pracuje wyłącznie na tej kopii: sprawdza ją, robi kopię obecnego stanu do `backups-update/` (`m2s-reset-…`) i odtwarza ją (`restore.sh --force --keep-env --start`). Wysłany plik usuwa z `config/`, a sprawdzoną kopię zapisuje w osobnym katalogu `backups-upload/m2s-upload-….tar.gz` (tylko root; usuwa się sama po 3 dniach, jak kopie ręczne). Panel nie pokazuje tych plików na liście kopii. Zmiana pliku w `config/` albo w katalogu kopii po kontroli nie ma już wpływu na to, co zostanie odtworzone.
+3. Host sprawdza zlecenie, kopiuje archiwum (z prawami łącznika, uid 1000) do własnego katalogu roboczego, do którego łącznik nie ma dostępu, i dalej pracuje wyłącznie na tej kopii: sprawdza ją, robi kopię obecnego stanu do `backups-update/` (`m2s-reset-…`) i odtwarza ją (`restore.sh --force --keep-env --start`). Wysłany plik usuwa z `config/`, a sprawdzoną kopię zapisuje w osobnym katalogu `backups-upload/m2s-upload-….tar.gz` (tylko root; usuwa się sama po 3 dniach, jak kopie ręczne, i zostają najwyżej 2 najnowsze). Panel nie pokazuje tych plików na liście kopii. Zmiana pliku w `config/` albo w katalogu kopii po kontroli nie ma już wpływu na to, co zostanie odtworzone.
 4. Panel przez kilka minut jest niedostępny. Po powrocie pokazuje wynik z `config/maintenance-result.json`; pełny dziennik jest w `logs/maintenance.log` (katalog tylko dla roota), a jego koniec - z usuniętymi znakami sterującymi - w `config/maintenance.log`.
 
 Odtworzenie zawsze zostawia plik `.env` tego hosta (interfejs sieci, hasło panelu, profile Compose) i zalogowane sesje. `.env` z kopii trafia do katalogu `pre-restore-…/.env.z-kopii`. Przeniesienie ustawień z kopii jest możliwe tylko z konsoli, opcją `--with-env` (niżej).
 
 Plik wysłany z panelu jest traktowany jako niezaufany: pochodzi z przeglądarki, a łącznik mógł go podmienić. `restore.sh` przyjmuje go tylko z opcją `--untrusted-upload` (ustawia ją `host/maintenance.sh`), a wtedy z `data/otbr` bierze wyłącznie zapisany dataset Thread po sprawdzeniu, że to liczba szesnastkowa.
 
-Panel bez hasła (`M2S_WEB_PASSWORD`) nie pozwala pobierać kopii, odtwarzać ani przywracać stanu początkowego - te działania dają pełny dostęp do hosta ([Bezpieczeństwo](../informacje/bezpieczenstwo.md)).
+Panel bez hasła działa tylko do podglądu: nie pozwala pobierać kopii, zlecać kopii, odtwarzać ani przywracać stanu początkowego ([Bezpieczeństwo](../informacje/bezpieczenstwo.md#panel-www)).
 
-Bez zainstalowanych jednostek panel pokazuje polecenie do uruchomienia na hoście zamiast przycisków.
+Bez zainstalowanych jednostek (także gdy zlecenia są wyłączone) panel pokazuje polecenie do uruchomienia na hoście zamiast przycisków.
 
 ### Protokół zleceń
 
@@ -131,12 +137,13 @@ Każde zlecenie ma też `requested=<czas uniksowy>`. `host/maintenance.sh` czyta
 
 Żadna wartość ze zlecenia nie jest wykonywana jako polecenie ani używana jako ścieżka. Zlecenie jest usuwane przed wykonaniem, więc wykonuje się raz.
 
-Skrypty hosta działają jako `root`, a `config/` i katalogi danych łącznika (`data/matter`, `data/supla`, `data/bridge`, `data/zigbee`) może zmieniać łącznik. Dlatego host nigdy nie otwiera w nich plików po nazwie. Każdy odczyt, zapis, usunięcie i pakowanie idzie przez pomocnika `host/lib-safe-io.py`, uruchamianego z prawami łącznika (`setpriv`, uid 1000, bez grup i uprawnień, pakiet `util-linux`, `python3`):
+Skrypty hosta działają jako `root`, a `config/` i katalogi danych łącznika (`data/matter`, `data/supla`, `data/bridge`, `data/zigbee`) może zmieniać łącznik. Dlatego host nigdy nie otwiera w nich plików po nazwie. Każdy odczyt, zapis, usunięcie i pakowanie idzie przez pomocnika `host/lib-safe-io.py` (`python3`). Pomocnik startuje jako root i sam, zanim cokolwiek otworzy, przechodzi na prawa łącznika: nowa sesja bez terminala roota, bez grup, uid i gid 1000, `PR_SET_NO_NEW_PRIVS`, `PR_SET_DUMPABLE=0` (proces łącznika nie podłączy się do niego debuggerem); przy błędzie któregokolwiek kroku odmawia pracy. Każde wywołanie ma limit czasu. Pomocnik:
 
 - przechodzi ścieżkę katalog po katalogu od otwartego katalogu (`openat` z `O_NOFOLLOW`) - dowiązanie w dowolnym miejscu ścieżki kończy się błędem,
 - zapisuje do nowego pliku tymczasowego (`O_EXCL`) i podmienia go `rename` w tym samym katalogu,
 - czyta tylko zwykłe pliki z jednym dowiązaniem (twarde dowiązanie do cudzego pliku jest odrzucane),
-- dane przekazuje rootowi wyłącznie przez potok - proces z prawami łącznika nie dostaje żadnego pliku otwartego przez roota.
+- dane przekazuje rootowi wyłącznie przez potok - proces z prawami łącznika nie dostaje żadnego pliku otwartego przez roota,
+- drzewa (usuwanie, pakowanie) przechodzi bez rekurencji, z jednym otwartym katalogiem naraz i z limitami głębokości, liczby plików, rozmiaru i czasu; katalogom łącznika bez praw (np. 000) przywraca prawa właściciela, więc podłożone drzewo nie blokuje kopii ani odtworzenia.
 
 Przy tworzeniu kopii katalogi łącznika pakuje ten sam pomocnik (pomija dowiązania, pliki specjalne i pliki z kilkoma dowiązaniami), a root sprawdza jego archiwum przed dołączeniem. Root sam pakuje tylko `.env` i katalogi, w których pisze wyłącznie on (`data/otbr`). Katalogi `backups/`, `backups-update/` i `backups-upload/` należą do roota; przy przejęciu katalogu host usuwa z niego dowiązania, pliki z kilkoma dowiązaniami i podkatalogi, a każda kopia powstaje w katalogu roboczym roota i jest dopiero potem przenoszona na miejsce.
 
@@ -192,8 +199,8 @@ sudo ./host/restore.sh <kopia.tar.gz> [--force] [--with-env] [--identity-only] [
 | `--start` | po odtworzeniu `docker compose up -d` |
 
 - Najpierw kopiuje archiwum do swojego katalogu roboczego i sprawdza tę kopię (jak wyżej, „Kontrola archiwum”), potem rozpakowuje ją tam i sprawdza rozpakowane drzewo. Odrzucona kopia niczego nie zmienia. Dawna opcja `--no-check` jest ignorowana - kontroli nie da się wyłączyć.
-- Przed przeniesieniem odtworzonych plików zatrzymuje stos (`docker compose down`) i przenosi dotychczasowy stan (`data/`, kopię `config/` i `.env`) do katalogu `pre-restore-RRRRMMDD-GGMMSS/` - można do niego wrócić ręcznie.
-- Usuwa z `config/` pliki spoza kopii (np. reguły dodane po jej zrobieniu). Zostają tylko: `mosquitto/`, `devices.example.yaml`, `web-sessions.json`, `host-units` i pliki obsługi zleceń panelu. Tych plików nie nadpisuje też rozpakowanie.
+- Wszystkie kontrole i przygotowanie nowego `data/` i `config/` odbywają się w katalogu roboczym, zanim cokolwiek zmieni się na miejscu. Dopiero potem zatrzymuje stos (`docker compose down`) i podmienia katalogi przeniesieniem: dotychczasowe `data/` i `config/` (całe, bez kopiowania ich zawartości) oraz kopia `.env` trafiają do `pre-restore-RRRRMMDD-GGMMSS/` (tylko root), a przygotowane wchodzą na ich miejsce. Błąd w trakcie podmiany przywraca poprzednie katalogi i uruchamia ponownie usługi, które działały przed odtworzeniem. Zawartość starego `config/` nie jest przy tym czytana ani pakowana, więc podłożone tam drzewo nie zatrzyma odtworzenia.
+- `config/` pochodzi z kopii (pliki dodane po jej zrobieniu, np. reguły, znikają). Z dotychczasowego `config/` przechodzą tylko: `web-sessions.json`, `web-password.json`, `host-units`, `backup-status` i pliki obsługi zleceń panelu. Tych plików nie nadpisuje też rozpakowanie.
 - Zakłada `data/bridge` i `data/zigbee` z właścicielem uid 1000, jeśli kopia ich nie ma.
 
 ## Stan początkowy

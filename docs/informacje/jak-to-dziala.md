@@ -54,7 +54,7 @@ docker compose run --rm bridge gen-supla-config --force --server svrXX.supla.org
 
 ## Plik `config/devices.yaml`
 
-Wzór: `config/devices.example.yaml`. Jeśli pliku nie ma, łącznik startuje z ustawieniami domyślnymi i tworzy go przy pierwszym dopisaniu urządzenia.
+Wzór: `devices.example.yaml` w katalogu projektu. Jeśli pliku nie ma, łącznik startuje z ustawieniami domyślnymi i tworzy go przy pierwszym dopisaniu urządzenia.
 
 | Klucz | Domyślnie | Znaczenie |
 | --- | --- | --- |
@@ -83,7 +83,7 @@ Wpis na liście `devices`: `name` (litery, cyfry, `_`, `-`), opcjonalny `caption
 | `config/supla/channels.lock.json` | zapis trwałych kanałów | nie |
 | `config/virtual-state.json` | stan kanałów wirtualnych | nie |
 | `config/fingerprints.json` | odciski certyfikatów urządzeń (rozpoznanie po ponownym parowaniu) | nie |
-| `config/mosquitto/mosquitto.conf` | konfiguracja brokera | tak |
+| `mosquitto/mosquitto.conf` | konfiguracja brokera (katalog roota, poza `config/`, który może zmieniać łącznik) | tak |
 | `data/otbr` | sieć Thread | nie |
 | `data/matter` | tożsamość kontrolera Matter i parowania | nie |
 | `data/supla` | GUID / AUTHKEY urządzenia SUPLA | nie |
