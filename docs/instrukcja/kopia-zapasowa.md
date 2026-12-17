@@ -15,7 +15,7 @@ Plik `backups/m2s-backup-RRRRMMDD-GGMMSS.tar.gz`:
 | `data/supla` | GUID / AUTHKEY urządzenia SUPLA |
 | `data/bridge` | historia liczników energii (`energy.db`, [Wykresy energii](energia.md)); gdy łącznik działa, kopia bazy powstaje przez niego (`energy-backup`), bez zatrzymywania |
 | `data/zigbee` | sieć Zigbee, jeśli używana: `zigbee.db` (sieć, urządzenia, grupy; przy radiu ESP z Ziggurat to jedyne miejsce zapisu sieci) i `coordinator_backup.json`; gdy łącznik działa, kopia bazy powstaje przez niego (`zigbee-backup`) ([Zigbee](zigbee.md#kopia-zapasowa)) |
-| `config/` | `devices.yaml` (mapowanie kanałów), `supla/` (konto, wygenerowana konfiguracja, `channels.lock.json`), `wifi.json` (nazwa i hasło sieci Wi-Fi dla urządzeń Matter na Wi-Fi, jeśli zapisane), `virtual-state.json` (stan kanałów wirtualnych), `fingerprints.json` (odciski certyfikatów urządzeń do rozpoznania po ponownym parowaniu), `radios.json` (przejęte pudełka radiowe i ich tokeny - bez nich odzyskanie pudełka wymaga dostępu do jego konsoli), `remotes.json` (piloty i przypisania gestów), `rules.json` (reguły czujników i progowe), `notify.json` (ustawienia i reguły powiadomień), `pushover.json` (klucze Pushover, prawa 0600), konfiguracja Mosquitto |
+| `config/` | `devices.yaml` (mapowanie kanałów), `supla/` (konto, wygenerowana konfiguracja, `channels.lock.json`), `wifi.json` (nazwa i hasło sieci Wi-Fi dla urządzeń Matter na Wi-Fi, jeśli zapisane), `virtual-state.json` (stan kanałów wirtualnych), `fingerprints.json` (odciski certyfikatów urządzeń do rozpoznania po ponownym parowaniu), `pairing-codes.json` (zapisane kody parowania urządzeń Matter, prawa 0600 - [Zapisane kody parowania](../pierwsze-kroki/parowanie.md#zapisane-kody-parowania)), `radios.json` (przejęte pudełka radiowe i ich tokeny - bez nich odzyskanie pudełka wymaga dostępu do jego konsoli), `remotes.json` (piloty i przypisania gestów), `rules.json` (reguły czujników i progowe), `notify.json` (ustawienia i reguły powiadomień), `pushover.json` (klucze Pushover, prawa 0600), konfiguracja Mosquitto |
 | `.env` | ustawienia, w tym hasło panelu |
 
 Kod projektu nie jest kopiowany - pochodzi z repozytorium.
@@ -214,7 +214,7 @@ Stan początkowy usuwa z bramki:
 - historię energii,
 - dane Wi-Fi i pudełka radiowe.
 
-Kod, `.env`, sesje panelu i kopie zapasowe zostają. W panelu: zakładka „System” → „Stan początkowy…” → wpisanie `RESET`. Z konsoli:
+Kod, `.env`, sesje panelu, kopie zapasowe i zapisane kody parowania urządzeń Matter (`config/pairing-codes.json` - przydadzą się przy ponownym parowaniu) zostają. W panelu: zakładka „System” → „Stan początkowy…” → wpisanie `RESET`. Z konsoli:
 
 ```bash
 sudo ./host/factory-reset.sh [--drop-identity] [--new-thread] [--yes] [--start]

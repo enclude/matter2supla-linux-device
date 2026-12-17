@@ -35,7 +35,8 @@ Dla innych urządzeń sposób wejścia w tryb parowania i resetu podaje instrukc
 3. Pola z punktów 3-5 są w zwiniętej części **„Opcje”** pod przyciskami kodu; jej nagłówek pokazuje bieżący wybór (domyślnie „Osobny kanał SUPLA”). Opcjonalnie wpisz **„Nazwa”** (np. „Lampa salon”) - [niżej](#pole-nazwa).
 4. Pole „Urządzenie jest już w sieci…” zostaw **odznaczone** (parowanie przez Bluetooth).
 5. Wybierz w polu „Po sparowaniu”, co ma się stać z urządzeniem: osobny kanał SUPLA (domyślnie), dodanie światła do [grupy świateł](../instrukcja/kanaly.md#grupy-świateł), roleta na dwóch przekaźnikach, brak kanału albo zastąpienie urządzenia w istniejącym kanale ([niżej](#zamiana-urządzenia-i-ponowne-parowanie)). Kanał SUPLA jest trwały, więc światło przeznaczone tylko do grupy i podwójny przekaźnik sterujący roletą trzeba wskazać tu, przed parowaniem - z domyślnym wyborem każdy przekaźnik dostanie własny kanał i rolety z nich już nie będzie. Urządzenie sparowane „bez kanału” można zamienić w roletę później, z listy urządzeń bez kanału ([roleta na dwóch przekaźnikach](../informacje/urzadzenia.md#roleta-na-dwóch-przekaźnikach)).
-6. „Sparuj”. Parowanie trwa do kilku minut (limit: 5 minut); wynik pojawi się pod formularzem.
+6. Przełącznik **„Zapisz kod parowania urządzenia”** (nad przyciskiem „Sparuj”, domyślnie włączony) zostaw włączony, jeśli bramka ma zapamiętać kod - [niżej](#zapisane-kody-parowania).
+7. „Sparuj”. Parowanie trwa do kilku minut (limit: 5 minut); wynik pojawi się pod formularzem.
 
 Po udanym parowaniu urządzenie obsługiwanego typu samo pojawia się w „Kanały SUPLA”, a `supla-device` restartuje się z nową konfiguracją. Sprawdź działanie przyciskami Włącz/Wyłącz, potem ustaw funkcję kanału w SUPLA Cloud.
 
@@ -64,6 +65,21 @@ Pole jest opcjonalne (do 100 znaków, jak przy zmianie nazwy w panelu; spacje na
 Puste pole: kanały dostają nazwę z modelu urządzenia, jak dotąd. Kanały nowego urządzenia powstają dopiero po zapisaniu nazwy, więc nazwa trafia do SUPLA już przy pierwszej rejestracji. Nazwę zmienia się potem w panelu; kanału, który już jest w SUPLA, to nie przemianuje - wtedy zmień nazwę w aplikacji SUPLA.
 
 **Stan:** napisane i sprawdzone testami jednostkowymi oraz wyglądem formularza; na prawdziwym parowaniu i w SUPLA niesprawdzone.
+
+## Zapisane kody parowania
+
+Naklejka z kodem ginie, a urządzenie po resecie fabrycznym trzeba sparować ponownie - z tą bramką albo z nową. Dlatego po **udanym** parowaniu bramka zapisuje użyty kod przy urządzeniu: kod QR (`MT:…`) i kod numeryczny (wyliczany z kodu QR), albo sam kod numeryczny, jeśli tylko taki wpisano. Nieudane parowanie niczego nie zapisuje.
+
+- **Przełącznik** „Zapisz kod parowania urządzenia” w zakładce „Parowanie”, domyślnie włączony. Ustawienie zapisuje bramka (to samo na telefonie i komputerze); wyłączone - kody nowych urządzeń nie są zapisywane, a zapisane wcześniej zostają. Przycisk „i” obok wyjaśnia, do czego służy kod.
+- **Gdzie jest kod:** w szczegółach urządzenia - w liście kanałów („Szczegóły”) i pod urządzeniem w „Urządzeniach bez kanału”: wiersz „Kod parowania: zapisany <data>” z przyciskami „Pokaż” (kod numeryczny i kod QR do zeskanowania telefonem albo inną bramką; znika sam po 2 minutach), „Kopiuj” (kod numeryczny do schowka; schowek działa tylko po `https://`), „Zmień kod” i „Usuń zapisany kod”. Obraz kodu QR tworzy bramka, bez usług z internetu.
+- **Urządzenia sparowane wcześniej** (przed tą funkcją albo z wiersza poleceń): „Dodaj kod” w tym samym miejscu. Kod jest sprawdzany jak przy parowaniu (cyfra kontrolna, poprawność kodu QR), a kod QR innego modelu niż urządzenie jest odrzucany.
+- **Lista wszystkich kodów:** „Zapisane kody parowania” w zakładce „Parowanie”, także urządzeń, których bramka już nie ma; „Pobierz listę z kodami (JSON)” zapisuje je do pliku (nazwa, producent, model, kod numeryczny, kod QR, data).
+- **Usunięcie urządzenia z kontrolera nie usuwa kodu** - po to jest zapisany. Kod usuwa się tylko przyciskiem „Usuń zapisany kod”. To samo urządzenie sparowane ponownie (ten sam kod albo, po odczycie, ten sam certyfikat urządzenia) aktualizuje swój wpis zamiast dopisywać nowy.
+- Kody są w pliku `config/pairing-codes.json` (prawa 0600) i trafiają do [kopii zapasowej](../instrukcja/kopia-zapasowa.md#co-zawiera-kopia); [stan początkowy](../instrukcja/kopia-zapasowa.md#stan-początkowy) ich nie usuwa. Odtworzenie kopii zastępuje listę tą z kopii.
+- **Bezpieczeństwo:** sam kod nie daje kontroli nad sparowanym urządzeniem - działa tylko, gdy urządzenie jest w trybie parowania (po resecie fabrycznym albo w otwartym oknie parowania). Kto ma kod i dostęp do urządzenia, może je przejąć - tak samo jak z naklejką. Panel pokazuje kody tylko po zalogowaniu hasłem (bez hasła panel jest do podglądu i kodów nie daje), nie ma ich w stanie odświeżanym co 2 s ani w dzienniku; więcej: [Bezpieczeństwo](../informacje/bezpieczenstwo.md).
+- Dotyczy tylko Matter (Thread i Wi-Fi, przez Bluetooth serwera, Bluetooth telefonu i „Urządzenie jest już w sieci”). Urządzenia Zigbee parują się bez kodu (kody instalacyjne Zigbee są rzadkie i nie są obsługiwane). Kopia z bramki ESP (`.m2s`) nie zawiera kodów parowania, więc import ich nie przenosi.
+
+**Stan:** napisane i sprawdzone testami (jednostkowe, API panelu, Chromium bez okna pod CSP: przełącznik, „i”, „Pokaż” z obrazem QR, „Dodaj kod”, panel bez hasła); na prawdziwym parowaniu niesprawdzone.
 
 ## Bluetooth telefonu zamiast serwera
 
@@ -168,4 +184,4 @@ Komunikat błędu jest w panelu oraz w logach: `docker compose logs bridge matte
 
 ## Sekrety
 
-Kody parowania `MT:…`, dataset Thread i hasło sieci Wi-Fi są sekretami - nie zapisuj ich w repozytorium, zgłoszeniach ani zrzutach ekranu. Panel pokazuje wpisany kod parowania (także odczytany ze zdjęcia), żeby dało się go sprawdzić, ale nie zapisuje go ani nie wypisuje w dzienniku; dataset Thread i hasło Wi-Fi ukrywa jak hasła.
+Kody parowania `MT:…`, dataset Thread i hasło sieci Wi-Fi są sekretami - nie zapisuj ich w repozytorium, zgłoszeniach ani zrzutach ekranu. Panel pokazuje wpisany kod parowania (także odczytany ze zdjęcia), żeby dało się go sprawdzić, i nie wypisuje go w dzienniku. Kod zapisuje tylko po udanym parowaniu i przy włączonym przełączniku ([Zapisane kody parowania](#zapisane-kody-parowania)); dataset Thread i hasło Wi-Fi ukrywa jak hasła.
