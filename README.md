@@ -26,7 +26,7 @@ Wszystkie usługi działają w kontenerach (`docker compose`) w sieci hosta - Ma
 
 Skrót dla Raspberry Pi; wersja krok po kroku, z wyjaśnieniami: [docs/pierwsze-kroki/instalacja.md](docs/pierwsze-kroki/instalacja.md).
 
-1. **Dongle.** Wgraj firmware radia Thread (`ot_rcp`) na płytkę ESP32-C5 albo ESP32-C6 prosto z przeglądarki: **<https://matter2supla.zjawa.tech>** - podłącz płytkę kablem USB, kliknij „Wgraj firmware” i wybierz port (Chrome lub Edge na komputerze). Uwaga: wgranie kasuje dotychczasowy firmware płytki. Wybór płytki: [docs/pierwsze-kroki/sprzet.md](docs/pierwsze-kroki/sprzet.md); samodzielna budowa i wgranie przez esptool: [docs/pierwsze-kroki/radio.md](docs/pierwsze-kroki/radio.md).
+1. **Dongle.** Wgraj firmware radia Thread (`ot_rcp`) na płytkę ESP32-C5 albo ESP32-C6 prosto z przeglądarki: **<https://matter2supla.zjawa.tech>** - podłącz płytkę kablem USB, wybierz „Radio Thread po USB”, kliknij „Wgraj radio Thread” i wybierz port (Chrome lub Edge na komputerze). Ta sama strona wgrywa radio Zigbee i pudełko radiowe Thread z Wi-Fi (nowe, na płytce jeszcze nieuruchomione) i ma konsolę płytki. Uwaga: wgranie kasuje dotychczasowy firmware płytki. Wybór płytki: [docs/pierwsze-kroki/sprzet.md](docs/pierwsze-kroki/sprzet.md); samodzielna budowa i wgranie przez esptool: [docs/pierwsze-kroki/radio.md](docs/pierwsze-kroki/radio.md).
 
 2. **Instalacja.** Podłącz dongle do Raspberry Pi i w katalogu projektu uruchom jedno polecenie:
 
