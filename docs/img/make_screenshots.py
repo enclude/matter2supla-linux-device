@@ -481,6 +481,7 @@ async def main() -> None:
     os.environ["M2S_MATTER_LOG"] = str(log_file)
     manager = FakeManager()
     manager.demo, demo_folder = await actions_demo()
+    manager.config = manager.demo.config  # create_app czyta adres kontrolera (pośrednik Bluetooth telefonu)
     app = create_app(manager, PASSWORD, None)  # type: ignore[arg-type]
 
     runner = web.AppRunner(app, access_log=None)
@@ -540,9 +541,9 @@ async def main() -> None:
             await page.click('.tabs button[data-tab="grupy"]')
             await page.locator("#groups summary").first.click()
         await shot("grupy", "#tab-grupy section", "panel-grupy")
-        await shot("parowanie", "#tab-parowanie section", "panel-parowanie")
-        await shot("system", "#tab-system section >> nth=0", "panel-konto-supla")
-        await shot("system", "#tab-system section >> nth=1", "panel-kopie")
+        await shot("parowanie", "#tab-parowanie section >> nth=0", "panel-parowanie")
+        await shot("system", "#tab-system section:has(#supla-form)", "panel-konto-supla")
+        await shot("system", "#tab-system section:has(#backups)", "panel-kopie")
 
         # Energia: 24 h z podpowiedzią nad wykresem mocy, potem miesiąc (słupki dni).
         if wanted("energia") or wanted("energia-miesiac"):
@@ -645,7 +646,7 @@ async def main() -> None:
         if wanted("parowanie-trwa"):
             manager.state["commission"] = {"running": True, "message": "Parowanie trwa (do kilku minut)…", "error": None}
             await page.wait_for_timeout(2500)
-            await shot("parowanie", "#tab-parowanie section", "panel-parowanie-trwa")
+            await shot("parowanie", "#tab-parowanie section >> nth=0", "panel-parowanie-trwa")
             manager.state["commission"] = STATE["commission"]
 
         if wanted("telefon") or wanted("energia-telefon"):
