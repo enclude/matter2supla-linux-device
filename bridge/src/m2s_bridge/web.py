@@ -32,6 +32,7 @@ from . import maintenance as mt
 from .config import ConfigError, WebConfig, ieee_of, is_zigbee
 from .manager import Manager, ManagerError
 from .panel_listener import PanelListener
+from . import qr as qr_codes
 from .qr import QrError, decode_matter_qr
 from .radios import ConfirmRequired, RadioError
 from .tls import PanelTls, TlsError, TlsSettings
@@ -65,6 +66,10 @@ NEW_IDENTITY_WORD = "NOWA"   # słowo potwierdzenia nowej tożsamości SUPLA (no
 # telefon instaluje go, zanim ktokolwiek wpisze hasło na stronie z ostrzeżeniem przeglądarki.
 CA_DOWNLOAD_PATHS = {"/api/tls/ca.crt": "der", "/api/tls/ca.pem": "pem"}
 TLS_REFRESH_SEC = 3600       # sprawdzanie ważności certyfikatu i zmian adresów hosta
+# Skanowanie kodu QR na żywo (POST /api/qr/frame): przeglądarka wysyła klatkę co ok. 0,5 s i czeka na odpowiedź.
+QR_FRAME_PATH = "/api/qr/frame"
+QR_FRAME_MIN_GAP_SEC = 0.2   # najkrótszy odstęp między klatkami jednej sesji (albo jednego adresu)
+QR_FRAME_SLOTS = 2           # tyle klatek dekoduje się naraz (wątki), kolejne dostają 429
 
 
 def web_host_names(configured: str) -> set[str]:
@@ -478,6 +483,8 @@ def create_app(
     sessions = SessionStore(auth.secret, session_file)
     limiter = LoginLimiter()
     upload_lock = asyncio.Lock()
+    frame_slots = asyncio.Semaphore(QR_FRAME_SLOTS)
+    frame_last: dict[str, float] = {}
     ble_relay = BlePhoneRelay(ble_url(manager.config.matter.url))
 
     def backup_folder(source: str) -> Path | None:
@@ -565,7 +572,7 @@ def create_app(
                                       "panelu, tylko z tego urządzenia) albo M2S_WEB_PASSWORD w .env", "setup": True},
                                      status=403)
         if request.method != "GET":
-            is_photo = request.path == "/api/qr" and request.content_type.startswith("image/")
+            is_photo = request.path in ("/api/qr", QR_FRAME_PATH) and request.content_type.startswith("image/")
             is_firmware = bool(RADIO_OTA_PATH.fullmatch(request.path)) and request.content_type == "application/octet-stream"
             is_backup = request.path == RESTORE_UPLOAD_PATH and request.content_type == "application/octet-stream"
             if request.content_type != "application/json" and not is_photo and not is_firmware and not is_backup:
@@ -966,6 +973,40 @@ def create_app(
         code = await asyncio.to_thread(decode_matter_qr, photo)
         return web.json_response({"code": code})
 
+    async def qr_frame(request: web.Request) -> web.Response:
+        """Jedna klatka podglądu aparatu (skanowanie na żywo bez BarcodeDetector w przeglądarce).
+
+        Lekkie: limit rozmiaru, odstęp między klatkami, najwyżej QR_FRAME_SLOTS dekodowań naraz poza pętlą
+        zdarzeń. Brak kodu to zwykła odpowiedź (`code: null`), nie błąd; odczytany kod nie trafia do dziennika.
+        """
+        too_big = web.json_response({"error": "za duża klatka obrazu"}, status=413)
+        if (request.content_length or 0) > qr_codes.FRAME_MAX_BYTES:
+            return too_big
+        key = request.cookies.get(SESSION_COOKIE) or str(request.remote)
+        now = time.monotonic()
+        if now - frame_last.get(key, 0.0) < QR_FRAME_MIN_GAP_SEC or frame_slots.locked():
+            return web.json_response({"error": "za często - następna klatka za chwilę", "busy": True}, status=429)
+        if len(frame_last) > 200:
+            for old in [k for k, t in frame_last.items() if now - t > 60]:
+                del frame_last[old]
+        frame_last[key] = now
+        data = bytearray()
+        async for chunk in request.content.iter_chunked(64 * 1024):
+            data += chunk
+            if len(data) > qr_codes.FRAME_MAX_BYTES:
+                return too_big
+        async with frame_slots:
+            code, other = await asyncio.to_thread(qr_codes.decode_matter_frame, bytes(data))
+        return web.json_response({"code": code, "other": other}, headers={"Cache-Control": "no-store"})
+
+    async def qr_check(request: web.Request) -> web.Response:
+        """Treść kodu QR odczytana w przeglądarce (BarcodeDetector): czy to poprawny kod parowania Matter."""
+        text = (await body(request)).get("text", "")
+        if not isinstance(text, str) or len(text) > qr_codes.TEXT_MAX_LEN:
+            return web.json_response({"code": None, "other": True})
+        code, other = qr_codes.matter_code([text])
+        return web.json_response({"code": code, "other": other}, headers={"Cache-Control": "no-store"})
+
     async def backup_create(request: web.Request) -> web.Response:
         await body(request)
         request_backup(config_dir, backup_dir)
@@ -1318,6 +1359,8 @@ def create_app(
             web.post(RESTORE_UPLOAD_PATH, maintenance_upload),
             web.post("/api/maintenance/factory", maintenance_factory),
             web.post("/api/qr", qr),
+            web.post(QR_FRAME_PATH, qr_frame),
+            web.post("/api/qr/check", qr_check),
             web.post("/api/supla", supla_account),
             web.post("/api/supla/new-identity", supla_new_identity),
             web.post("/api/thread-dataset", thread_dataset),

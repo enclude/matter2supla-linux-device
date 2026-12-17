@@ -172,6 +172,64 @@ async def test_qr_photo_upload(tmp_path):
         await client.close()
 
 
+async def test_qr_live_frame_endpoint(tmp_path, caplog):
+    from test_qr import CODE, qr_photo
+
+    caplog.set_level("DEBUG")
+    manager, client = await make(tmp_path)
+    try:
+        frame = qr_photo(CODE, canvas=(1000, 750))
+        r = await client.post("/api/qr/frame", data=frame, headers={"Content-Type": "image/jpeg"})
+        assert r.status == 200 and (await r.json()) == {"code": CODE, "other": False}
+        # zaraz kolejna klatka z tej samej sesji: za często
+        r = await client.post("/api/qr/frame", data=frame, headers={"Content-Type": "image/jpeg"})
+        assert r.status == 429 and (await r.json())["busy"] is True
+        await asyncio.sleep(0.25)
+        r = await client.post("/api/qr/frame", data=qr_photo("https://www.ikea.com/", canvas=(1000, 750)),
+                              headers={"Content-Type": "image/jpeg"})
+        assert (await r.json()) == {"code": None, "other": True}
+        await asyncio.sleep(0.25)
+        r = await client.post("/api/qr/frame", data=b"nie obraz", headers={"Content-Type": "image/jpeg"})
+        assert r.status == 400 and "klatki" in (await r.json())["error"]
+        await asyncio.sleep(0.25)
+        r = await client.post("/api/qr/frame", data=b"x" * 1_600_000, headers={"Content-Type": "image/jpeg"})
+        assert r.status == 413
+        r = await client.post("/api/qr/frame", data=b"{}", headers={"Content-Type": "application/json"})
+        assert r.status in (400, 415)
+        assert CODE not in caplog.text   # kod parowania nie trafia do dziennika
+    finally:
+        await client.close()
+
+
+async def test_qr_live_frame_requires_login(tmp_path):
+    from test_qr import CODE, qr_photo
+
+    manager, client = await make(tmp_path)
+    try:
+        r = await client.post("/api/qr/frame", data=qr_photo(CODE, canvas=(1000, 750)),
+                              headers={"Content-Type": "image/jpeg", "Authorization": ""})
+        assert r.status == 401
+    finally:
+        await client.close()
+
+
+async def test_qr_check_endpoint(tmp_path):
+    from test_qr import CODE
+
+    manager, client = await make(tmp_path)
+    try:
+        r = await client.post("/api/qr/check", json={"text": CODE})
+        assert r.status == 200 and (await r.json()) == {"code": CODE, "other": False}
+        r = await client.post("/api/qr/check", json={"text": "MT:ABC"})
+        assert (await r.json()) == {"code": None, "other": True}
+        r = await client.post("/api/qr/check", json={"text": "x" * 2000})
+        assert (await r.json()) == {"code": None, "other": True}
+        r = await client.post("/api/qr/check", json={"text": 5})
+        assert (await r.json())["code"] is None
+    finally:
+        await client.close()
+
+
 async def test_supla_account_endpoint(tmp_path):
     manager, client = await make(tmp_path)
     try:

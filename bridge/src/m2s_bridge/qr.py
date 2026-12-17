@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-"""Odczyt kodu parowania Matter (MT:…) z kodu QR na zdjęciu."""
+"""Odczyt kodu parowania Matter (MT:…) z kodu QR: ze zdjęcia i z pojedynczej klatki podglądu aparatu."""
 
 from __future__ import annotations
 
@@ -9,6 +9,8 @@ import io
 
 import zxingcpp
 from PIL import Image, ImageOps, UnidentifiedImageError
+
+from .ble_phone import PairingCodeError, parse_pairing_code
 
 MAX_SIDE = 2400  # większe zdjęcia są zmniejszane - kod QR pozostaje czytelny, a dekodowanie szybkie
 Image.MAX_IMAGE_PIXELS = 60_000_000
@@ -75,3 +77,55 @@ def decode_matter_qr(data: bytes) -> str:
     if texts:
         raise QrError("na zdjęciu jest kod QR, ale to nie jest kod parowania Matter (powinien zaczynać się od MT:)")
     raise QrError("nie znaleziono kodu QR - zrób ostrzejsze zdjęcie z bliska, bez odblasków")
+
+
+# Skanowanie na żywo (zakładka Parowanie): przeglądarka bez BarcodeDetector wysyła co ok. pół sekundy jedną
+# zmniejszoną klatkę podglądu. Tu tylko szybkie podejście (bez wycinków jak przy zdjęciu) - następna klatka
+# przyjdzie za chwilę, a użytkownik i tak poprawia kadr, patrząc na podgląd.
+FRAME_MAX_BYTES = 1_500_000      # klatka 1000 px w JPEG 0,7 ma zwykle 50-200 KB
+FRAME_MAX_PIXELS = 4_000_000     # sprawdzane przed rozpakowaniem obrazu
+FRAME_MAX_SIDE = 1280
+TEXT_MAX_LEN = 512               # treść kodu QR odczytana przez przeglądarkę (BarcodeDetector)
+
+
+def matter_code(texts: list[str]) -> tuple[str | None, bool]:
+    """Pierwszy poprawny kod parowania Matter z listy treści kodów QR oraz informacja, czy były inne kody.
+
+    Poprawność sprawdza ten sam odczyt co przy parowaniu przez Bluetooth telefonu (`parse_pairing_code`), więc
+    uszkodzony albo obcy kod `MT:` nie trafia do pola kodu. Treść kodu nie trafia do dziennika ani do błędu.
+    """
+    other = False
+    for text in texts:
+        text = text.strip()
+        if text.startswith("MT:") and len(text) <= TEXT_MAX_LEN:
+            try:
+                parse_pairing_code(text)
+            except PairingCodeError:
+                other = True
+                continue
+            return text, False
+        other = other or bool(text)
+    return None, other
+
+
+def decode_matter_frame(data: bytes) -> tuple[str | None, bool]:
+    """Kod Matter z klatki podglądu aparatu: (kod albo None, czy w kadrze był inny kod QR)."""
+    if len(data) > FRAME_MAX_BYTES:
+        raise QrError("za duża klatka obrazu")
+    unreadable = (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError)
+    try:
+        image = Image.open(io.BytesIO(data))   # tylko nagłówek - rozmiar znany przed rozpakowaniem
+    except unreadable as err:
+        raise QrError("nie udało się odczytać klatki jako obrazu") from err
+    if image.width * image.height > FRAME_MAX_PIXELS:
+        raise QrError("za duża klatka obrazu")
+    try:
+        image = image.convert("L")
+    except unreadable as err:
+        raise QrError("nie udało się odczytać klatki jako obrazu") from err
+    if max(image.size) > FRAME_MAX_SIDE:
+        image.thumbnail((FRAME_MAX_SIDE, FRAME_MAX_SIDE))
+    texts = _scan(image)
+    if not texts:
+        texts = _scan(ImageOps.autocontrast(image, cutoff=2))   # błyszcząca naklejka, słabe światło
+    return matter_code(texts)

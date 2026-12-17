@@ -40,3 +40,43 @@ def test_photo_without_code_and_garbage():
         decode_matter_qr(blank.getvalue())
     with pytest.raises(QrError, match="zdjęcia"):
         decode_matter_qr(b"to nie jest obraz")
+
+
+# --- klatki podglądu aparatu (skanowanie na żywo) -------------------------------------------------
+
+from m2s_bridge.qr import FRAME_MAX_BYTES, decode_matter_frame, matter_code  # noqa: E402
+
+
+def test_frame_with_matter_code():
+    assert decode_matter_frame(qr_photo(CODE, canvas=(1000, 750))) == (CODE, False)
+    # klatka większa niż 1280 px jest zmniejszana
+    assert decode_matter_frame(qr_photo(CODE, canvas=(1900, 1400), fmt="PNG")) == (CODE, False)
+
+
+def test_frame_with_other_code_or_none():
+    assert decode_matter_frame(qr_photo("https://www.ikea.com/", canvas=(1000, 750))) == (None, True)
+    blank = io.BytesIO()
+    Image.new("RGB", (1000, 750), (120, 130, 140)).save(blank, "JPEG")
+    assert decode_matter_frame(blank.getvalue()) == (None, False)
+
+
+def test_frame_limits_and_garbage():
+    with pytest.raises(QrError, match="klatki"):
+        decode_matter_frame(b"to nie jest obraz")
+    with pytest.raises(QrError, match="za duża"):
+        decode_matter_frame(b"\xff" * (FRAME_MAX_BYTES + 1))
+    huge = io.BytesIO()
+    Image.new("L", (3000, 2000), 255).save(huge, "PNG")   # mały plik, ale 6 Mpx po rozpakowaniu
+    assert len(huge.getvalue()) < FRAME_MAX_BYTES
+    with pytest.raises(QrError, match="za duża"):
+        decode_matter_frame(huge.getvalue())
+
+
+def test_matter_code_validates_with_pairing_parser():
+    assert matter_code([CODE]) == (CODE, False)
+    assert matter_code(["https://www.ikea.com/", CODE]) == (CODE, False)
+    assert matter_code(["MT:ABC"]) == (None, True)            # uszkodzony kod Matter = inny kod
+    assert matter_code(["MT:Y.K9042C00KA0648G0"]) == (None, True)
+    assert matter_code(["WIFI:S:dom;;"]) == (None, True)
+    assert matter_code([]) == (None, False)
+    assert matter_code(["MT:" + "0" * 600]) == (None, True)
