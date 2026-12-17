@@ -391,3 +391,50 @@ def test_prune_uses_primary_key_in_chunks(tmp_path, monkeypatch):
     s._db.set_trace_callback(None)
     assert rows(s, "minute") == [(1, fresh, 0.0, 0, None, None, None, 0.0, None), (7, fresh, 0.0, 0, None, None, None, 0.0, None)]
     assert len([d for d in deletes if "minute" in d]) >= 2 * 5               # po 100 wierszy, dla każdego kanału
+
+
+def test_prune_runs_outside_flush_lock_and_rollback_failure_keeps_data(tmp_path, monkeypatch):
+    """Uwagi z przeglądu: prune w środku blokady zapisu (porcje nie wpuszczały wykresów), nieudany ROLLBACK
+    gubił dane i zostawiał kubełki „w trakcie zapisu”."""
+    s, clock = store(tmp_path, at(2026, 12, 16, 12, 0))
+    owned = []
+    real_prune = s.prune
+    monkeypatch.setattr(s, "prune", lambda now=None: (owned.append(s._db_lock._is_owned()), real_prune(now)))
+    feed(s, clock, 600, 100.0, 1.0)
+    clock.now += energy.FLUSH_SEC
+    s._last_prune = -1e9
+    assert s.flush() > 0 and owned == [False]
+    feed(s, clock, 600, 100.0, 1.5)
+    before = s.summary(1)
+
+    class NoRollback(SlowDb):
+        def executemany(self, sql, *args):
+            raise sqlite3.OperationalError("disk I/O error")
+
+        def execute(self, sql, *args):
+            if sql == "ROLLBACK":
+                raise sqlite3.OperationalError("cannot rollback")
+            return self.db.execute(sql, *args)
+
+    real = s._db
+    s._db = NoRollback(real)
+    assert s.flush() == 0 and not s._flushing and s._pending
+    assert s.summary(1) == before
+    s._db = real
+
+
+def test_month_sums_survive_failed_read(tmp_path, monkeypatch):
+    s, clock = store(tmp_path, at(2026, 12, 16, 12, 0))
+    feed(s, clock, 600, 100.0, 1.0)
+    clock.now += energy.FLUSH_SEC
+    s.flush()
+    month = s.summary(1)["month_wh"]
+    s._db.close()
+    monkeypatch.setattr(EnergyStore, "_month_days", lambda self, channels, now: None)   # odczyt przy starcie pada
+    again = EnergyStore(tmp_path / "energy.db", WARSAW, clock)
+    monkeypatch.undo()
+    assert not again._db_days_ok
+    feed(again, clock, 60, 100.0, 1.1)
+    clock.now += energy.FLUSH_SEC
+    again.flush()                                                       # kolejny zapis odczytuje sumy od nowa
+    assert again._db_days_ok and again.summary(1)["month_wh"] > month

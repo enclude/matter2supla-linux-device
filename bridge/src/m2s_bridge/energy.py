@@ -171,7 +171,9 @@ class EnergyStore:
         self._warned: set[tuple[int, str]] = set()
         for channel, source, kwh, ts in self._db.execute("SELECT channel, source, kwh, ts FROM counter"):
             self._counters[channel] = Counter(source, kwh, ts)
-        self._db_days = self._month_days(None, clock())
+        loaded = self._month_days(None, clock())
+        self._db_days_ok = loaded is not None
+        self._db_days = loaded or {}
 
     # --- baza ------------------------------------------------------------------
 
@@ -311,9 +313,10 @@ class EnergyStore:
         now = self._clock() if now is None else now
         with self._db_lock:
             written = self._flush(now)
-            if written >= 0 and now - self._last_prune >= PRUNE_SEC:
-                self.prune(now)
-            return max(written, 0)
+        # Poza blokadą zapisu: prune bierze ją osobno dla każdej porcji, więc wykresy wchodzą między porcje.
+        if written >= 0 and now - self._last_prune >= PRUNE_SEC:
+            self.prune(now)
+        return max(written, 0)
 
     def _flush(self, now: float) -> int:
         with self._lock:
@@ -356,8 +359,11 @@ class EnergyStore:
             )
             self._db.execute("COMMIT")
         except sqlite3.Error as err:
-            if self._db.in_transaction:
-                self._db.execute("ROLLBACK")
+            try:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+            except sqlite3.Error as rollback_err:   # dane i tak wracają do pamięci poniżej
+                log.warning("energia: wycofanie transakcji nie powiodło się: %s", rollback_err)
             # Dane wracają do pamięci - spróbujemy przy następnym zapisie.
             with self._lock:
                 self._flushing = {}
@@ -368,13 +374,24 @@ class EnergyStore:
                 log.warning("energia: zapis historii nie powiódł się: %s", err)
             self.error = str(err)
             return -1
-        days = self._month_days({c for c, _ in pending}, now)
+        # Sumy dzienne z bazy: przyrost o zapisane kubełki (bez SQL); po nieudanym odczycie przy starcie - od nowa.
+        reload = None if self._db_days_ok else self._month_days(None, now)
+        first = self._local(now).date().replace(day=1).isoformat()
         with self._lock:  # sumy z bazy i koniec „w trakcie zapisu” razem - odczyt nie liczy kubełka dwa razy
-            self._db_days.update(days)
+            if reload is not None:
+                self._db_days, self._db_days_ok = reload, True
+            else:
+                for (channel, ts), bucket in pending.items():
+                    days = self._db_days.setdefault(channel, {})
+                    day = self.day_of(ts)
+                    days[day] = days.get(day, 0.0) + bucket.energy_wh
+                for days in self._db_days.values():
+                    for day in [d for d in days if d < first]:
+                        del days[day]
             self._flushing = {}
         return len(pending)
 
-    def _month_days(self, channels: set[int] | None, now: float) -> dict[int, dict[str, float]]:
+    def _month_days(self, channels: set[int] | None, now: float) -> dict[int, dict[str, float]] | None:
         """Energia dzienna z bazy od początku bieżącego miesiąca (dla `summary` bez SQL w pętli asyncio)."""
         first = self._local(now).date().replace(day=1).isoformat()
         out: dict[int, dict[str, float]] = {c: {} for c in channels or ()}
@@ -390,6 +407,7 @@ class EnergyStore:
                 out.setdefault(channel, {})[day] = wh or 0.0
         except sqlite3.Error as err:
             log.warning("energia: odczyt sum dziennych nie powiódł się: %s", err)
+            return None   # sumy nie są zerowane - kolejny zapis spróbuje odczytać je ponownie
         return out
 
     def _merge_back(self, key: tuple[int, int], old: Bucket) -> None:
