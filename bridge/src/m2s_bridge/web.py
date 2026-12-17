@@ -48,6 +48,7 @@ MANUAL_BACKUP_DAYS = 3
 MAX_UPLOAD_BYTES = 12 * 1024 * 1024  # zdjęcie kodu QR z telefonu, plik firmware pudełka radiowego
 RADIO_OTA_PATH = re.compile(r"/api/radios/[0-9a-f]{12}/ota")
 LOOPBACK_HOSTS = ("127.0.0.1", "::1", "localhost")
+NEW_IDENTITY_WORD = "NOWA"   # słowo potwierdzenia nowej tożsamości SUPLA (nowe urządzenie w SUPLA Cloud)
 
 
 def check_web_security(config: WebConfig, password: str | None) -> None:
@@ -546,6 +547,13 @@ def create_app(
         await manager.set_supla_account(str(data.get("server", "")), str(data.get("mail", "")))
         return web.json_response({"ok": True})
 
+    async def supla_new_identity(request: web.Request) -> web.Response:
+        data = await body(request)
+        if str(data.get("confirm") or "").strip().upper() != NEW_IDENTITY_WORD:
+            raise ManagerError(f"nowa tożsamość wymaga potwierdzenia słowem {NEW_IDENTITY_WORD}")
+        manager.request_new_identity()
+        return web.json_response({"ok": True})
+
     async def qr(request: web.Request) -> web.Response:
         photo = await request.read()
         code = await asyncio.to_thread(decode_matter_qr, photo)
@@ -810,6 +818,7 @@ def create_app(
             web.post("/api/backups", backup_create),
             web.post("/api/qr", qr),
             web.post("/api/supla", supla_account),
+            web.post("/api/supla/new-identity", supla_new_identity),
             web.post("/api/thread-dataset", thread_dataset),
             web.post("/api/wifi", wifi_set),
             web.post("/api/wifi/remove", wifi_remove),

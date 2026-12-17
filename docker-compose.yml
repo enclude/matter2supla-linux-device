@@ -91,7 +91,9 @@ services:
     container_name: supla
     network_mode: host
     volumes:
-      - "./config/supla:/etc/supla-device:ro"
+      # Konfiguracja od łącznika; do zapisu tylko dla ochrony tożsamości SUPLA: odcisk GUID
+      # (identity.json) i stan dla panelu (identity-status.json) - patrz supla-device/entrypoint.sh.
+      - "./config/supla:/etc/supla-device"
       - "./data/supla:/var/lib/supla-device"   # GUID/AUTHKEY - sekret, kopia zapasowa! (uid 1000)
     depends_on: [mqtt, bridge]
     logging: *logging

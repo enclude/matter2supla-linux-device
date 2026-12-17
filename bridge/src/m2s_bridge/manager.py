@@ -18,7 +18,7 @@ from typing import Any
 
 import aiomqtt
 
-from . import actions, cover, device_updates, energy, identity, light, logs, meter, notify, radios, relay_cover, remotes, rules, sensor, thread_map, virtual, wifi
+from . import actions, cover, device_updates, energy, identity, light, logs, meter, notify, radios, relay_cover, remotes, rules, sensor, supla_identity, thread_map, virtual, wifi
 from . import replace as replacing
 from .config import (
     GROUP_MEMBER_TYPE,
@@ -278,7 +278,7 @@ class Manager:
         self.notify.channel_label = self._channel_title
         self.notify.remote_label = self._gesture_title
         self.notify.nodes_in_use = self._watched_nodes
-        self.notify.supla_error = lambda: self.supla_error
+        self.notify.supla_error = lambda: self.identity_error() or self.supla_error
         self.notify.version_info = self.updates.info
         self.rules.change_listeners.append(self.notify.on_sensor)
         self.remotes.gesture_listeners.append(self.notify.on_gesture)
@@ -2273,7 +2273,7 @@ class Manager:
             "auto_add": self.config.auto_add,
             "version": self.updates.info(),
             "supla": {"server": self._supla_server, "mail": self._supla_mail},
-            "supla_error": self.supla_error
+            "supla_error": self.identity_error() or self.supla_error
             or (None if self._supla_server and self._supla_mail else "Nie podano konta SUPLA - wpisz serwer i e-mail w sekcji „Konto SUPLA”."),
             "devices": devices,
             "virtual": {
@@ -2288,7 +2288,27 @@ class Manager:
             "zigbee": self.zigbee_view(),
             "radios": self.radios.view(),
             "device_updates": self._device_updates_summary(),
+            "supla_identity": self.identity_view(),
         }
+
+    # --- tożsamość SUPLA (supla_identity.py, supla-device/entrypoint.sh) -----
+
+    def _supla_dir(self) -> Path | None:
+        return self.supla_output.parent if self.supla_output else None
+
+    def identity_view(self) -> dict[str, Any]:
+        return supla_identity.view(self._supla_dir())
+
+    def identity_error(self) -> str | None:
+        return supla_identity.blocked_message(self.identity_view())
+
+    def request_new_identity(self) -> str:
+        try:
+            old = supla_identity.request_new_identity(self._supla_dir())
+        except supla_identity.IdentityError as err:
+            raise ManagerError(str(err)) from None
+        log.warning("panel: zgoda na NOWĄ tożsamość SUPLA (porzucana: %s) - w SUPLA Cloud powstanie nowe urządzenie", old)
+        return old
 
     def _device_updates_summary(self) -> dict[str, Any]:
         """Znaczek na zakładce „Aktualizacje”: liczba dostępnych wersji i bieżąca aktualizacja."""
