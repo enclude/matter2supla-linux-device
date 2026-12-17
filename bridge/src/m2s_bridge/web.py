@@ -22,7 +22,7 @@ import time
 from importlib import resources
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from aiohttp import web
 
@@ -57,6 +57,8 @@ BACKUP_STATUS_NAME = "backup-status"   # host/backup.sh: „<nazwa kopii> <liczb
 MANUAL_BACKUP_DAYS = 3
 MAX_UPLOAD_BYTES = 12 * 1024 * 1024  # zdjęcie kodu QR z telefonu, plik firmware pudełka radiowego
 RADIO_OTA_PATH = re.compile(r"/api/radios/[0-9a-f]{12}/ota")
+ZIGBEE_OTA_FILE_PATH = re.compile(r"/api/device-updates/[0-9]{1,20}/file")
+ZIGBEE_OTA_FILE_MAX = 5 * 1024 * 1024   # jak IMAGE_MAX_BYTES w zigbee_ota.py
 RESTORE_UPLOAD_PATH = "/api/maintenance/upload"
 UPLOAD_CHUNK = 256 * 1024
 UPLOAD_FREE_MARGIN = 200 * 1024 * 1024   # tyle miejsca musi zostać na dysku po zapisaniu kopii
@@ -605,7 +607,8 @@ def create_app(
                                      status=403)
         if request.method != "GET":
             is_photo = request.path in ("/api/qr", QR_FRAME_PATH) and request.content_type.startswith("image/")
-            is_firmware = bool(RADIO_OTA_PATH.fullmatch(request.path)) and request.content_type == "application/octet-stream"
+            is_firmware = (bool(RADIO_OTA_PATH.fullmatch(request.path)) or bool(ZIGBEE_OTA_FILE_PATH.fullmatch(request.path))) \
+                and request.content_type == "application/octet-stream"
             is_backup = request.path == RESTORE_UPLOAD_PATH and request.content_type == "application/octet-stream"
             if request.content_type != "application/json" and not is_photo and not is_firmware and not is_backup:
                 return web.json_response({"error": "wymagany JSON"}, status=415)
@@ -1433,8 +1436,34 @@ def create_app(
         data = await body(request)
         if data.get("confirm") is not True:
             raise ManagerError("aktualizacja wymaga potwierdzenia")
-        await manager.device_update_start(node_id_of(request))
-        log.info("panel: zlecono aktualizację firmware węzła %s", request.match_info["node_id"])
+        local = data.get("local", False)
+        if not isinstance(local, bool):
+            raise ValueError("local musi być true albo false")
+        await manager.device_update_start(node_id_of(request), local=local)
+        log.info("panel: zlecono aktualizację firmware węzła %s%s", request.match_info["node_id"], " z pliku" if local else "")
+        return web.json_response({"ok": True, **manager.device_updates_view()})
+
+    async def device_update_cancel(request: web.Request) -> web.Response:
+        await body(request)
+        manager.device_update_cancel()
+        return web.json_response({"ok": True, **manager.device_updates_view()})
+
+    async def zigbee_update_settings(request: web.Request) -> web.Response:
+        manager.zigbee_update_settings(await body(request))
+        return web.json_response({"ok": True, **manager.device_updates_view()})
+
+    async def zigbee_update_file(request: web.Request) -> web.Response:
+        node_id = node_id_of(request)
+        if request.content_length is None or request.content_length > ZIGBEE_OTA_FILE_MAX:
+            raise ManagerError(f"plik za duży (najwyżej {ZIGBEE_OTA_FILE_MAX // (1024 * 1024)} MB) albo bez długości")
+        data = await request.read()
+        name = request.headers.get("X-File-Name", "")[:200]
+        offer = manager.zigbee_update_upload(node_id, data, unquote(name) if name else None)
+        return web.json_response({"ok": True, "file": offer, **manager.device_updates_view()})
+
+    async def zigbee_update_file_remove(request: web.Request) -> web.Response:
+        await body(request)
+        manager.zigbee_update_remove_file(node_id_of(request))
         return web.json_response({"ok": True, **manager.device_updates_view()})
 
     async def device_update_forget(request: web.Request) -> web.Response:
@@ -1485,7 +1514,11 @@ def create_app(
             web.get("/api/device-updates", device_updates_get),
             web.post("/api/device-updates/check", device_updates_check),
             web.post("/api/device-updates/forget", device_update_forget),
+            web.post("/api/device-updates/cancel", device_update_cancel),
+            web.post("/api/device-updates/zigbee", zigbee_update_settings),
             web.post("/api/device-updates/{node_id}/start", device_update_start),
+            web.post("/api/device-updates/{node_id}/file", zigbee_update_file),
+            web.post("/api/device-updates/{node_id}/file-remove", zigbee_update_file_remove),
             web.get("/api/radios", radios_view),
             web.get("/api/radios/{box_id}/diagnostics", radio_diagnostics),
             web.post("/api/radios/{box_id}/adopt", radio_adopt),

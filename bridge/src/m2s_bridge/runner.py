@@ -159,6 +159,9 @@ async def run(manager: Manager, web_password: str | None = None) -> None:
     device_update_tasks = [asyncio.create_task(manager.device_updates.run_tracker())]
     if manager.config.update_check:
         device_update_tasks.append(asyncio.create_task(manager.device_updates.run()))
+    # Zigbee: codzienne sprawdzanie tylko przy włączonym w panelu sprawdzaniu (domyślnie wyłączone) i `update_check`.
+    if manager.zigbee_updates is not None:
+        device_update_tasks.append(asyncio.create_task(manager.zigbee_updates.run()))
     # Odciski certyfikatów urządzeń sparowanych wcześniej - do rozpoznania ich po ponownym parowaniu.
     fingerprint_task = asyncio.create_task(manager.collect_fingerprints())
     energy_task = asyncio.create_task(_energy_loop(manager))
@@ -193,6 +196,9 @@ async def run(manager: Manager, web_password: str | None = None) -> None:
         radios_task.cancel()
         with contextlib.suppress(asyncio.CancelledError, Exception):
             await radios_task  # zamyka gniazda mDNS
+        if manager.zigbee_updates is not None:
+            with contextlib.suppress(Exception):
+                await manager.zigbee_updates.stop()   # przesyłanie pliku kończy się przed zatrzymaniem radia
         if zigbee_task is not None:
             zigbee_task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):

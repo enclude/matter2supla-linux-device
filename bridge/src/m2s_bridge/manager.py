@@ -328,6 +328,9 @@ class Manager:
         self.device_updates.listeners.append(self.notify.on_device_update)
         # Sieć Zigbee (zigbee.py) - None, gdy łącznik działa bez niej; ustawiana w cli.py.
         self.zigbee: Any = None
+        # Aktualizacje firmware urządzeń Zigbee (zigbee_updates.py) - tworzone w attach_zigbee.
+        self.zigbee_updates: Any = None
+        self.data_dir = data_dir
         # Otwarta sieć Zigbee z wyborem „po sparowaniu”: urządzenia spoza `known` czekają na ten wybór.
         self.zigbee_join: dict[str, Any] | None = None
 
@@ -339,6 +342,30 @@ class Manager:
         service.on_remote_event = lambda key, data, model: self.remotes.zigbee_event(
             key, data, self._local_name(key, None) or model
         )
+        self._attach_zigbee_updates(service)
+
+    def _attach_zigbee_updates(self, service: Any) -> None:
+        """Aktualizacje firmware Zigbee: ustawienia i stan w config/zigbee-updates.json, pliki w data/bridge/zigbee-ota."""
+        from . import zigbee_updates
+
+        backend = None
+        try:
+            from .zigbee_ota import ZigpyOtaBackend
+        except ImportError:   # obraz bez biblioteki zigpy (dodatek `zigbee` w pyproject.toml)
+            log.info("aktualizacje Zigbee: brak biblioteki zigpy")
+        else:
+            ota_dir = self.data_dir / zigbee_updates.OTA_DIR_NAME if self.data_dir else None
+            backend = ZigpyOtaBackend(service, ota_dir)
+        updates = zigbee_updates.ZigbeeUpdateService(
+            backend,
+            lambda: bool(getattr(service, "running", False)),
+            self.config_path.parent / zigbee_updates.FILE_NAME if self.config_path else None,
+        )
+        updates.label = self._node_title
+        updates.battery = lambda node_id: remotes.battery_of((self.core.nodes.get(node_id) or {}).get("attributes") or {})
+        updates.periodic = lambda: self.config.update_check
+        updates.listeners.append(self.notify.on_device_update)
+        self.zigbee_updates = updates
 
     def _modernize_captions(self) -> None:
         """Nazwy z dawnym długim łącznikiem w dopisku: poprawione w pamięci i od razu zapisane w devices.yaml."""
@@ -2538,20 +2565,51 @@ class Manager:
     # --- aktualizacje urządzeń ------------------------------------------------
 
     def device_updates_view(self) -> dict[str, Any]:
-        return self.device_updates.view(enabled=self.config.update_check)
+        """Matter i Zigbee w jednej liście (wiersze Zigbee z `kind: zigbee`); ustawienia, zlecenie i stan
+        Zigbee osobno w `zigbee` (dwie sieci radiowe - po jednej aktualizacji w każdej)."""
+        view = self.device_updates.view(enabled=self.config.update_check)
+        for row in view["devices"]:
+            row.setdefault("kind", "matter")
+        if self.zigbee_updates is None:
+            view["zigbee"] = None
+            return view
+        zview = self.zigbee_updates.view()
+        view["devices"] = view["devices"] + zview.pop("devices")
+        view["available_count"] = sum(1 for d in view["devices"] if d.get("offer"))
+        history = [{**r, "kind": "matter"} for r in view["history"]] + [{**r, "kind": "zigbee"} for r in zview.pop("history")]
+        view["history"] = sorted(history, key=lambda r: r.get("finished") or 0, reverse=True)[:device_updates.HISTORY_LEN]
+        view["zigbee"] = zview
+        return view
+
+    def _zigbee_updates(self) -> Any:
+        if self.zigbee_updates is None:
+            raise ManagerError("sieć Zigbee jest wyłączona")
+        return self.zigbee_updates
 
     async def device_update_check(self, node_id: int | None) -> None:
         """Sprawdzenie jednego urządzenia (czeka na wynik) albo wszystkich (w tle, panel odświeża listę)."""
+        from .zigbee_updates import ZigbeeUpdateError
+
         try:
             if node_id is not None:
-                await self.device_updates.check(node_id)
+                if is_zigbee(node_id):
+                    await self._zigbee_updates().check(node_id)
+                else:
+                    await self.device_updates.check(node_id)
                 return
-            if self.core.matter is None:
-                raise ManagerError("brak połączenia z kontrolerem Matter")
-            if self.device_updates.check_all_running:
-                raise ManagerError("sprawdzanie już trwa")
-            self._spawn(self._device_update_check_all())
-        except device_updates.DeviceUpdateError as err:
+            started = False
+            if self.core.matter is not None and not self.device_updates.check_all_running:
+                self._spawn(self._device_update_check_all())
+                started = True
+            zu = self.zigbee_updates
+            if zu is not None and zu.backend is not None and getattr(self.zigbee, "running", False) and not zu.check_all_running:
+                self._spawn(self._zigbee_update_check_all())
+                started = True
+            if not started:
+                if self.device_updates.check_all_running or (zu is not None and zu.check_all_running):
+                    raise ManagerError("sprawdzanie już trwa")
+                raise ManagerError("brak połączenia z kontrolerem Matter" + (" i sieć Zigbee nie działa" if zu is not None else ""))
+        except (device_updates.DeviceUpdateError, ZigbeeUpdateError) as err:
             raise ManagerError(str(err)) from None
 
     async def _device_update_check_all(self) -> None:
@@ -2560,10 +2618,59 @@ class Manager:
         except device_updates.DeviceUpdateError:
             pass
 
-    async def device_update_start(self, node_id: int) -> None:
+    async def _zigbee_update_check_all(self) -> None:
+        from .zigbee_updates import ZigbeeUpdateError
+
         try:
-            await self.device_updates.start(node_id)
-        except device_updates.DeviceUpdateError as err:
+            await self._zigbee_updates().check_all(ask=True)
+        except (ZigbeeUpdateError, ManagerError):
+            pass
+
+    async def device_update_start(self, node_id: int, local: bool = False) -> None:
+        from .zigbee_updates import ZigbeeUpdateError
+
+        try:
+            if is_zigbee(node_id):
+                await self._zigbee_updates().start(node_id, local=local)
+            elif local:
+                raise ManagerError("plik lokalny jest tylko dla urządzeń Zigbee")
+            else:
+                await self.device_updates.start(node_id)
+        except (device_updates.DeviceUpdateError, ZigbeeUpdateError) as err:
+            raise ManagerError(str(err)) from None
+
+    def device_update_cancel(self) -> None:
+        from .zigbee_updates import ZigbeeUpdateError
+
+        try:
+            self._zigbee_updates().cancel()
+        except ZigbeeUpdateError as err:
+            raise ManagerError(str(err)) from None
+
+    def zigbee_update_settings(self, raw: Any) -> None:
+        try:
+            self._zigbee_updates().set_settings(raw)
+        except ValueError as err:
+            raise ManagerError(str(err)) from None
+
+    def zigbee_update_upload(self, node_id: int, data: bytes, file_name: str | None) -> dict[str, Any]:
+        from .zigbee_updates import ZigbeeUpdateError
+
+        if not is_zigbee(node_id):
+            raise ManagerError("plik lokalny jest tylko dla urządzeń Zigbee")
+        try:
+            return self._zigbee_updates().upload(node_id, data, file_name).as_dict()
+        except ZigbeeUpdateError as err:
+            raise ManagerError(str(err)) from None
+
+    def zigbee_update_remove_file(self, node_id: int) -> None:
+        from .zigbee_updates import ZigbeeUpdateError
+
+        if not is_zigbee(node_id):
+            raise ManagerError("plik lokalny jest tylko dla urządzeń Zigbee")
+        try:
+            self._zigbee_updates().remove_local(node_id)
+        except ZigbeeUpdateError as err:
             raise ManagerError(str(err)) from None
 
     def device_update_forget(self) -> None:
@@ -2721,7 +2828,12 @@ class Manager:
     def _device_updates_summary(self) -> dict[str, Any]:
         """Znaczek na zakładce „Aktualizacje”: liczba dostępnych wersji i bieżąca aktualizacja."""
         job = self.device_updates.job
-        return {
+        summary = {
             "available_count": sum(1 for c in self.device_updates.checks.values() if c.offer is not None),
             "job": {"label": job.label, "phase": job.phase, "progress": job.progress} if job else None,
         }
+        if self.zigbee_updates is not None:
+            zigbee = self.zigbee_updates.summary()
+            summary["available_count"] += zigbee["available_count"]
+            summary["job"] = summary["job"] or zigbee["job"]
+        return summary
