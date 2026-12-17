@@ -489,6 +489,10 @@ class NotifyService:
             "back": (f"Pudełko radiowe „{name}” znów odpowiada.", -1),
             "token_rejected": (f"Pudełko radiowe „{name}” odrzuca token bramki - zostało przejęte przez kogoś innego.", 1),
             "reset": (f"Pudełko radiowe „{name}” nie ma właściciela (zresetowane) - przejmij je ponownie w panelu.", 0),
+            # inny certyfikat niż przy przejęciu: reset fabryczny albo podszywające się urządzenie
+            "cert_changed": (f"Pudełko radiowe „{name}” przedstawia inny certyfikat niż przy przejęciu (reset albo inne "
+                             "urządzenie pod tym adresem) - łącznik z nim nie rozmawia; sprawdź i przejmij ponownie.", 1),
+            "legacy": (f"Pudełko radiowe „{name}” ma firmware bez HTTPS - zaktualizuj je i przejmij ponownie.", 0),
         }
         if event in texts:
             self._emit(*texts[event])

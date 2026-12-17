@@ -409,3 +409,13 @@ async def test_device_update_events(env):
     service.on_device_update("available", [("Lampa", "1.2.0")])
     await service.drain()
     assert len(pushover.received) == 3
+
+
+async def test_radio_certificate_events_notify(env):
+    """Zdarzenia pudełka cert_changed i legacy też dają powiadomienie (wcześniej były pomijane)."""
+    service, _, _, _, pushover = env
+    service.on_radio("cert_changed", {"name": "Pudełko salon"})
+    service.on_radio("legacy", {"name": "Pudełko salon"})
+    await service.drain()
+    texts = [f["message"] for f in pushover.received]
+    assert any("inny certyfikat" in t for t in texts) and any("bez HTTPS" in t for t in texts)
