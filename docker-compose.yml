@@ -47,6 +47,10 @@ services:
       TZ: "${TZ:-Europe/Warsaw}"
       # Dziennik także do pliku (rotacja dobowa, 7 plików) - czyta go zakładka „Logi” panelu.
       LOG_FILE: "/data/logs/matter-server.log"
+      # Producent i fabric kontrolera. Domyślne wartości są domyślnymi wartościami matterjs-server;
+      # import kopii bramki ESP (host/import-esp.sh) wpisuje do .env wartości jej kontrolera.
+      VENDOR_ID: "${MATTER_VENDOR_ID:-65521}"
+      FABRIC_ID: "${MATTER_FABRIC_ID:-1}"
     volumes:
       - "./data/matter:/data"            # dane fabric - sekret, kopia zapasowa! (właściciel: uid 1000)
     logging: *logging
