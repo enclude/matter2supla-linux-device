@@ -27,6 +27,7 @@ from urllib.parse import urlsplit
 from aiohttp import web
 
 from . import logs
+from .ble_phone import HEARTBEAT_SEC, BlePhoneRelay, PairingCodeError, ble_url, parse_pairing_code
 from . import maintenance as mt
 from .config import ConfigError, WebConfig, ieee_of, is_zigbee
 from .manager import Manager, ManagerError
@@ -477,6 +478,7 @@ def create_app(
     sessions = SessionStore(auth.secret, session_file)
     limiter = LoginLimiter()
     upload_lock = asyncio.Lock()
+    ble_relay = BlePhoneRelay(ble_url(manager.config.matter.url))
 
     def backup_folder(source: str) -> Path | None:
         return {"backups": backup_dir, "update": update_dir}.get(source)
@@ -573,7 +575,7 @@ def create_app(
         except ConfirmRequired as err:
             # Zmiana sieci Thread wymaga potwierdzenia: panel pyta i ponawia z `force`.
             return web.json_response({"error": str(err), "confirm": True}, status=409)
-        except (ManagerError, QrError, RadioError, mt.MaintenanceError) as err:
+        except (ManagerError, QrError, RadioError, mt.MaintenanceError, PairingCodeError) as err:
             return web.json_response({"error": str(err)}, status=400)
         except (ConfigError, ValueError, KeyError, TypeError) as err:
             return web.json_response({"error": f"błędne dane: {err}"}, status=400)
@@ -639,7 +641,32 @@ def create_app(
         data["maintenance"] = {**mt.request_state(config_dir), "upload_limit": upload_limit}
         data["tls"] = {**(tls.info() if tls is not None else {"mode": "off", "active": False}),
                        "secure": request.secure}
+        data["ble_phone"] = ble_relay.view()
         return web.json_response(data, headers={"Cache-Control": "no-store"})
+
+    async def ble_phone_advert(request: web.Request) -> web.Response:
+        """Dane ogłoszenia Bluetooth (usługa 0xFFF6) z kodu parowania - przeglądarka ich nie widzi."""
+        info = parse_pairing_code(str((await body(request)).get("code", "")))
+        return web.json_response(info.as_dict())
+
+    async def ble_phone_ws(request: web.Request) -> web.StreamResponse:
+        """Telefon jako radio Bluetooth kontrolera: przekazywanie do `/ble` kontrolera na pętli zwrotnej."""
+        # Połączenie WebSocket to GET - strażnik nie sprawdza mu Origin, więc tutaj obowiązkowo (obca strona
+        # w tej samej przeglądarce nie może podpiąć się pod sesję panelu).
+        origin = request.headers.get("Origin")
+        if not origin or urlsplit(origin).netloc != request.host:
+            return web.json_response({"error": "żądanie z obcej strony"}, status=403)
+        if not auth.configured:
+            return web.json_response({"error": "parowanie wymaga hasła panelu"}, status=403)
+        if not manager.server_info.get("ble_proxy_enabled"):
+            return web.json_response({"error": "kontroler nie działa w trybie pośrednika Bluetooth - dodaj "
+                                      "docker-compose.ble-proxy.yml do COMPOSE_FILE"}, status=409)
+        if ble_relay.active:
+            return web.json_response({"error": "trwa już parowanie przez inny telefon"}, status=409)
+        phone = web.WebSocketResponse(heartbeat=HEARTBEAT_SEC, max_msg_size=64 * 1024)
+        await phone.prepare(request)
+        await ble_relay.run(phone, request.remote)
+        return phone
 
     async def ca_download(request: web.Request) -> web.Response:
         if tls is None or tls.ca is None or tls.ca.ca_cert is None:
@@ -1230,6 +1257,8 @@ def create_app(
             web.post("/api/logout", logout),
             web.get("/api/state", state),
             web.get("/api/tls/ca.crt", ca_download),
+            web.get("/api/ble-phone/ws", ble_phone_ws),
+            web.post("/api/ble-phone/advert", ble_phone_advert),
             web.get("/api/tls/ca.pem", ca_download),
             web.get("/api/logs", log_view),
             web.get("/api/energy", energy_list),

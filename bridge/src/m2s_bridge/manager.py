@@ -2275,6 +2275,8 @@ class Manager:
                 "version": info.get("sdk_version"),
                 "thread_dataset_set": bool(info.get("thread_credentials_set")),
                 "bluetooth": bool(info.get("bluetooth_enabled")),
+                # tryb pośrednika (BLE_PROXY): radiem Bluetooth jest telefon z panelem (ble_phone.py)
+                "ble_proxy": bool(info.get("ble_proxy_enabled")),
             },
             "wifi": self.wifi_view(),
             "auto_add": self.config.auto_add,

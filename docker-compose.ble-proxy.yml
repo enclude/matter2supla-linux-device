@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Dodatek: parowanie przez Bluetooth telefonu (strona panelu w Chrome na Androidzie, Web Bluetooth) zamiast
+# adaptera Bluetooth serwera. Kontroler działa wtedy jako pośrednik (BLE_PROXY): operacje Bluetooth zleca
+# klientowi WebSocket /ble na 127.0.0.1:5580, a tym klientem jest panel (łącznik przekazuje ramki z telefonu).
+# Panel musi działać po HTTPS (domyślnie tak) - Web Bluetooth wymaga bezpiecznego połączenia.
+#
+# Zamiast docker-compose.bluetooth.yml, nie razem z nim: kontroler nie używa naraz pośrednika i własnego
+# adaptera (przy obu wybiera pośrednika). Na stałe w .env:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.ble-proxy.yml
+# i `docker compose up -d` (kontroler zostaje utworzony ponownie; sparowane urządzenia zostają).
+# Opis: docs/pierwsze-kroki/parowanie.md i docs/dla-rozwijajacych/ble-przez-telefon.md
+services:
+  matter-server:
+    environment:
+      BLE_PROXY: "true"
