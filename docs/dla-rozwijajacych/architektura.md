@@ -32,7 +32,8 @@ Wszystkie usługi pracują w sieci hosta. Zigbee jest opcjonalnym dodatkiem (lin
 | `matter_client.py` | cienki klient WebSocket kontrolera |
 | `manager.py` | lista urządzeń, automatyczne kanały, parowanie, dane dla panelu |
 | `runner.py` | połączenia z brokerem i kontrolerem, ponawianie |
-| `supla_config.py` | generator `supla-device.yaml` i kontrola trwałości kanałów |
+| `supla_config.py` | generator `supla-device.yaml` i blokada kanałów (`channels.lock.json`: typy, numery usunięte, przyjęte przez serwer) |
+| `supla_status.py` | stan rejestracji i raport konfliktu kanałów od rozszerzenia `m2s_device` (`config/supla/supla-status.json`, `conflict-report.json`); ocena, który kanał usunięto w SUPLA Cloud ([Usuwanie kanałów](../informacje/jak-to-dziala.md#usuwanie-kanałów)) |
 | `topics.py` | nazwy tematów MQTT |
 | `web.py`, `web_ui.html`, `web_login.html` | panel WWW |
 | `sensor.py` | czujniki: rozpoznanie typu (zalanie, temperatura i wilgotność, CO2, PM2.5, ruch, otwarcie, bateria) i stan dla kanałów `...Parsed` |
@@ -68,6 +69,8 @@ Wszystkie usługi pracują w sieci hosta. Zigbee jest opcjonalnym dodatkiem (lin
 ## Rozszerzenia supla-device
 
 `supla-device/extensions/` zawiera własne typy kanałów dołączane przy budowie obrazu (`SUPLA_LINUX_EXTENSION_DIRS` w `supla-device/Dockerfile`). `matter_light` dodaje typ `MatterLight` - ściemniacz z regulacją bieli: przekazuje jasność i biel z SUPLA do łącznika i odbiera stan światła. Ten sam plik zawiera typ `MatterRgbLight` - żarówka kolorowa (ściemniacz CCT + RGB) z własnym formatem tematów (opis w [Tematy MQTT](tematy-mqtt.md#światła)). Wersja `supla-device` dla Linuksa ma dla świateł tylko klasę testową bez sterowania, stąd własne rozszerzenie.
+
+`m2s_device` nie dodaje typu kanału: zgłasza flagi usuwania kanałów (gdy w `supla-device.yaml` jest `m2s: {channel_deletion: true}`), zapisuje raport konfliktu kanałów i stan rejestracji do `config/supla/` (ścieżki ze zmiennych `M2S_SUPLA_CONFIG` i `M2S_SUPLA_STATUS_DIR`, ustawianych w `supla-device/entrypoint.sh`). Opis: [Usuwanie kanałów](../informacje/jak-to-dziala.md#usuwanie-kanałów).
 
 `matter_meter` dodaje typ `MatterMeter` - standardowy `ElectricityMeterParsed` zgłaszany jako jednofazowy, który przy nieważnych danych (urządzenie niedostępne, stan wygasł) przełącza kanał w offline.
 

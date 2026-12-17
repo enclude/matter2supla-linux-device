@@ -18,7 +18,7 @@ Bez polecenia (tak działa usługa `bridge`) wykonywane jest `run`.
 | `set-thread-dataset [hex]` | przekazuje kontrolerowi dataset Thread; bez argumentu pyta o wartość |
 | `set-wifi-credentials [ssid] [--remove]` | zapisuje sieć Wi-Fi dla urządzeń Matter na Wi-Fi w łączniku (`wifi.json` obok `devices.yaml`, uprawnienia 0600) i przekazuje ją kontrolerowi; hasło **zawsze z pytania** (nie trafia do historii powłoki ani na listę procesów); bez `ssid` pyta też o nazwę; `--remove` usuwa sieć z łącznika i kontrolera |
 | `diagnostics <node_id> [--full]` | wypisuje zrzut diagnostyczny węzła (JSON); `--full` - bez usuwania numeru seryjnego i danych sieci |
-| `gen-supla-config [--output plik] [--server adres] [--mail e-mail] [--force]` | generuje `supla-device.yaml` z `devices.yaml`; `--force` pomija kontrolę trwałości kanałów |
+| `gen-supla-config [--output plik] [--server adres] [--mail e-mail] [--force]` | generuje `supla-device.yaml` z `devices.yaml`; `--force` pomija kontrolę trwałości kanałów (tylko po usunięciu całego urządzenia z SUPLA Cloud; pojedyncze kanały usuwa się w Cloud albo w panelu) |
 | `factory-channels` | stan początkowy z zachowaną tożsamością SUPLA: wszystkie kanały w `devices.yaml` stają się wolne (bez urządzeń, te same numery i typy, nazwy zostają, grupy puste); używa go `host/factory-reset.sh` ([Stan początkowy](../instrukcja/kopia-zapasowa.md#stan-początkowy)) |
 | `energy-backup <plik>` | zapisuje spójną kopię historii energii (`energy.db` z katalogu `M2S_DATA_DIR`) do podanego pliku, także gdy łącznik działa; używa go `host/backup.sh` |
 | `zigbee-backup <plik>` | to samo dla bazy sieci Zigbee (`zigbee.db` z katalogu `M2S_ZIGBEE_DATA`); używa go `host/backup.sh` |

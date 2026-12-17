@@ -1,9 +1,9 @@
 # Kanały i grupy świateł
 
-Kanały SUPLA bramki w zakładkach „Kanały” i „Grupy świateł” panelu: sterowanie i szczegóły urządzeń, nazwy, grupy świateł, kanały wirtualne, urządzenia bez kanału oraz wymiana urządzenia bez utraty kanału. Jakie urządzenia dostają jaki kanał: [Obsługiwane urządzenia](../informacje/urzadzenia.md).
+Kanały SUPLA bramki w zakładkach „Kanały” i „Grupy świateł” panelu: sterowanie i szczegóły urządzeń, nazwy, grupy świateł, kanały wirtualne, urządzenia bez kanału, usuwanie kanału oraz wymiana urządzenia bez utraty kanału. Jakie urządzenia dostają jaki kanał: [Obsługiwane urządzenia](../informacje/urzadzenia.md).
 
-!!! warning "Kanały SUPLA są trwałe"
-    **Kanału nie da się usunąć ani zmienić jego typu** bez usunięcia całego urządzenia z SUPLA Cloud razem z historią. Dlatego bramka dopisuje kanały tylko na końcu, a urządzenie za kanałem można wymienić, ale kanału nie można zabrać. Wyjaśnienie: [Trwałość kanałów SUPLA](../informacje/jak-to-dziala.md#trwałość-kanałów-supla).
+!!! warning "Typ kanału SUPLA jest trwały"
+    **Typu kanału nie da się zmienić.** Kanał można natomiast usunąć - pojedynczo, razem z jego historią ([Usuwanie kanału](#usuwanie-kanału)). Nowy kanał dostaje zawsze kolejny numer, a urządzenie za kanałem można wymienić bez utraty kanału. Wyjaśnienie: [Trwałość kanałów SUPLA](../informacje/jak-to-dziala.md#trwałość-kanałów-supla).
 
 ## Lista kanałów
 
@@ -16,7 +16,7 @@ Na komputerze lista ma układ kolumn (kanał, nazwa i stan, informacje, przycisk
 - **Roleta** - zamiast przełącznika ma przyciski **Otwórz**, **Stop** i **Zamknij**, a stan w wierszu pokazuje położenie i ruch: „otwarta”, „zamknięta”, „37%” (stopień zamknięcia), „otwiera się”, „zamyka się”, „kalibracja w toku” albo „pozycja nieznana”. W szczegółach jest suwak „Zamknięcie” 0-100% (0 = otwarta, 100 = zamknięta, jak w SUPLA); roleta, która nie zna swojej pozycji (bez funkcji Matter PA_LF), suwaka nie ma - tylko informację, że działa otwórz, zamknij i stop. Kalibruje się w samym urządzeniu, nie z panelu ani z SUPLA. Sprawdzone tylko testami - bez prawdziwej rolety.
 - **Roleta (2 przekaźniki)** - te same przyciski **Otwórz**, **Stop**, **Zamknij** i suwak „Zamknięcie”, ale polecenia idą do silnika czasowego w `supla-device`, a nie prosto do przekaźników, więc pozycja liczy się tak samo jak przy poleceniach z SUPLA. Stan w wierszu pochodzi z raportu `supla-device`; bez niego („brak raportu z supla-device”, np. bez konta SUPLA albo przy zatrzymanym kontenerze `supla`) panel nie wysyła poleceń. Suwak pozycji działa dopiero po ustawieniu czasów otwierania i zamykania w SUPLA Cloud (do tego czasu stan ma dopisek „ustaw czasy w SUPLA Cloud”). W szczegółach są endpointy obu przekaźników i ich bieżący stan. Sprawdzone testami i na atrapie panelu - bez prawdziwego urządzenia.
 - **Po powrocie zasilania** i inne ustawienia zapisywane w samym urządzeniu - w szczegółach, [niżej](#ustawienia-w-urządzeniu).
-- **Szczegóły** - rozwija wiersz: suwaki jasności i bieli, rodzaj urządzenia, producent, model, wersja firmware, węzeł i endpoint Matter (dla Zigbee adres IEEE i dane sieci - [Zigbee](zigbee.md#szczegóły-urządzenia-zigbee)), kanał SUPLA, grupy, do których światło należy, ustawienia w urządzeniu, endpointy i klastry, oraz przyciski „Zmień nazwę” ([niżej](#nazwy-kanałów)) i „Diagnostyka” ([Panel WWW](panel.md#zrzut-diagnostyczny)).
+- **Szczegóły** - rozwija wiersz: suwaki jasności i bieli, rodzaj urządzenia, producent, model, wersja firmware, węzeł i endpoint Matter (dla Zigbee adres IEEE i dane sieci - [Zigbee](zigbee.md#szczegóły-urządzenia-zigbee)), kanał SUPLA, grupy, do których światło należy, ustawienia w urządzeniu, endpointy i klastry, oraz przyciski „Zmień nazwę” ([niżej](#nazwy-kanałów)), „Usuń z SUPLA…” ([niżej](#usuwanie-kanału)) i „Diagnostyka” ([Panel WWW](panel.md#zrzut-diagnostyczny)).
 
 Pod urządzeniem, z wcięciem, stoją kanały i urządzenia od niego zależne: licznik energii pod swoim gniazdkiem, a pod grupą wszystkie jej światła (także te bez własnego kanału - można nimi sterować pojedynczo, a w szczegółach dodać im osobny kanał).
 
@@ -58,7 +58,7 @@ Nazwę można nadać już przy parowaniu (pole „Nazwa”, [Parowanie](../pierw
 
 Grupa to **jeden kanał SUPLA** (ściemniacz z regulacją bieli) sterujący kilkoma światłami naraz. Pojedyncze światła nadal działają jako osobne kanały - oba sposoby można mieszać, a jedno światło może mieć własny kanał i jednocześnie należeć do grupy.
 
-- **Utwórz grupę** - tworzy pustą grupę, jeszcze bez kanału SUPLA. Trwały kanał powstaje dopiero po dodaniu pierwszego światła (zaznaczeniem w składzie albo parowaniem z wyborem „Do grupy”), więc grupa utworzona na próbę niczego w SUPLA nie zajmuje. Raz nadany kanał zostaje, także gdy grupa znów będzie pusta.
+- **Utwórz grupę** - tworzy pustą grupę, jeszcze bez kanału SUPLA. Kanał powstaje dopiero po dodaniu pierwszego światła (zaznaczeniem w składzie albo parowaniem z wyborem „Do grupy”), więc grupa utworzona na próbę niczego w SUPLA nie zajmuje. Raz nadany kanał zostaje, także gdy grupa znów będzie pusta.
 - **Skład** - po rozwinięciu grupy zaznacza się światła i zapisuje przyciskiem „Zapisz skład”. Skład można zmieniać dowolnie; numer kanału się nie zmienia.
 - Światło wyjęte z grupy nie dostaje kanału samo - trafia na listę urządzeń bez kanału.
 
@@ -70,7 +70,7 @@ Zachowanie grupy:
 - grupa jest „włączona”, gdy świeci którekolwiek światło; jasność i biel pokazywane są z pierwszego świecącego;
 - grupa jest „niedostępna” dopiero wtedy, gdy nie odpowiada żadne światło.
 
-Grupa z jednym światłem też ma sens: po wymianie żarówki podmienia się skład grupy, a kanał SUPLA z nazwą, harmonogramami i historią zostaje. Żarówka z własnym kanałem po wymianie zostawia martwy kanał, którego nie da się usunąć.
+Grupa z jednym światłem też ma sens: po wymianie żarówki podmienia się skład grupy, a kanał SUPLA z nazwą, harmonogramami i historią zostaje. Żarówka z własnym kanałem po wymianie traci kanał razem z historią (trzeba go usunąć albo podpiąć pod niego nową żarówkę).
 
 ## Kanały wirtualne
 
@@ -85,7 +85,7 @@ Obsługa:
 
 - **Utwórz kanał wirtualny** - wybór rodzaju i nazwy (puste pole: nazwa z rodzaju i numeru, np. „Przełącznik wirtualny 1”). Licznik przy nagłówku pokazuje czynne kanały wirtualne; limit to 16, po jego osiągnięciu przycisk jest nieaktywny.
 - Na liście kanałów kanał wirtualny ma etykietę **wirtualny**, a w kolumnie informacji swój rodzaj zamiast modelu i węzła. Steruje się nim jak prawdziwym urządzeniem: przełącznikiem w wierszu, a w szczegółach suwakami jasności i bieli oraz kołem kolorów (te same elementy co dla świateł Matter). „Zmień nazwę” działa jak dla innych kanałów.
-- **Usuń kanał wirtualny** (w szczegółach) - kanał SUPLA zostaje jako **wolny kanał (offline)**, bo kanału nie da się usunąć. Następny kanał wirtualny tego samego rodzaju przejmie jego numer; przed utworzeniem panel mówi, czy powstanie nowy kanał, czy zostanie przejęty wolny. Przejęty kanał zaczyna jako wyłączony, a SUPLA zachowuje nazwę nadaną mu wcześniej w Cloud.
+- **Usuń kanał wirtualny** (w szczegółach) - kanał SUPLA zostaje jako **wolny kanał (offline)**, bez zmian w SUPLA. Następny kanał wirtualny tego samego rodzaju przejmie jego numer (całkiem usuwa się kanał przyciskiem „Usuń z SUPLA…”, [niżej](#usuwanie-kanału)); przed utworzeniem panel mówi, czy powstanie nowy kanał, czy zostanie przejęty wolny. Przejęty kanał zaczyna jako wyłączony, a SUPLA zachowuje nazwę nadaną mu wcześniej w Cloud.
 
 Szczegóły (tematy MQTT, typy kanałów, plik stanu): [Tematy MQTT](../dla-rozwijajacych/tematy-mqtt.md#kanały-wirtualne). Panel sprawdzony wyrenderowaniem na przykładowych danych; sterowanie z aplikacji SUPLA niesprawdzone.
 
@@ -107,6 +107,31 @@ Przycisk **Usuń z kontrolera** rozparowuje urządzenie bez kanału (kontroler w
 
 Kanał dla typu nieobsługiwanego powstaje dopiero po dodaniu obsługi danego typu, właśnie dlatego, że później nie da się go zmienić.
 
+## Usuwanie kanału
+
+Każdy kanał bramki można usunąć z SUPLA pojedynczo, bez usuwania całego urządzenia. Historia, sceny i harmonogramy usuniętego kanału przepadają. Żeby kanał tylko schować, wyłącz w SUPLA Cloud przy kanale „Pokaż w urządzeniach klienckich”.
+
+**Zalecana kolejność: najpierw SUPLA Cloud.** W SUPLA Cloud: urządzenie bramki, kanał, przycisk „Usuń”, potwierdzenie. Serwer rozłącza bramkę i przy ponownym połączeniu odrzuca rejestrację z raportem kanałów. Łącznik rozpoznaje w raporcie usunięty numer, zapisuje konfigurację bez niego, a `supla-device` łączy się ponownie - po kilkunastu sekundach bramka jest znowu online. Urządzenie zostaje sparowane i trafia na listę urządzeń bez kanału (samo nie dostanie nowego kanału; „Dodaj kanał” nada mu nowy numer).
+
+**Z panelu:** w szczegółach kanału „Usuń z SUPLA…”. Bramka przestaje wysyłać ten kanał, ale serwer nadal go ma, więc **odrzuca rejestrację - bramka jest w SUPLA offline**, dopóki nie usuniesz kanału także w SUPLA Cloud. Nad listą kanałów panel pokazuje, który numer usunąć. W SUPLA Cloud ten kanał ma czerwony napis „Konflikt: Tego kanału brakuje na urządzeniu” i przycisk „Usuń”.
+
+Co dzieje się z urządzeniem za kanałem:
+
+- gniazdko i jego licznik to dwa kanały - usuwa się je osobno; usunięcie jednego nie rusza drugiego;
+- grupa świateł znika, a jej światła trafiają na listę bez kanału;
+- kanał wirtualny i kanał odłączonego urządzenia po prostu znikają;
+- roleta na dwóch przekaźnikach: oba przekaźniki trafiają na listę bez kanału.
+
+Numery kanałów:
+
+- usunięty numer nie wraca: nowy kanał dostaje najwyższy użyty numer + 1. Lista „Usunięte z SUPLA” pod kanałami pokazuje usunięte numery, kiedy i gdzie je usunięto. Numerów jest 128 (0-127); po ich wyczerpaniu dodanie kanału kończy się komunikatem błędu;
+- zmiana typu kanału to usunięcie kanału i ponowne dodanie urządzenia (pod nowym numerem);
+- kanał dopisany zaraz po usunięciu innego czeka do pierwszej udanej rejestracji (serwer do tego czasu nie przyjmuje nowych kanałów), potem dopisuje się sam.
+
+Panel pokazuje też konflikty, których łącznik nie rozwiązuje sam: serwer ma kanał, którego bramka nie zna (np. po odtworzeniu starszej kopii) - usuń go w SUPLA Cloud albo odtwórz kopię z tym kanałem; kanał ma w SUPLA Cloud inny typ niż w bramce - usuń go w SUPLA Cloud i dodaj urządzenie ponownie. Stan rejestracji („Bramka w SUPLA: zarejestrowana”) jest w zakładce System, pod kontem SUPLA. Jak to działa: [Usuwanie kanałów](../informacje/jak-to-dziala.md#usuwanie-kanałów).
+
+**Stan sprawdzenia:** napisane i sprawdzone testami jednostkowymi oraz wyrenderowaniem panelu. Na prawdziwym serwerze SUPLA (Cloud 26.11.01) sprawdzona rejestracja osobnego urządzenia testowego z flagami usuwania kanałów; samo usuwanie kanału w SUPLA Cloud - w trakcie sprawdzania.
+
 ## Zamiana i odłączanie urządzeń
 
 Urządzenie za kanałem można wymienić (np. gniazdko po awarii) albo odłączyć, a kanał w SUPLA zostaje z numerem, nazwą, historią i harmonogramami. Przyciski są w szczegółach kanału urządzenia Matter; każda zmiana pyta o potwierdzenie i kończy się komunikatem z wynikiem. Zasady dopasowania i rozpoznawania: [niżej](#zasady-zamiany-i-odłączania).
@@ -121,7 +146,7 @@ Urządzenie za kanałem można wymienić (np. gniazdko po awarii) albo odłączy
 
 ### Zasady zamiany i odłączania
 
-Kanału nie wolno usunąć ani zmienić jego typu, ale **urządzenie za kanałem można wymienić**: numer kanału, typ, nazwa, historia i ustawienia w SUPLA zostają, zmienia się tylko węzeł Matter, z którego kanał bierze stan. Zasady są przeniesione z wersji ESP.
+Typu kanału nie wolno zmienić, ale **urządzenie za kanałem można wymienić**: numer kanału, typ, nazwa, historia i ustawienia w SUPLA zostają, zmienia się tylko węzeł Matter, z którego kanał bierze stan. Zasady są przeniesione z wersji ESP.
 
 **Odłączenie** dotyczy całego urządzenia (węzła), nie pojedynczego kanału: wszystkie jego kanały (np. gniazdko i licznik) dostają `detached: true` i zapamiętany węzeł (`former_node_id`, `former_endpoint`), są offline w SUPLA, nie przyjmują poleceń i zachowują nazwę. Światło wychodzi ze wszystkich grup. Węzeł domyślnie zostaje w kontrolerze jako urządzenie bez kanału (endpointy trafiają na listę `no_channel`, żeby automat nie założył mu nowych kanałów) - jak w wersji ESP, która urządzeń nie rozparowuje. Na życzenie kontroler usuwa go też ze swojej sieci (`remove_node`: polecenie RemoveFabric do urządzenia, a gdy nie odpowiada - usunięcie tylko po stronie kontrolera).
 

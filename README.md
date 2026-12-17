@@ -52,7 +52,7 @@ Skrót dla Raspberry Pi; wersja krok po kroku, z wyjaśnieniami: [docs/pierwsze-
 
 ## Najważniejsze ostrzeżenia
 
-- **Kanały SUPLA są trwałe.** Wolno je tylko dopisywać; usunięcie kanału lub zmiana typu kończy się „Channel conflict” i usunięciem urządzenia z SUPLA Cloud razem z historią. Szczegóły: [docs/informacje/jak-to-dziala.md](docs/informacje/jak-to-dziala.md#trwałość-kanałów-supla).
+- **Typ kanału SUPLA jest trwały.** Nowe kanały dostają kolejne numery; kanał można usunąć pojedynczo w SUPLA Cloud (bramka dostosuje się sama) albo w panelu, razem z jego historią. Szczegóły: [docs/informacje/jak-to-dziala.md](docs/informacje/jak-to-dziala.md#trwałość-kanałów-supla).
 - **Kopie zapasowe zawierają sekrety** (klucze sieci Thread, parowania Matter, tożsamość urządzenia SUPLA) - trzymaj je w bezpiecznym miejscu.
 - **Panel tylko w sieci lokalnej.** Z sieci działa po HTTPS z certyfikatem lokalnego urzędu bramki (przeglądarka ostrzega, dopóki urzędu nie zainstalujesz - do parowania przez telefon wystarczy kliknąć ostrzeżenie; `M2S_WEB_TLS=off` wraca do HTTP). Nigdy nie wystawiaj go do Internetu; to samo dotyczy REST OTBR, WebSocket `matter-server` i brokera MQTT (domyślnie nasłuchują tylko na `127.0.0.1`).
 

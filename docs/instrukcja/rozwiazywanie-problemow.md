@@ -115,14 +115,25 @@ Szczegóły: [Ochrona tożsamości SUPLA](kopia-zapasowa.md#ochrona-tożsamości
 ## Żółty komunikat w panelu o koncie lub konflikcie kanałów
 
 - „Nie podano konta SUPLA…” - wpisz serwer i e-mail w sekcji „Konto SUPLA”.
-- „zmiana złamałaby trwałość kanałów SUPLA…” - w `config/devices.yaml` usunięto urządzenie albo zmieniono jego typ. Przywróć poprzednią treść pliku (np. z kopii zapasowej). Wyjaśnienie i procedura resetu: [Jak działa bramka](../informacje/jak-to-dziala.md#trwałość-kanałów-supla).
+- „zmiana złamałaby trwałość kanałów SUPLA…” - w `config/devices.yaml` usunięto urządzenie, zmieniono jego typ albo użyto numeru usuniętego kanału. Przywróć poprzednią treść pliku (np. z kopii zapasowej). Kanał usuwa się w SUPLA Cloud albo przyciskiem „Usuń z SUPLA…” w panelu, nie w pliku. Wyjaśnienie: [Jak działa bramka](../informacje/jak-to-dziala.md#trwałość-kanałów-supla).
+
+## Bramka offline w SUPLA: konflikt kanałów
+
+Czerwony komunikat nad listą kanałów „SUPLA odrzuca rejestrację bramki (konflikt kanałów)”, w logu `supla` „Channel conflict!” i „M2S: channel conflict report”. Panel podaje przyczynę i numer kanału:
+
+- **kanał usunięty w panelu, a nadal istnieje w SUPLA Cloud** - usuń go w Cloud: urządzenie bramki, kanał o podanym numerze (czerwony napis „Konflikt”), „Usuń”. Bramka zarejestruje się sama w ciągu minuty;
+- **serwer ma kanał, którego bramka nie zna** (np. po odtworzeniu starszej kopii) - usuń ten kanał w Cloud albo odtwórz kopię, w której jest;
+- **kanał ma w Cloud inny typ** - usuń go w Cloud; łącznik wycofa numer, a urządzenie dodasz ponownie pod nowym numerem;
+- **na serwerze brakuje kanału, a łącznik nie wie, czy go kiedyś przyjął** (zdarza się tylko przed pierwszą udaną rejestracją po aktualizacji) - jeśli usunięto go w Cloud, usuń go też w panelu („Usuń z SUPLA…”).
+
+Kanał usunięty w SUPLA Cloud łącznik obsługuje sam - bez komunikatu o konflikcie, z zielonym potwierdzeniem nad listą. Całego urządzenia z Cloud nie trzeba usuwać. Szczegóły: [Usuwanie kanału](kanaly.md#usuwanie-kanału).
 
 ## Urządzenie nie pojawia się w SUPLA Cloud
 
 - Sprawdź logi: `docker compose logs supla`.
 - Czy w SUPLA Cloud włączone jest dodawanie (rejestracja) urządzeń.
 - Czy adres serwera i e-mail w panelu są poprawne.
-- Niesprawdzone: czy dopisanie kolejnego kanału do już zarejestrowanego urządzenia wymaga ponownego włączenia rejestracji urządzeń w Cloud.
+- Dopisanie kanału do już zarejestrowanego urządzenia nie wymaga włączonej rejestracji urządzeń (serwer sprawdza ją tylko dla nowego urządzenia - w źródłach `supla-core`).
 
 ## Łącznik nie startuje po ustawieniu `web.host`
 

@@ -35,16 +35,32 @@ Gdy kontroler zgłosi nowy węzeł, łącznik rozpoznaje jego funkcje i przy `au
 
 ## Trwałość kanałów SUPLA
 
-Kolejność i typ kanałów w SUPLA są trwałe. **Wolno tylko dopisywać urządzenia z kolejnym `supla_channel`** (numery od 0, bez przerw, najwyżej 127). Usunięcie kanału lub zmiana typu kończy się w SUPLA błędem „Channel conflict” i koniecznością usunięcia urządzenia z SUPLA Cloud **razem z historią**.
+Serwer SUPLA rozpoznaje kanał po numerze. **Pod numerem nie wolno zmienić typu kanału** - zmiana typu kończy się błędem „Channel conflict” (bramka offline w SUPLA). Nowe urządzenie dostaje zawsze kolejny numer `supla_channel`: najwyższy użyty + 1, także po numerach usuniętych (najwyżej 127). Przerwy w numeracji są dozwolone.
 
 Zabezpieczenia:
 
-- łącznik zapisuje `config/supla/channels.lock.json` i odmawia wygenerowania konfiguracji, w której kanał zniknął albo zmienił typ;
-- urządzenie wyparowane z Matter zostaje jako kanał offline - nie usuwaj go z `devices.yaml`;
+- łącznik zapisuje `config/supla/channels.lock.json` i odmawia wygenerowania konfiguracji, w której kanał zmienił typ, zniknął bez usunięcia albo użyto numeru usuniętego kanału;
+- urządzenie wyparowane z Matter zostaje jako kanał offline - nie usuwaj go z `devices.yaml`; kanał usuwa się w SUPLA Cloud albo w panelu ([Usuwanie kanałów](#usuwanie-kanałów));
 - kanał bez źródła oznacza `detached: true` w `devices.yaml`: wpis bez węzła, z tym samym typem i numerem kanału, zawsze offline. Tak zostaje usunięty kanał wirtualny i kanał odłączonego urządzenia ([Zamiana i odłączanie urządzeń](../instrukcja/kanaly.md#zamiana-i-odłączanie-urządzeń));
 - typy nieobsługiwane nie dostają kanału „na zapas”, żeby nie zająć numeru niewłaściwym typem.
 
-Reset - **wyłącznie po świadomym usunięciu urządzenia z SUPLA Cloud**:
+## Usuwanie kanałów
+
+Obsługa w panelu: [Usuwanie kanału](../instrukcja/kanaly.md#usuwanie-kanału). Mechanizm (sprawdzony w źródłach `supla-core`, `supla-cloud` i `supla-device`):
+
+1. Rozszerzenie `supla-device/extensions/m2s_device` zgłasza przy rejestracji flagi urządzenia `ALWAYS_ALLOW_CHANNEL_DELETION` (0x1000) i `BLOCK_ADDING_CHANNELS_AFTER_DELETION` (0x2000). Pierwsza pozwala w SUPLA Cloud usunąć każdy kanał bramki (Cloud pokazuje wtedy przycisk „Usuń”). Druga sprawia, że po usunięciu kanału serwer nie dopisze go z powrotem przy następnej rejestracji jako nowego kanału bez historii, tylko odrzuci rejestrację - do pierwszej udanej. Serwer zapisuje flagi przy udanej rejestracji i dopisuje je do zapamiętanych (OR) - **raz przyjętych flag nie da się cofnąć**. Wysyłanie flag wyłącza `M2S_CHANNEL_DELETION=off` w `.env` (w pliku `supla-device.yaml`: `m2s: {channel_deletion: false}`).
+2. Po usunięciu kanału w Cloud serwer rozłącza bramkę. Przy ponownej rejestracji odpowiada „Channel conflict” z raportem: jeden bajt na numer kanału (kanał istnieje na serwerze, inny typ). Rozszerzenie zapisuje fakty z raportu w `config/supla/conflict-report.json`, a po każdej udanej rejestracji numery wysłanych kanałów w `config/supla/supla-status.json`. Samo niczego nie usuwa.
+3. Łącznik (`supla_status.py`) co 3 s czyta oba pliki. Kanał, którego brakuje na serwerze, a który serwer przyjął wcześniej (lista `registered` w blokadzie), uznaje za usunięty w Cloud: wycofuje jego numer, odłącza urządzenie od kanału i zapisuje nową konfigurację. `supla-device` restartuje się z nią i rejestruje bez konfliktu. Raport starszy niż bieżąca konfiguracja albo dla innego zestawu kanałów jest pomijany; kanał na serwerze, którego bramka nie zna, i kanał innego typu dają tylko wskazówkę w panelu.
+4. Po usunięciu kanału serwer nie przyjmuje nowych kanałów do pierwszej udanej rejestracji, więc kanały jeszcze nieprzyjęte łącznik do tego czasu pomija w `supla-device.yaml` (`hold_new` w blokadzie), a po udanej rejestracji dopisuje je.
+5. Usunięcie z panelu działa odwrotnie: łącznik od razu wycofuje numer, a serwer odrzuca rejestrację z kanałem „brakującym na urządzeniu” i oznacza go w Cloud jako „Konflikt” (taki kanał da się usunąć nawet bez flag). Po usunięciu go w Cloud rejestracja przechodzi.
+
+Odrzucona rejestracja nie restartuje `supla-device`: ponawia on ją sam co 1, 5, 15, a potem co 60 s.
+
+Format blokady (`channels.lock.json`, wersja 2): `channels` - aktywne kanały (ten sam kształt co w starszym formacie, który wczytuje się bez zmian), `retired` - numery usunięte (kiedy, w Cloud czy w panelu), `registered` - numery przyjęte przez serwer, `new` - numery jeszcze nieprzyjęte, `hold_new`, `awaiting_cloud` - usunięte w panelu, czekające na usunięcie w Cloud. Kanały ze starszego formatu mają nieznany stan rejestracji, dopóki bramka raz nie zarejestruje się po aktualizacji - do tego czasu łącznik niczego nie wycofuje sam.
+
+Pod-urządzenia SUPLA (`SubDeviceId`, Cloud usuwa razem kanały jednego pod-urządzenia, np. gniazdko z licznikiem) celowo nie są używane: serwer zapisuje je tylko dla nowo tworzonych kanałów, więc istniejące kanały zostałyby bez grupowania, a Cloud pokazałby część kanałów pod nagłówkami „Urządzenie podwykonawcze #N”.
+
+Reset blokady - **wyłącznie po świadomym usunięciu całego urządzenia z SUPLA Cloud**:
 
 ```bash
 docker compose run --rm bridge gen-supla-config --force --server svrXX.supla.org --mail <e-mail-konta>
@@ -80,7 +96,8 @@ Wpis na liście `devices`: `name` (litery, cyfry, `_`, `-`), opcjonalny `caption
 | `config/devices.yaml` | ustawienia łącznika i mapowanie kanałów | nie |
 | `config/supla/account.json` | serwer i e-mail konta SUPLA (z panelu) | nie |
 | `config/supla/supla-device.yaml` | wygenerowana konfiguracja `supla-device` - nie edytuj ręcznie | nie |
-| `config/supla/channels.lock.json` | zapis trwałych kanałów | nie |
+| `config/supla/channels.lock.json` | blokada kanałów: aktywne, usunięte i przyjęte przez serwer numery | nie |
+| `config/supla/supla-status.json`, `conflict-report.json` | stan rejestracji i raport konfliktu kanałów od `supla-device` | nie |
 | `config/virtual-state.json` | stan kanałów wirtualnych | nie |
 | `config/fingerprints.json` | odciski certyfikatów urządzeń (rozpoznanie po ponownym parowaniu) | nie |
 | `mosquitto/mosquitto.conf` | konfiguracja brokera (katalog roota, poza `config/`, który może zmieniać łącznik) | tak |

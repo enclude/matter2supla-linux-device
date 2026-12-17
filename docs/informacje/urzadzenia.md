@@ -1,6 +1,6 @@
 # Obsługiwane urządzenia
 
-Typ urządzenia łącznik rozpoznaje sam po parowaniu: czyta listę klastrów każdego endpointu i dobiera kanały SUPLA. Urządzenie, którego typu nie zna, zostaje sparowane bez kanału, bo kanału SUPLA nie da się później zmienić ani usunąć ([Trwałość kanałów SUPLA](jak-to-dziala.md#trwałość-kanałów-supla)).
+Typ urządzenia łącznik rozpoznaje sam po parowaniu: czyta listę klastrów każdego endpointu i dobiera kanały SUPLA. Urządzenie, którego typu nie zna, zostaje sparowane bez kanału, bo typu kanału SUPLA nie da się później zmienić ([Trwałość kanałów SUPLA](jak-to-dziala.md#trwałość-kanałów-supla)).
 
 ## Rodzaje kanałów
 

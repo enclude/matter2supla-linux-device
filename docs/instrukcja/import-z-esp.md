@@ -98,7 +98,7 @@ Etap 0 planu ([plan prac](../dla-rozwijajacych/plan-esp-import-zigbee.md#etap-0-
 
 1. **Kontroler Matter:** czy `matterjs-server` przejmuje prawdziwy kontroler bramki ESP (w dzienniku „Installed the legacy CA”, „Added legacy fabric”, „Injecting node”), czy węzły wracają przez mDNS (`m2s-bridge nodes`: `dostępny=tak`) i przyjmują komendy. Sprawdzone tylko na wygenerowanym kontrolerze: przejęcie i lista węzłów działają, połączenie z prawdziwym urządzeniem nie było możliwe.
 2. **Sieć Thread:** czy `ot-ctl dataset set active` z datasetem z kopii daje tę samą sieć (`leader`), a urządzenia do niej wracają, i to samo z pudełkiem radiowym.
-3. **SUPLA:** czy serwer przyjmuje `supla-device` dla Linuksa z GUID i AUTHKEY bramki ESP i tymi samymi kanałami bez „Channel conflict”. Typy kanałów są dobrane według klas bazowych w źródłach obu wersji; nie wiadomo, czy serwer porównuje też listy funkcji, flagi albo inną nazwę i wersję oprogramowania urządzenia.
+3. **SUPLA:** czy serwer przyjmuje `supla-device` dla Linuksa z GUID i AUTHKEY bramki ESP i tymi samymi kanałami bez „Channel conflict”. Typy kanałów są dobrane według klas bazowych w źródłach obu wersji. Serwer przy rejestracji porównuje tylko numer i typ każdego kanału oraz liczbę kanałów; listy funkcji i flagi dopisuje do zapamiętanych, a nazwę i wersję oprogramowania nadpisuje (sprawdzone w źródłach `supla-core` i `supla-cloud`, nie na serwerze).
 4. **Szczegóły:** zachowanie rolet z przeniesioną kalibracją, rozpoznanie urządzeń po przeniesionych odciskach certyfikatów, piloty, reguły i powiadomienia po przeniesieniu.
 
 Wynik próby trafi do tej strony i do planu prac.
