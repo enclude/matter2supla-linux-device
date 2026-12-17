@@ -25,7 +25,7 @@ Przy każdym przycisku jest wersja i kanał (wydanie albo wersja rozwojowa), a p
 - konsola z dodatkowym przyciskiem „Tryb wgrywania” (sekwencja DTR/RTS jak w esptool) i prędkością 921600,
 - **zestaw diagnostyczny pudełka**: strona wysyła po kolei polecenia tylko do odczytu (`status`, w pudełku Thread także `ot state`, liczniki MAC, tabele, `netdata`, adresy), składa odpowiedzi w raport z ukrytymi danymi, pokazuje podgląd i pozwala go pobrać albo wysłać.
 
-Panel bramki na Linuksie ma własną stronę `/dev` (dane diagnostyczne bramki, zrzut urządzenia, podgląd dzienników na żywo; `bridge/src/m2s_bridge/dev_report.py`, `redact.py`, `web_dev.html`). Usługa zgłoszeń przyjmuje z niej zgłoszenia z innego pochodzenia (CORS) ze znacznikiem `=== Matter2Supla Linux: dane diagnostyczne ===`. Podgląd na żywo z panelu wymaga jeszcze CORS dla `/api/live/` (nagłówek `Access-Control-Allow-Origin` w nginx i `X-Live-Key` w `Access-Control-Allow-Headers` odpowiedzi `OPTIONS` w `diag_server.py`) - zmiana do wdrożenia za zgodą właściciela.
+Panel bramki na Linuksie ma własną stronę `/dev` (dane diagnostyczne bramki, zrzut urządzenia, podgląd dzienników na żywo; `bridge/src/m2s_bridge/dev_report.py`, `redact.py`, `web_dev.html`). Usługa zgłoszeń przyjmuje z niej zgłoszenia z innego pochodzenia (CORS) ze znacznikiem `=== Matter2Supla Linux: dane diagnostyczne ===`. Podgląd na żywo z panelu też idzie z innego pochodzenia: `send` i `end` mają CORS `*` (także `X-Live-Key` w odpowiedzi `OPTIONS`), odczyt podglądu (`view`) zostaje bez CORS.
 
 Wygląd jak dokumentacja (`docs/css/m2s.css`); kroje i ikona z `docs/wspolne/` (adres `wspolne/`). Strona nie ładuje niczego z innych serwerów i nie ma statystyk. ESP Web Tools (przypięta 10.5.2) pochodzi z npm ze sprawdzeniem sumy i leży w obrazie (`ewt/`). Nagłówki nginx: CSP `default-src 'self'` bez skryptów w treści, `frame-ancestors 'none'`, `nosniff`, `no-referrer`.
 
@@ -90,7 +90,7 @@ Usługa `diag` (`diag/diag_server.py`, sama biblioteka standardowa Pythona, kont
 | Adres | Limit nginx | Usługa |
 | --- | --- | --- |
 | `POST /api/diag` | 6 na minutę (seria 5), 600 KB, bez dziennika dostępu, CORS `*` | zwykły tekst ze znacznikiem w pierwszych 4 KB, najwyżej 512 KB, 30 na godzinę, nazwa pliku nadawana przez usługę, plik 0600; 1000 plików i 200 MB łącznie, usuwanie po 90 dniach |
-| `POST /api/live/send`, `/api/live/end`, `GET /api/live/view/<id>` | 600 na minutę (seria 60), 100 KB, bez dziennika dostępu | sesje tylko w pamięci: najwyżej 5 naraz, 20 nowych na godzinę, 512 KB tekstu, 2 h, znika 10 min po ostatnim fragmencie; identyfikator podglądu to skrót klucza nadawcy (klucz zostaje w przeglądarce) |
+| `POST /api/live/send`, `/api/live/end`, `GET /api/live/view/<id>` | 600 na minutę (seria 60), 100 KB, bez dziennika dostępu; CORS `*` tylko dla `send` i `end` (bez ciasteczek, `X-Live-Key` dozwolony) | sesje tylko w pamięci: najwyżej 5 naraz, 20 nowych na godzinę, 512 KB tekstu, 2 h, znika 10 min po ostatnim fragmencie; identyfikator podglądu to skrót klucza nadawcy (klucz zostaje w przeglądarce) |
 
 Przeglądarka zgłoszeń: osobny serwer nginx w tym samym kontenerze, port `DIAG_VIEW_PORT` (domyślnie 3005), dostęp tylko z adresów prywatnych (`allow` 10/8, 172.16/12, 192.168/16, pętla zwrotna, fc00::/7), lista katalogu i pliki jako `text/plain`, CSP `default-src 'none'`. Nie podpinać go pod serwer pośredniczący. Dziennik usługi nie zawiera adresów klientów ani identyfikatorów podglądu.
 
