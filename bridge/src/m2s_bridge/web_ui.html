@@ -177,6 +177,7 @@
   .line .meta { line-height: 1.35; }
   .line .sum { font-size: 14px; overflow-wrap: anywhere; }
   .line .sum.bad { color: var(--bad); }
+  .line .sum.meta { font-size: 12px; color: var(--muted); }
   .line .sum .sub { display: block; font-size: 12px; color: var(--muted); }
   .sw { display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 1px solid #888; vertical-align: -2px; margin-right: 6px; }
   .line .actions { align-items: center; flex-wrap: nowrap; }
@@ -1179,10 +1180,10 @@ function sensorText(dev) {
   return parts.join(" · ");
 }
 function coverText(c) {
-  // Stan rolety, np. „otwarta”, „37%”, „zamknięta · zamyka się”, „kalibracja w toku”.
+  // Stan rolety, np. „otwarta”, „zamknięta w 37%”, „zamknięta · zamyka się”, „kalibracja w toku”.
   if (!c) return "";
   if (c.calibrating) return "kalibracja w toku";
-  const parts = [c.position < 0 ? "pozycja nieznana" : c.position === 0 ? "otwarta" : c.position >= 100 ? "zamknięta" : `${c.position}%`];
+  const parts = [c.position < 0 ? "pozycja nieznana" : c.position === 0 ? "otwarta" : c.position >= 100 ? "zamknięta" : `zamknięta w ${c.position}%`];
   if (c.direction === 1) parts.push("otwiera się");
   if (c.direction === 2) parts.push("zamyka się");
   return parts.join(" · ");
