@@ -23,6 +23,7 @@ Bez polecenia (tak działa usługa `bridge`) wykonywane jest `run`.
 | `zigbee-backup <plik>` | to samo dla bazy sieci Zigbee (`zigbee.db` z katalogu `M2S_ZIGBEE_DATA`); używa go `host/backup.sh` |
 | `radio-dataset [--set]` | dataset sieci Thread pudełka radiowego, które jest radiem Thread bramki ([Pudełko radiowe](../pierwsze-kroki/pudelko-radiowe.md)): bez opcji wypisuje go (używa go `host/backup.sh`); z `--set` czyta dataset ze standardowego wejścia, wysyła do pudełka, czeka, aż dołączy do sieci (do 2 minut), i przekazuje go kontrolerowi (używa go `host/use-radio-box.sh --push-dataset`). Kod 1 przy błędzie |
 | `radio-status` | stan pudełka będącego radiem Thread (rola, sieć, prefiks OMR) i ocena trasy serwera do sieci Thread z poprawką; kod 0 - pudełko w sieci i trasa jest, 1 - pudełko nie odpowiada, 2 - brak trasy albo pudełko poza siecią, 3 - żadne pudełko nie jest radiem Thread; używa go `host/use-radio-box.sh` |
+| `import-esp <plik> [--dry-run] [--output-root katalog] [--replace] [--with-wifi]` | sprawdza kopię bramki ESP (`.m2s`) i zapisuje z niej pliki instalacji Linux: kanały, tożsamość SUPLA, kontroler Matter, sieć Thread, piloty, reguły, powiadomienia ([Przeniesienie z bramki ESP](../instrukcja/import-z-esp.md)); wszystko albo nic, sekrety tylko w plikach docelowych; `--output-root` - katalog z `config/` i `data/` (domyślnie `M2S_IMPORT_ROOT` albo bieżący), `--replace` - zastąp istniejące pliki. Odmawia, gdy `data/matter` zawiera dane kontrolera. Kod 3 - import niemożliwy (powody na wyjściu). Uruchamia go `host/import-esp.sh` |
 | `serial-tcp [--device /dev/zigbee-rcp] [--baudrate 460800] [--listen 127.0.0.1:6638] [--no-reset]` | udostępnia port szeregowy radia jako gniazdo TCP dla serwera Ziggurat: otwiera port bez zmiany linii DTR/RTS (płytki z CH340/CH343 nie restartują się), raz resetuje radio impulsem RTS (EN), obsługuje jednego klienta naraz; tak działa usługa `zigbee-serial` z dodatku `docker-compose.zigbee-esp.yml` |
 
 Przykłady:
@@ -74,4 +75,4 @@ Podaje się je przed nazwą polecenia.
 
 ## Kody wyjścia
 
-`0` - powodzenie; `1` - błąd połączenia z kontrolerem lub błąd Matter; `2` - błąd konfiguracji (w tym konflikt kanałów) albo błędne dane sieci Wi-Fi.
+`0` - powodzenie; `1` - błąd połączenia z kontrolerem lub błąd Matter; `2` - błąd konfiguracji (w tym konflikt kanałów) albo błędne dane sieci Wi-Fi; `3` - `import-esp`: kopii nie da się zaimportować (nic nie zapisano).
