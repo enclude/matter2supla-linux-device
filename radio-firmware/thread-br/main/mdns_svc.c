@@ -17,7 +17,7 @@
 #define SERVICE "_m2s-radio"
 #define PROTO "_tcp"
 
-static char s_last[200];
+static char s_last[256];
 
 static size_t build_txt(const thread_status_t *ts, mdns_txt_item_t *items, char bufs[][24])
 {
@@ -31,6 +31,7 @@ static size_t build_txt(const thread_status_t *ts, mdns_txt_item_t *items, char 
     items[n++] = (mdns_txt_item_t){"api", bufs[0]};
     snprintf(bufs[1], 24, "%d", CONFIG_M2S_HTTP_PORT);
     items[n++] = (mdns_txt_item_t){"port", bufs[1]};
+    items[n++] = (mdns_txt_item_t){"prove", "1"};  // GET /api/prove (dowód tokenu) dostępny
     items[n++] = (mdns_txt_item_t){"claimed", auth_is_claimed() ? "1" : "0"};
     items[n++] = (mdns_txt_item_t){"role", ts ? ts->role : "unknown"};
     if (ts && ts->has_dataset) {
@@ -47,7 +48,7 @@ void mdns_svc_init(void)
     ESP_ERROR_CHECK(mdns_init());
     ESP_ERROR_CHECK(mdns_hostname_set(g_box.hostname));
     ESP_ERROR_CHECK(mdns_instance_name_set(g_box.instance));
-    mdns_txt_item_t items[12];
+    mdns_txt_item_t items[14];
     char bufs[3][24];
     size_t n = build_txt(NULL, items, bufs);
     ESP_ERROR_CHECK(mdns_service_add(g_box.instance, SERVICE, PROTO, CONFIG_M2S_HTTP_PORT, items, n));
@@ -56,7 +57,7 @@ void mdns_svc_init(void)
 
 void mdns_svc_update(const thread_status_t *ts)
 {
-    mdns_txt_item_t items[12];
+    mdns_txt_item_t items[14];
     char bufs[3][24];
     size_t n = build_txt(ts, items, bufs);
     char key[sizeof(s_last)];

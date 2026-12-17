@@ -38,15 +38,30 @@ esp_err_t box_cfg_clear_wifi(void);
 esp_err_t box_cfg_get_token_hash(uint8_t hash[M2S_HASH_LEN]);
 esp_err_t box_cfg_set_token_hash(const uint8_t hash[M2S_HASH_LEN]);
 esp_err_t box_cfg_clear_token(void);
+esp_err_t box_cfg_set_claim_window_flag(void);
+/** Czy `unclaim` zostawił prośbę o otwarcie okna po restarcie (odczyt kasuje znacznik). */
+bool box_cfg_take_claim_window_flag(void);
 
 // ---- przejęcie i autoryzacja (auth.c) ----
 void auth_init(void);
-/** Wydaje token (64 znaki hex + zero) w oknie przejęcia. */
-m2s_claim_result_t auth_claim(char token_hex[65]);
-/** Sprawdza nagłówek Authorization (może być NULL); przy pierwszym użyciu zapisuje przejęcie. */
+/** Wydaje token (64 znaki hex + zero) w oknie przejęcia klientowi `peer` (adres jako IPv6). */
+m2s_claim_result_t auth_claim(char token_hex[65], const uint8_t peer[M2S_ADDR_LEN], bool has_network);
+/**
+ * Sprawdza nagłówek Authorization (może być NULL). Pierwsze użycie tokenu z przejęcia wstępnego
+ * zapisuje skrót w NVS; nieudany zapis = M2S_AUTH_STORAGE_FAILED i pudełko zostaje bez właściciela.
+ */
 m2s_auth_result_t auth_check_header(const char *authorization);
-void auth_reset(void);
+/**
+ * Zwolnienie pudełka (`unclaim`, przytrzymanie przycisku): zatrzymuje Thread, kasuje sieć
+ * (dataset z kluczem), usuwa token i restartuje z otwartym oknem przejęcia. Wraca tylko przy
+ * błędzie (stos zajęty) - wtedy nic nie zostało zmienione.
+ */
+esp_err_t auth_release(void);
 void auth_open_window(void);
+/** Dowód tokenu dla GET /api/prove; ESP_ERR_INVALID_STATE = brak zatwierdzonego właściciela. */
+esp_err_t auth_prove(const char *nonce_lower, char out_hex[65]);
+/** Czy od startu obsłużono zapytanie z poprawnym tokenem właściciela (potwierdzanie OTA). */
+bool auth_owner_seen(void);
 bool auth_is_claimed(void);
 bool auth_is_pending(void);
 bool auth_window_open(void);
@@ -58,7 +73,9 @@ void wifi_init(wifi_got_ip_cb_t on_got_ip);
 bool wifi_has_credentials(void);
 bool wifi_is_connected(void);
 esp_netif_t *wifi_netif(void);
-int wifi_rssi(void);                       // 0, gdy brak połączenia
+int wifi_rssi(void);
+/** Chwila (box_now_ms) uzyskania adresu IPv4, -1 = brak połączenia. */
+int64_t wifi_up_since_ms(void);                       // 0, gdy brak połączenia
 void wifi_ip4_str(char *out, size_t cap);  // pusty tekst, gdy brak adresu
 /** Próba połączenia z nowymi danymi; zapis do NVS tylko po sukcesie. */
 esp_err_t wifi_provision(const char *ssid, const char *pass, int timeout_ms);
@@ -101,6 +118,10 @@ esp_err_t thread_form(int channel, const char *name, bool replace, char *hex_out
 /** Diagnostyka jako tekst JSON (malloc - zwolnić free()). */
 char *thread_diagnostics_json(void);
 bool thread_lock_probe(int timeout_ms);
+/** false = stos zajęty; inaczej `*has` = czy jest aktywny dataset. */
+bool thread_has_network(bool *has);
+/** Zatrzymuje Thread i kasuje trwałe dane OpenThread. Po sukcesie blokada stosu zostaje zajęta - zrestartować. */
+esp_err_t thread_erase_network(void);
 
 // ---- mDNS (mdns_svc.c) ----
 void mdns_svc_init(void);
@@ -113,8 +134,11 @@ bool http_api_running(void);
 struct httpd_req;
 /** Odbiera obraz aplikacji z treści zapytania i ustawia go do startu; wersja nowego obrazu w `version`. */
 esp_err_t ota_handle_upload(struct httpd_req *req, char *version, size_t version_cap, const char **err);
-/** Potwierdza nowy firmware po OTA albo wycofuje go po czasie (wywoływać okresowo). */
-void ota_check_pending(bool healthy);
+/**
+ * Potwierdza nowy firmware po OTA albo wycofuje go po czasie (wywoływać okresowo, reguła
+ * w m2s_ota_decide). `local_ok` = stos OpenThread odpowiada i serwer HTTP działa.
+ */
+void ota_check_pending(bool local_ok);
 void ota_schedule_reboot(int delay_ms);
 
 // ---- port szeregowy: Improv + konsola (serial.c) ----

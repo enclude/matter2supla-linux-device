@@ -29,6 +29,7 @@ static esp_timer_handle_t s_retry_timer;
 static wifi_got_ip_cb_t s_on_got_ip;
 static volatile bool s_has_creds;
 static volatile bool s_connected;
+static volatile int64_t s_up_since_ms = -1;
 static volatile bool s_provisioning;
 static volatile bool s_scanning;
 static volatile int s_prov_fails;
@@ -61,6 +62,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         wifi_event_sta_disconnected_t *ev = data;
         s_connected = false;
+        s_up_since_ms = -1;
         xEventGroupClearBits(s_events, BIT_GOT_IP);
         if (s_provisioning) {
             if (ev->reason == WIFI_REASON_ASSOC_LEAVE) {
@@ -82,6 +84,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *ev = data;
         s_connected = true;
+        s_up_since_ms = box_now_ms();
         s_backoff_s = 1;
         ESP_LOGI(TAG, "Wi-Fi połączone, adres " IPSTR, IP2STR(&ev->ip_info.ip));
         xEventGroupSetBits(s_events, BIT_GOT_IP);
@@ -266,4 +269,9 @@ esp_err_t wifi_scan(wifi_ap_record_t *records, uint16_t *count)
     }
     xSemaphoreGive(s_op_lock);
     return err;
+}
+
+int64_t wifi_up_since_ms(void)
+{
+    return s_up_since_ms;
 }

@@ -141,6 +141,37 @@ bool thread_lock_probe(int timeout_ms)
     return true;
 }
 
+bool thread_has_network(bool *has)
+{
+    if (!esp_openthread_lock_acquire(pdMS_TO_TICKS(LOCK_MS))) {
+        return false;
+    }
+    *has = otDatasetIsCommissioned(inst());
+    esp_openthread_lock_release();
+    return true;
+}
+
+esp_err_t thread_erase_network(void)
+{
+    if (!esp_openthread_lock_acquire(pdMS_TO_TICKS(5000))) {
+        return ESP_ERR_TIMEOUT;
+    }
+    otInstance *in = inst();
+    otThreadSetEnabled(in, false);
+    otIp6SetEnabled(in, false);
+    // Kasuje wszystkie trwałe dane OpenThread (dataset z kluczem sieci, tablice). Kopia datasetu
+    // zostaje jeszcze w RAM stosu - dlatego wołający restartuje pudełko zaraz potem, a do tego
+    // czasu blokada stosu zostaje zajęta (nic nie włączy Thread ponownie).
+    otError e = otInstanceErasePersistentInfo(in);
+    if (e != OT_ERROR_NONE) {
+        esp_openthread_lock_release();
+        ESP_LOGE(TAG, "kasowanie sieci Thread nie powiodło się: %s", otThreadErrorToString(e));
+        return ESP_FAIL;
+    }
+    ESP_LOGW(TAG, "sieć Thread skasowana");
+    return ESP_OK;
+}
+
 static void ext_to_hex(const uint8_t *b, size_t n, char *out, size_t cap)
 {
     m2s_hex_encode(b, n, out, cap);

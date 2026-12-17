@@ -15,6 +15,7 @@
 #include "esp_ota_ops.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "m2s_api.h"
 #include "sdkconfig.h"
 
 #define TAG "m2s_ota"
@@ -149,7 +150,7 @@ void ota_schedule_reboot(int delay_ms)
     esp_timer_start_once(t, (uint64_t)delay_ms * 1000);
 }
 
-void ota_check_pending(bool healthy)
+void ota_check_pending(bool local_ok)
 {
     static bool done;
     if (done) {
@@ -161,13 +162,33 @@ void ota_check_pending(bool healthy)
         done = true;
         return;
     }
-    if (healthy) {
+    const m2s_ota_inputs_t in = {
+        .now_ms = box_now_ms(),
+        .local_ok = local_ok,
+        .wifi_configured = wifi_has_credentials(),
+        .wifi_up_since_ms = wifi_up_since_ms(),
+        .owner_request_seen = auth_owner_seen(),
+    };
+    switch (m2s_ota_decide(&in, (int64_t)CONFIG_M2S_OTA_MIN_UPTIME_S * 1000, (int64_t)CONFIG_M2S_OTA_SOAK_S * 1000,
+                           (int64_t)CONFIG_M2S_OTA_VERIFY_MIN * 60 * 1000)) {
+    case M2S_OTA_CONFIRM:
         esp_ota_mark_app_valid_cancel_rollback();
-        ESP_LOGW(TAG, "nowy firmware potwierdzony (Wi-Fi i API działają)");
+        ESP_LOGW(TAG, "nowy firmware potwierdzony (%s)",
+                 !in.wifi_configured ? "Wi-Fi nieustawione, próba bez sieci"
+                 : in.owner_request_seen ? "Wi-Fi i zapytanie właściciela" : "nieprzerwane Wi-Fi przez czas próby");
         done = true;
-    } else if (box_now_ms() > (int64_t)CONFIG_M2S_OTA_VERIFY_MIN * 60 * 1000) {
-        ESP_LOGE(TAG, "nowy firmware nie połączył się z siecią w %d min - powrót do poprzedniego",
+        break;
+    case M2S_OTA_ROLLBACK:
+        ESP_LOGE(TAG, "nowy firmware nie spełnił warunków w %d min - powrót do poprzedniego",
                  CONFIG_M2S_OTA_VERIFY_MIN);
         esp_ota_mark_app_invalid_rollback_and_reboot();
+        // Tu tylko wtedy, gdy nie ma poprawnej poprzedniej wersji - zostajemy przy obecnej.
+        ESP_LOGE(TAG, "brak poprzedniej wersji do powrotu - obecny firmware zostaje");
+        esp_ota_mark_app_valid_cancel_rollback();
+        done = true;
+        break;
+    case M2S_OTA_WAIT:
+    default:
+        break;
     }
 }

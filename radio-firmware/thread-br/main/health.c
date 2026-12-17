@@ -3,7 +3,8 @@
 //
 // Nadzór: co 5 s sprawdza, czy zadanie OpenThread odpowiada (zakleszczenie = restart),
 // odświeża TXT mDNS i diodę, potwierdza firmware po OTA. Samo zadanie jest pod watchdogiem
-// zadań (CONFIG_ESP_TASK_WDT_PANIC: zawieszenie = restart). Opcjonalnie przycisk „unclaim”.
+// zadań (CONFIG_ESP_TASK_WDT_PANIC: zawieszenie = restart). Opcjonalnie przycisk: krótkie
+// naciśnięcie otwiera okno przejęcia, przytrzymanie 5 s zwalnia pudełko (jak `unclaim`).
 
 #include <string.h>
 
@@ -22,6 +23,10 @@
 #define TAG "m2s_health"
 #define LOCK_PROBE_MS 8000
 #define LOCK_FAILS_MAX 2
+#define TICK_MS 100
+#define HEALTH_EVERY 50          // co 5 s
+#define BUTTON_SHORT_MAX 30      // krótkie naciśnięcie: do 3 s
+#define BUTTON_LONG 50           // przytrzymanie: 5 s
 
 static bool thread_attached(const thread_status_t *ts)
 {
@@ -32,11 +37,12 @@ static void health_task(void *arg)
 {
     esp_task_wdt_add(NULL);
     int lock_fails = 0;
-    int button_s = 0;
+    int button_ticks = 0;
     for (uint32_t tick = 0;; tick++) {
         esp_task_wdt_reset();
-        if (tick % 5 == 0) {
-            if (!thread_lock_probe(LOCK_PROBE_MS)) {
+        if (tick % HEALTH_EVERY == 0) {
+            bool lock_ok = thread_lock_probe(LOCK_PROBE_MS);
+            if (!lock_ok) {
                 lock_fails++;
                 ESP_LOGE(TAG, "zadanie OpenThread nie odpowiada (%d/%d)", lock_fails, LOCK_FAILS_MAX);
                 if (lock_fails >= LOCK_FAILS_MAX) {
@@ -61,20 +67,23 @@ static void health_task(void *arg)
             } else if (ts_ok) {
                 status_led_set(LED_OK);
             }
-            ota_check_pending(wifi_is_connected() && http_api_running());
+            ota_check_pending(lock_ok && http_api_running());
         }
 #if CONFIG_M2S_CLAIM_BUTTON
         if (gpio_get_level(CONFIG_M2S_CLAIM_BUTTON_PIN) == 0) {
-            if (++button_s == 5) {
-                auth_reset();
+            if (++button_ticks == BUTTON_LONG) {
+                auth_release();  // przy sukcesie restart; przy błędzie (stos zajęty) nic się nie zmienia
             }
         } else {
-            button_s = 0;
+            if (button_ticks > 0 && button_ticks <= BUTTON_SHORT_MAX) {
+                auth_open_window();
+            }
+            button_ticks = 0;
         }
 #else
-        (void)button_s;
+        (void)button_ticks;
 #endif
-        vTaskDelay(pdMS_TO_TICKS(1000));
+        vTaskDelay(pdMS_TO_TICKS(TICK_MS));
     }
 }
 

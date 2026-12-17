@@ -14,7 +14,8 @@ menu "Matter2Supla - pudełko radiowe Thread"
         range 0 1440
         help
             Pudełko bez właściciela przyjmuje POST /api/claim tylko w tym czasie od startu
-            (albo od polecenia `unclaim` / przytrzymania przycisku).
+            (albo od polecenia `unclaim` / przycisku). Z przyciskiem i opcją
+            M2S_CLAIM_BUTTON_REQUIRED okno po starcie się nie otwiera - tylko przyciskiem.
 
     config M2S_CLAIM_PENDING_S
         int "Czas na potwierdzenie przejęcia (sekundy)"
@@ -24,10 +25,28 @@ menu "Matter2Supla - pudełko radiowe Thread"
     config M2S_OTA_VERIFY_MIN
         int "Czas na potwierdzenie nowego firmware po OTA (minuty)"
         default 10
-        range 1 120
+        range 2 120
         help
-            Po aktualizacji nowy firmware musi w tym czasie połączyć się z Wi-Fi i uruchomić
-            API, inaczej pudełko wraca do poprzedniej wersji.
+            Po aktualizacji nowy firmware musi w tym czasie spełnić warunki potwierdzenia
+            (Wi-Fi z adresem i zapytanie właściciela albo M2S_OTA_SOAK_S ciągłego Wi-Fi),
+            inaczej pudełko wraca do poprzedniej wersji. Pudełko bez ustawionego Wi-Fi nie
+            wraca - potwierdza obraz po M2S_OTA_SOAK_S.
+
+    config M2S_OTA_MIN_UPTIME_S
+        int "Najkrótszy czas pracy przed potwierdzeniem firmware (sekundy)"
+        default 60
+        range 10 600
+        help
+            Awaria albo restart nowego firmware w tym czasie zawsze kończy się powrotem
+            do poprzedniej wersji (bootloader).
+
+    config M2S_OTA_SOAK_S
+        int "Próba nowego firmware bez zapytania właściciela (sekundy)"
+        default 180
+        range 30 3600
+        help
+            Bez zapytania z tokenem nowy firmware jest potwierdzany po tylu sekundach
+            nieprzerwanego połączenia Wi-Fi (albo pracy, gdy Wi-Fi nie jest ustawione).
 
     choice M2S_STATUS_LED
         prompt "Dioda stanu"
@@ -55,11 +74,21 @@ menu "Matter2Supla - pudełko radiowe Thread"
         default n
 
     config M2S_CLAIM_BUTTON
-        bool "Przycisk zwolnienia pudełka (przytrzymanie 5 s = unclaim)"
+        bool "Przycisk pudełka (krótko = okno przejęcia, 5 s = unclaim)"
         default n
         help
-            Przytrzymanie przycisku przez 5 s usuwa właściciela (token) i otwiera okno przejęcia,
-            tak jak polecenie `unclaim` w konsoli. Numer GPIO zależy od płytki.
+            Krótkie naciśnięcie (do 3 s) otwiera okno przejęcia pudełka bez właściciela.
+            Przytrzymanie przez 5 s działa jak polecenie `unclaim` w konsoli: kasuje sieć
+            Thread i token, restartuje pudełko z otwartym oknem. Numer GPIO zależy od płytki.
+
+    config M2S_CLAIM_BUTTON_REQUIRED
+        bool "Przejęcie tylko po naciśnięciu przycisku"
+        depends on M2S_CLAIM_BUTTON
+        default y
+        help
+            Okno przejęcia nie otwiera się samo po starcie - trzeba nacisnąć przycisk
+            (fizyczne potwierdzenie). `unclaim` z konsoli i przytrzymanie przycisku nadal
+            otwierają okno od razu.
 
     config M2S_CLAIM_BUTTON_PIN
         int "GPIO przycisku (wciśnięty = stan niski)"

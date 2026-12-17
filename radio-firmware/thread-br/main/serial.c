@@ -212,8 +212,8 @@ static void cmd_help(void)
            "  status                       stan pudełka\n"
            "  wifi \"nazwa\" [\"hasło\"]       ustawia Wi-Fi (zapis po udanym połączeniu)\n"
            "  wifi-forget                  usuwa dane Wi-Fi\n"
-           "  unclaim                      usuwa właściciela (token) i otwiera okno przejęcia\n"
-           "  claim-window                 ponownie otwiera okno przejęcia (pudełko bez właściciela)\n"
+           "  unclaim yes                  zwalnia pudełko: kasuje sieć Thread i token, restart z oknem przejęcia\n"
+           "  claim-window                 otwiera okno przejęcia (pudełko bez właściciela i bez sieci)\n"
            "  reboot                       restart\n"
            "  factory-reset yes            kasuje Wi-Fi, token i sieć Thread, restart\n"
            "  ot <polecenie>               polecenie OpenThread CLI (np. ot state)\n");
@@ -300,9 +300,20 @@ static void handle_line(char *line)
     } else if (!strcmp(cmd, "wifi-forget")) {
         wifi_forget();
     } else if (!strcmp(cmd, "unclaim")) {
-        auth_reset();
+        if (argc > 1 && !strcmp(argv[1], "yes")) {
+            auth_release();  // przy sukcesie restart
+            printf("Stos Thread zajęty - nic nie zmieniono, spróbuj ponownie\n");
+        } else {
+            printf("To skasuje sieć Thread (klucz sieci) i token łącznika. Łącznik ma kopię sieci\n"
+                   "i wgra ją ponownie po przejęciu. Potwierdź: unclaim yes\n");
+        }
     } else if (!strcmp(cmd, "claim-window")) {
         auth_open_window();
+        bool has = false;
+        if (thread_has_network(&has) && has) {
+            printf("Uwaga: pudełko ma sieć Thread - przejęcie przez sieć jest zablokowane (409 has_network).\n"
+                   "Najpierw `unclaim yes` albo `factory-reset yes`.\n");
+        }
     } else if (!strcmp(cmd, "reboot")) {
         esp_restart();
     } else if (!strcmp(cmd, "factory-reset")) {

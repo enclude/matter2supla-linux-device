@@ -2,9 +2,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // API HTTP pudełka dla łącznika (kontrakt w README, wersja api=1). Bez tokenu dostępne są
-// tylko: stan (GET /api/status), stan przejęcia (GET /api/claim), przejęcie (POST /api/claim)
-// i strona główna. Wszystko, co dotyka datasetu (klucza sieci Thread) albo zmienia pudełko,
-// wymaga nagłówka `Authorization: Bearer <token>`.
+// tylko: stan (GET /api/status), stan przejęcia (GET /api/claim), przejęcie (POST /api/claim),
+// dowód tokenu (GET /api/prove) i strona główna. Wszystko, co dotyka datasetu (klucza sieci
+// Thread) albo zmienia pudełko, wymaga nagłówka `Authorization: Bearer <token>`.
+//
+// Każde zapytanie musi mieć nagłówek Host z adresem IP, na który przyszło, albo nazwą
+// `<hostname>.local`; nagłówek Origin (jeśli jest) musi wskazywać to samo. To blokuje strony
+// w przeglądarce (DNS rebinding, zapytania z obcych stron). Serwer HTTP obsługuje zapytania
+// w jednym zadaniu, więc stan w tym pliku (limity) nie wymaga blokad.
 
 #include <stdio.h>
 #include <string.h>
@@ -16,13 +21,21 @@
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
+#include "lwip/sockets.h"
 #include "m2s_api.h"
+#include "m2s_net.h"
+#include "m2s_prove.h"
 #include "m2s_util.h"
 #include "sdkconfig.h"
 
 #define TAG "m2s_http"
 #define BODY_MAX 1024  // największa treść JSON (PUT dataset, POST form); więcej = 413 body_too_large
 #define DATASET_HEX_MAX (254 * 2 + 1)
+#define JSON_MAX_DEPTH 4  // nasze treści mają głębokość 1; cJSON schodzi rekurencyjnie
+#define PROVE_BURST 10
+#define PROVE_REFILL_MS 500
+
+static m2s_rate_t s_prove_rate;
 
 static httpd_handle_t s_server;
 static volatile bool s_running;
@@ -72,6 +85,76 @@ static int get_auth_header(httpd_req_t *req, char *buf, size_t cap)
     return 1;
 }
 
+/** Adres gniazda (lokalny albo klienta) jako 16 bajtów IPv6; IPv4 jako ::ffff:a.b.c.d. */
+static bool sock_addr(httpd_req_t *req, bool peer, uint8_t out[16])
+{
+    struct sockaddr_storage ss;
+    socklen_t len = sizeof(ss);
+    int fd = httpd_req_to_sockfd(req);
+    memset(out, 0, 16);
+    if (fd < 0 || (peer ? getpeername(fd, (struct sockaddr *)&ss, &len) : getsockname(fd, (struct sockaddr *)&ss, &len)) != 0) {
+        return false;
+    }
+    if (ss.ss_family == AF_INET) {
+        const struct sockaddr_in *a = (const struct sockaddr_in *)&ss;
+        out[10] = out[11] = 0xff;
+        memcpy(out + 12, &a->sin_addr.s_addr, 4);
+        return true;
+    }
+    if (ss.ss_family == AF_INET6) {
+        const struct sockaddr_in6 *a = (const struct sockaddr_in6 *)&ss;
+        memcpy(out, &a->sin6_addr, 16);
+        return true;
+    }
+    return false;
+}
+
+static bool is_v4_mapped(const uint8_t a[16])
+{
+    static const uint8_t prefix[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff};
+    return memcmp(a, prefix, sizeof(prefix)) == 0;
+}
+
+/**
+ * Host i Origin. Dozwolone: adres, na który przyszło połączenie (IPv4 albo IPv6), oraz nazwa
+ * pudełka z `.local` albo bez. true = można obsługiwać; false = odpowiedź z błędem wysłana.
+ */
+static bool request_allowed(httpd_req_t *req)
+{
+    m2s_net_ids_t ids = {.hostname = g_box.hostname, .port = CONFIG_M2S_HTTP_PORT};
+    uint8_t local[16];
+    if (sock_addr(req, false, local)) {
+        if (is_v4_mapped(local)) {
+            ids.has_ip4 = true;
+            memcpy(ids.ip4, local + 12, 4);
+        } else {
+            memcpy(ids.ip6[0], local, 16);
+            ids.ip6_count = 1;
+        }
+    }
+    char hdr[160];
+    size_t len = httpd_req_get_hdr_value_len(req, "Host");
+    if (len == 0 || len >= sizeof(hdr) || httpd_req_get_hdr_value_str(req, "Host", hdr, sizeof(hdr)) != ESP_OK ||
+        !m2s_host_ok(hdr, &ids)) {
+        send_error(req, "421 Misdirected Request", "bad_host");
+        return false;
+    }
+    len = httpd_req_get_hdr_value_len(req, "Origin");
+    if (len > 0 && (len >= sizeof(hdr) || httpd_req_get_hdr_value_str(req, "Origin", hdr, sizeof(hdr)) != ESP_OK ||
+                    !m2s_origin_ok(hdr, &ids))) {
+        send_error(req, "403 Forbidden", "bad_origin");
+        return false;
+    }
+    return true;
+}
+
+#define CHECK_HOST(req)              \
+    do {                             \
+        if (!request_allowed(req)) { \
+            return ESP_OK;           \
+        }                            \
+    } while (0)
+
 /** true = można obsłużyć zapytanie; false = odpowiedź z błędem już wysłana. */
 static bool require_auth(httpd_req_t *req)
 {
@@ -84,6 +167,8 @@ static bool require_auth(httpd_req_t *req)
     }
     if (r == M2S_AUTH_UNCLAIMED) {
         send_error(req, "403 Forbidden", "unclaimed");
+    } else if (r == M2S_AUTH_STORAGE_FAILED) {
+        send_error(req, "500 Internal Server Error", "storage_failed");
     } else {
         httpd_resp_set_hdr(req, "WWW-Authenticate", "Bearer");
         send_error(req, "401 Unauthorized", "unauthorized");
@@ -132,6 +217,7 @@ static const char *reset_reason_str(void)
 
 static esp_err_t h_status(httpd_req_t *req)
 {
+    CHECK_HOST(req);
     thread_status_t ts;
     if (!thread_get_status(&ts)) {
         // Stos Thread nie oddał blokady - nie wolno zgłosić „brak sieci” (has_dataset:false).
@@ -152,6 +238,7 @@ static esp_err_t h_status(httpd_req_t *req)
     cJSON_AddBoolToObject(o, "claimed", auth_is_claimed());
     cJSON_AddBoolToObject(o, "claim_pending", auth_is_pending());
     cJSON_AddNumberToObject(o, "claim_window_s", (double)auth_window_left_s());
+    cJSON_AddBoolToObject(o, "prove", true);
 
     cJSON *w = cJSON_AddObjectToObject(o, "wifi");
     cJSON_AddBoolToObject(w, "configured", wifi_has_credentials());
@@ -192,11 +279,17 @@ static esp_err_t h_status(httpd_req_t *req)
 
 static esp_err_t h_claim_get(httpd_req_t *req)
 {
+    CHECK_HOST(req);
     char hdr[128];
     int has = get_auth_header(req, hdr, sizeof(hdr));
     cJSON *o = cJSON_CreateObject();
     if (has != 0) {
         m2s_auth_result_t r = auth_check_header(has == 1 ? hdr : NULL);
+        if (r == M2S_AUTH_STORAGE_FAILED) {
+            memset(hdr, 0, sizeof(hdr));
+            cJSON_Delete(o);
+            return send_error(req, "500 Internal Server Error", "storage_failed");
+        }
         cJSON_AddBoolToObject(o, "token_valid", r == M2S_AUTH_OK || r == M2S_AUTH_OK_COMMIT);
     } else {
         cJSON_AddNullToObject(o, "token_valid");
@@ -210,8 +303,15 @@ static esp_err_t h_claim_get(httpd_req_t *req)
 
 static esp_err_t h_claim_post(httpd_req_t *req)
 {
+    CHECK_HOST(req);
+    uint8_t peer[16];
+    sock_addr(req, true, peer);  // bez adresu: zera - wszyscy tacy klienci dzielą jedno miejsce
+    bool has_network = false;
+    if (!thread_has_network(&has_network)) {
+        return send_error(req, "503 Service Unavailable", "busy");
+    }
     char tok[65];
-    m2s_claim_result_t r = auth_claim(tok);
+    m2s_claim_result_t r = auth_claim(tok, peer, has_network);
     switch (r) {
     case M2S_CLAIM_OK: {
         char body[160];
@@ -225,6 +325,10 @@ static esp_err_t h_claim_post(httpd_req_t *req)
         return send_error(req, "409 Conflict", "already_claimed");
     case M2S_CLAIM_BUSY:
         return send_error(req, "409 Conflict", "claim_pending");
+    case M2S_CLAIM_HAS_NETWORK:
+        return send_error(req, "409 Conflict", "has_network");
+    case M2S_CLAIM_RATE_LIMITED:
+        return send_error(req, "429 Too Many Requests", "rate_limited");
     case M2S_CLAIM_CLOSED:
     default:
         return send_error(req, "403 Forbidden", "claim_window_closed");
@@ -233,6 +337,7 @@ static esp_err_t h_claim_post(httpd_req_t *req)
 
 static esp_err_t h_dataset_get(httpd_req_t *req)
 {
+    CHECK_HOST(req);
     if (!require_auth(req)) {
         return ESP_OK;
     }
@@ -268,6 +373,7 @@ static const char *err_status(const char *code)
 
 static esp_err_t h_dataset_put(httpd_req_t *req)
 {
+    CHECK_HOST(req);
     if (!require_auth(req)) {
         return ESP_OK;
     }
@@ -281,7 +387,7 @@ static esp_err_t h_dataset_put(httpd_req_t *req)
         return send_error(req, n == -1 ? "413 Payload Too Large" : "400 Bad Request",
                           n == -1 ? "body_too_large" : "receive_failed");
     }
-    cJSON *j = cJSON_Parse(body);
+    cJSON *j = m2s_json_depth_ok(body, (size_t)n, JSON_MAX_DEPTH) ? cJSON_Parse(body) : NULL;
     memset(body, 0, BODY_MAX);
     free(body);
     const cJSON *hex = j ? cJSON_GetObjectItemCaseSensitive(j, "active_tlvs") : NULL;
@@ -329,6 +435,7 @@ static m2s_field_kind_t field_kind(const cJSON *v)
 
 static esp_err_t h_form(httpd_req_t *req)
 {
+    CHECK_HOST(req);
     if (!require_auth(req)) {
         return ESP_OK;
     }
@@ -348,7 +455,7 @@ static esp_err_t h_form(httpd_req_t *req)
     bool has_name = false;
     const char *bad = NULL;
     if (n > 0) {
-        cJSON *j = cJSON_Parse(body);
+        cJSON *j = m2s_json_depth_ok(body, (size_t)n, JSON_MAX_DEPTH) ? cJSON_Parse(body) : NULL;
         if (!j || !cJSON_IsObject(j)) {
             bad = "invalid_json";
         } else {
@@ -391,8 +498,33 @@ static esp_err_t h_form(httpd_req_t *req)
     return e;
 }
 
+static esp_err_t h_prove(httpd_req_t *req)
+{
+    CHECK_HOST(req);
+    if (!m2s_rate_take(&s_prove_rate, box_now_ms(), PROVE_BURST, PROVE_REFILL_MS)) {
+        return send_error(req, "429 Too Many Requests", "rate_limited");
+    }
+    char query[160];
+    char raw[M2S_PROVE_NONCE_MAX + 2];
+    char nonce[M2S_PROVE_NONCE_MAX + 1];
+    size_t qlen = httpd_req_get_url_query_len(req);
+    if (qlen == 0 || qlen >= sizeof(query) || httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK ||
+        httpd_query_key_value(query, "nonce", raw, sizeof(raw)) != ESP_OK ||
+        !m2s_prove_nonce(raw, nonce, sizeof(nonce))) {
+        return send_error(req, "400 Bad Request", "invalid_nonce");
+    }
+    char proof[M2S_PROVE_HEX_LEN + 1];
+    if (auth_prove(nonce, proof) != ESP_OK) {
+        return send_error(req, "403 Forbidden", "unclaimed");
+    }
+    char out[200];
+    snprintf(out, sizeof(out), "{\"id\":\"%s\",\"nonce\":\"%s\",\"proof\":\"%s\"}", g_box.id, nonce, proof);
+    return send_json(req, "200 OK", out);
+}
+
 static esp_err_t h_diag(httpd_req_t *req)
 {
+    CHECK_HOST(req);
     if (!require_auth(req)) {
         return ESP_OK;
     }
@@ -407,6 +539,7 @@ static esp_err_t h_diag(httpd_req_t *req)
 
 static esp_err_t h_ota(httpd_req_t *req)
 {
+    CHECK_HOST(req);
     if (!require_auth(req)) {
         return ESP_OK;
     }
@@ -426,6 +559,7 @@ static esp_err_t h_ota(httpd_req_t *req)
 
 static esp_err_t h_reboot(httpd_req_t *req)
 {
+    CHECK_HOST(req);
     if (!require_auth(req)) {
         return ESP_OK;
     }
@@ -436,6 +570,7 @@ static esp_err_t h_reboot(httpd_req_t *req)
 
 static esp_err_t h_root(httpd_req_t *req)
 {
+    CHECK_HOST(req);
     char html[640];
     thread_status_t ts;
     if (!thread_get_status(&ts)) {
@@ -504,6 +639,7 @@ esp_err_t http_api_start(void)
         {.uri = "/api/thread/dataset", .method = HTTP_PUT, .handler = h_dataset_put},
         {.uri = "/api/thread/form", .method = HTTP_POST, .handler = h_form},
         {.uri = "/api/thread/diagnostics", .method = HTTP_GET, .handler = h_diag},
+        {.uri = "/api/prove", .method = HTTP_GET, .handler = h_prove},
         {.uri = "/api/ota", .method = HTTP_POST, .handler = h_ota},
         {.uri = "/api/reboot", .method = HTTP_POST, .handler = h_reboot},
     };

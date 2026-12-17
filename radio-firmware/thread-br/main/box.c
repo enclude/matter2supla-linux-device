@@ -140,3 +140,36 @@ esp_err_t box_cfg_clear_token(void)
     nvs_close(h);
     return err;
 }
+
+// Znacznik „otwórz okno przejęcia po restarcie” - ustawiany przez `unclaim`, który kasuje sieć
+// Thread i restartuje pudełko (stos OpenThread trzyma dataset także w RAM).
+esp_err_t box_cfg_set_claim_window_flag(void)
+{
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NS, NVS_READWRITE, &h);
+    if (err != ESP_OK) {
+        return err;
+    }
+    err = nvs_set_u8(h, "claim_win", 1);
+    if (err == ESP_OK) {
+        err = nvs_commit(h);
+    }
+    nvs_close(h);
+    return err;
+}
+
+bool box_cfg_take_claim_window_flag(void)
+{
+    nvs_handle_t h;
+    if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK) {
+        return false;
+    }
+    uint8_t v = 0;
+    bool set = nvs_get_u8(h, "claim_win", &v) == ESP_OK && v;
+    if (set) {
+        nvs_erase_key(h, "claim_win");
+        nvs_commit(h);
+    }
+    nvs_close(h);
+    return set;
+}
