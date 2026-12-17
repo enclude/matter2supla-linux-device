@@ -361,6 +361,13 @@
   dialog.confirm .choice { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0; }
   dialog.confirm .choice input { margin-top: 4px; }
   @media (max-width: 700px) { .ota-row { grid-template-columns: 1fr; } }
+  .ota-zb { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 0 0 14px; }
+  .ota-zb label { display: flex; gap: 8px; align-items: flex-start; font-weight: 400; margin: 6px 0; }
+  .ota-zb label input { margin-top: 4px; }
+  .ota-zb .sources { margin-left: 24px; }
+  .ota-row .local { margin-top: 4px; }
+  .ota-row details.notes { margin-top: 4px; font-size: 13px; }
+  .ota-row details.notes pre { white-space: pre-wrap; font: inherit; margin: 4px 0 0; max-height: 200px; overflow: auto; }
   @media (max-width: 979px) {
     .details { grid-template-columns: 1fr; }
   }
@@ -827,14 +834,16 @@
   <div class="tab" id="tab-aktualizacje" role="tabpanel" hidden>
   <section>
     <h2>Aktualizacje urządzeń</h2>
-    <p class="lead">Firmware urządzeń Matter. Aktualizacja rusza tylko po „Aktualizuj”, naraz jedna.</p>
-    <details class="more"><summary>Więcej</summary><p>Nowe wersje sprawdza kontroler Matter w rejestrze DCL organizacji CSA (5-10 min po starcie, potem raz na dobę); łącznik pokazuje wynik tutaj i w powiadomieniach. Urządzenia Zigbee nie są jeszcze obsługiwane.</p></details>
+    <p class="lead">Firmware urządzeń Matter i Zigbee. Aktualizacja rusza tylko po „Aktualizuj”, naraz jedna w każdej sieci.</p>
+    <details class="more"><summary>Więcej</summary><p>Matter: nowe wersje sprawdza kontroler Matter w rejestrze DCL organizacji CSA (5-10 min po starcie, potem raz na dobę); łącznik pokazuje wynik tutaj i w powiadomieniach.</p><p>Zigbee: łącznik pyta tylko źródła zaznaczone niżej (domyślnie żadne). Plik od producenta możesz też wgrać sam („Plik…”) - łącznik sprawdzi, czy pasuje do urządzenia. Urządzenie dostaje plik wyłącznie po „Aktualizuj”.</p></details>
+    <div id="ota-zigbee-settings"></div>
     <div class="chart-bar">
       <button type="button" id="ota-check-all">Sprawdź wszystkie</button>
       <span class="meta" id="ota-info"></span>
     </div>
     <div id="ota-status"></div>
     <div id="ota-job"></div>
+    <div id="ota-zigbee-job"></div>
     <div id="ota-devices"><p class="empty">Wczytywanie…</p></div>
   </section>
   <section>
@@ -4947,7 +4956,7 @@ function listBlock(items) {
 }
 
 // --- Aktualizacje urządzeń ----------------------------------------------------------------------
-const otaUi = { data: null, busy: false };
+const otaUi = { data: null, busy: false, zbSettingsKey: null };
 
 async function otaLoad() {
   if ($("tab-aktualizacje").hidden) return;
@@ -4980,6 +4989,15 @@ async function otaAct(fn, statusBox) {
 function otaWhen(seconds) {
   return seconds ? new Date(seconds * 1000).toLocaleString("pl-PL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
 }
+const otaHex = (n, digits) => (n == null ? "?" : "0x" + Number(n).toString(16).padStart(digits, "0"));
+function otaSize(bytes) {
+  if (bytes == null) return "";
+  return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} kB`;
+}
+function otaMinutes(seconds) {
+  if (seconds == null || !isFinite(seconds)) return "";
+  return seconds < 90 ? `${Math.max(1, Math.round(seconds))} s` : seconds < 5400 ? `${Math.round(seconds / 60)} min` : `${(seconds / 3600).toFixed(1)} h`;
+}
 
 async function otaStart(d, statusBox) {
   const body = [
@@ -4998,16 +5016,191 @@ async function otaStart(d, statusBox) {
   await otaAct(() => post(`/api/device-updates/${encodeURIComponent(d.node_id)}/start`, { confirm: true }), statusBox);
 }
 
+function otaZigbeeEstimate(size, battery) {
+  if (battery) return "Urządzenie na baterii: przesyłanie trwa długo, nawet kilka godzin, i wymaga budzenia urządzenia (przycisk).";
+  if (!size) return "Przesyłanie zajmuje zwykle 10-60 minut.";
+  const low = Math.max(1, Math.round(size / 600 / 60)), high = Math.max(2, Math.round(size / 150 / 60));
+  return `Przesyłanie ${otaSize(size)} zajmie ok. ${low}-${high} min (zależy od zasięgu i urządzenia).`;
+}
+
+async function otaZigbeeStart(d, offer, statusBox) {
+  const body = [
+    textBlock(`Zaktualizować „${d.label}” z wersji ${d.version || "?"} do ${offer.version_string}?`),
+    listBlock([
+      `Źródło: ${offer.source_label}${offer.local ? (offer.file_name ? ` („${offer.file_name}”)` : "") : ""}. Producent ${otaHex(offer.manufacturer_id, 4)}, typ obrazu ${otaHex(offer.image_type, 4)}${offer.size ? `, ${otaSize(offer.size)}` : ""}.`,
+      otaZigbeeEstimate(offer.size, d.battery_powered),
+      "Nie wyłączaj zasilania urządzenia ani bramki. Sieć Zigbee działa w tym czasie wolniej.",
+      "Przerwać można do końca przesyłania - urządzenie zostaje wtedy przy obecnej wersji. Potem wgrywa plik i uruchamia się ponownie.",
+    ]),
+  ];
+  if (offer.local) {
+    body.push(el("div", "notice warn", `Plik z dysku${offer.header_string ? ` (nagłówek: „${offer.header_string}”)` : ""}, SHA-256 ${String(offer.sha256 || "").slice(0, 16)}…. Łącznik sprawdził producenta, typ obrazu i wersję, ale nie autentyczność pliku - wgrywaj tylko pliki od producenta. Zły plik może uszkodzić urządzenie.`));
+  } else if (offer.community) {
+    body.push(el("div", "notice warn", "Plik ze zbioru społeczności (nie z serwera producenta). Łącznik sprawdza sumę kontrolną z indeksu, producenta i typ obrazu; czy urządzenie sprawdza podpis pliku, zależy od producenta."));
+  }
+  if (!await confirmDialog({ title: "Aktualizacja firmware Zigbee", body, okLabel: "Aktualizuj" })) return;
+  await otaAct(() => post(`/api/device-updates/${encodeURIComponent(d.node_id)}/start`, { confirm: true, local: !!offer.local }), statusBox);
+}
+
+function otaUpload(d, statusBox) {
+  const file = el("input"); file.type = "file"; file.accept = ".ota,.zigbee,.bin,.ota.signed,application/octet-stream";
+  file.onchange = () => {
+    const image = file.files[0];
+    if (!image) return;
+    if (image.size > 5 * 1024 * 1024) { notice(statusBox, "bad", "Plik za duży (najwyżej 5 MB)."); return; }
+    otaAct(async () => {
+      const response = await fetch(`/api/device-updates/${encodeURIComponent(d.node_id)}/file`, {
+        method: "POST", headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(image.name.slice(0, 80)) }, body: image,
+      });
+      const data = await response.json().catch(() => ({}));
+      if (response.status === 401) { location.href = "/login"; throw new Error("wymagane logowanie"); }
+      if (!response.ok) throw new Error(data.error || ("błąd " + response.status));
+      return data;
+    }, statusBox);
+  };
+  file.click();
+}
+
+function otaZigbeeSettings(zb) {
+  const box = $("ota-zigbee-settings");
+  if (!zb) { box.replaceChildren(); otaUi.zbSettingsKey = null; return; }
+  const key = JSON.stringify([zb.enabled, zb.sources, readOnly(), otaUi.busy, zb.periodic, zb.library]);
+  if (key === otaUi.zbSettingsKey) return;
+  otaUi.zbSettingsKey = key;
+  const wrap = el("div", "ota-zb");
+  const status = el("div");
+  const save = (enabled, sources) => otaAct(() => post("/api/device-updates/zigbee", { enabled, sources }), status);
+  const main = el("label");
+  const toggle = el("input"); toggle.type = "checkbox"; toggle.checked = !!zb.enabled; toggle.disabled = readOnly() || otaUi.busy || !zb.library;
+  toggle.id = "ota-zb-enabled";
+  const mainText = el("span");
+  mainText.append(el("strong", null, "Sprawdzaj aktualizacje urządzeń Zigbee"),
+    el("div", "hint", zb.enabled ? "Łącznik pyta wybrane źródła w internecie (HTTPS)." : "Wyłączone: łącznik nie łączy się w tej sprawie z internetem. Własny plik możesz wgrać przyciskiem „Plik…”."));
+  main.append(toggle, mainText);
+  toggle.onchange = () => save(toggle.checked, zb.sources);
+  const sources = el("div", "sources");
+  for (const option of zb.source_options || []) {
+    const label = el("label");
+    const input = el("input"); input.type = "checkbox"; input.value = option.id; input.checked = zb.sources.includes(option.id);
+    input.disabled = readOnly() || otaUi.busy || !zb.enabled;
+    input.onchange = () => {
+      const chosen = [...sources.querySelectorAll("input:checked")].map((i) => i.value);
+      save(zb.enabled, chosen);
+    };
+    const text = el("span");
+    text.append(el("strong", null, option.label), option.community ? el("span", "badge", "społeczność") : "", el("div", "hint", option.note));
+    label.append(input, text);
+    sources.append(label);
+  }
+  const foot = el("div", "hint", !zb.library ? "Brak biblioteki zigpy w tym obrazie łącznika."
+    : zb.enabled ? (zb.periodic ? "Raz na dobę łącznik sprawdza sam - tylko informacja, nic się nie instaluje." : "Codzienne sprawdzanie wyłączone (update_check: false) - tylko przycisk „Sprawdź”.") : "");
+  wrap.append(el("div", "title", "Urządzenia Zigbee"), main, sources, foot, status);
+  box.replaceChildren(wrap);
+}
+
+function otaZigbeeJob(zb) {
+  const job = zb && zb.job;
+  if (!job) { $("ota-zigbee-job").replaceChildren(); return; }
+  const box = el("div", "notice ok");
+  const minutes = Math.max(0, Math.round((Date.now() / 1000 - job.started) / 60));
+  box.append(el("div", "title", `Trwa aktualizacja Zigbee: ${job.label} (${job.from_string || "?"} → ${job.target_string}, ${job.source_label})`));
+  box.append(el("div", "meta", [job.phase, job.progress != null ? `${job.progress}%` : "", job.attempt > 1 ? `próba ${job.attempt} z ${job.attempts}` : "", `od ${minutes} min`].filter(Boolean).join(" · ")));
+  if (job.progress != null) { const bar = el("progress"); bar.max = 100; bar.value = job.progress; box.append(bar); }
+  const facts = [];
+  if (job.total) facts.push(`przesłano ${otaSize(job.sent)} z ${otaSize(job.total)}`);
+  if (job.speed) facts.push(`${Math.round(job.speed)} B/s`);
+  if (job.eta != null && !job.transferred) facts.push(`zostało ok. ${otaMinutes(job.eta)}`);
+  if (facts.length) box.append(el("div", "meta", facts.join(" · ")));
+  const stop = el("button", null, "Przerwij");
+  stop.disabled = readOnly() || otaUi.busy || job.transferred;
+  stop.title = job.transferred ? "Plik jest już przesłany - urządzenie go wgrywa" : "Urządzenie porzuci pobrany fragment i zostanie przy obecnej wersji.";
+  stop.onclick = () => {
+    if (!confirm(`Przerwać aktualizację „${job.label}”? Urządzenie zostanie przy obecnej wersji; później trzeba zacząć od początku.`)) return;
+    otaAct(() => post("/api/device-updates/cancel", {}), $("ota-status"));
+  };
+  const actions = el("div", "actions"); actions.style.justifyContent = "flex-start"; actions.style.marginTop = "8px";
+  actions.append(stop);
+  box.append(actions);
+  $("ota-zigbee-job").replaceChildren(box);
+}
+
+function otaOfferLine(line, offer) {
+  line.append(el("span", "avail", `dostępna ${offer.version_string}`));
+  if (offer.source_label && offer.source !== "matter") line.append(` (${offer.source_label}${offer.size ? `, ${otaSize(offer.size)}` : ""})`);
+  if (offer.community) line.append(el("span", "badge", "społeczność"));
+  const url = offer.release_notes_url || offer.release_url;
+  if (url && url.startsWith("https://")) {
+    const link = el("a", null, "opis wersji");
+    link.href = url; link.target = "_blank"; link.rel = "noopener noreferrer";
+    line.append(" · ", link);
+  }
+}
+
+function otaZigbeeRow(d, job, status, actions, rowStatus) {
+  status.append(el("div", null, `Wersja: ${d.version || "nieznana"}${d.sw_build ? ` (${d.sw_build})` : ""}`));
+  const line = el("div", "meta");
+  if (!d.supported) line.append("nie obsługuje aktualizacji (brak klastra OTA)");
+  else if (d.state) line.append(`${d.state}${d.progress != null ? ` · ${d.progress}%` : ""}`);
+  else if (d.checking) line.append("sprawdzanie…");
+  else if (d.offer) otaOfferLine(line, d.offer);
+  else if (d.check_error) line.append(el("span", "err", d.check_error));
+  else if (d.checked) line.append(`brak nowszej wersji (sprawdzono ${otaWhen(d.checked)})`);
+  else line.append("nie sprawdzano");
+  status.append(line);
+  if (d.supported && d.check_notes && d.check_notes.length && !d.state) status.append(el("div", "meta", d.check_notes.join(" · ")));
+  if (d.offer && d.offer.release_notes) {
+    const notes = el("details", "notes");
+    notes.append(el("summary", null, "Zmiany w wersji"), el("pre", null, d.offer.release_notes));
+    status.append(notes);
+  }
+  if (d.local) {
+    const l = d.local;
+    status.append(el("div", "meta local", `Plik lokalny${l.file_name ? ` „${l.file_name}”` : ""}: wersja ${l.version_string}, producent ${otaHex(l.manufacturer_id, 4)}, typ ${otaHex(l.image_type, 4)}, ${otaSize(l.size)}${l.header_string ? `, „${l.header_string}”` : ""}`));
+  }
+  if (!d.supported) return;
+  const locked = readOnly() || otaUi.busy;
+  const check = el("button", null, "Sprawdź");
+  check.disabled = locked || d.checking || !d.available;
+  check.onclick = () => otaAct(() => post("/api/device-updates/check", { node_id: d.node_id }), rowStatus);
+  actions.append(check);
+  const why = job ? "Trwa inna aktualizacja Zigbee - naraz tylko jedna" : (!d.available ? "Urządzenie jest niedostępne" : "");
+  if (d.offer) {
+    const go = el("button", "primary", "Aktualizuj");
+    go.disabled = locked || !!job || !d.available || !!d.state;
+    go.title = why;
+    go.onclick = () => otaZigbeeStart(d, d.offer, rowStatus);
+    actions.append(go);
+  }
+  if (d.local) {
+    const go = el("button", d.offer ? null : "primary", "Aktualizuj z pliku");
+    go.disabled = locked || !!job || !d.available || !!d.state;
+    go.title = why;
+    go.onclick = () => otaZigbeeStart(d, d.local, rowStatus);
+    const drop = el("button", null, "Usuń plik");
+    drop.disabled = locked || !!d.state;
+    drop.onclick = () => otaAct(() => post(`/api/device-updates/${encodeURIComponent(d.node_id)}/file-remove`, {}), rowStatus);
+    actions.append(go, drop);
+  }
+  const upload = el("button", null, "Plik…");
+  upload.disabled = locked || !!d.state;
+  upload.title = "Wgraj plik OTA od producenta (.ota/.zigbee, do 5 MB) - łącznik sprawdzi, czy pasuje do urządzenia";
+  upload.onclick = () => otaUpload(d, rowStatus);
+  actions.append(upload);
+}
+
 function otaRender() {
   const data = otaUi.data;
   if (!data) return;
-  $("ota-check-all").disabled = otaUi.busy || data.check_all_running || !lastState.matter_connected;
-  $("ota-check-all").textContent = data.check_all_running ? "Sprawdzanie…" : "Sprawdź wszystkie";
+  const zb = data.zigbee || null;
+  $("ota-check-all").disabled = readOnly() || otaUi.busy || data.check_all_running || (zb && zb.check_all_running) || (!lastState.matter_connected && !(zb && zb.running));
+  $("ota-check-all").textContent = data.check_all_running || (zb && zb.check_all_running) ? "Sprawdzanie…" : "Sprawdź wszystkie";
   const info = [];
   if (!data.enabled) info.push("codzienne sprawdzanie wyłączone (update_check: false)");
   if (data.last_check_all) info.push(`ostatnio: ${otaWhen(data.last_check_all)}`);
   $("ota-info").textContent = info.join(" · ");
-  if (!$("ota-status").querySelector(".bad")) notice($("ota-status"), "warn", data.error || null);
+  if (!$("ota-status").querySelector(".bad")) notice($("ota-status"), "warn", data.error || (zb && zb.error) || null);
+  otaZigbeeSettings(zb);
+  otaZigbeeJob(zb);
 
   const job = data.job;
   if (job) {
@@ -5017,6 +5210,7 @@ function otaRender() {
     box.append(el("div", "meta", `${job.phase}${job.progress != null ? ` · ${job.progress}%` : ""} · od ${minutes} min`));
     if (job.progress != null) { const bar = el("progress"); bar.max = 100; bar.value = job.progress; box.append(bar); }
     const stop = el("button", null, "Przestań śledzić");
+    stop.disabled = readOnly();
     stop.title = "Łącznik przestanie śledzić tę aktualizację; urządzenie, które już pobiera plik, może ją dokończyć samo.";
     stop.onclick = () => otaAct(() => post("/api/device-updates/forget", {}), $("ota-status"));
     const actions = el("div", "actions"); actions.style.justifyContent = "flex-start"; actions.style.marginTop = "8px";
@@ -5029,44 +5223,49 @@ function otaRender() {
 
   const devices = data.devices || [];
   if (!devices.length) {
-    $("ota-devices").replaceChildren(el("p", "empty", lastState.matter_connected ? "Brak sparowanych urządzeń Matter." : "Brak połączenia z kontrolerem Matter."));
+    const why = [lastState.matter_connected ? "Brak sparowanych urządzeń Matter." : "Brak połączenia z kontrolerem Matter."];
+    if (zb) why.push(zb.running ? "Brak urządzeń Zigbee." : "Sieć Zigbee nie działa.");
+    $("ota-devices").replaceChildren(el("p", "empty", why.join(" ")));
   } else {
     $("ota-devices").replaceChildren(...devices.map((d) => {
+      const zigbee = d.kind === "zigbee";
       const row = el("div", "ota-row");
       const info = el("div");
-      info.append(el("div", "title", d.label));
+      const title = el("div", "title", d.label);
+      title.append(...transportBadges([zigbee ? "zigbee" : "matter"]));
+      info.append(title);
       const meta = [d.vendor, d.product].filter(Boolean).join(" ");
-      info.append(el("div", "meta", [meta, nodeName(d.node_id), d.battery != null ? `bateria ${d.battery}%` : "", d.available ? "" : "niedostępne"].filter(Boolean).join(" · ")));
+      const power = d.battery != null ? `bateria ${d.battery}%` : (d.battery_powered ? "na baterii" : "");
+      info.append(el("div", "meta", [meta, nodeName(d.node_id), power, d.available ? "" : "niedostępne"].filter(Boolean).join(" · ")));
+      if (zigbee && d.battery_powered && d.supported) info.append(el("div", "hint", "Na baterii: aktualizacja trwa długo (nawet kilka godzin), urządzenie trzeba budzić."));
       const status = el("div");
-      status.append(el("div", null, `Wersja: ${d.version || "nieznana"}`));
-      const line = el("div", "meta");
-      if (!d.supported) line.append("bez aktualizacji przez Matter (brak klastra OTA Requestor)");
-      else if (d.state) line.append(`${d.state}${d.progress != null ? ` · ${d.progress}%` : ""}`);
-      else if (d.checking) line.append("sprawdzanie…");
-      else if (d.offer) {
-        line.append(el("span", "avail", `dostępna ${d.offer.version_string}`));
-        if (d.offer.release_notes_url && d.offer.release_notes_url.startsWith("https://")) {
-          const link = el("a", null, "opis wersji");
-          link.href = d.offer.release_notes_url; link.target = "_blank"; link.rel = "noopener noreferrer";
-          line.append(" · ", link);
-        }
-      } else if (d.check_error) line.append(el("span", "err", d.check_error));
-      else if (d.checked) line.append(`aktualna (sprawdzono ${otaWhen(d.checked)})`);
-      else line.append("nie sprawdzano");
-      status.append(line);
       const actions = el("div", "actions");
       const rowStatus = el("div");
-      if (d.supported) {
-        const check = el("button", null, "Sprawdź");
-        check.disabled = otaUi.busy || d.checking || !d.available;
-        check.onclick = () => otaAct(() => post("/api/device-updates/check", { node_id: d.node_id }), rowStatus);
-        actions.append(check);
-        if (d.offer) {
-          const go = el("button", "primary", "Aktualizuj");
-          go.disabled = otaUi.busy || !!job || !d.available || !!d.state;
-          go.title = job ? "Trwa inna aktualizacja - naraz tylko jedna" : (!d.available ? "Urządzenie jest niedostępne" : "");
-          go.onclick = () => otaStart(d, rowStatus);
-          actions.append(go);
+      if (zigbee) {
+        otaZigbeeRow(d, zb && zb.job, status, actions, rowStatus);
+      } else {
+        status.append(el("div", null, `Wersja: ${d.version || "nieznana"}`));
+        const line = el("div", "meta");
+        if (!d.supported) line.append("bez aktualizacji przez Matter (brak klastra OTA Requestor)");
+        else if (d.state) line.append(`${d.state}${d.progress != null ? ` · ${d.progress}%` : ""}`);
+        else if (d.checking) line.append("sprawdzanie…");
+        else if (d.offer) otaOfferLine(line, { ...d.offer, source: "matter" });
+        else if (d.check_error) line.append(el("span", "err", d.check_error));
+        else if (d.checked) line.append(`aktualna (sprawdzono ${otaWhen(d.checked)})`);
+        else line.append("nie sprawdzano");
+        status.append(line);
+        if (d.supported) {
+          const check = el("button", null, "Sprawdź");
+          check.disabled = readOnly() || otaUi.busy || d.checking || !d.available;
+          check.onclick = () => otaAct(() => post("/api/device-updates/check", { node_id: d.node_id }), rowStatus);
+          actions.append(check);
+          if (d.offer) {
+            const go = el("button", "primary", "Aktualizuj");
+            go.disabled = readOnly() || otaUi.busy || !!job || !d.available || !!d.state;
+            go.title = job ? "Trwa inna aktualizacja - naraz tylko jedna" : (!d.available ? "Urządzenie jest niedostępne" : "");
+            go.onclick = () => otaStart(d, rowStatus);
+            actions.append(go);
+          }
         }
       }
       row.append(info, status, actions);
@@ -5080,7 +5279,9 @@ function otaRender() {
     const row = el("div", "row");
     row.style.gridTemplateColumns = "1fr";
     const info = el("div");
-    info.append(el("div", "title", `${r.ok ? "✓" : "✗"} ${r.label}`));
+    const title = el("div", "title", `${r.ok ? "✓" : "✗"} ${r.label}`);
+    if (r.kind) title.append(...transportBadges([r.kind]));
+    info.append(title);
     info.append(el("div", r.ok ? "meta" : "meta err", `${otaWhen(r.finished)} · ${r.message}${r.from_string ? ` (było: ${r.from_string})` : ""}`));
     row.append(info);
     return row;
