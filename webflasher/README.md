@@ -25,7 +25,7 @@ Przy każdym przycisku jest wersja i kanał (wydanie albo wersja rozwojowa), a p
 - konsola z dodatkowym przyciskiem „Tryb wgrywania” (sekwencja DTR/RTS jak w esptool) i prędkością 921600,
 - **zestaw diagnostyczny pudełka**: strona wysyła po kolei polecenia tylko do odczytu (`status`, w pudełku Thread także `ot state`, liczniki MAC, tabele, `netdata`, adresy), składa odpowiedzi w raport z ukrytymi danymi, pokazuje podgląd i pozwala go pobrać albo wysłać.
 
-Strona wersji ESP ma pod `/dev` panel bramki (dane diagnostyczne bramki). Odpowiednik w panelu bramki na Linuksie nie jest częścią tej strony; usługa zgłoszeń przyjmuje już zgłoszenia z innego pochodzenia (CORS) ze znacznikiem `=== Matter2Supla Linux: dane diagnostyczne ===`.
+Panel bramki na Linuksie ma własną stronę `/dev` (dane diagnostyczne bramki, zrzut urządzenia, podgląd dzienników na żywo; `bridge/src/m2s_bridge/dev_report.py`, `redact.py`, `web_dev.html`). Usługa zgłoszeń przyjmuje z niej zgłoszenia z innego pochodzenia (CORS) ze znacznikiem `=== Matter2Supla Linux: dane diagnostyczne ===`. Podgląd na żywo z panelu wymaga jeszcze CORS dla `/api/live/` (nagłówek `Access-Control-Allow-Origin` w nginx i `X-Live-Key` w `Access-Control-Allow-Headers` odpowiedzi `OPTIONS` w `diag_server.py`) - zmiana do wdrożenia za zgodą właściciela.
 
 Wygląd jak dokumentacja (`docs/css/m2s.css`); kroje i ikona z `docs/wspolne/` (adres `wspolne/`). Strona nie ładuje niczego z innych serwerów i nie ma statystyk. ESP Web Tools (przypięta 10.5.2) pochodzi z npm ze sprawdzeniem sumy i leży w obrazie (`ewt/`). Nagłówki nginx: CSP `default-src 'self'` bez skryptów w treści, `frame-ancestors 'none'`, `nosniff`, `no-referrer`.
 

@@ -20,7 +20,7 @@ Zrzuty ekranu pokazują panel na przykładowych danych (skrypt [`docs/img/make_s
 | **Parowanie** | formularz parowania (kod, skanowanie aparatem albo zdjęcie kodu QR, nazwa, cel parowania, zapis kodu parowania), zapisane kody parowania, sieć Wi-Fi dla urządzeń Matter na Wi-Fi, dataset sieci Thread, sieć Zigbee (gdy włączona: stan, kreator, parowanie, kanał radiowy - [Zigbee](zigbee.md)): [niżej](#parowanie-urządzenia) |
 | **Radia** | pudełka radiowe Thread w sieci: przejęcie, wybór radia Thread (nowa sieć, przeniesienie z dongla, kopia), trasa do sieci Thread na serwerze, aktualizacja firmware, inne routery graniczne Thread w domu: [Pudełko radiowe w sieci](../pierwsze-kroki/pudelko-radiowe.md). Wykrzyknik przy zakładce oznacza problem z przejętym pudełkiem (zniknęło z sieci, odrzuca token). Napisane i sprawdzone testami, bez prawdziwego pudełka |
 | **Aktualizacje** | wersje firmware urządzeń Matter, sprawdzanie i aktualizacja z potwierdzeniem, postęp i wyniki: [Aktualizacje](aktualizacje.md#firmware-urządzeń-matter). Liczba przy zakładce to liczba dostępnych aktualizacji, „…” - aktualizacja w toku |
-| **System** | konto SUPLA ([Pierwsze uruchomienie](../pierwsze-kroki/pierwsze-uruchomienie.md#3-wpisz-konto-supla)), kopie zapasowe, odtworzenie, stan początkowy i tożsamość SUPLA ([niżej](#kopie-zapasowe)) |
+| **System** | konto SUPLA ([Pierwsze uruchomienie](../pierwsze-kroki/pierwsze-uruchomienie.md#3-wpisz-konto-supla)), kopie zapasowe, odtworzenie, stan początkowy i tożsamość SUPLA ([niżej](#kopie-zapasowe)); na dole odnośnik do strony [Diagnostyka](#diagnostyka-strona-dev) |
 | **Logi** | dziennik kontrolera Matter i łącznika: [niżej](#logi) |
 
 Wybrana zakładka jest zapisana w adresie strony (np. `#grupy`), więc odświeżenie jej nie zmienia. Gdy adres nie wskazuje zakładki, panel wybiera ją sam przy otwarciu: bez wpisanego konta SUPLA „System” (tam jest formularz konta), z kontem na telefonie (ekran dotykowy, wąskie okno) „Parowanie”, a na komputerze „Kanały”. Dopóki konta nie ma, zakładka „Parowanie” pokazuje żółtą informację „Brak konta SUPLA”.
@@ -207,6 +207,19 @@ docker compose run --rm bridge diagnostics <node_id> > node.json
 Domyślnie ze zrzutu usuwane są: numer seryjny, identyfikator egzemplarza, etykieta i lokalizacja oraz klastry z danymi sieci i poświadczeniami. Pełny zrzut (`--full` w CLI albo `?full=1` w adresie `/api/nodes/<id>/diagnostics`) zawiera te dane - **nie publikuj go**.
 
 Format pasuje do komendy `import_test_node` kontrolera, więc zrzut można wczytać jako węzeł testowy ([Testy i wydania](../dla-rozwijajacych/rozwoj.md#dopisywanie-obsługi-nowego-typu-urządzenia)).
+
+## Diagnostyka (strona `/dev`)
+
+Strona pod adresem `/dev` panelu (np. `https://<adres-rpi>:8099/dev`, odnośnik na dole zakładki „System”) zbiera to, co przydaje się przy zgłaszaniu problemu - odpowiednik strony `/dev` bramki ESP. Wymaga tego samego logowania co panel.
+
+- **Stan bramki** - wersja i rewizja łącznika, czas pracy, Python i wersje bibliotek (także `zha` i `zigpy`, gdy są), pamięć łącznika, obciążenie i wolne miejsce, połączenie z kontrolerem Matter (wersja, schemat, fabric, dataset Thread, Wi-Fi, Bluetooth), rejestracja SUPLA (stan, usuwanie kanałów, konflikt, wycofane i wstrzymane numery), MQTT, radia (Thread, pudełka, Zigbee) i ustawienia (`devices.yaml`, zmienne `M2S_` bez haseł).
+- **Dane diagnostyczne** - jeden plik tekstowy: stan bramki, kanały SUPLA, urządzenia (producent, model, wersja firmware, klastry - bez numerów seryjnych), endpointy bez kanału, blokada kanałów SUPLA, ostatni raport konfliktu kanałów z `supla-device`, pudełka radiowe, Zigbee, ostatnia mapa sieci Thread, aktualizacje urządzeń, automatyka i końcówki dzienników łącznika i kontrolera Matter (najnowsze wiersze, razem do ok. 480 KB). Opcjonalnie ze zrzutem atrybutów wybranego urządzenia. Przycisk „Przygotuj” pokazuje podgląd, „Pobierz plik” zapisuje dokładnie ten tekst, a „Wyślij do nas…” wysyła go po potwierdzeniu w okienku, które pokazuje cały wysyłany tekst; w odpowiedzi przychodzi numer zgłoszenia do podania przy opisie problemu.
+- **Zrzut urządzenia** - atrybuty jednego urządzenia (jak „Diagnostyka” w zakładce „Kanały”) do podejrzenia, pobrania w formacie `import_test_node` albo wysłania samego zrzutu.
+- **Podgląd na żywo** - dziennik łącznika (i kontrolera Matter) pod linkiem tylko do odczytu na stronie podglądu strony wgrywania. Przez cały czas udostępniania na górze strony jest czerwony pasek z przyciskiem „Zakończ udostępnianie”; udostępnianie kończy też zamknięcie karty i limit 2 godzin.
+- **Tematy MQTT** - ostatnie stany opublikowane przez łącznik dla `supla-device`.
+- **Dziennik łącznika** - przełącznik „Szczegółowy na 30 min” (poziom DEBUG dla łącznika, bez zapisu: wraca sam po 30 minutach i po restarcie). To jedyna zmiana stanu na tej stronie i wymaga hasła panelu.
+
+Pole **„Ukryj dane prywatne”** jest domyślnie zaznaczone. Ukrywanie robi łącznik, zanim tekst trafi do przeglądarki; hasła, tokeny, klucze i kody parowania są usuwane zawsze, także przy odznaczonym polu. Co dokładnie jest ukrywane i dokąd trafiają wysłane dane: [Dane diagnostyczne](../informacje/dane-diagnostyczne.md#panel-bramki-strona-dev). Łącznik sam niczego nie wysyła - zgłoszenie i podgląd na żywo wysyła przeglądarka.
 
 ## Logi
 
