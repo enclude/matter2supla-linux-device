@@ -76,6 +76,9 @@ async def test_inline_sliders(tmp_path):
             assert await row.locator(".ctls label").all_inner_texts() == ["Jasność", "Biel"]
             assert await row.locator(".switch input[role=switch]").count() == 1
             assert not await page.locator("#chip-all").is_hidden()
+            # urządzenie Matter z oznaczeniem; pigułka „Matter” tylko przy kanałach obu rodzajów
+            assert await row.locator(".title .badge.matter").inner_text() == "Matter"
+            assert await page.locator("#chip-matter").count() == 0
             bright = f"sl-{dev.name}-brightness"
             # seria ruchów: jedno polecenie po zatrzymaniu, z ostatnią wartością
             await page.evaluate(MOVE, [bright, [20, 30, 40, 55]])
@@ -171,4 +174,53 @@ async def test_panel_works_under_content_security_policy(tmp_path):
         await listener.close()
         await runner.cleanup()
     assert not violations, violations
+    assert not errors, errors
+
+
+BADGE_STYLE = """(sel) => { const s = getComputedStyle(document.querySelector(sel));
+  return [s.backgroundColor, s.color]; }"""
+
+
+async def test_transport_badges(tmp_path):
+    """Kanał Matter z oznaczeniem „Matter”, kanał Zigbee z „Zigbee”, w barwach znaków w jasnym i ciemnym motywie;
+    pigułki filtrów obu rodzajów, kropki w pigułkach nagłówka."""
+    from test_device_settings_browser import panel as mixed_panel
+    manager, _, task, runner, listener = await mixed_panel(tmp_path, PANEL_PASSWORD)
+    errors: list[str] = []
+    try:
+        async with playwright_api.async_playwright() as p:
+            browser = await browser_or_skip(p)
+            for scheme, matter_colors in (("light", ["rgb(19, 25, 38)", "rgb(243, 255, 255)"]),
+                                          ("dark", ["rgb(243, 255, 255)", "rgb(19, 25, 38)"])):
+                page = await browser.new_page(viewport={"width": 390, "height": 844}, color_scheme=scheme)
+                page.on("pageerror", lambda err: errors.append(str(err)))
+                base = f"http://127.0.0.1:{listener.ports[0]}"
+                await page.goto(base + "/login")
+                await page.fill("#password", PANEL_PASSWORD)
+                await page.click("button")
+                await page.wait_for_url(base + "/")
+                await page.goto(base + "/#kanaly")
+                matter = next(d for d in manager.config.devices if d.transport == "matter" and d.type != "meter")
+                zigbee = next(d for d in manager.config.devices if d.transport == "zigbee")
+                mrow = page.locator("#devices .item", has_text=matter.caption or matter.name).first
+                zrow = page.locator("#devices .item", has_text=zigbee.caption or zigbee.name).first
+                await mrow.locator(".title .badge").first.wait_for()
+                assert await mrow.locator(".title .badge").all_inner_texts() == ["Matter"]
+                assert await zrow.locator(".title .badge").all_inner_texts() == ["Zigbee"]
+                assert await page.evaluate(BADGE_STYLE, "#devices .badge.matter") == matter_colors
+                assert await page.evaluate(BADGE_STYLE, "#devices .badge.zigbee") == ["rgb(229, 14, 70)", "rgb(255, 255, 255)"]
+                # filtr według rodzaju radia
+                assert await page.locator("#chip-matter").inner_text() == "Matter1"
+                await page.click("#chip-zigbee")
+                await zrow.wait_for()
+                assert await page.locator("#devices .item", has_text=matter.caption or matter.name).count() == 0
+                await page.click("#chip-all")
+                assert await page.locator("#pills .pill .tr-dot.matter").count() == 1
+                assert await page.locator("#pills .pill .tr-dot.zigbee").count() == 1
+                await page.close()
+            await browser.close()
+    finally:
+        task.cancel()
+        await listener.close()
+        await runner.cleanup()
     assert not errors, errors
