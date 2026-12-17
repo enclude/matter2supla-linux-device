@@ -88,6 +88,12 @@
   .check input { margin-top: 4px; }
   .hint { font-size: 12px; color: var(--muted); margin: 4px 0 0; }
   .empty { color: var(--muted); margin: 0; }
+  .qr-live { margin-top: 10px; }
+  .qr-live-view { position: relative; max-width: 420px; border-radius: 10px; overflow: hidden; background: #000; }
+  .qr-live-view video { display: block; width: 100%; max-height: 60vh; object-fit: cover; }
+  .qr-live-view .aim { position: absolute; inset: 18%; border: 3px solid rgba(255, 255, 255, 0.85); border-radius: 12px; box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.25); pointer-events: none; }
+  .qr-live .actions { justify-content: flex-start; margin-top: 8px; }
+  #qr-live-hint.alert { color: var(--warn); font-weight: 600; }
   .notice a { color: inherit; font-weight: 600; }
   .notice code { font-size: 13px; }
   footer { font-size: 12px; color: var(--muted); text-align: center; margin-top: 20px; }
@@ -449,8 +455,18 @@
       </div>
       <div class="field">
         <div class="actions" style="justify-content:flex-start">
+          <button type="button" id="qr-live-button" hidden>Skanuj kod aparatem</button>
           <button type="button" id="qr-camera-button">Zrób zdjęcie kodu QR</button>
           <button type="button" id="qr-gallery-button">Wybierz zdjęcie z galerii</button>
+        </div>
+        <p class="hint" id="qr-live-unavailable" hidden>Skanowanie kodu na żywo aparatem działa tylko w panelu otwartym przez https:// - tutaj zrób zdjęcie kodu albo wpisz kod ręcznie.</p>
+        <div class="qr-live" id="qr-live" hidden>
+          <div class="qr-live-view"><video id="qr-live-video" playsinline muted autoplay></video><div class="aim"></div></div>
+          <p class="hint" id="qr-live-hint" aria-live="polite"></p>
+          <div class="actions">
+            <button type="button" id="qr-live-torch" hidden aria-pressed="false">Latarka</button>
+            <button type="button" id="qr-live-close">Zamknij aparat</button>
+          </div>
         </div>
         <input type="file" id="qr-camera" accept="image/*" capture="environment" hidden>
         <input type="file" id="qr-gallery" accept="image/*" hidden>
@@ -1600,6 +1616,7 @@ function showTab(name, remember) {
   document.body.dataset.tab = name;
   for (const button of document.querySelectorAll(".tabs button")) button.setAttribute("aria-selected", String(button.dataset.tab === name));
   if (remember && location.hash.slice(1) !== name) history.replaceState(null, "", "#" + name);
+  if (name !== "parowanie") qrLiveStop();   // aparat nie działa w tle innej zakładki
   if (name === "energia") energyLoad();
   if (name === "mapa") mapLoad(false);
   if (name === "akcje") actionsLoad(true);
@@ -2211,12 +2228,224 @@ async function readQr(input) {
     const response = await fetch("/api/qr", { method: "POST", headers: { "Content-Type": photo.type || "image/jpeg" }, body: photo });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || ("błąd " + response.status));
-    $("code").value = data.code;
-    notice(box, "ok", "Rozpoznano kod parowania Matter. Sprawdź ustawienia poniżej i naciśnij „Sparuj”.");
+    qrCodeFound(data.code);
   } catch (err) {
     notice(box, "bad", "Nie udało się odczytać kodu: " + err.message);
   }
 }
+
+function qrCodeFound(code) {
+  // Wspólne zakończenie dla zdjęcia i skanowania na żywo.
+  $("code").value = code;
+  notice($("qr-status"), "ok", "Rozpoznano kod parowania Matter. Sprawdź ustawienia poniżej i naciśnij „Sparuj”.");
+}
+
+// --- skanowanie kodu QR na żywo (aparat w przeglądarce, tylko https://) ---------------------------
+// Najpierw BarcodeDetector przeglądarki (Chrome na Androidzie), a bez niego co ok. 0,5 s zmniejszona klatka
+// do łącznika (/api/qr/frame, to samo zxing-cpp co przy zdjęciu). Aparat zawsze zwalniamy: po odczycie,
+// zamknięciu, zmianie zakładki, przejściu strony w tło, zamknięciu strony i przy błędzie.
+const QR_LIVE = { timeoutMs: 60000, serverEveryMs: 500, detectorEveryMs: 250, maxSide: 1000, quality: 0.7, maxErrors: 5 };
+const qrLive = { run: 0, stream: null, timer: null, deadline: 0, detector: null, canvas: null, errors: 0, otherUntil: 0, torch: false };
+
+function qrLiveSupported() {
+  return window.isSecureContext && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+}
+
+function qrLiveHint(text, alert) {
+  const hint = $("qr-live-hint");
+  hint.textContent = text;
+  hint.className = "hint" + (alert ? " alert" : "");
+}
+
+const QR_LIVE_DEFAULT_HINT = "Skieruj aparat na kod QR z naklejki urządzenia (z odległości ok. 10-20 cm, kod w ramce). " +
+  "Kod odczyta się sam - nie trzeba robić zdjęcia.";
+
+function qrLiveErrorText(err) {
+  const name = err && err.name;
+  if (name === "NotAllowedError" || name === "SecurityError")
+    return "Brak zgody na użycie aparatu. Zezwól tej stronie na aparat (ikona obok adresu strony → Uprawnienia → Aparat) " +
+      "i spróbuj ponownie albo użyj „Zrób zdjęcie kodu QR”.";
+  if (name === "NotFoundError" || name === "OverconstrainedError" || name === "DevicesNotFoundError")
+    return "Nie znaleziono aparatu w tym urządzeniu - użyj „Wybierz zdjęcie z galerii” albo wpisz kod ręcznie.";
+  if (name === "NotReadableError" || name === "TrackStartError" || name === "AbortError")
+    return "Aparat jest zajęty albo niedostępny - zamknij inne aplikacje, które go używają, i spróbuj ponownie.";
+  return "Nie udało się uruchomić aparatu: " + ((err && err.message) || name || "nieznany błąd");
+}
+
+async function qrLiveDetector() {
+  // BarcodeDetector bywa obecny bez obsługi QR (np. Android bez usług Google Play) - wtedy łącznik.
+  if (!("BarcodeDetector" in window)) return null;
+  try {
+    const formats = await window.BarcodeDetector.getSupportedFormats();
+    if (!formats.includes("qr_code")) return null;
+    return new window.BarcodeDetector({ formats: ["qr_code"] });
+  } catch (err) { return null; }
+}
+
+function qrLiveStop(message, kind) {
+  qrLive.run++;
+  clearTimeout(qrLive.timer);
+  qrLive.timer = null;
+  if (qrLive.stream) {
+    for (const track of qrLive.stream.getTracks()) track.stop();
+    qrLive.stream = null;
+  }
+  const video = $("qr-live-video");
+  if (video.srcObject) { video.pause(); video.srcObject = null; }
+  qrLive.torch = false;
+  $("qr-live-torch").hidden = true;
+  $("qr-live-torch").setAttribute("aria-pressed", "false");
+  $("qr-live").hidden = true;
+  if (message) notice($("qr-status"), kind || "warn", message);
+}
+
+async function qrLiveStart() {
+  const box = $("qr-status");
+  if (!window.isSecureContext) {
+    notice(box, "bad", "Aparat w przeglądarce działa tylko na stronie https:// - zrób zdjęcie kodu albo wpisz kod ręcznie.");
+    return;
+  }
+  if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) {
+    notice(box, "bad", "Ta przeglądarka nie udostępnia aparatu stronom - zrób zdjęcie kodu albo wpisz kod ręcznie.");
+    return;
+  }
+  qrLiveStop();
+  const run = qrLive.run;
+  notice(box, "warn", "Uruchamiam aparat…");
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+  } catch (err) {
+    if (run === qrLive.run) notice(box, "bad", qrLiveErrorText(err));
+    return;
+  }
+  if (run !== qrLive.run || $("tab-parowanie").hidden || document.visibilityState === "hidden") {
+    for (const track of stream.getTracks()) track.stop();   // zamknięte w trakcie pytania o zgodę
+    return;
+  }
+  qrLive.stream = stream;
+  qrLive.errors = 0;
+  qrLive.otherUntil = 0;
+  const video = $("qr-live-video");
+  video.srcObject = stream;
+  $("qr-live").hidden = false;
+  notice(box, "", "");
+  qrLiveHint(QR_LIVE_DEFAULT_HINT);
+  const track = stream.getVideoTracks()[0];
+  if (track) {
+    track.addEventListener("ended", () => {
+      if (qrLive.stream === stream) qrLiveStop("Aparat został wyłączony (np. przez inną aplikację). Spróbuj ponownie.", "bad");
+    });
+    let caps = {};
+    try { caps = track.getCapabilities ? track.getCapabilities() : {}; } catch (err) { caps = {}; }
+    $("qr-live-torch").hidden = !caps.torch;
+  }
+  try { await video.play(); } catch (err) { /* autoplay z muted - zwykle działa; klatki i tak przychodzą */ }
+  qrLive.detector = await qrLiveDetector();
+  if (run !== qrLive.run) return;
+  qrLive.deadline = Date.now() + QR_LIVE.timeoutMs;
+  qrLiveTick(run);
+}
+
+function qrLiveSchedule(run, ms) {
+  if (run === qrLive.run) qrLive.timer = setTimeout(() => qrLiveTick(run), ms);
+}
+
+function qrLiveOther() {
+  qrLive.otherUntil = Date.now() + 3000;
+  qrLiveHint("To nie jest kod Matter - skieruj aparat na kod QR z naklejki urządzenia (pod kodem zwykle jest napis MT:… albo 11 cyfr).", true);
+}
+
+function qrLiveSuccess(code) {
+  qrLiveStop();
+  try { if (navigator.vibrate) navigator.vibrate(80); } catch (err) { /* bez wibracji */ }
+  qrCodeFound(code);
+}
+
+async function qrLiveTick(run) {
+  if (run !== qrLive.run) return;
+  if (Date.now() > qrLive.deadline) {
+    qrLiveStop("Nie udało się odczytać kodu w ciągu minuty. Zrób zdjęcie kodu („Zrób zdjęcie kodu QR”), " +
+      "wpisz kod ręcznie albo spróbuj skanowania jeszcze raz przy lepszym świetle.", "warn");
+    return;
+  }
+  if (qrLive.otherUntil && Date.now() > qrLive.otherUntil) { qrLive.otherUntil = 0; qrLiveHint(QR_LIVE_DEFAULT_HINT); }
+  const video = $("qr-live-video");
+  if (video.readyState < 2 || !video.videoWidth) { qrLiveSchedule(run, 200); return; }
+  try {
+    if (qrLive.detector) {
+      let texts;
+      try {
+        texts = (await qrLive.detector.detect(video)).map((c) => c.rawValue || "");
+      } catch (err) {
+        qrLive.detector = null;   // detektor nie działa w tej przeglądarce - dalej przez łącznik
+        qrLiveSchedule(run, 0);
+        return;
+      }
+      if (run !== qrLive.run) return;
+      let other = texts.some((t) => t && !t.startsWith("MT:"));
+      for (const text of texts.filter((t) => t.startsWith("MT:"))) {
+        const data = await post("/api/qr/check", { text });   // ten sam odczyt kodu co przy parowaniu
+        if (run !== qrLive.run) return;
+        if (data.code) { qrLiveSuccess(data.code); return; }
+        other = true;
+      }
+      if (other) qrLiveOther();
+      qrLiveSchedule(run, QR_LIVE.detectorEveryMs);
+      return;
+    }
+    const started = Date.now();
+    const canvas = qrLive.canvas || (qrLive.canvas = document.createElement("canvas"));
+    const scale = Math.min(1, QR_LIVE.maxSide / Math.max(video.videoWidth, video.videoHeight));
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+    canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+    const frame = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", QR_LIVE.quality));
+    if (run !== qrLive.run) return;
+    if (frame) {
+      const response = await fetch("/api/qr/frame", { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: frame });
+      if (run !== qrLive.run) return;
+      if (response.status === 401) { qrLiveStop("Sesja panelu wygasła - zaloguj się ponownie.", "bad"); return; }
+      const data = await response.json().catch(() => ({}));
+      if (response.ok) {
+        qrLive.errors = 0;
+        if (data.code) { qrLiveSuccess(data.code); return; }
+        if (data.other) qrLiveOther();
+      } else if (response.status !== 429 && ++qrLive.errors >= QR_LIVE.maxErrors) {
+        qrLiveStop("Łącznik nie odczytuje klatek z aparatu (" + (data.error || "błąd " + response.status) +
+          "). Zrób zdjęcie kodu albo wpisz kod ręcznie.", "bad");
+        return;
+      }
+    }
+    qrLiveSchedule(run, Math.max(50, QR_LIVE.serverEveryMs - (Date.now() - started)));
+  } catch (err) {
+    if (run !== qrLive.run) return;
+    if (++qrLive.errors >= QR_LIVE.maxErrors) {
+      qrLiveStop("Skanowanie przerwane: " + err.message + ". Zrób zdjęcie kodu albo wpisz kod ręcznie.", "bad");
+      return;
+    }
+    qrLiveSchedule(run, QR_LIVE.serverEveryMs);
+  }
+}
+
+$("qr-live-button").hidden = !qrLiveSupported();
+$("qr-live-unavailable").hidden = window.isSecureContext;
+$("qr-live-button").onclick = () => qrLiveStart();
+$("qr-live-close").onclick = () => qrLiveStop();
+$("qr-live-torch").onclick = async () => {
+  const track = qrLive.stream && qrLive.stream.getVideoTracks()[0];
+  if (!track) return;
+  try {
+    await track.applyConstraints({ advanced: [{ torch: !qrLive.torch }] });
+    qrLive.torch = !qrLive.torch;
+    $("qr-live-torch").setAttribute("aria-pressed", String(qrLive.torch));
+  } catch (err) { qrLiveHint("Nie udało się przełączyć latarki: " + err.message, true); }
+};
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden" && qrLive.stream) qrLiveStop("Aparat wyłączony, bo strona przeszła w tło. Naciśnij „Skanuj kod aparatem”, aby wznowić.");
+});
+window.addEventListener("pagehide", () => qrLiveStop());
 $("qr-camera-button").onclick = () => $("qr-camera").click();
 $("qr-gallery-button").onclick = () => $("qr-gallery").click();
 $("qr-camera").addEventListener("change", (e) => readQr(e.target));
