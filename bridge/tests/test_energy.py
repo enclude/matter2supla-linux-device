@@ -291,3 +291,103 @@ async def test_energy_api_requires_login(paths):  # noqa: F811
 def test_zone_name_for_browser() -> None:
     assert energy.zone_name(ZoneInfo("Europe/Warsaw")) == "Europe/Warsaw"
     assert energy.zone_name(dt.timezone.utc) is None  # przeglądarka użyje wtedy własnej strefy
+
+
+# --- wątki: pętla asyncio nie czeka na SQLite (L5) --------------------------------------
+
+class SlowDb:
+    """Połączenie SQLite, które zatrzymuje COMMIT do sygnału (długa transakcja na wolnym nośniku) i liczy
+    polecenia SQL."""
+
+    def __init__(self, db: sqlite3.Connection):
+        import threading
+
+        self.db, self.calls = db, 0
+        self.in_commit, self.release = threading.Event(), threading.Event()
+
+    def execute(self, sql, *args):
+        self.calls += 1
+        if sql == "COMMIT":
+            self.in_commit.set()
+            assert self.release.wait(5)
+        return self.db.execute(sql, *args)
+
+    def executemany(self, sql, *args):
+        self.calls += 1
+        return self.db.executemany(sql, *args)
+
+    @property
+    def in_transaction(self):
+        return self.db.in_transaction
+
+    def close(self):
+        self.db.close()
+
+
+def test_sample_and_summary_never_wait_for_database(tmp_path):
+    """Zapis w wątku trzyma bazę (COMMIT trwa), a odczyt co 10 s i stan panelu z pętli asyncio działają od razu,
+    bez SQL i bez podwójnego liczenia kubełków w trakcie zapisu."""
+    import threading
+    import time as real_time
+
+    s, clock = store(tmp_path, at(2026, 12, 16, 12, 0))
+    feed(s, clock, 600, 120.0, 1.0)
+    expected = s.summary(1)
+    slow = SlowDb(s._db)
+    s._db = slow
+    worker = threading.Thread(target=s.flush)
+    worker.start()
+    assert slow.in_commit.wait(5)
+    calls = slow.calls
+    started = real_time.monotonic()
+    s.sample(1, "2/2", {"power": 120.0, "energy": 1.02})
+    during = s.summary(1)
+    assert real_time.monotonic() - started < 0.5
+    assert slow.calls == calls                                          # summary bez SQL
+    assert during["today_wh"] == pytest.approx(expected["today_wh"], abs=1.0)
+    slow.release.set()
+    worker.join(5)
+    assert not worker.is_alive()
+    after = s.summary(1)
+    assert after["today_wh"] == pytest.approx(during["today_wh"])        # po zapisie: te same sumy, bez dubli
+    assert after["month_wh"] == pytest.approx(during["month_wh"])
+    s._db = slow.db
+    again = EnergyStore(tmp_path / "energy.db", WARSAW, clock)          # po restarcie sumy z bazy
+    assert again.summary(1)["month_wh"] == pytest.approx(expected["month_wh"], abs=0.01)
+
+
+def test_failed_flush_keeps_data_visible_once(tmp_path):
+    s, clock = store(tmp_path, at(2026, 12, 16, 12, 0))
+    feed(s, clock, 600, 100.0, 1.0)
+    before = s.summary(1)
+
+    class Broken(SlowDb):
+        def executemany(self, sql, *args):
+            raise sqlite3.OperationalError("disk I/O error")
+
+    real = s._db
+    s._db = Broken(real)
+    assert s.flush() == 0 and s.error
+    assert s.summary(1) == before and not s._flushing
+    s._db = real
+    assert s.flush() > 0 and s.summary(1)["today_wh"] == pytest.approx(before["today_wh"])
+
+
+def test_prune_uses_primary_key_in_chunks(tmp_path, monkeypatch):
+    monkeypatch.setattr(energy, "PRUNE_CHUNK", 100)
+    now = at(2026, 12, 16, 12, 0)
+    s, clock = store(tmp_path, now)
+    old = int(now - (energy.RAW_KEEP_DAYS + 1) * 86400)
+    fresh = int(now - 3600)
+    s._db.executemany("INSERT INTO minute (channel, ts) VALUES (?, ?)",
+                      [(c, old + i * 60) for c in (1, 7) for i in range(450)] + [(c, fresh) for c in (1, 7)])
+    plan = " ".join(str(r) for r in s._db.execute(
+        "EXPLAIN QUERY PLAN DELETE FROM minute WHERE channel = 1 AND ts IN "
+        "(SELECT ts FROM minute WHERE channel = 1 AND ts < 5 ORDER BY ts LIMIT 10)"))
+    assert "PRIMARY KEY" in plan and "SCAN minute" not in plan, plan
+    deletes = []
+    s._db.set_trace_callback(lambda sql: deletes.append(sql) if sql.startswith("DELETE") else None)
+    s.prune(now)
+    s._db.set_trace_callback(None)
+    assert rows(s, "minute") == [(1, fresh, 0.0, 0, None, None, None, 0.0, None), (7, fresh, 0.0, 0, None, None, None, 0.0, None)]
+    assert len([d for d in deletes if "minute" in d]) >= 2 * 5               # po 100 wierszy, dla każdego kanału

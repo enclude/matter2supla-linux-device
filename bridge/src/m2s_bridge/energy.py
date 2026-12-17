@@ -25,11 +25,18 @@ Energia jest liczona z przyrostów licznika urządzenia (`energy`, kWh narastaj�
   na godziny przerwy, bez mocy - sumy dzienne zgadzają się z licznikiem, a wykres mocy ma dziurę.
 Stan licznika jest zapisywany razem z kubełkami, więc energia z kubełków utraconych przy awarii
 wraca przy następnym odczycie jako przyrost po przerwie.
+
+Wątki: pętla asyncio łącznika (odczyty co SAMPLE_SEC, stan dla panelu) nigdy nie czeka na SQLite.
+`_lock` chroni tylko dane w pamięci i jest trzymany krótko; `_db_lock` chroni połączenie z bazą i trzymają
+go wyłącznie zapis (`flush`, `prune`, w wątku roboczym) i wykresy (`view`, w wątku przez asyncio.to_thread).
+Kolejność: najpierw `_db_lock`, potem `_lock`. `summary()` (stan panelu co 2 s) nie wykonuje SQL - sumy
+dzienne z bazy dla bieżącego miesiąca są w pamięci i odświeżane po każdym zapisie.
 """
 
 from __future__ import annotations
 
 import calendar
+import dataclasses
 import datetime as dt
 import logging
 import math
@@ -48,6 +55,7 @@ DB_NAME = "energy.db"
 SAMPLE_SEC = 10            # odczyt bieżących pomiarów
 FLUSH_SEC = 900            # zapis na dysk najwyżej co tyle (dane bieżące panel dostaje z pamięci)
 PRUNE_SEC = 6 * 3600       # usuwanie przeterminowanych wierszy
+PRUNE_CHUNK = 2000         # tyle wierszy na jedno polecenie DELETE (krótkie blokady bazy)
 RAW_KEEP_DAYS = 10         # kubełki minutowe (wykres mocy co 5 minut)
 HOURLY_KEEP_DAYS = 731     # energia i moc co godzinę
 MAX_POWER_W = 25_000.0     # więcej przez cały czas od poprzedniego odczytu = błędny odczyt licznika
@@ -138,7 +146,7 @@ class Counter:
 
 
 class EnergyStore:
-    """Zapis i odczyt historii liczników. Bezpieczne wątkowo (zapis idzie przez asyncio.to_thread)."""
+    """Zapis i odczyt historii liczników. Bezpieczne wątkowo (zapis i wykresy idą przez asyncio.to_thread)."""
 
     def __init__(
         self,
@@ -148,18 +156,22 @@ class EnergyStore:
     ):
         self.zone = zone or local_zone()
         self._clock = clock
-        self._lock = threading.RLock()
+        self._lock = threading.RLock()     # dane w pamięci (krótko; także z pętli asyncio)
+        self._db_lock = threading.RLock()  # połączenie SQLite (tylko wątki robocze)
         self.path: Path | None = None
         self.error: str | None = None
         self._db = self._open(path)
         self._pending: dict[tuple[int, int], Bucket] = {}
+        self._flushing: dict[tuple[int, int], Bucket] = {}  # kubełki w trakcie zapisu (widoczne dla odczytów)
         self._counters: dict[int, Counter] = {}
         self._dirty_counters: set[int] = set()
+        self._db_days: dict[int, dict[str, float]] = {}     # kanał -> dzień -> energia z bazy (bieżący miesiąc)
         self._last_flush = clock()
         self._last_prune = 0.0
         self._warned: set[tuple[int, str]] = set()
         for channel, source, kwh, ts in self._db.execute("SELECT channel, source, kwh, ts FROM counter"):
             self._counters[channel] = Counter(source, kwh, ts)
+        self._db_days = self._month_days(None, clock())
 
     # --- baza ------------------------------------------------------------------
 
@@ -194,7 +206,7 @@ class EnergyStore:
         return self.path is not None
 
     def close(self) -> None:
-        with self._lock:
+        with self._db_lock:
             try:
                 self.flush()
             finally:
@@ -202,7 +214,7 @@ class EnergyStore:
 
     def backup(self, target: Path) -> None:
         """Spójna kopia bazy (API kopii SQLite) - dla host/backup.sh, gdy łącznik działa."""
-        with self._lock:
+        with self._db_lock:
             out = sqlite3.connect(target)
             try:
                 self._db.backup(out)
@@ -293,59 +305,92 @@ class EnergyStore:
         return bool(self._pending or self._dirty_counters) and now - self._last_flush >= FLUSH_SEC
 
     def flush(self, now: float | None = None) -> int:
-        """Zapisuje kubełki z pamięci jedną transakcją; zwraca liczbę zapisanych kubełków."""
+        """Zapisuje kubełki z pamięci jedną transakcją; zwraca liczbę zapisanych kubełków. Wołane w wątku
+        roboczym: pamięć jest blokowana tylko na chwilę przejęcia kubełków, a odczyty z pętli asyncio
+        (`sample`, `summary`) w trakcie transakcji nie czekają."""
         now = self._clock() if now is None else now
+        with self._db_lock:
+            written = self._flush(now)
+            if written >= 0 and now - self._last_prune >= PRUNE_SEC:
+                self.prune(now)
+            return max(written, 0)
+
+    def _flush(self, now: float) -> int:
         with self._lock:
             pending, self._pending = self._pending, {}
             dirty, self._dirty_counters = self._dirty_counters, set()
             self._last_flush = now
             if not pending and not dirty:
                 return 0
-            minute_rows, hourly, daily = [], {}, {}
-            for (channel, ts), b in pending.items():
-                minute_rows.append((channel, ts, b.p_sum, b.p_n, b.p_max, b.voltage, b.current, b.energy_wh, b.counter_kwh))
-                for table, key in ((hourly, (channel, ts // 3600 * 3600)), (daily, (channel, self.day_of(ts)))):
-                    agg = table.setdefault(key, Bucket())
-                    agg.p_sum += b.p_sum
-                    agg.p_n += b.p_n
-                    agg.energy_wh += b.energy_wh
-                    if b.p_max is not None:
-                        agg.p_max = b.p_max if agg.p_max is None else max(agg.p_max, b.p_max)
+            self._flushing = pending
             counters = [(c, self._counters[c].source, self._counters[c].kwh, self._counters[c].ts)
                         for c in dirty if c in self._counters]
-            try:
-                self._db.execute("BEGIN")
+        # Obliczenia i transakcja bez blokady pamięci.
+        minute_rows, hourly, daily = [], {}, {}
+        for (channel, ts), b in pending.items():
+            minute_rows.append((channel, ts, b.p_sum, b.p_n, b.p_max, b.voltage, b.current, b.energy_wh, b.counter_kwh))
+            for table, key in ((hourly, (channel, ts // 3600 * 3600)), (daily, (channel, self.day_of(ts)))):
+                agg = table.setdefault(key, Bucket())
+                agg.p_sum += b.p_sum
+                agg.p_n += b.p_n
+                agg.energy_wh += b.energy_wh
+                if b.p_max is not None:
+                    agg.p_max = b.p_max if agg.p_max is None else max(agg.p_max, b.p_max)
+        try:
+            self._db.execute("BEGIN")
+            self._db.executemany(
+                "INSERT INTO minute (channel, ts, p_sum, p_n, p_max, voltage, current, energy_wh, counter_kwh) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (channel, ts) DO UPDATE SET" + _ADD + ","
+                " voltage = coalesce(excluded.voltage, voltage), current = coalesce(excluded.current, current),"
+                " counter_kwh = coalesce(excluded.counter_kwh, counter_kwh)",
+                minute_rows,
+            )
+            for table, key_column, rows in (("hourly", "ts", hourly), ("daily", "day", daily)):
                 self._db.executemany(
-                    "INSERT INTO minute (channel, ts, p_sum, p_n, p_max, voltage, current, energy_wh, counter_kwh) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (channel, ts) DO UPDATE SET" + _ADD + ","
-                    " voltage = coalesce(excluded.voltage, voltage), current = coalesce(excluded.current, current),"
-                    " counter_kwh = coalesce(excluded.counter_kwh, counter_kwh)",
-                    minute_rows,
+                    f"INSERT INTO {table} (channel, {key_column}, p_sum, p_n, p_max, energy_wh) VALUES (?, ?, ?, ?, ?, ?) "
+                    f"ON CONFLICT (channel, {key_column}) DO UPDATE SET" + _ADD,
+                    [(c, k, b.p_sum, b.p_n, b.p_max, b.energy_wh) for (c, k), b in rows.items()],
                 )
-                for table, key_column, rows in (("hourly", "ts", hourly), ("daily", "day", daily)):
-                    self._db.executemany(
-                        f"INSERT INTO {table} (channel, {key_column}, p_sum, p_n, p_max, energy_wh) VALUES (?, ?, ?, ?, ?, ?) "
-                        f"ON CONFLICT (channel, {key_column}) DO UPDATE SET" + _ADD,
-                        [(c, k, b.p_sum, b.p_n, b.p_max, b.energy_wh) for (c, k), b in rows.items()],
-                    )
-                self._db.executemany(
-                    "INSERT OR REPLACE INTO counter (channel, source, kwh, ts) VALUES (?, ?, ?, ?)", counters
-                )
-                self._db.execute("COMMIT")
-            except sqlite3.Error as err:
-                if self._db.in_transaction:
-                    self._db.execute("ROLLBACK")
-                # Dane wracają do pamięci - spróbujemy przy następnym zapisie.
+            self._db.executemany(
+                "INSERT OR REPLACE INTO counter (channel, source, kwh, ts) VALUES (?, ?, ?, ?)", counters
+            )
+            self._db.execute("COMMIT")
+        except sqlite3.Error as err:
+            if self._db.in_transaction:
+                self._db.execute("ROLLBACK")
+            # Dane wracają do pamięci - spróbujemy przy następnym zapisie.
+            with self._lock:
+                self._flushing = {}
                 for key, bucket in pending.items():
                     self._merge_back(key, bucket)
                 self._dirty_counters |= dirty
-                if self.error is None:
-                    log.warning("energia: zapis historii nie powiódł się: %s", err)
-                self.error = str(err)
-                return 0
-            if now - self._last_prune >= PRUNE_SEC:
-                self.prune(now)
-            return len(pending)
+            if self.error is None:
+                log.warning("energia: zapis historii nie powiódł się: %s", err)
+            self.error = str(err)
+            return -1
+        days = self._month_days({c for c, _ in pending}, now)
+        with self._lock:  # sumy z bazy i koniec „w trakcie zapisu” razem - odczyt nie liczy kubełka dwa razy
+            self._db_days.update(days)
+            self._flushing = {}
+        return len(pending)
+
+    def _month_days(self, channels: set[int] | None, now: float) -> dict[int, dict[str, float]]:
+        """Energia dzienna z bazy od początku bieżącego miesiąca (dla `summary` bez SQL w pętli asyncio)."""
+        first = self._local(now).date().replace(day=1).isoformat()
+        out: dict[int, dict[str, float]] = {c: {} for c in channels or ()}
+        query = "SELECT channel, day, energy_wh FROM daily WHERE day >= ?"
+        args: tuple[Any, ...] = (first,)
+        if channels is not None:
+            if not channels:
+                return out
+            query += f" AND channel IN ({','.join('?' * len(channels))})"
+            args += tuple(sorted(channels))
+        try:
+            for channel, day, wh in self._db.execute(query, args):
+                out.setdefault(channel, {})[day] = wh or 0.0
+        except sqlite3.Error as err:
+            log.warning("energia: odczyt sum dziennych nie powiódł się: %s", err)
+        return out
 
     def _merge_back(self, key: tuple[int, int], old: Bucket) -> None:
         current = self._pending.get(key)
@@ -362,11 +407,27 @@ class EnergyStore:
         current.counter_kwh = current.counter_kwh if current.counter_kwh is not None else old.counter_kwh
 
     def prune(self, now: float | None = None) -> None:
+        """Usuwa przeterminowane wiersze kanał po kanale po kluczu (channel, ts), porcjami po PRUNE_CHUNK -
+        bez przeglądania całej tabeli i bez długiej blokady bazy (między porcjami mogą wejść wykresy)."""
         now = self._clock() if now is None else now
-        with self._lock:
-            self._last_prune = now
-            self._db.execute("DELETE FROM minute WHERE ts < ?", (int(now - RAW_KEEP_DAYS * 86400),))
-            self._db.execute("DELETE FROM hourly WHERE ts < ?", (int(now - HOURLY_KEEP_DAYS * 86400),))
+        self._last_prune = now
+        for table, keep in (("minute", RAW_KEEP_DAYS), ("hourly", HOURLY_KEEP_DAYS)):
+            limit = int(now - keep * 86400)
+            with self._db_lock:
+                # Kolejne kanały przez indeks klucza głównego (bez SELECT DISTINCT po całej tabeli).
+                channels = [row[0] for row in self._db.execute(
+                    f"WITH RECURSIVE c(ch) AS (SELECT min(channel) FROM {table} UNION ALL "
+                    f"SELECT (SELECT min(channel) FROM {table} WHERE channel > c.ch) FROM c WHERE c.ch IS NOT NULL) "
+                    "SELECT ch FROM c WHERE ch IS NOT NULL")]
+            for channel in channels:
+                while True:
+                    with self._db_lock:
+                        cursor = self._db.execute(
+                            f"DELETE FROM {table} WHERE channel = ? AND ts IN "
+                            f"(SELECT ts FROM {table} WHERE channel = ? AND ts < ? ORDER BY ts LIMIT ?)",
+                            (channel, channel, limit, PRUNE_CHUNK))
+                    if cursor.rowcount < PRUNE_CHUNK:
+                        break
 
     # --- czas lokalny -----------------------------------------------------------
 
@@ -382,7 +443,10 @@ class EnergyStore:
     # --- odczyt ---------------------------------------------------------------
 
     def _pending_items(self, channel: int) -> Iterable[tuple[int, Bucket]]:
-        return [(ts, b) for (c, ts), b in self._pending.items() if c == channel]
+        """Kubełki kanału z pamięci (czekające i w trakcie zapisu), skopiowane pod blokadą pamięci."""
+        with self._lock:
+            return [(ts, dataclasses.replace(b)) for source in (self._flushing, self._pending)
+                    for (c, ts), b in source.items() if c == channel]
 
     def _grouped(self, channel: int, table: str, start: int, end: int, step: int) -> dict[int, list[Any]]:
         """Suma mocy, liczba próbek, moc maks. i energia w przedziałach `step` sekund (tabela + pamięć)."""
@@ -439,15 +503,23 @@ class EnergyStore:
         return {"step": step, "points": points}
 
     def summary(self, channel: int, now: float | None = None) -> dict[str, Any]:
-        """Energia dziś i w tym miesiącu (Wh) oraz ostatni stan licznika urządzenia."""
+        """Energia dziś i w tym miesiącu (Wh) oraz ostatni stan licznika urządzenia. Bez SQL - wołane z pętli
+        asyncio przy każdym odświeżeniu panelu; nie czeka na zapis bazy."""
         now = self._clock() if now is None else now
+        today = self._local(now).date()
+        today_key, first = today.isoformat(), today.replace(day=1).isoformat()
         with self._lock:
-            today = self._local(now).date()
-            days = self._days(channel, today.replace(day=1).isoformat(), today.isoformat())
+            days = {d: wh for d, wh in self._db_days.get(channel, {}).items() if first <= d <= today_key}
+            for source in (self._flushing, self._pending):
+                for (c, ts), b in source.items():
+                    if c == channel and b.energy_wh:
+                        day = self.day_of(ts)
+                        if first <= day <= today_key:
+                            days[day] = days.get(day, 0.0) + b.energy_wh
             counter = self._counters.get(channel)
             return {
-                "today_wh": round(days.get(today.isoformat(), [0, 0, None, 0.0])[3], 3),
-                "month_wh": round(sum(r[3] for r in days.values()), 3),
+                "today_wh": round(days.get(today_key, 0.0), 3),
+                "month_wh": round(sum(days.values()), 3),
                 "counter_kwh": None if counter is None else counter.kwh,
             }
 
@@ -456,7 +528,7 @@ class EnergyStore:
         if view not in VIEWS:
             raise ValueError(f"widok: {', '.join(VIEWS)}")
         now = self._clock() if now is None else now
-        with self._lock:
+        with self._db_lock:  # w wątku (asyncio.to_thread); spójnie z zapisem: baza i pamięć z tej samej chwili
             return self._view(channel, view, anchor, now)
 
     def _view(self, channel: int, view: str, anchor: str | None, now: float) -> dict[str, Any]:
