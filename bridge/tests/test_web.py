@@ -391,6 +391,9 @@ async def test_manual_backup_request(tmp_path):
 
     # zlecenie, którego host nie podjął (brak jednostki systemd): po 2 minutach można zlecić ponownie
     os.utime(backups / "m2s-manual-20261126-210000.tar.gz", (old, old))
+    # LOW: nieudana kopia (wynik bez nowego pliku) też liczy się do odstępu - bez kolejnych kopii co chwilę
+    assert (await client.post("/api/backups", json={})).status == 400
+    os.utime(tmp_path / "config" / "backup-result", (old, old))
     assert (await client.post("/api/backups", json={})).status == 200
     os.utime(request, (old, old))
     assert (await (await client.get("/api/state")).json())["backup_request"]["stale"] is True

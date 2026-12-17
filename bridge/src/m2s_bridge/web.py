@@ -47,7 +47,9 @@ BACKUP_NAME = mt.BACKUP_NAME   # m2s-backup, m2s-manual, m2s-reset (przed resete
 BACKUP_REQUEST_NAME = "backup-request"
 BACKUP_RESULT_NAME = "backup-result"
 BACKUP_STALE_SEC = 120      # po tym czasie uznajemy, że host nie obsługuje zleceń
-BACKUP_MIN_GAP_SEC = 60     # odstęp między kopiami ręcznymi (kopia zatrzymuje na chwilę kontroler)
+BACKUP_MIN_GAP_SEC = 600    # odstęp między zleceniami kopii ręcznej (kopia zatrzymuje na chwilę kontroler);
+                            # host/backup.sh pilnuje tego samego sam (M2S_MANUAL_GAP_MIN)
+BACKUP_STATUS_NAME = "backup-status"   # host/backup.sh: „<nazwa kopii> <liczba pominiętych elementów>”
 MANUAL_BACKUP_DAYS = 3
 MAX_UPLOAD_BYTES = 12 * 1024 * 1024  # zdjęcie kodu QR z telefonu, plik firmware pudełka radiowego
 RADIO_OTA_PATH = re.compile(r"/api/radios/[0-9a-f]{12}/ota")
@@ -258,10 +260,28 @@ class SessionStore:
             self._save()
 
 
-def list_backups(directory: Path | None, update_dir: Path | None = None) -> list[dict[str, Any]]:
+def backup_skipped(config_dir: Path | None) -> dict[str, int]:
+    """Ile elementów host/backup.sh pominął w ostatnich kopiach (kopia niepełna)."""
+    if config_dir is None:
+        return {}
+    try:
+        lines = (config_dir / BACKUP_STATUS_NAME).read_text(encoding="utf-8").splitlines()[-50:]
+    except (OSError, UnicodeDecodeError):
+        return {}
+    result = {}
+    for line in lines:
+        name, _, count = line.partition(" ")
+        if BACKUP_NAME.fullmatch(name) and count.isdigit():
+            result[name] = int(count)
+    return result
+
+
+def list_backups(directory: Path | None, update_dir: Path | None = None,
+                 config_dir: Path | None = None) -> list[dict[str, Any]]:
     """Kopie z backups/ i (osobno oznaczone, `source: update`) z backups-update/ - sprzed aktualizacji,
     stanu początkowego i odtworzenia."""
     items = []
+    skipped = backup_skipped(config_dir)
     for source, folder in (("backups", directory), ("update", update_dir)):
         if folder is None or not folder.is_dir():
             continue
@@ -273,6 +293,8 @@ def list_backups(directory: Path | None, update_dir: Path | None = None) -> list
             kind = path.name.split("-")[1]
             if kind != "backup":
                 item["kind"] = kind
+            if skipped.get(path.name):
+                item["skipped"] = skipped[path.name]
             if kind in ("manual", "upload") and source == "backups":
                 item["manual"] = kind == "manual"
                 item["expires"] = int(stat.st_mtime) + MANUAL_BACKUP_DAYS * 86400
@@ -307,8 +329,12 @@ def request_backup(config_dir: Path | None, backup_dir: Path | None) -> None:
     if state["pending"] and not state["stale"]:
         raise ManagerError("kopia jest już w toku")
     newest = max((b["time"] for b in list_backups(backup_dir) if b.get("manual")), default=0)
+    try:   # także nieudane zlecenie (wynik bez nowej kopii)
+        newest = max(newest, int((config_dir / BACKUP_RESULT_NAME).stat().st_mtime))
+    except OSError:
+        pass
     if time.time() - newest < BACKUP_MIN_GAP_SEC:
-        raise ManagerError("ostatnia kopia ręczna powstała przed chwilą - odczekaj minutę")
+        raise ManagerError(f"kopię ręczną można zlecić najwyżej raz na {BACKUP_MIN_GAP_SEC // 60} minut")
     (config_dir / BACKUP_RESULT_NAME).unlink(missing_ok=True)
     request.unlink(missing_ok=True)   # przeterminowane zlecenie: zapis od nowa wyzwala hosta ponownie
     request.write_text(f"{int(time.time())}\n", encoding="utf-8")
@@ -466,7 +492,7 @@ def create_app(
     async def state(request: web.Request) -> web.Response:
         data = manager.snapshot()
         data["auth"] = bool(password)
-        data["backups"] = list_backups(backup_dir, update_dir)
+        data["backups"] = list_backups(backup_dir, update_dir, config_dir)
         data["backup_request"] = backup_request_state(config_dir)
         data["maintenance"] = {**mt.request_state(config_dir), "upload_limit": upload_limit}
         return web.json_response(data, headers={"Cache-Control": "no-store"})

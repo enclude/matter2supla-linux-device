@@ -54,9 +54,9 @@ MAX_MEMBERS = 200_000
 MAX_NAME_LEN = 1024
 _PRINTABLE = re.compile(r"[\x20-\x5b\x5d-\x7e]+")   # ASCII bez znaków sterujących i bez „\”
 
-# Co zostaje w config/ po stanie początkowym i nie jest podmieniane przy odtworzeniu (pliki z repozytorium
-# i ustawienia tego hosta); host/restore.sh i host/factory-reset.sh mają tę samą listę.
-CONFIG_KEEP = ("mosquitto", "devices.example.yaml", "web-sessions.json", HOST_UNITS_NAME)
+# Co zostaje w config/ po stanie początkowym i nie jest podmieniane przy odtworzeniu (ustawienia tego hosta);
+# host/restore.sh i host/factory-reset.sh mają tę samą listę. W config/ nie ma plików z repozytorium.
+CONFIG_KEEP = ("web-sessions.json", HOST_UNITS_NAME)
 
 
 class MaintenanceError(ValueError):
@@ -194,6 +194,8 @@ def request_state(config_dir: Path | None, now: float | None = None) -> dict[str
     units = host_units(config_dir)
     state: dict[str, Any] = {
         "supported": units.get("maintenance", 0) >= MAINTENANCE_UNITS_VERSION,
+        # jednostki kopii są, a zleceń odtworzenia nie: wyłączone na hoście (domyślnie, M2S_HOST_MAINTENANCE)
+        "disabled": "backup" in units and units.get("maintenance") == 0,
         "pending": False,
         "stale": False,
         "result": read_result(config_dir),

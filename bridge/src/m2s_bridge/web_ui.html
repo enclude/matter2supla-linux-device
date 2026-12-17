@@ -747,6 +747,7 @@ function renderBackups(state) {
     else if (b.kind === "reset") kind = "sprzed resetu lub odtworzenia";
     else if (b.source === "update") kind = "sprzed aktualizacji";
     info.append(el("div", "meta", `${kind} · ${b.name} · ${(b.size / 1024).toFixed(0)} kB`));
+    if (b.skipped) info.append(el("div", "meta warn", `kopia niepełna: ${b.skipped} pominiętych plików (dowiązania, pliki specjalne, nazwy spoza ASCII, katalogi bez praw albo limity) - szczegóły w dzienniku kopii na hoście`));
     const link = el("a", "button", "Pobierz");
     link.href = `/api/backups/${encodeURIComponent(b.name)}?source=${encodeURIComponent(b.source || "backups")}`;
     link.setAttribute("download", "");
@@ -782,6 +783,14 @@ function renderMaintenance(state) {
   const maint = state.maintenance || {};
   const status = $("maint-status");
   $("maint-actions").hidden = !maint.supported;
+  if (!maint.supported && maint.disabled) {
+    const box = el("div", "notice");
+    box.append("Odtwarzanie i stan początkowy z panelu są wyłączone na tym hoście (tak jest domyślnie - dają pełny dostęp do hosta). Na hoście w katalogu projektu: ",
+      el("code", null, "sudo ./host/restore.sh <kopia>"), " i ", el("code", null, "sudo ./host/factory-reset.sh"),
+      ". Włączenie: ", el("code", null, "M2S_HOST_MAINTENANCE=1"), " w pliku .env, potem ", el("code", null, "sudo ./host/install-backup-timer.sh --refresh"), ".");
+    status.replaceChildren(box);
+    return;
+  }
   if (!maint.supported) {
     const box = el("div", "notice warn");
     box.append("Odtwarzanie i stan początkowy z panelu wymagają jednostek systemd na hoście. Zainstaluj je raz, na hoście w katalogu projektu: ",
