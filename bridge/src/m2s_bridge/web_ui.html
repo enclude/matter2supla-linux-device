@@ -40,6 +40,7 @@
   section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin-bottom: 16px; }
   .tabs { position: relative; display: flex; gap: 4px; overflow-x: auto; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
   .tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 12px; font-size: 14px; color: var(--muted); white-space: nowrap; }
+  .tabs button:not([aria-selected=true]):hover:not(:disabled) { border-color: transparent; color: var(--ink); }   /* najechanie nie udaje wybranej zakładki */
   .tabs button[aria-selected=true] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
   .tabs .count { font-size: 11px; font-weight: 600; color: var(--muted); margin-left: 2px; }
   .tabs .count.alert { color: var(--warn); }
@@ -374,7 +375,7 @@
         <label for="virtual-caption">Nazwa</label>
         <input type="text" id="virtual-caption" maxlength="100" autocomplete="off" placeholder="np. Tryb wakacyjny">
       </div>
-      <button id="virtual-create">Utwórz kanał wirtualny</button>
+      <button class="primary" id="virtual-create">Utwórz kanał wirtualny</button>
     </form>
     <div id="virtual-status"></div>
     <details class="more"><summary>Więcej</summary><p>Kanał wirtualny to kanał SUPLA bez urządzenia: jego stan trzyma bramka (przetrwa restart), a zmienia się go z aplikacji SUPLA, harmonogramu, sceny albo z panelu. Działa także bez kontrolera Matter. Usunięty kanał wirtualny zostaje w SUPLA jako wolny (offline) i przejmie go następny kanał tego rodzaju; całkiem usuwa się go przyciskiem „Usuń z SUPLA…” albo w SUPLA Cloud.</p></details>
@@ -403,7 +404,7 @@
         </select>
         <p class="hint">Jeden kanał SUPLA dla kilku świateł tego samego rodzaju. Kanał powstaje z pierwszym światłem; rodzaju grupy nie zmienisz później.</p>
       </div>
-      <button>Utwórz grupę</button>
+      <button class="primary">Utwórz grupę</button>
     </form>
     <div id="group-status"></div>
   </section>
@@ -594,7 +595,7 @@
             <p class="hint" id="wifi-password-hint">Panel nigdy nie pokazuje hasła.</p>
           </div>
           <div class="actions" style="justify-content:flex-start">
-            <button>Zapisz sieć Wi-Fi</button>
+            <button class="primary">Zapisz sieć Wi-Fi</button>
             <button type="button" id="wifi-remove" hidden>Usuń zapisaną sieć</button>
           </div>
         </form>
@@ -613,7 +614,7 @@
             <input type="password" id="dataset" autocomplete="off" required>
             <p class="hint">Wynik <code>docker exec otbr ot-ctl dataset active -x</code>.</p>
           </div>
-          <button>Zapisz dataset</button>
+          <button class="primary">Zapisz dataset</button>
         </form>
         <div id="dataset-status"></div>
       </div>
@@ -749,7 +750,7 @@
         <label for="supla-mail">E-mail konta</label>
         <input type="text" id="supla-mail" inputmode="email" autocomplete="off" autocapitalize="none" spellcheck="false" required>
       </div>
-      <button>Zapisz konto</button>
+      <button class="primary">Zapisz konto</button>
       <p class="hint">Przed pierwszym połączeniem włącz w SUPLA Cloud dodawanie urządzeń. Zapis łączy z SUPLA od nowa.</p>
     </form>
     <div id="supla-status"></div>
