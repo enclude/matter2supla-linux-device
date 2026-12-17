@@ -45,7 +45,8 @@ services:
       LISTEN_ADDRESS: "127.0.0.1"        # WebSocket i dashboard tylko lokalnie (z LAN: tunel SSH)
       PRIMARY_INTERFACE: "${INFRA_IF}"
       TZ: "${TZ:-Europe/Warsaw}"
-      # Dziennik także do pliku (rotacja dobowa, 7 plików) - czyta go zakładka „Logi” panelu.
+      # Dziennik także do pliku - czyta go zakładka „Logi” panelu. Rotacja przy każdym starcie i co 24 h,
+      # 7 plików - stałe w kodzie kontrolera (1.6.1), nie do ustawienia; opis w docs/instrukcja/panel.md#logi.
       LOG_FILE: "/data/logs/matter-server.log"
       # Producent i fabric kontrolera. Domyślne wartości są domyślnymi wartościami matterjs-server;
       # import kopii bramki ESP (host/import-esp.sh) wpisuje do .env wartości jej kontrolera.

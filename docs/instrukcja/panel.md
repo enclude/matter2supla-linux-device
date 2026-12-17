@@ -212,7 +212,7 @@ Zakładka pokazuje koniec dziennika, odświeżany co 2 s, gdy jest otwarta:
 
 Pole „Filtr” zostawia wiersze zawierające wpisany tekst (np. `commission` albo `@1:4` dla węzła 4), a „Tylko ostrzeżenia i błędy” ukrywa resztę. Odznaczenie „Odświeżaj i przewijaj” zatrzymuje widok, żeby dało się go spokojnie przeczytać. Kody parowania i długie ciągi szesnastkowe (certyfikaty, klucze) są w panelu ukrywane.
 
-Dziennik kontrolera jest zapisywany do `data/matter/logs/` (rotacja dobowa, 7 plików) i nie trafia do kopii zapasowych. Po aktualizacji ze starszej wersji pojawi się dopiero po ponownym utworzeniu kontenerów (`docker compose up -d`), co robi też `host/update.sh`.
+Dziennik kontrolera jest zapisywany do `data/matter/logs/` i nie trafia do kopii zapasowych. Kontroler (`matterjs-server` 1.6.1) obraca plik przy **każdym starcie** kontenera i co 24 godziny od startu, zostawiając 7 poprzednich plików (`matter-server.log.1` … `.7`); liczby plików ani okresu nie da się zmienić (w kodzie kontrolera są stałe, jedyna opcja to ścieżka `LOG_FILE`). Codzienna kopia zapasowa na chwilę zatrzymuje kontroler, więc w praktyce każdy plik obejmuje mniej więcej dobę od 03:30, a historia sięga ok. 7 dni - krócej, gdy kontroler był dodatkowo uruchamiany ponownie (kopia ręczna, aktualizacja, restart hosta). Zakładka pokazuje tylko bieżący plik, czyli zwykle czas od ostatniej nocnej kopii; starsze pliki są na hoście w `data/matter/logs/`. Dziennik Dockera (`docker compose logs matter-server`, do 2 × 5 MB) przetrwa zatrzymanie kontenera przez kopię, ale nie jego ponowne utworzenie. Po aktualizacji ze starszej wersji pojawi się dopiero po ponownym utworzeniu kontenerów (`docker compose up -d`), co robi też `host/update.sh`.
 
 ## Kopie zapasowe
 
