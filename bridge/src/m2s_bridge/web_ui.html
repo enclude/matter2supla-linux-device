@@ -2348,7 +2348,7 @@ const RADIO_PROBLEM = {
   no_https: "Pudełko nie odpowiada przez HTTPS od ponad 2 minut, choć jest widoczne w sieci (mDNS). Podłącz je przez USB i wpisz status w konsoli szeregowej (115200 bodów) - pokaże przyczynę (np. błąd certyfikatu TLS, wtedy pudełko wyłącza API zamiast zmienić klucz). Nowy klucz powstaje dopiero po factory-reset yes, potem przejmij pudełko ponownie.",
   token_rejected: "Pudełko odrzuca token tej bramki - zostało przejęte przez kogoś innego. Odzyskanie wymaga fizycznego dostępu (konsola: unclaim yes, przytrzymanie przycisku przez 5 s albo wgranie firmware z kasowaniem pamięci) - to kasuje też sieć Thread pudełka.",
   reset: "Pudełko nie ma właściciela - było zresetowane. Przejmij je ponownie.",
-  cert_changed: "Pudełko zresetowane - przejmij ponownie. Przedstawia inny certyfikat niż przy przejęciu (reset fabryczny pudełka albo pod jego adresem odpowiada inne urządzenie), więc bramka nie wysyła mu tokenu.",
+  cert_changed: "Pudełko przedstawia inny certyfikat niż przy przejęciu. Może to być reset fabryczny pudełka ALBO inne urządzenie, które się pod nie podszywa - bramka nie wysyła mu tokenu. Jeśli pudełko zresetowano, przejmij je ponownie: bramka poprosi o odcisk certyfikatu z konsoli szeregowej pudełka (polecenie status).",
   legacy: "Pudełko przejęto jeszcze bez HTTPS. Zaktualizuj firmware pudełka przez stronę wgrywania (z kasowaniem pamięci) i przejmij je ponownie - do tego czasu bramka nie wysyła mu tokenu.",
 };
 const RADIO_MODES = [
@@ -2487,11 +2487,19 @@ function radioCard(b, data) {
   if (b.error && !b.problem) card.append(el("div", "meta", "Ostatni odczyt: " + b.error));
   card.append(radioFacts(b));
   const actions = el("div", "actions");
-  if (b.supported && (!b.ours || b.problem === "reset" || b.problem === "token_rejected")) {
+  if (b.supported && (!b.ours || b.problem === "reset" || b.problem === "token_rejected" || b.problem === "cert_changed")) {
     const adopt = el("button", "primary", b.ours ? "Przejmij ponownie" : "Przejmij");
     adopt.type = "button";
     adopt.disabled = !!b.busy;
     adopt.onclick = () => {
+      if (b.repin_required) {
+        // Ten identyfikator miał przypięty inny certyfikat: reset pudełka albo podszycie się. Nowego odcisku
+        // panel nie podpowiada (podałby go ewentualny podszywający się) - właściciel przepisuje go z konsoli.
+        const typed = prompt(`„${b.name}” było już przejęte z innym certyfikatem - może to być reset pudełka ALBO inne urządzenie, które się pod nie podszywa.\n\nPodłącz pudełko kablem USB, w konsoli szeregowej wpisz status i przepisz odcisk z wiersza „Certyfikat TLS” (co najmniej 16 pierwszych znaków):`);
+        if (!typed || !typed.trim()) return;
+        radioAct(statusBox, async () => (await radioPost(`/api/radios/${b.id}/adopt`, { console_fingerprint: typed.trim() })).message);
+        return;
+      }
       // Zaufanie przy pierwszym kontakcie: bramka przypnie certyfikat, który pokazujemy tutaj. Porównanie
       // z konsolą szeregową pudełka (polecenie status) jest opcjonalne - wyklucza podszycie w sieci lokalnej.
       if (!b.cert_sha256) { notice(statusBox, "bad", "Bramka nie odczytała jeszcze certyfikatu pudełka - poczekaj chwilę (stan odświeża się co minutę)."); return; }

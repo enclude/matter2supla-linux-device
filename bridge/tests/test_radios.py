@@ -909,14 +909,68 @@ async def test_factory_reset_new_certificate(tmp_path, box):
     await svc.poll_once()
     assert svc.problems[BOX_ID] == "cert_changed"
     assert events == [("cert_changed", radios.EVENT_TEXT["cert_changed"])]
-    assert "pudełko zresetowane - przejmij ponownie" in radios.EVENT_TEXT["cert_changed"]
+    assert "reset pudełka ALBO podszycie" in radios.EVENT_TEXT["cert_changed"]   # R4 M3: nie tylko reset
     assert box.requests == []                                          # żadne zapytanie, więc i token
     assert await svc.check_token(BOX_ID) is False and box.requests == []
-    assert "Pudełko zresetowane - przejmij ponownie" in radios.CERT_CHANGED_HELP
-    text = await svc.adopt(BOX_ID)
+    assert "ALBO inne urządzenie" in radios.CERT_CHANGED_HELP
+    # R4 M3: panel nie podpowiada nowego odcisku; przejęcie wymaga odcisku przepisanego z konsoli pudełka
+    view = svc.view()["boxes"][0]
+    assert view["repin_required"] is True and view["cert_sha256"] == radios.fingerprint_pretty(old)
+    with pytest.raises(radios.RadioError, match="konsoli szeregowej"):
+        await svc.adopt(BOX_ID, box.fingerprint)                       # odcisk podpowiedziany z sieci nie wystarcza
+    with pytest.raises(radios.RadioError, match="nie zgadza się"):
+        await svc.adopt(BOX_ID, None, old[:16])
+    with pytest.raises(radios.RadioError, match="za krótki"):
+        await svc.adopt(BOX_ID, None, box.fingerprint[:10])
+    assert not box.is_claimed()
+    text = await svc.adopt(BOX_ID, None, radios.fingerprint_pretty(box.fingerprint)[:23])   # 16 znaków z dwukropkami
     assert "przejęte" in text and radios.fingerprint_pretty(box.fingerprint) in text
     assert svc.store.radios[BOX_ID].cert_sha256 == box.fingerprint and BOX_ID not in svc.problems
-    assert radios.RadioStore(tmp_path / "radios.json").radios[BOX_ID].cert_sha256 == box.fingerprint
+    stored = radios.RadioStore(tmp_path / "radios.json")
+    assert stored.radios[BOX_ID].cert_sha256 == box.fingerprint and stored.radios[BOX_ID].console_verified
+    assert stored.previous_pins[BOX_ID] == box.fingerprint
+
+
+async def test_released_box_with_new_certificate_needs_console_fingerprint(tmp_path, box):
+    """R4 M3: jedyne wyjście z `cert_changed` było „Zwolnij” + „Przejmij” - zaufanie przy pierwszym kontakcie pod
+    adresem z mDNS, a potem tryb `saved` wysyłał klucz sieci Thread być może obcemu urządzeniu. Odcisk sprzed
+    zwolnienia zostaje: inny certyfikat pod tym identyfikatorem wymaga odcisku z konsoli, a wgranie sieci -
+    takiego potwierdzenia."""
+    svc = await adopted(tmp_path, box)
+    svc.set_controller_dataset = Controller()
+    await svc.start_switch(await svc.prepare_thread(BOX_ID, "new", channel=20))
+    assert svc.job["done"], svc.job
+    old = box.fingerprint
+    await svc.release(BOX_ID)
+    await box.factory_reset()                                          # albo podszywające się urządzenie
+    svc = service(tmp_path)                                            # także po restarcie łącznika
+    svc.set_controller_dataset = Controller()
+    svc.on_record(radios.SERVICE_TYPE, box.record()["name"], box.record())
+    await svc.poll_once()
+    view = svc.view()["boxes"][0]
+    assert view["repin_required"] is True and view["cert_sha256"] is None   # nowego odcisku nie podpowiadamy
+    with pytest.raises(radios.RadioError, match="konsoli szeregowej"):
+        await svc.adopt(BOX_ID, box.fingerprint)
+    assert not box.is_claimed()
+    # Wpis sprzed tej zmiany (przejęte bez potwierdzenia mimo innego certyfikatu): bez klucza sieci.
+    await svc.adopt(BOX_ID, None, box.fingerprint)
+    svc.store.previous_pins[BOX_ID] = old
+    svc.store.radios[BOX_ID].console_verified = False
+    with pytest.raises(radios.RadioError, match="nie wyśle mu klucza"):
+        await svc.prepare_thread(BOX_ID, "saved")
+    svc.store.radios[BOX_ID].console_verified = True
+    await svc.start_switch(await svc.prepare_thread(BOX_ID, "saved"))
+    assert svc.job["done"], svc.job
+
+
+async def test_same_certificate_after_release_needs_no_typing(tmp_path, box):
+    svc = await adopted(tmp_path, box)
+    await svc.release(BOX_ID)
+    box.unclaim()
+    svc.seen_certs.clear()
+    await svc.poll_once()
+    assert svc.view()["boxes"][0]["repin_required"] is False
+    assert "przejęte" in await svc.adopt(BOX_ID, box.fingerprint)
 
 
 async def test_old_http_firmware_refused(tmp_path, box):
@@ -1067,5 +1121,23 @@ async def test_web_no_confirm_address_route(tmp_path, box):
         await manager.radios.poll_once()
         assert manager.radios.store.radios[BOX_ID].port == box.port
         assert (await (await client.get("/api/radios")).json())["boxes"][0]["address_change"] is None
+    finally:
+        await client.close()
+
+
+async def test_web_readopt_with_console_fingerprint(tmp_path, box):
+    """R4 M3: API przyjmuje odcisk przepisany z konsoli zamiast podpowiedzianego; stary przypięty odcisk nie działa."""
+    manager, client = await make_web(tmp_path)
+    try:
+        manager.radios.on_record(radios.SERVICE_TYPE, box.record()["name"], box.record())
+        shown = radios.fingerprint_pretty(box.fingerprint)
+        assert (await client.post(f"/api/radios/{BOX_ID}/adopt", json={"cert_sha256": shown})).status == 200
+        await box.factory_reset()
+        await manager.radios.poll_once()
+        r = await client.post(f"/api/radios/{BOX_ID}/adopt", json={"cert_sha256": shown})   # dawny przycisk
+        assert r.status == 400 and "konsoli" in (await r.json())["error"] and not box.is_claimed()
+        r = await client.post(f"/api/radios/{BOX_ID}/adopt", json={"console_fingerprint": box.fingerprint[:16]})
+        assert r.status == 200, await r.text()
+        assert manager.radios.store.radios[BOX_ID].console_verified
     finally:
         await client.close()

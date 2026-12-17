@@ -1284,11 +1284,15 @@ def create_app(
     async def radio_adopt(request: web.Request) -> web.Response:
         # cert_sha256: odcisk certyfikatu pokazany w panelu - przejęcie przypina dokładnie ten certyfikat
         # Obowiązkowy: bez niego przejęcie przypięłoby dowolny certyfikat, który akurat odpowie pod adresem z mDNS.
-        cert = (await body(request)).get("cert_sha256")
-        if not isinstance(cert, str) or not cert:
+        # console_fingerprint: odcisk przepisany z konsoli pudełka - zamiast cert_sha256, gdy pudełko miało już
+        # przypięty inny certyfikat (reset albo podszycie się; panel nie podpowiada wtedy odcisku).
+        data = await body(request)
+        cert, typed = data.get("cert_sha256"), data.get("console_fingerprint")
+        if not (isinstance(cert, str) and cert) and not (isinstance(typed, str) and typed):
             return web.json_response({"error": "brak odcisku certyfikatu pudełka (cert_sha256) - odśwież stronę i porównaj "
                                       "odcisk z konsolą pudełka"}, status=400)
-        message = await manager.radios.adopt(radio_id(request), cert)
+        message = await manager.radios.adopt(radio_id(request), cert if isinstance(cert, str) and cert else None,
+                                             typed if isinstance(typed, str) and typed else None)
         return web.json_response({"ok": True, "message": message})
 
     async def radio_release(request: web.Request) -> web.Response:

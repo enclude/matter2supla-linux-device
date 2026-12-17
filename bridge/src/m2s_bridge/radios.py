@@ -19,8 +19,11 @@ dowolnym adresem - musi przedstawić ten sam certyfikat (`aiohttp.Fingerprint`, 
 uzgodnieniu TLS, zanim cokolwiek zostanie wysłane), więc token wychodzi wyłącznie w sesji TLS z tym
 pudełkiem. Nazwa hosta i urzędy certyfikacji nie mają znaczenia. Nowy adres z mDNS (ogłoszenie może
 nadać każdy w sieci lokalnej) łącznik przyjmuje sam, gdy pod nim odpowiada ten sam certyfikat. Inny
-certyfikat pod znanym adresem to pudełko po resecie fabrycznym (albo cudze urządzenie) - problem
-`cert_changed`, trzeba je przejąć ponownie. Pudełek ze starszym firmware (HTTP, API 1) łącznik nie
+certyfikat pod znanym adresem to pudełko po resecie fabrycznym ALBO cudze urządzenie, które się pod nie
+podszywa - problem `cert_changed`. Odcisk przypięty dla danego identyfikatora zostaje zapamiętany także po
+zwolnieniu (`previous_pins`): przejęcie tego identyfikatora z innym certyfikatem wymaga wpisania odcisku
+z konsoli szeregowej pudełka (`console_fingerprint`, co najmniej 16 pierwszych znaków; panel nie podpowiada
+go), a wgranie mu sieci Thread bramki (`saved`, `move`, `restore`) - takiego potwierdzenia. Pudełek ze starszym firmware (HTTP, API 1) łącznik nie
 przejmuje i nie wysyła im tokenu.
 
 Zaufanie przy pierwszym kontakcie zostaje: kto w chwili przejęcia podszyje się w sieci lokalnej pod
@@ -163,9 +166,9 @@ LEGACY_HELP = ("pudełko przejęto jeszcze bez HTTPS (starszy firmware) - zaktua
 HTTPS_DOWN_HELP = ("pudełko jest widoczne w sieci (mDNS), ale nie odpowiada przez HTTPS - jeśli to trwa, podłącz je "
                    "przez USB i wpisz status w konsoli szeregowej (115200 bodów): przy błędzie zapisu certyfikatu TLS "
                    "pudełko wyłącza API HTTPS i pokazuje tam przyczynę")
-CERT_CHANGED_HELP = ("pudełko przedstawia inny certyfikat niż przy przejęciu - zostało zresetowane do ustawień "
-                     "fabrycznych (albo pod jego adresem odpowiada inne urządzenie). Bramka nie wysyła mu tokenu. "
-                     "Pudełko zresetowane - przejmij ponownie")
+CERT_CHANGED_HELP = ("pudełko przedstawia inny certyfikat niż przy przejęciu - może to być reset fabryczny pudełka "
+                     "ALBO inne urządzenie, które się pod nie podszywa. Bramka nie wysyła mu tokenu. Jeśli pudełko "
+                     "zresetowano: przejmij je ponownie, wpisując odcisk z jego konsoli szeregowej (polecenie status)")
 
 RESET_HELP = (
     "Żeby je odzyskać, potrzebny jest fizyczny dostęp: podłącz pudełko kablem USB do komputera, otwórz "
@@ -208,6 +211,18 @@ def normalize_fingerprint(text: str | None) -> str | None:
         return None
     value = re.sub(r"[\s:]", "", text).lower()
     return value if FP_RE.fullmatch(value) else None
+
+
+CONSOLE_FP_MIN = 16  # tyle początkowych znaków odcisku z konsoli pudełka trzeba wpisać (64 bity)
+
+
+def console_fingerprint_matches(typed: Any, seen: str) -> bool:
+    """Odcisk przepisany z konsoli pudełka (cały albo co najmniej CONSOLE_FP_MIN początkowych znaków)."""
+    if not isinstance(typed, str):
+        return False
+    value = re.sub(r"[\s:]", "", typed).lower()
+    return (CONSOLE_FP_MIN <= len(value) <= 64 and re.fullmatch(r"[0-9a-f]+", value) is not None
+            and seen.startswith(value))
 
 
 def fingerprint_pretty(value: str) -> str:
@@ -467,6 +482,7 @@ class StoredRadio:
     adopted_at: float = 0.0
     cert_sha256: str = ""   # przypięty odcisk certyfikatu pudełka; pusty = przejęte bez HTTPS (nie wysyłamy tokenu)
     spinel_port: int = 0    # pudełko Zigbee: port strumienia Spinel (0 = DEFAULT_SPINEL_PORT)
+    console_verified: bool = False  # odcisk przepisany z konsoli pudełka przy przejęciu
 
 
 class RadioStore:
@@ -481,11 +497,14 @@ class RadioStore:
         self.thread_radio: str | None = None
         self.zigbee_radio: str | None = None
         self.thread_dataset: str | None = None
+        # id -> ostatni przypięty odcisk; zostaje po zwolnieniu (inny certyfikat pod tym id = reset albo podszycie)
+        self.previous_pins: dict[str, str] = {}
         self.error: str | None = None
         self.load()
 
     def load(self) -> None:
         self.radios, self.thread_radio, self.zigbee_radio, self.thread_dataset, self.error = {}, None, None, None, None
+        self.previous_pins = {}
         if self.path is None or not self.path.exists():
             return
         try:
@@ -498,6 +517,7 @@ class RadioStore:
                     confirmed=bool(item.get("confirmed", True)), adopted_at=float(item.get("adopted_at", 0)),
                     cert_sha256=normalize_fingerprint(item.get("cert_sha256")) or "",
                     spinel_port=int(item.get("spinel_port", 0)),
+                    console_verified=item.get("console_verified") is True,
                 )
                 if not 0 <= radio.spinel_port < 65536:
                     raise ValueError("niepoprawny port")
@@ -509,6 +529,12 @@ class RadioStore:
             self.thread_radio = str(thread) if thread in self.radios else None
             zigbee = data.get("zigbee_radio")
             self.zigbee_radio = str(zigbee) if zigbee in self.radios else None
+            for box_id, pin in (data.get("previous_pins") or {}).items():
+                if ID_RE.fullmatch(str(box_id)) and normalize_fingerprint(pin):
+                    self.previous_pins[str(box_id)] = normalize_fingerprint(pin)
+            for radio in self.radios.values():   # pliki sprzed `previous_pins`: przypięte odciski przejętych
+                if radio.cert_sha256:
+                    self.previous_pins.setdefault(radio.id, radio.cert_sha256)
             saved = data.get("thread_dataset")
             if isinstance(saved, str) and HEX_RE.fullmatch(saved):
                 self.thread_dataset = saved.lower()
@@ -530,6 +556,7 @@ class RadioStore:
             "thread_radio": self.thread_radio,
             "zigbee_radio": self.zigbee_radio,
             "thread_dataset": self.thread_dataset,
+            "previous_pins": dict(sorted(self.previous_pins.items())),
             "radios": [dataclasses.asdict(r) for r in sorted(self.radios.values(), key=lambda r: r.id)],
         }
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -799,7 +826,8 @@ EVENT_TEXT = {
     "back": "znów odpowiada",
     "token_rejected": "odrzuca token bramki",
     "reset": "nie ma właściciela (zresetowane)",
-    "cert_changed": "pudełko zresetowane - przejmij ponownie (inny certyfikat niż przy przejęciu)",
+    "cert_changed": ("inny certyfikat niż przy przejęciu - może to być reset pudełka ALBO podszycie się pod nie; "
+                     "ponowne przejęcie wymaga odcisku z konsoli szeregowej pudełka"),
     "legacy": "przejęte bez HTTPS - zaktualizuj firmware i przejmij ponownie",
     "no_https": "widoczne w sieci, ale nie odpowiada przez HTTPS - sprawdź status w konsoli szeregowej pudełka",
 }
@@ -1262,11 +1290,17 @@ class RadioService:
         if not RadioService._modern(advert):
             raise RadioError(f"{advert.instance}: {FIRMWARE_HELP}.")
 
-    async def adopt(self, box_id: str, cert_sha256: str | None = None) -> str:
+    def previous_pin(self, box_id: str) -> str | None:
+        stored = self.store.radios.get(box_id)
+        return self.store.previous_pins.get(box_id) or (stored.cert_sha256 if stored and stored.cert_sha256 else None)
+
+    async def adopt(self, box_id: str, cert_sha256: str | None = None, console_fingerprint: str | None = None) -> str:
         """Przejęcie: odczyt certyfikatu z uzgodnienia TLS (zaufanie przy pierwszym kontakcie, w oknie
         przejęcia), `POST /api/claim` w sesji z tym certyfikatem, zapis tokenu i odcisku, potwierdzenie
         `GET /api/claim` z tokenem. `cert_sha256`: odcisk pokazany użytkownikowi w panelu - przejęcie
-        przypina dokładnie ten certyfikat, który mógł porównać z konsolą pudełka."""
+        przypina dokładnie ten certyfikat, który mógł porównać z konsolą pudełka. `console_fingerprint`:
+        odcisk przepisany przez właściciela z konsoli pudełka - wymagany, gdy ten identyfikator miał już
+        przypięty inny certyfikat (reset pudełka albo podszycie się pod nie)."""
         advert = self._advert(box_id)
         self._check_supported(advert)
         expected = None
@@ -1288,6 +1322,18 @@ class RadioService:
                 seen = await probe_certificate(address, port)
             except BoxUnreachable as err:
                 raise BoxUnreachable(f"{err} - {HTTPS_DOWN_HELP}") from None
+            old = self.previous_pin(box_id)
+            verified = console_fingerprint is not None and console_fingerprint_matches(console_fingerprint, seen)
+            if old is not None and old != seen and not verified:
+                if console_fingerprint and len(re.sub(r"[\s:]", "", console_fingerprint)) < CONSOLE_FP_MIN:
+                    raise RadioError(f"za krótki odcisk - wpisz co najmniej {CONSOLE_FP_MIN} pierwszych znaków z konsoli "
+                                     "szeregowej pudełka")
+                if console_fingerprint:
+                    raise RadioError("wpisany odcisk nie zgadza się z certyfikatem, który przedstawia urządzenie pod "
+                                     "adresem pudełka - nie przejmuję (podszycie się albo pomyłka w przepisywaniu)")
+                raise RadioError("to pudełko było już przejęte z innym certyfikatem - może to być reset pudełka ALBO "
+                                 "inne urządzenie, które się pod nie podszywa. Wpisz odcisk z konsoli szeregowej "
+                                 f"pudełka (polecenie status, co najmniej {CONSOLE_FP_MIN} pierwszych znaków)")
             if expected is not None and seen != expected:
                 raise RadioError("pudełko przedstawia inny certyfikat niż ten pokazany w panelu - odśwież stronę "
                                  "i porównaj odcisk ponownie")
@@ -1316,7 +1362,7 @@ class RadioService:
             radio = StoredRadio(
                 id=box_id, token=token, name=advert.instance, address=address, port=port, chip=advert.chip,
                 kind=advert.kind, confirmed=False, adopted_at=time.time(), cert_sha256=seen,
-                spinel_port=advert.spinel_port or 0,
+                spinel_port=advert.spinel_port or 0, console_verified=verified,
             )
             self.store.put(radio)
             self.moved.pop(box_id, None)
@@ -1330,6 +1376,7 @@ class RadioService:
                 self.store.remove(box_id)
                 raise RadioError("pudełko nie potwierdziło przejęcia - spróbuj ponownie za minutę")
             radio.confirmed = True
+            self.store.previous_pins[box_id] = seen
             self.store.save()
             self.problems.pop(box_id, None)
             log.info("pudełko radiowe %s (%s) przejęte, certyfikat %s", advert.instance, box_id, fingerprint_pretty(seen))
@@ -1530,6 +1577,11 @@ class RadioService:
                 raise RadioError(f"{name} nie ma jeszcze sieci Thread - wybierz „Nowa sieć Thread”")
             self._guard_paired(force, "Sieć pudełka to inna sieć niż dotychczasowa")
         elif mode in ("move", "restore", "saved"):
+            old = self.store.previous_pins.get(box_id)
+            if old is not None and old != stored.cert_sha256 and not stored.console_verified:
+                raise RadioError(f"{name} przejęto z innym certyfikatem niż wcześniej, bez odcisku z konsoli pudełka - "
+                                 "bramka nie wyśle mu klucza sieci Thread. Zwolnij je i przejmij ponownie z odciskiem "
+                                 "przepisanym z konsoli szeregowej (polecenie status).")
             if mode == "restore" and not dataset:
                 raise RadioError("wklej dataset z kopii zapasowej (plik data/otbr/dataset-active.txt)")
             if mode == "saved":
@@ -1709,7 +1761,13 @@ class RadioService:
             notes.append("Pudełko ma starszy firmware (bez HTTPS) - zaktualizuj firmware pudełka przez stronę "
                          "wgrywania. Do tego czasu bramka nie przejmie go i nie wyśle mu tokenu.")
         pinned = stored.cert_sha256 if stored is not None and stored.cert_sha256 else None
-        cert = pinned or (self.seen_certs.get(box_id) or ("", 0, None))[2]
+        seen_cert = (self.seen_certs.get(box_id) or ("", 0, None))[2]
+        cert = pinned or seen_cert
+        old_pin = self.previous_pin(box_id)
+        repin = self.problems.get(box_id) == "cert_changed" or bool(
+            pinned is None and old_pin and seen_cert and seen_cert != old_pin)
+        if repin and pinned is None:
+            cert = None   # nowego odcisku nie podpowiadamy - właściciel przepisuje go z konsoli pudełka
         moved = self.moved.get(box_id)
         return {
             "id": box_id,
@@ -1761,6 +1819,7 @@ class RadioService:
             "counters": self._counters(box_id),
             "cert_sha256": fingerprint_pretty(cert) if cert else None,
             "cert_pinned": pinned is not None,
+            "repin_required": repin,
             "address_change": None if moved is None or stored is None else {
                 "address": moved["address"], "state": moved["state"], "error": moved.get("error"),
             },
