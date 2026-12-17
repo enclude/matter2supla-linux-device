@@ -231,3 +231,14 @@ async def test_advert_endpoint(tmp_path):
         assert state["server"]["ble_proxy"] is True and state["ble_phone"]["active"] is False
     finally:
         await client.close()
+
+
+async def test_probe_result_is_logged(tmp_path, caplog):
+    manager, client = await make(tmp_path, "ws://127.0.0.1:1/ws", proxy=False)
+    try:
+        with caplog.at_level("INFO", logger="m2s_bridge.web"):
+            r = await client.post("/api/ble-phone/probe", json={"secure": True, "web_bluetooth": True, "result": "ok"})
+        assert r.status == 200
+        assert any("próba" in rec.getMessage() and '"web_bluetooth": "True"' in rec.getMessage() for rec in caplog.records)
+    finally:
+        await client.close()

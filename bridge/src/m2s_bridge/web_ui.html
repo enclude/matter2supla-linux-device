@@ -465,6 +465,11 @@
         <label class="check"><input type="checkbox" id="network-only">
           <span>Urządzenie jest już w sieci (udostępnione z innej aplikacji) - paruj bez Bluetootha</span></label>
       </div>
+      <div class="field" id="ble-field">
+        <p class="hint" id="ble-mode"></p>
+        <label class="check" id="ble-filter-label" hidden><input type="checkbox" id="ble-filter">
+          <span>Na liście pokaż tylko urządzenia ogłaszające usługę Matter (FFF6) - jeśli lista jest pusta, odznacz</span></label>
+      </div>
       <div class="field">
         <label for="commission-target">Po sparowaniu</label>
         <select id="commission-target"><option value="channel">Osobny kanał SUPLA</option></select>
@@ -474,6 +479,19 @@
       <p class="hint" id="commission-hint"></p>
     </form>
     <div id="commission-status"></div>
+    <div id="ble-phone-status"></div>
+
+    <details id="ble-diag-details">
+      <summary>Bluetooth tego telefonu - diagnostyka</summary>
+      <div>
+        <ul class="hint" id="ble-diag"></ul>
+        <div class="actions" style="justify-content:flex-start">
+          <button type="button" id="ble-probe">Próba Bluetooth</button>
+        </div>
+        <div id="ble-probe-status"></div>
+        <p class="hint">Próba otwiera okno wyboru urządzenia Bluetooth tej przeglądarki, łączy się z wybranym urządzeniem i sprawdza usługę Matter - bez parowania i bez udziału kontrolera. Wynik trafia też do dziennika łącznika (zakładka „Logi”). Najlepiej wybrać urządzenie Matter w trybie parowania.</p>
+      </div>
+    </details>
 
     <details id="wifi-details">
       <summary>Sieć Wi-Fi dla urządzeń Matter over Wi-Fi</summary>
@@ -642,6 +660,31 @@
       <p class="hint">Przed pierwszym połączeniem włącz w SUPLA Cloud dodawanie urządzeń. Po zapisaniu supla-device uruchomi się ponownie z nowymi danymi.</p>
     </form>
     <div id="supla-status"></div>
+  </section>
+
+  <section id="tls-section">
+    <h2>HTTPS i certyfikat</h2>
+    <div id="tls-status"></div>
+    <div id="tls-ca" hidden>
+      <p>Odcisk SHA-256 urzędu certyfikacji bramki:<br><code id="tls-fingerprint" style="word-break:break-all"></code></p>
+      <div class="actions" style="justify-content:flex-start; flex-wrap:wrap">
+        <a class="button" href="/api/tls/ca.crt" download>Pobierz certyfikat urzędu (.crt)</a>
+        <a class="button" href="/api/tls/ca.pem" download>Ten sam w formacie PEM</a>
+      </div>
+      <details>
+        <summary>Jak zainstalować certyfikat urzędu</summary>
+        <div class="hint">
+          <p>Po instalacji przeglądarka ufa panelowi bez ostrzeżeń, a strona może używać Bluetooth telefonu przy parowaniu. Przed instalacją porównaj odcisk z tym, który łącznik wypisuje przy starcie (<code>docker compose logs bridge | grep odcisk</code> na serwerze). Urząd może podpisać tylko adresy prywatne i nazwy lokalne (ograniczenia nazw) - szczegóły w dokumentacji (Bezpieczeństwo).</p>
+          <p><b>Android (Chrome):</b> pobierz plik .crt; Ustawienia → Bezpieczeństwo i prywatność → Więcej ustawień zabezpieczeń → Szyfrowanie i dane logowania → Zainstaluj certyfikat → Certyfikat CA (nazwy menu zależą od producenta - wyszukaj w ustawieniach „certyfikat CA”); potwierdź i wskaż pobrany plik. Potem zamknij Chrome i otwórz panel ponownie.</p>
+          <p><b>Windows (Chrome, Edge):</b> otwórz plik .crt → Zainstaluj certyfikat → Bieżący użytkownik → Umieść wszystkie certyfikaty w następującym magazynie → Zaufane główne urzędy certyfikacji.</p>
+          <p><b>macOS (Chrome, Safari):</b> otwórz plik .crt (Pęk kluczy, „login”), otwórz certyfikat → Zaufaj → „Zawsze ufaj”.</p>
+          <p><b>Linux (Chrome):</b> <code>chrome://certificate-manager</code> → certyfikaty lokalne → importuj plik jako zaufany urząd.</p>
+          <p><b>Firefox (każdy system):</b> Ustawienia → Prywatność i bezpieczeństwo → Certyfikaty → Wyświetl certyfikaty → Organy certyfikacji → Importuj → zaznacz zaufanie przy identyfikacji witryn.</p>
+          <p><b>iPhone, iPad:</b> otwórz ten link w Safari → pozwól pobrać profil → Ustawienia → Pobrano profil → Zainstaluj; potem Ustawienia → Ogólne → To urządzenie → Ustawienia zaufania certyfikatów → włącz pełne zaufanie. iOS nie ma Web Bluetooth - to tylko panel bez ostrzeżeń.</p>
+        </div>
+      </details>
+    </div>
+    <p class="hint" id="tls-server"></p>
   </section>
 
   <section>
@@ -1702,9 +1745,12 @@ function render(state) {
   $("commission-button").disabled = c.running || !state.matter_connected;
   $("commission-button").textContent = c.running ? "Parowanie trwa…" : "Sparuj";
   notice($("commission-status"), c.error ? "bad" : "ok", c.error ? "Parowanie nie powiodło się: " + c.error : (c.message || state.identity_message));
-  $("commission-hint").textContent = state.server.bluetooth ? "" :
+  const anyBle = state.server.bluetooth || state.server.ble_proxy;
+  $("commission-hint").textContent = anyBle ? "" :
     "Bluetooth w kontrolerze jest wyłączony - dostępne tylko parowanie urządzeń będących już w sieci.";
-  if (!state.server.bluetooth && !$("network-only").dataset.touched) $("network-only").checked = true;
+  if (!anyBle && !$("network-only").dataset.touched) $("network-only").checked = true;
+  renderBleMode(state);
+  renderTls(state.tls);
   $("dataset-state").textContent = state.server.thread_dataset_set ? "Dataset jest zapisany w kontrolerze." : "Dataset nie jest jeszcze ustawiony.";
   renderWifi(state.wifi);
   renderZigbee(state.zigbee);
@@ -2187,11 +2233,370 @@ for (const id of ["supla-server", "supla-mail"]) $(id).addEventListener("input",
 
 $("logout").onclick = async () => { await post("/api/logout", {}).catch(() => {}); location.href = "/login"; };
 
+// --- HTTPS (zakładka System) --------------------------------------------
+function renderTls(t) {
+  t = t || { mode: "off" };
+  const local = t.mode === "local-ca" && t.ca_fingerprint;
+  $("tls-ca").hidden = !local;
+  if (local) $("tls-fingerprint").textContent = t.ca_fingerprint;
+  let text = "", kind = "ok";
+  if (t.mode === "off") { text = "HTTPS jest wyłączone (M2S_WEB_TLS=off) - hasło i dane panelu idą przez sieć otwartym tekstem, a Bluetooth telefonu przy parowaniu nie zadziała."; kind = "warn"; }
+  else if (t.error) { text = "HTTPS: " + t.error + (t.active ? "" : " - panel działa tylko po HTTP."); kind = t.active ? "warn" : "bad"; }
+  else if (!t.secure) text = "Ta strona jest otwarta po HTTP (z tego urządzenia albo przez tunel SSH). Z sieci panel działa po HTTPS: https://" + location.hostname + (location.port ? ":" + location.port : "") + "/";
+  else text = t.mode === "files" ? "HTTPS z własnym certyfikatem (M2S_WEB_TLS_CERT)." : "HTTPS z certyfikatem urzędu bramki.";
+  notice($("tls-status"), kind, text);
+  const parts = [];
+  if (t.server && t.server.not_after) parts.push("Certyfikat panelu ważny do " + new Date(t.server.not_after * 1000).toLocaleDateString("pl-PL") + " (odnawiany sam), nazwy i adresy: " + (t.server.names || []).join(", ") + ".");
+  if (t.excluded && t.excluded.length) parts.push("Poza ograniczeniami urzędu (bez certyfikatu): " + t.excluded.join(", ") + " - patrz dokumentacja „Panel WWW”, HTTPS.");
+  $("tls-server").textContent = parts.join(" ");
+}
+
+// --- Bluetooth telefonu (zakładka Parowanie) -------------------------------
+// Protokół pośrednika matterjs-server (/ble), opis: docs/dla-rozwijajacych/ble-przez-telefon.md
+const BLE_SERVICE = 0xfff6;
+const BLE_SERVICE_UUID = "0000fff6-0000-1000-8000-00805f9b34fb";
+let phoneSession = null;
+
+function bleSupport() {
+  return {
+    secure: window.isSecureContext === true,
+    bluetooth: Boolean(navigator.bluetooth),
+    watch: typeof BluetoothDevice !== "undefined" && "watchAdvertisements" in BluetoothDevice.prototype,
+    maxWrite: typeof BluetoothRemoteGATTServer !== "undefined" && "maxWriteWithoutResponseSize" in BluetoothRemoteGATTServer.prototype,
+    wakeLock: "wakeLock" in navigator,
+  };
+}
+const yesNo = (v) => (v ? "tak" : "nie");
+let bleAvailability = null;
+function renderBleDiag(state) {
+  const s = bleSupport();
+  if (s.bluetooth && bleAvailability === null && navigator.bluetooth.getAvailability) {
+    bleAvailability = "?";
+    navigator.bluetooth.getAvailability().then((v) => { bleAvailability = v; renderBleDiag(lastState); }).catch(() => { bleAvailability = "błąd"; });
+  }
+  const rows = [
+    "Bezpieczne połączenie (HTTPS albo localhost): " + yesNo(s.secure) + " (" + location.protocol.replace(":", "") + ")",
+    "Web Bluetooth w przeglądarce: " + yesNo(s.bluetooth),
+    "Bluetooth włączony w telefonie: " + (bleAvailability === null ? "-" : bleAvailability === true ? "tak" : bleAvailability === false ? "nie" : bleAvailability),
+    "Odczyt ogłoszeń (watchAdvertisements): " + yesNo(s.watch) + (s.watch ? "" : " - dane ogłoszenia z kodu parowania"),
+    "Rozmiar zapisu (maxWriteWithoutResponseSize): " + yesNo(s.maxWrite) + (s.maxWrite ? "" : " - segment 20 B, wolniej"),
+    "Blokada wygaszania ekranu (Wake Lock): " + yesNo(s.wakeLock),
+    "Kontroler w trybie pośrednika (Bluetooth telefonu): " + yesNo(state && state.server && state.server.ble_proxy),
+  ];
+  $("ble-diag").replaceChildren(...rows.map((r) => el("li", null, r)));
+}
+
+function renderBleMode(state) {
+  renderBleDiag(state);
+  const s = bleSupport();
+  let text;
+  if (state.server.ble_proxy) {
+    if (!s.secure) text = "Bluetooth: telefon - ale ta strona nie jest otwarta po HTTPS, a przeglądarka udostępnia Bluetooth tylko na bezpiecznych stronach. Otwórz panel pod adresem https://… (zakładka System: HTTPS i certyfikat).";
+    else if (!s.bluetooth) text = "Bluetooth: telefon - ale ta przeglądarka nie ma Web Bluetooth (np. iPhone, Firefox). Otwórz panel w Chrome na Androidzie.";
+    else text = "Bluetooth: ten telefon. Po „Sparuj” wybierz urządzenie z listy (często „Nieznane urządzenie” albo bez nazwy - to, które właśnie włączyłeś do prądu). Trzymaj telefon blisko urządzenia, nie wygaszaj ekranu i nie przełączaj aplikacji do końca parowania.";
+  } else {
+    text = state.server.bluetooth ? "Bluetooth: serwer (adapter Bluetooth hosta). Parowanie przez Bluetooth telefonu wymaga trybu pośrednika w kontrolerze (docker-compose.ble-proxy.yml)." : "";
+  }
+  $("ble-mode").textContent = text;
+  $("ble-filter-label").hidden = !(state.server.ble_proxy && s.secure && s.bluetooth);
+  if (phoneSession && !state.commission.running && Date.now() - phoneSession.started > 5000) {
+    phoneSession.close(); phoneSession = null;
+  }
+}
+
+function b64encode(bytes) { let s = ""; for (const b of bytes) s += String.fromCharCode(b); return btoa(s); }
+function b64decode(text) { const s = atob(text || ""); const out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; }
+function viewBytes(dataView) { return new Uint8Array(dataView.buffer, dataView.byteOffset, dataView.byteLength); }
+function bleUuid(value) {
+  let u = String(value || "").toLowerCase();
+  if (/^[0-9a-f]{4}$/.test(u)) u = "0000" + u + "-0000-1000-8000-00805f9b34fb";
+  else if (/^[0-9a-f]{8}$/.test(u)) u = u + "-0000-1000-8000-00805f9b34fb";
+  else if (/^[0-9a-f]{32}$/.test(u)) u = u.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
+  return u;
+}
+function bleError(code, message) { const e = new Error(message || code); e.code = code; return e; }
+function withTimeout(promise, ms, code) {
+  return Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(bleError(code || "timeout", "przekroczony czas")), ms))]);
+}
+
+class PhoneBle {
+  constructor(device, advert, box) {
+    this.device = device; this.serviceData = advert.service_data; this.box = box;
+    this.ws = null; this.server = null; this.handle = 1; this.mtu = 23;
+    this.chars = {}; this.subscribed = new Set(); this.writeTarget = null;
+    this.chain = Promise.resolve(); this.scanTimer = null; this.connected = false;
+    this.started = Date.now(); this.closed = false; this.wakeLock = null; this.realAdvert = false;
+  }
+  status(text, kind) { notice(this.box, kind || "ok", text); }
+  run(fn) { const p = this.chain.then(fn); this.chain = p.catch(() => {}); return p; }   // jedna operacja GATT naraz
+  send(obj) { if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(obj)); }
+  sendBinary(op, bytes) {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    const frame = new Uint8Array(3 + bytes.length);
+    frame[0] = op; frame[1] = this.handle >> 8; frame[2] = this.handle & 255; frame.set(bytes, 3);
+    this.ws.send(frame);
+  }
+  async open() {
+    this.ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/api/ble-phone/ws");
+    this.ws.binaryType = "arraybuffer";
+    await new Promise((resolve, reject) => {
+      this.ws.onopen = resolve;
+      this.ws.onerror = () => reject(new Error("nie udało się połączyć z łącznikiem (WebSocket) - sprawdź, czy kontroler działa w trybie pośrednika i czy nie trwa inne parowanie przez telefon"));
+    });
+    const hello = new Promise((resolve, reject) => {
+      this.helloWait = { resolve, reject };
+      setTimeout(() => reject(new Error("kontroler nie odpowiedział na powitanie pośrednika")), 10000);
+    });
+    this.ws.onmessage = (e) => this.onMessage(e);
+    this.ws.onclose = () => this.onClose();
+    this.ws.onerror = null;
+    this.send({ type: "hello", version: 1 });
+    await hello;
+    this.device.addEventListener("gattserverdisconnected", () => this.onGattDisconnected());
+    if (this.device.watchAdvertisements) {
+      // Tylko z flagą „Experimental Web Platform features”: prawdziwe dane ogłoszenia zamiast złożonych z kodu.
+      this.device.addEventListener("advertisementreceived", (ev) => {
+        const sd = ev.serviceData && ev.serviceData.get(BLE_SERVICE_UUID);
+        if (sd && sd.byteLength === 8) { this.serviceData = b64encode(viewBytes(sd)); this.realAdvert = true; }
+      });
+      this.device.watchAdvertisements().catch(() => {});
+    }
+    this.status("Połączono z kontrolerem przez łącznik. Kontroler szuka urządzenia…");
+  }
+  onMessage(e) {
+    if (typeof e.data !== "string") {
+      const data = new Uint8Array(e.data);
+      if (data.length >= 3 && data[0] === 0x01) this.queueWrite(data.slice(3));
+      return;
+    }
+    let msg;
+    try { msg = JSON.parse(e.data); } catch (err) { return; }
+    if (msg.type === "hello_response") {
+      if (msg.error) this.helloWait.reject(new Error(msg.message || msg.error)); else this.helloWait.resolve();
+      return;
+    }
+    if (msg.type === "m2s_error") { this.status(msg.message, "bad"); return; }
+    if (msg.id === undefined || !msg.command) return;
+    this.command(msg.command, msg.args || {}).then(
+      (result) => this.send({ id: msg.id, success: true, result: result || {} }),
+      (err) => this.send({ id: msg.id, success: false, error: err.code || "internal_error", message: String(err.message || err) }));
+  }
+  char(uuid) {
+    const c = this.chars[bleUuid(uuid)];
+    if (!c) throw bleError("characteristic_not_found", "brak charakterystyki " + uuid);
+    return c;
+  }
+  listen(c) {
+    if (this.subscribed.has(c.uuid)) return;
+    this.subscribed.add(c.uuid);
+    c.addEventListener("characteristicvaluechanged", (ev) => this.sendBinary(0x02, viewBytes(ev.target.value)));
+  }
+  announce() {
+    const data = { address: this.device.id, connectable: true, service_data: { fff6: this.serviceData } };
+    if (this.device.name) data.name = this.device.name;
+    this.send({ event: "device_discovered", data });
+  }
+  async command(name, args) {
+    switch (name) {
+      case "start_scan":
+        if (!this.scanTimer) this.scanTimer = setInterval(() => this.announce(), 2000);
+        setTimeout(() => this.announce(), 50);
+        this.status("Kontroler szuka urządzenia - zgłaszam wybrane urządzenie (" + (this.device.name || "bez nazwy") + ")…");
+        return {};
+      case "stop_scan":
+        clearInterval(this.scanTimer); this.scanTimer = null;
+        return {};
+      case "connect":
+        if (args.address !== this.device.id) throw bleError("device_not_found", "to nie jest urządzenie wybrane na telefonie");
+        return this.run(async () => {
+          this.status("Łączenie z urządzeniem przez Bluetooth telefonu…");
+          this.server = await withTimeout(this.device.gatt.connect(), args.timeout || 30000, "connection_failed");
+          this.connected = true;
+          const max = this.server.maxWriteWithoutResponseSize;
+          this.mtu = typeof max === "number" && max >= 20 ? Math.min(max + 3, 247) : 23;
+          this.status("Połączono z urządzeniem (MTU " + this.mtu + "). Trwa parowanie - nie wygaszaj ekranu…");
+          return { connection_handle: this.handle, mtu: this.mtu };
+        });
+      case "discover_services":
+        return this.run(async () => {
+          const services = await this.server.getPrimaryServices().catch(() => { throw bleError("service_not_found", "urządzenie nie ma usługi Matter (FFF6)"); });
+          return { services: services.map((s) => ({ uuid: s.uuid })) };
+        });
+      case "discover_characteristics":
+        return this.run(async () => {
+          const service = await this.server.getPrimaryService(BLE_SERVICE).catch(() => { throw bleError("service_not_found", "brak usługi FFF6"); });
+          const list = await service.getCharacteristics();
+          const out = [];
+          for (const c of list) {
+            this.chars[c.uuid] = c;
+            const p = c.properties, props = [];
+            if (p.read) props.push("read");
+            if (p.write) props.push("write");
+            if (p.writeWithoutResponse) props.push("write-without-response");
+            if (p.notify) props.push("notify");
+            if (p.indicate) props.push("indicate");
+            out.push({ uuid: c.uuid, properties: props });
+          }
+          return { characteristics: out };
+        });
+      case "read_characteristic":
+        return this.run(async () => ({ value: b64encode(viewBytes(await this.char(args.characteristic_uuid).readValue())) }));
+      case "write_and_subscribe":
+        return this.run(async () => {
+          const c1 = this.char(args.write_uuid), c2 = this.char(args.subscribe_uuid);
+          this.writeTarget = c1;
+          this.listen(c2);   // nasłuch przed włączeniem wskazań: odpowiedź uzgadniania BTP przychodzi od razu
+          const value = b64decode(args.write_value);
+          await (args.write_response === false ? c1.writeValueWithoutResponse(value) : c1.writeValueWithResponse(value))
+            .catch((err) => { throw bleError("write_failed", err.message); });
+          await c2.startNotifications().catch((err) => { throw bleError("subscribe_failed", err.message); });
+          return {};
+        });
+      case "write_characteristic":
+        return this.run(async () => {
+          const c = this.char(args.characteristic_uuid);
+          this.writeTarget = c;
+          const value = b64decode(args.value);
+          await (args.response ? c.writeValueWithResponse(value) : c.writeValueWithoutResponse(value))
+            .catch((err) => { throw bleError("write_failed", err.message); });
+          return {};
+        });
+      case "subscribe_characteristic":
+        return this.run(async () => {
+          const c = this.char(args.characteristic_uuid);
+          this.listen(c);
+          await c.startNotifications().catch((err) => { throw bleError("subscribe_failed", err.message); });
+          return {};
+        });
+      case "unsubscribe_characteristic":
+        return this.run(async () => { await this.char(args.characteristic_uuid).stopNotifications().catch(() => {}); return {}; });
+      case "request_mtu":
+        return { mtu: this.mtu };
+      case "disconnect":
+        clearInterval(this.scanTimer); this.scanTimer = null;
+        if (this.device.gatt.connected) this.device.gatt.disconnect();
+        this.connected = false;
+        return {};
+      default:
+        throw bleError("internal_error", "nieznane polecenie " + name);
+    }
+  }
+  queueWrite(bytes) {
+    this.run(async () => {
+      if (!this.writeTarget || !this.connected) return;
+      try { await this.writeTarget.writeValueWithResponse(bytes); }
+      catch (err) {
+        this.status("Zapis do urządzenia nie powiódł się: " + err.message, "bad");
+        if (this.device.gatt.connected) this.device.gatt.disconnect(); else this.onGattDisconnected();
+      }
+    });
+  }
+  onGattDisconnected() {
+    if (!this.connected) return;
+    this.connected = false;
+    this.send({ event: "disconnected", data: { connection_handle: this.handle, reason: "rozłączone przez telefon" } });
+  }
+  onClose() {
+    clearInterval(this.scanTimer); this.scanTimer = null;
+    if (!this.closed) this.status("Połączenie z łącznikiem zostało zamknięte.", lastState.commission && lastState.commission.running ? "bad" : "ok");
+    this.close();
+  }
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    clearInterval(this.scanTimer); this.scanTimer = null;
+    try { if (this.device.gatt.connected) this.device.gatt.disconnect(); } catch (err) { /* już rozłączone */ }
+    try { if (this.ws) this.ws.close(); } catch (err) { /* już zamknięte */ }
+    if (this.wakeLock) this.wakeLock.release().catch(() => {});
+    if (this.device.unwatchAdvertisements) try { this.device.unwatchAdvertisements(); } catch (err) { /* brak */ }
+  }
+}
+
+async function phonePair(payload) {
+  // requestDevice jako pierwsze: wymaga gestu użytkownika (kliknięcia), który wygasa po kilku sekundach.
+  let device;
+  try {
+    device = await navigator.bluetooth.requestDevice($("ble-filter").checked
+      ? { filters: [{ services: [BLE_SERVICE] }] }
+      : { acceptAllDevices: true, optionalServices: [BLE_SERVICE] });
+  } catch (err) {
+    if (err.name === "NotFoundError") throw new Error("nie wybrano urządzenia Bluetooth");
+    throw new Error("Bluetooth telefonu: " + err.message);
+  }
+  const box = $("ble-phone-status");
+  let lock = null;
+  try { lock = navigator.wakeLock ? await navigator.wakeLock.request("screen") : null; } catch (err) { lock = null; }
+  const advert = await post("/api/ble-phone/advert", { code: payload.code });
+  const session = new PhoneBle(device, advert, box);
+  session.wakeLock = lock;
+  try {
+    await session.open();
+    await post("/api/commission", payload);
+  } catch (err) {
+    session.close();
+    throw err;
+  }
+  phoneSession = session;
+}
+
+document.addEventListener("visibilitychange", async () => {
+  if (!phoneSession) return;
+  if (document.visibilityState === "visible" && navigator.wakeLock) {
+    try { phoneSession.wakeLock = await navigator.wakeLock.request("screen"); } catch (err) { /* bez blokady */ }
+  } else if (document.visibilityState === "hidden") {
+    phoneSession.status("Strona przeszła w tło - parowanie przez Bluetooth telefonu może się przerwać. Wróć do tej karty.", "warn");
+  }
+});
+
+$("ble-probe").addEventListener("click", async () => {
+  const s = bleSupport();
+  const out = { secure: s.secure, web_bluetooth: s.bluetooth, watch_advertisements: s.watch, max_write_property: s.maxWrite,
+                wake_lock: s.wakeLock, protocol: location.protocol, user_agent: navigator.userAgent.slice(0, 200) };
+  const box = $("ble-probe-status");
+  if (!s.bluetooth) {
+    out.result = s.secure ? "brak Web Bluetooth w tej przeglądarce" : "strona nie jest bezpieczna (HTTPS) - Web Bluetooth niedostępny";
+  } else {
+    try {
+      const device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: [BLE_SERVICE] });
+      out.chooser = "okno wyboru działa";
+      out.device_name = device.name || null;
+      notice(box, "ok", "Łączenie z „" + (device.name || "bez nazwy") + "”…");
+      const server = await withTimeout(device.gatt.connect(), 30000);
+      out.gatt = "połączono";
+      out.max_write = typeof server.maxWriteWithoutResponseSize === "number" ? server.maxWriteWithoutResponseSize : null;
+      try { await server.getPrimaryService(BLE_SERVICE); out.matter_service = "jest (FFF6)"; }
+      catch (err) { out.matter_service = "brak - to nie jest urządzenie Matter w trybie parowania"; }
+      device.gatt.disconnect();
+      out.result = "ok";
+    } catch (err) {
+      out.result = (err.name || "błąd") + ": " + err.message;
+    }
+  }
+  const lines = Object.entries(out).filter(([k]) => k !== "user_agent").map(([k, v]) => k + ": " + v);
+  notice(box, out.result === "ok" ? "ok" : "warn", "Wynik próby:\n" + lines.join("\n"));
+  post("/api/ble-phone/probe", out).catch(() => {});
+});
+
 $("network-only").addEventListener("change", (e) => { e.target.dataset.touched = "1"; });
 $("commission-form").addEventListener("submit", (e) => {
   e.preventDefault();
+  const payload = { code: $("code").value, network_only: $("network-only").checked, target: $("commission-target").value, name: $("commission-name").value };
+  // Kontroler w trybie pośrednika: radiem Bluetooth jest ten telefon (Web Bluetooth).
+  const viaPhone = Boolean(!payload.network_only && lastState.server && lastState.server.ble_proxy);
   act(async () => {
-    await post("/api/commission", { code: $("code").value, network_only: $("network-only").checked, target: $("commission-target").value, name: $("commission-name").value });
+    if (viaPhone) {
+      const s = bleSupport();
+      try {
+        if (!s.secure || !s.bluetooth) throw new Error(s.secure ? "ta przeglądarka nie ma Web Bluetooth - otwórz panel w Chrome na Androidzie" : "wymaga panelu otwartego po HTTPS");
+        if (phoneSession) { phoneSession.close(); phoneSession = null; }
+        await phonePair(payload);
+      } catch (err) {
+        notice($("ble-phone-status"), "bad", "Parowanie przez Bluetooth telefonu: " + err.message);
+        return;
+      }
+    } else {
+      await post("/api/commission", payload);
+    }
     $("code").value = ""; $("commission-name").value = "";
   });
 });

@@ -649,6 +649,13 @@ def create_app(
         info = parse_pairing_code(str((await body(request)).get("code", "")))
         return web.json_response(info.as_dict())
 
+    async def ble_phone_probe(request: web.Request) -> web.Response:
+        """Wynik próby Bluetooth z telefonu (zakładka Parowanie) - do dziennika, żeby był pod ręką przy diagnozie."""
+        data = await body(request)
+        summary = {str(k)[:40]: str(v)[:200] for k, v in list(data.items())[:20]}
+        log.info("bluetooth telefonu: próba z %s: %s", request.remote, json.dumps(summary, ensure_ascii=False))
+        return web.json_response({"ok": True})
+
     async def ble_phone_ws(request: web.Request) -> web.StreamResponse:
         """Telefon jako radio Bluetooth kontrolera: przekazywanie do `/ble` kontrolera na pętli zwrotnej."""
         # Połączenie WebSocket to GET - strażnik nie sprawdza mu Origin, więc tutaj obowiązkowo (obca strona
@@ -1259,6 +1266,7 @@ def create_app(
             web.get("/api/tls/ca.crt", ca_download),
             web.get("/api/ble-phone/ws", ble_phone_ws),
             web.post("/api/ble-phone/advert", ble_phone_advert),
+            web.post("/api/ble-phone/probe", ble_phone_probe),
             web.get("/api/tls/ca.pem", ca_download),
             web.get("/api/logs", log_view),
             web.get("/api/energy", energy_list),
