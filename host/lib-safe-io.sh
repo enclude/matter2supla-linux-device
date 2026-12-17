@@ -226,28 +226,39 @@ m2s_layout_problems() {   # m2s_layout_problems <katalog projektu>: „PARENT|TR
 }
 
 m2s_require_safe_layout() {   # m2s_require_safe_layout [katalog]: kończy pracę, gdy układ nie jest bezpieczny
-  local dir="${1:-$DIR}" problems
+  local dir="${1:-$DIR}" problems real
   problems="$(m2s_layout_problems "$dir")"
   [ -n "$problems" ] || return 0
+  real="$(cd "$dir" 2>/dev/null && pwd -P || echo "$dir")"
   {
-    echo "BŁĄD: katalog projektu $dir nie jest bezpieczny dla skryptów uruchamianych jako root (także przez"
+    echo "BŁĄD: katalog projektu $real nie jest bezpieczny dla skryptów uruchamianych jako root (także przez"
     echo "jednostki systemd i panel WWW) - kto może zmienić ten kod, ma uprawnienia roota. Problemy:"
     printf '%s\n' "$problems" | sed -E 's/^(PARENT|TREE) /  - /'
     echo "Samo zmienienie właściciela nie wystarcza: nie wiadomo, co zmieniono, póki katalog nie należał do roota."
-    echo "Pobierz kod od nowa i przenieś tylko dane, przez kontrolę kopii zapasowej (opis: docs/informacje/bezpieczenstwo.md):"
-    echo "  cd $dir && sudo docker compose down"
-    echo "  sudo tar -C $dir -czf /root/m2s-migracja.tar.gz --exclude=data/matter/logs data config .env"
+    echo "Instalacje z wersji 0.5.x i starszych tak wyglądają - to jednorazowe przeniesienie. Pobierz kod od nowa"
+    echo "do /opt/matter2supla i przenieś tylko dane, przez kontrolę kopii zapasowej (parowania, sieć Thread"
+    echo "i urządzenie SUPLA zostają). Opis: dokumentacja, Aktualizacje -> „Aktualizacja z wersji 0.5.x i starszych”."
+    echo "  cd $real && sudo docker compose --profile usb-thread down"
+    echo "  sudo tar -C $real -czf /root/m2s-migracja.tar.gz --exclude=data/matter/logs data config .env"
+    if [ "$real" = /opt/matter2supla ]; then
+      echo "  sudo mv /opt/matter2supla /opt/matter2supla-stary"
+    fi
     echo "  sudo git clone https://github.com/enclude/matter2supla-linux-device.git /opt/matter2supla"
-    echo "  cd /opt/matter2supla && sudo ./host/install.sh [--lan]"
-    echo "  sudo ./host/restore.sh /root/m2s-migracja.tar.gz --force --with-env --start"
+    echo "  cd /opt/matter2supla && sudo ./host/restore.sh /root/m2s-migracja.tar.gz --with-env"
+    echo "  sudo ./host/install.sh [--lan]"
+    echo "(restore.sh pokaże ustawienia przenoszone z .env i zapyta o zgodę; install.sh uruchomi usługi z tymi danymi"
+    echo "i przeniesie jednostki kopii zapasowej. Potem starego katalogu nie uruchamiaj - można go usunąć.)"
   } >&2
   exit 1
 }
 
 m2s_chown_bridge() {   # m2s_chown_bridge <ścieżka>...: drzewa dla łącznika (uid 1000) - bez plików z kilkoma
   # dowiązaniami twardymi: chown oddałby łącznikowi i-węzeł, który ma też inną nazwę (np. skrypt w host/).
-  local bad
-  bad="$(find "$@" -xdev -type f -links +1 -print -quit 2>/dev/null)"
+  local bad path
+  for path in "$@"; do
+    [ -e "$path" ] || [ -L "$path" ] || { echo "BŁĄD: brak $(m2s_safe_text "$path") - nie zmieniam właściciela" >&2; return 1; }
+  done
+  bad="$(find "$@" -xdev -type f -links +1 -print -quit 2>/dev/null)" || true
   [ -z "$bad" ] || { echo "BŁĄD: $(m2s_safe_text "$bad") ma kilka dowiązań twardych - nie zmieniam właściciela" >&2; return 1; }
   chown -R -h "$M2S_BRIDGE_UID:$M2S_BRIDGE_UID" -- "$@"
 }

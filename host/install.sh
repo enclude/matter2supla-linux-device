@@ -37,6 +37,15 @@ for arg in "$@"; do
   esac
 done
 step() { echo; echo "== $*"; }
+release_version() {   # X.Y.Z, gdy pliki projektu to wydanie (tag vX.Y.Z w repozytorium); edge dla innej wersji
+  # z repozytorium; pusto bez .git (archiwum) - wtedy compose bierze `latest`. Git jak w host/update.sh:
+  # repozytorium roota, bez poleceń z jego konfiguracji.
+  local tag
+  [ -d .git ] && command -v git >/dev/null || return 0
+  tag="$(git -c safe.directory="$DIR" -c core.fsmonitor= -c core.hooksPath=/dev/null -C "$DIR" \
+           describe --tags --exact-match --match 'v[0-9]*' HEAD 2>/dev/null || true)"
+  if [[ "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then echo "${BASH_REMATCH[1]}"; else echo edge; fi
+}
 # shellcheck source=host/lib-thread-mode.sh
 . host/lib-thread-mode.sh
 # shellcheck source=host/lib-safe-io.sh
@@ -152,8 +161,19 @@ fi
 
 step "6/7 Konfiguracja"
 if [ ! -f .env ]; then
-  cp .env.example .env
+  install -m 600 -o 0 -g 0 .env.example .env   # od razu 0600: za chwilę trafi tu hasło panelu
   sed -i "s|^INFRA_IF=.*|INFRA_IF=$IFACE|" .env
+  # Obrazy w wersji pobranych plików: bez M2S_VERSION compose bierze `latest` (ostatnie wydanie), a klon
+  # gałęzi main bywa od niego nowszy - nowe pliki compose i skrypty ze starymi obrazami.
+  IMAGE_VERSION="$(release_version)"
+  if [ -n "$IMAGE_VERSION" ]; then
+    printf '\n# Wersja obrazów bridge i supla (host/update.sh zmienia ją przy aktualizacji)\nM2S_VERSION=%s\n' "$IMAGE_VERSION" >> .env
+    case "$IMAGE_VERSION" in
+      edge) echo "UWAGA: pliki projektu nie są wydaniem (gałąź main) - obrazy w wersji rozwojowej (M2S_VERSION=edge)." >&2
+            echo "       Przejście na najnowsze wydanie (pliki i obrazy): sudo ./host/update.sh" >&2 ;;
+      *) echo "Wersja: $IMAGE_VERSION (obrazy bridge i supla w tej samej wersji co pliki projektu)." ;;
+    esac
+  fi
   set_thread_mode "$THREAD"
   ADDONS="docker-compose.yml"
   [ "$BLUETOOTH" = 1 ] && ADDONS="$ADDONS:docker-compose.bluetooth.yml"
@@ -168,7 +188,14 @@ if [ ! -f .env ]; then
   chmod 600 .env
   echo "Utworzono .env."
 else
-  echo ".env już istnieje - bez zmian."
+  echo ".env już istnieje - zostaje (najwyżej z dopisanymi brakującymi ustawieniami, opis niżej)."
+  # Starsze instalacje (i .env przeniesiony z kopii przez host/restore.sh) nie mają M2S_VERSION: compose
+  # wziąłby `latest`, a nie wersję tych plików projektu.
+  IMAGE_VERSION="$(release_version)"
+  if [ -n "$IMAGE_VERSION" ] && [ -z "$(m2s_env_get M2S_VERSION || true)" ]; then
+    { [ -z "$(tail -c1 .env)" ] || echo; printf 'M2S_VERSION=%s\n' "$IMAGE_VERSION"; } >> .env
+    echo "Plik .env: dopisano M2S_VERSION=$IMAGE_VERSION (wersja plików projektu)."
+  fi
   if [ -n "$ZIGBEE" ] && ! grep -q "^COMPOSE_FILE=.*docker-compose.zigbee-$ZIGBEE.yml" .env; then
     if grep -q '^COMPOSE_FILE=' .env; then
       sed -i "s|^COMPOSE_FILE=.*|&:docker-compose.zigbee-$ZIGBEE.yml|" .env
@@ -178,7 +205,8 @@ else
     echo "Dopisano dodatek Zigbee do COMPOSE_FILE w .env."
   fi
 fi
-mkdir -p data/otbr data/matter data/supla data/bridge data/zigbee
+# config/ nie ma w repozytorium (katalog łącznika) - na czystej instalacji trzeba go założyć.
+mkdir -p data/otbr data/matter data/supla data/bridge data/zigbee config
 chown -h 0:0 data data/otbr && chmod go-w data data/otbr   # katalogi, w których skrypty hosta piszą jako root
 m2s_chown_bridge data/matter data/supla data/bridge data/zigbee config
 chmod 700 data/zigbee
@@ -212,6 +240,10 @@ case "${CONFIGURED_HOST:-127.0.0.1}" in
     fi
     ;;
 esac
+# Pozostałości wersji 0.5.x w katalogu łącznika (np. po przeniesieniu danych przez host/restore.sh):
+# konfiguracja brokera jest teraz w mosquitto/ (katalog roota), wzór urządzeń w devices.example.yaml.
+m2s_bridge_rmtree config/mosquitto 2>/dev/null || true
+m2s_bridge_rm config/devices.example.yaml 2>/dev/null || true
 m2s_backup_dir backups   # root:1000 0750 - łącznik tylko czyta kopie (host/lib-safe-io.sh)
 
 step "7/7 Sieć Thread i start usług (pierwsza budowa obrazów trwa kilka-kilkanaście minut)"
