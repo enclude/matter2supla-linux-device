@@ -403,7 +403,7 @@ albo, jeśli aktualizacja jest pilna, uruchom ponownie z --without-backup (dane 
   echo "  Kopia stanu:             $STATE_BACKUP"
   echo "  Poprzednie pliki:        $PROJECT_BACKUP"
   echo "  Poprzednie obrazy:       tag :$ROLLBACK_TAG"
-  echo "Obrazy otbr, matter-server i mqtt nie były aktualizowane."
+  echo "Obrazy otbr, matter-server i mqtt nie były aktualizowane (osobno, po kopii: docs/instrukcja/aktualizacje.md)."
 }
 
 # Całość jest w funkcjach, a wywołanie i wyjście w jednej linii: skrypt podmienia własny plik

@@ -105,12 +105,32 @@ Skrypt uruchamia wyłącznie użytkownik - nie ma timera ani wywołania z panelu
 ### Czego skrypt nie rusza
 
 - `.env` poza linią `M2S_VERSION`, `data/` (poza założeniem brakującego `data/bridge`), `config/devices.yaml`, `config/supla/`, katalogów `backups/` i `backups-update/`;
-- **obrazów obcych usług** - `otbr` (`openthread/border-router`), `matter-server` (`ghcr.io/matter-js/matterjs-server`) i `mqtt` (`eclipse-mosquitto`) zostają w wersjach już pobranych. Ich aktualizacja to osobna, świadoma decyzja (`docker compose pull <usługa>` i `docker compose up -d`), najlepiej po zrobieniu kopii.
+- **obrazów obcych usług** - `otbr` (`openthread/border-router`), `matter-server` (`ghcr.io/matter-js/matterjs-server`) i `mqtt` (`eclipse-mosquitto`) zostają w wersjach już pobranych. Ich aktualizacja to osobna, świadoma decyzja: [niżej](#obrazy-obcych-usług).
 
 !!! note "Aktualizacja do wersji z wykresami energii"
     Skrypt wykonuje się w wersji sprzed aktualizacji, a starsze wersje nie zakładały `data/bridge`. Wtedy katalog zakłada Docker jako `root` i zakładka „Energia” pokazuje, że historia nie jest zapisywana na dysku. Wystarczy raz: `sudo mkdir -p data/bridge && sudo chown 1000:1000 data/bridge && docker compose restart bridge` ([Wykresy energii](energia.md#historia-nie-jest-zapisywana-na-dysku)).
 
 Uwaga: jeśli nowa wersja projektu zmienia w `docker-compose.yml` ustawienia którejś z obcych usług, `docker compose up -d` utworzy jej kontener ponownie (z tym samym obrazem).
+
+### Obrazy obcych usług
+
+`host/update.sh` celowo nie ma opcji aktualizacji obcych obrazów. Kontroler Matter przy starcie nowszej wersji może przepisać swoje dane w `data/matter` na nowy format, a wycofanie samego obrazu tego nie cofa - powrót wymagałby odtworzenia kopii. Taka aktualizacja potrzebuje więc osobnej kopii i obserwacji jednej usługi naraz, a nie wspólnego wycofania z aktualizacją bramki.
+
+!!! warning "Samo `docker compose pull` pobiera wszystko"
+    Bez listy usług `docker compose pull` (i `docker compose up -d --pull always`) pobiera też nowsze obce obrazy - `openthread/border-router:latest` i `matterjs-server:stable` zmieniają się bez zmiany nazwy tagu. Przy ręcznym wdrożeniu podawaj zawsze usługi: `docker compose pull bridge supla`. Zwykłe `docker compose up -d` pobiera tylko obrazy, których na dysku jeszcze nie ma.
+
+Świadoma aktualizacja jednej obcej usługi, np. `matter-server`:
+
+```bash
+cd /opt/matter2supla
+sudo ./host/backup.sh                                                # kopia przed zmianą
+OLD=$(docker inspect -f '{{.Image}}' $(docker compose ps -q matter-server))
+docker tag "$OLD" ghcr.io/matter-js/matterjs-server:przed-aktualizacja   # poprzedni obraz zostaje pod stałym tagiem
+docker compose pull matter-server && docker compose up -d matter-server
+docker compose logs -f matter-server                                 # czy wstaje bez błędów
+```
+
+Powrót: `docker tag ghcr.io/matter-js/matterjs-server:przed-aktualizacja ghcr.io/matter-js/matterjs-server:stable` i `docker compose up -d matter-server`; gdy nowsza wersja zdążyła zmienić dane kontrolera, dodatkowo odtworzenie kopii (`host/restore.sh`, [Kopia zapasowa](kopia-zapasowa.md)). Obraz `ziggurat-addon` (dodatek Zigbee na płytce ESP) ma w pliku compose stały numer wersji i zmienia się tylko z nową wersją bramki.
 
 ### Zmienne
 

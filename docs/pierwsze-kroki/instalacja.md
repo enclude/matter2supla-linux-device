@@ -212,6 +212,8 @@ Szczegóły, cofanie i lista rzeczy, których skrypt nie zmienia: [Aktualizacje]
 
 Wersja rozwojowa z repozytorium, budowana na miejscu: `git pull`, potem `docker compose up -d --build`. Dane w `data/` i `config/` zostają; przed taką aktualizacją zrób kopię: `sudo ./host/backup.sh`.
 
+Przy ręcznym wdrożeniu pobieraj obrazy z listą usług (`docker compose pull bridge supla`): samo `docker compose pull` aktualizuje też obce obrazy (`otbr`, `matter-server`, `mqtt`), co powinno być osobną decyzją ([Obrazy obcych usług](../instrukcja/aktualizacje.md#obrazy-obcych-usług)).
+
 ## Restart i autostart
 
 Wszystkie usługi mają `restart: unless-stopped`, więc wracają po restarcie hosta bez ingerencji. Sprawdzone na RPi: po ok. minucie od startu działało wszystkie pięć usług, border router był liderem tej samej sieci, sparowane gniazdko było dostępne, a `supla-device` zarejestrowany w SUPLA Cloud.
