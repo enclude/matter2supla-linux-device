@@ -9,13 +9,25 @@ Ta strona opisuje granice zaufania w bramce: kto może co zmienić, co jest chro
 | Strefa | Kto w niej działa | Co może |
 | --- | --- | --- |
 | host (root) | skrypty `host/*.sh` uruchamiane przez systemd albo ręcznie, Docker | wszystko |
-| kontener `bridge` (uid 1000) | łącznik i panel WWW | `config/`, `data/matter` (tylko odczyt), `data/supla`, `data/bridge`, `data/zigbee`; sterowanie wszystkimi urządzeniami; zlecenie kopii dla hosta, a przy `M2S_HOST_MAINTENANCE=1` także odtworzenia i stanu początkowego |
+| kontener `bridge` (uid 1000) | łącznik i panel WWW | `config/`, `data/bridge`, `data/zigbee` (z dodatkiem Zigbee), tylko odczyt: `data/matter`, `backups/`, `backups-update/`; sterowanie wszystkimi urządzeniami; zlecenie kopii dla hosta, a przy `M2S_HOST_MAINTENANCE=1` także odtworzenia i stanu początkowego |
 | kontener `supla` (uid 1000) | `supla-device` | konfiguracja pisana przez łącznik; kanały typu `Cmd` uruchamiają polecenia w tym kontenerze - ma więc te same prawa co łącznik i nie ma uprawnień jądra |
 | kontener `mqtt` (uid 1883) | Mosquitto | konfiguracja w `mosquitto/` należy do roota (tylko do odczytu), system plików kontenera tylko do odczytu |
 | użytkownik panelu | każdy, kto zna hasło panelu | to samo co łącznik, przez przeglądarkę |
+| konto na hoście | każdy, kto ma powłokę na hoście (także bez `sudo`) | pełne sterowanie bramką przez usługi bez hasła na `127.0.0.1` - [niżej](#konta-na-hoście) |
 | sieć lokalna | każde urządzenie w LAN | tylko panel WWW, gdy jest wystawiony (`--lan`) |
 
 Konto o uid 1000 na hoście to zwykle pierwsze konto utworzone przy instalacji systemu - w Raspberry Pi OS z `sudo` bez hasła. Pliki, które może zmieniać łącznik, może więc zmieniać także to konto (i odwrotnie: kto przejmie łącznik, nie dostaje przez to tego konta, ale kto ma to konto, ma zwykle roota). Granica łącznik - root chroni przed przejętym kontenerem i jego plikami, nie przed właścicielem tego konta.
+
+### Konta na hoście
+
+Panel bez hasła tylko do podglądu chroni przed siecią lokalną i przed stronami w przeglądarce, **nie przed kontami na hoście**. Usługi na pętli zwrotnej nie mają uwierzytelniania, więc każde konto z powłoką (także zwykłe, bez `sudo`) może przez nie zrobić to samo co łącznik:
+
+- WebSocket kontrolera Matter `127.0.0.1:5580` - parowanie, usuwanie i sterowanie urządzeniami Matter, odczyt danych sieci,
+- broker MQTT `127.0.0.1:1883` (anonimowy) - sterowanie każdym kanałem i podszycie się pod stan urządzeń w SUPLA,
+- REST border routera `127.0.0.1:8081` - odczyt i zmiana sieci Thread (w tym klucza sieci),
+- z dodatkiem Zigbee: serwer Ziggurat `127.0.0.1:9999` i port płytki `127.0.0.1:6638` - bezpośredni dostęp do radia Zigbee.
+
+Nie dawaj więc obcym kont na hoście bramki.
 
 Z tego wynikają trzy zasady:
 
@@ -64,7 +76,9 @@ Dziennik zleceń z panelu jest w `logs/maintenance.log` (katalog tylko dla roota
 - Odtworzenie najpierw wszystko sprawdza i przygotowuje obok, a dopiero potem podmienia `data/` i `config/` (przeniesienie całych katalogów). Błąd w trakcie podmiany przywraca poprzedni stan i ponownie uruchamia usługi, które działały.
 - Odtworzenie ustawia właścicieli i prawa według stałych reguł, nie z archiwum.
 - `.env` z kopii nie jest przenoszony bez opcji `--with-env` (tylko z konsoli; pokazuje różnice, pyta i przyjmuje wyłącznie znane klucze z poprawnymi wartościami). `COMPOSE_FILE` czy `RCP_DEVICE` decydują, jakie kontenery i z jakimi urządzeniami uruchamia root, a część każdej kopii pochodzi od łącznika.
-- Pliki wysłane przez panel trafiają do `backups-upload/` i są odtwarzane tylko z `--untrusted-upload`: z `data/otbr` brany jest wtedy wyłącznie dataset Thread.
+- Pliki wysłane przez panel trafiają do `backups-upload/` i są odtwarzane tylko z `--untrusted-upload`: z `data/otbr` brany jest wtedy wyłącznie dataset Thread, a `data/bridge/tls` (urząd certyfikacji panelu i jego klucz) jest pomijany - łącznik tworzy nowy urząd, więc telefony z zainstalowanym starym urzędem trzeba skonfigurować ponownie. Inaczej wysłany plik mógłby podłożyć urząd, którego klucz zna nadawca.
+- Kopia zapisuje tylko zwykłe prawa dostępu (bez bitów setuid, setgid i sticky) i pomija pliki, których odtworzenie by się nie udało: ścieżki dłuższe niż 1024 znaki albo nazwy dłuższe niż 255 bajtów (liczone jak inne pominięte pliki). Limity kopii (liczba plików, rozmiar) są mniejsze niż limity odtworzenia, więc każdą zrobioną kopię da się odtworzyć.
+- **Token pudełka radiowego jest w każdej kopii** (`config/radios.json`). Przy firmware bez podpisu obrazów (domyślnie) kto ma token, może wgrać do pudełka dowolny firmware - a pudełko trzyma klucz sieci Thread. Kopie przechowuj jak hasło; po utracie kopii zwolnij pudełko i przejmij je ponownie (nowy token).
 
 **Kopie sprzed tych zmian** (grudzień 2026) mogą zawierać w `data/otbr` pliki podłożone przez łącznik. Odtwarzaj je tylko, jeśli wiesz, skąd pochodzą.
 
@@ -76,11 +90,14 @@ Dziennik zleceń z panelu jest w `logs/maintenance.log` (katalog tylko dla roota
 - **Nazwy hosta:** panel odpowiada tylko na żądania z nagłówkiem `Host` będącym adresem IP, `localhost`, adresem z `web.host`, nazwą maszyny (także `<nazwa>.local`) albo nazwą z `M2S_WEB_HOSTS` w `.env` (lista po przecinku, np. `M2S_WEB_HOSTS=bramka.dom.lan`). Inne dostają odpowiedź 421. To chroni przed atakiem DNS rebinding - stroną w przeglądarce, która podstawia pod swoją nazwę adres bramki.
 - **Limit logowań:** po 5 nieudanych próbach z jednego adresu (dla IPv6: z sieci /64) blokada 30 s, dalej dwa razy dłuższa po każdej próbie, najwyżej godzina. Próba jest liczona, zanim panel przeczyta hasło i zanim stanie w kolejce, więc zerwane połączenia też się liczą. Przy zgadywaniu z wielu adresów (ponad 50 nieudanych prób w 10 minut) logowanie nie jest blokowane - próby idą po jednej, co 2 sekundy; w kolejce czekają najwyżej 4 próby i jedna z danego adresu, reszta dostaje od razu odpowiedź 429. Po odczekaniu w kolejce blokada adresu jest sprawdzana ponownie. Zalogowane sesje działają bez zmian.
 - **Kopia ręczna** z panelu najwyżej raz na 10 minut, także po nieudanej próbie; ten sam odstęp pilnuje host (`host/backup.sh`, `logs/backup-manual.last`). Kopie wysłane z panelu: najwyżej 2 w `backups-upload/`.
-- **Przejęcie pudełka radiowego** wymaga odcisku certyfikatu (także w API): panel przypina dokładnie ten certyfikat, który użytkownik mógł porównać z konsolą pudełka.
+- **Przejęcie pudełka radiowego** wymaga odcisku certyfikatu (także w API): panel przypina dokładnie ten certyfikat, który użytkownik mógł porównać z konsolą pudełka. Odcisk zostaje zapamiętany także po zwolnieniu pudełka. Gdy pod tym samym identyfikatorem pojawi się inny certyfikat (problem „inny certyfikat niż przy przejęciu”), może to być reset pudełka **albo** inne urządzenie, które się pod nie podszywa - panel nie podpowiada wtedy nowego odcisku, tylko prosi o przepisanie go z konsoli szeregowej pudełka (polecenie `status`, co najmniej 16 pierwszych znaków). Bez tego potwierdzenia bramka nie wyśle pudełku klucza sieci Thread.
+- **Połączenia z panelem:** najwyżej 64 połączenia w trakcie nawiązywania i 256 otwartych, z jednego adresu (dla IPv6: z sieci /64) 8 i 32; pętla zwrotna ma osobną pulę. Połączenie musi przysłać pierwszy bajt w 5 s, dokończyć TLS w 10 s i nagłówki żądania w 20 s od otwarcia; bezczynne połączenie keep-alive jest zamykane po 75 s. Kilka wolnych połączeń z jednego urządzenia nie blokuje więc panelu innym.
+- **Nagłówki bezpieczeństwa:** każda odpowiedź ma `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` i `Referrer-Policy: same-origin` (nie `no-referrer` - wtedy przeglądarka wysyła `Origin: null` i kontrola CSRF odrzucałaby własne żądania panelu), a strony panelu politykę CSP: skrypty i style tylko z jednorazowym kluczem (nonce) strony, połączenia tylko z tym samym adresem, bez osadzania w ramkach, bez wtyczek. Inne odpowiedzi mają CSP `default-src 'none'`.
+- Treść żądań JSON z `NaN` albo `Infinity` dostaje odpowiedź 400.
 - Żądania zmieniające stan muszą mieć nagłówek `Origin` zgodny z adresem panelu (ochrona przed CSRF).
 - Panel działa domyślnie po HTTPS ([niżej](#https-i-urząd-certyfikacji-bramki)); zwykły HTTP z sieci dostaje przekierowanie na `https://`, a z pętli zwrotnej (tunel SSH, skrypty na hoście) działa bez zmian. Ciasteczko sesji ustawione po HTTPS ma flagę `Secure`. Z `M2S_WEB_TLS=off` hasło i ciasteczko idą w sieci lokalnej otwartym tekstem. Nie wystawiaj panelu do Internetu; zdalnie używaj tunelu SSH albo VPN.
 - **Parowanie przez Bluetooth telefonu** (`/api/ble-phone/ws`): wymaga zalogowanej sesji, hasła panelu i nagłówka `Origin` zgodnego z adresem panelu (połączenie WebSocket to żądanie GET, więc zwykła kontrola CSRF go nie obejmuje). Łącznik przekazuje ramki do WebSocketu `/ble` kontrolera na `127.0.0.1`, który sam nie ma żadnego uwierzytelniania i nigdy nie jest wystawiany do sieci. Jedna sesja naraz, najwyżej 15 minut; od telefonu przechodzą tylko obiekty JSON i ramki danych z urządzenia. Kto ma hasło panelu, i tak może parować - ta droga nie daje nic ponad to.
-- **Skanowanie kodu QR na żywo** (`/api/qr/frame`, `/api/qr/check`): zalogowana sesja jak każda zmiana; klatka najwyżej 1,5 MB i 4 Mpx (sprawdzane przed rozpakowaniem), najwyżej jedna klatka na 0,2 s z jednej sesji i dwie dekodowane naraz (w wątkach, poza pętlą zdarzeń), reszta dostaje 429. Klatki nie są zapisywane, a odczytany kod nie trafia do dziennika. Panel nie wysyła nagłówków `Permissions-Policy` ani CSP, więc dostęp do aparatu dla własnej strony rozstrzyga tylko zgoda użytkownika w przeglądarce.
+- **Skanowanie kodu QR na żywo** (`/api/qr/frame`, `/api/qr/check`): zalogowana sesja jak każda zmiana; klatka najwyżej 1,5 MB i 4 Mpx (sprawdzane przed rozpakowaniem), najwyżej jedna klatka na 0,2 s z jednej sesji i dwie dekodowane naraz (w wątkach, poza pętlą zdarzeń), reszta dostaje 429. Zdjęcie kodu (`/api/qr`): najwyżej 30 MB i 50 Mpx (sprawdzane przed rozpakowaniem), dekodowane w wątku, gdy trwa inne - 429. Klatki nie są zapisywane, a odczytany kod nie trafia do dziennika. Panel nie wysyła nagłówka `Permissions-Policy`, więc dostęp do aparatu dla własnej strony rozstrzyga zgoda użytkownika w przeglądarce.
 
 ## Czego bramka nie chroni
 
@@ -88,8 +105,8 @@ Dziennik zleceń z panelu jest w `logs/maintenance.log` (katalog tylko dla roota
 - Telefonu z zainstalowanym urzędem bramki przed tym, kto zdobędzie klucz urzędu ([niżej](#https-i-urząd-certyfikacji-bramki)).
 - Przed użytkownikiem z hasłem panelu: może zniszczyć konfigurację (stan początkowy) albo cofnąć ją do starszej kopii. Kopia sprzed każdej takiej operacji trafia do `backups-update/`.
 - Przed przejętym kontenerem `bridge`: ma te same możliwości co użytkownik panelu, w tym sterowanie urządzeniami i dostęp do danych sieci Matter i tożsamości SUPLA. Nie ma natomiast drogi do roota na hoście.
-- Brokera MQTT, WebSocketu `matter-server` i REST border routera: słuchają na `127.0.0.1` bez hasła, więc korzystać z nich może każde konto na hoście ([Porty](jak-to-dziala.md#porty)). Nie wystawiaj ich do sieci i nie dawaj obcym kont na hoście.
-- Kontenerów `matter-server`, `otbr` i Zigbee: działają z uprawnieniami potrzebnymi do sieci i urządzeń (np. `NET_ADMIN`) i nie zostały ograniczone tak jak `bridge`, `supla` i `mqtt`.
+- Brokera MQTT, WebSocketu `matter-server`, REST border routera i usług Zigbee: słuchają na `127.0.0.1` bez hasła, więc korzystać z nich może każde konto na hoście ([wyżej](#konta-na-hoście), [Porty](jak-to-dziala.md#porty)). Nie wystawiaj ich do sieci i nie dawaj obcym kont na hoście. Adres REST i WWW border routera jest ustawiony w `docker-compose.yml` jawnie na `127.0.0.1` (zmienne `OT_REST_LISTEN_ADDR`, `OT_WEB_LISTEN_ADDR`), a nie tylko przez domyślne wartości obrazu; sam obraz `openthread/border-router:latest` nie jest przypięty do wersji (decyzja właściciela).
+- Kontenerów `matter-server`, `otbr` i `ziggurat`: działają z uprawnieniami potrzebnymi do sieci i urządzeń (np. `NET_ADMIN`, `SYS_NICE`) i nie zostały ograniczone tak jak `bridge`, `supla` i `mqtt`. Kontenery pomocnicze dodatków Zigbee na obrazie łącznika (`zigbee-serial`, `zigbee-link`) działają jak łącznik: uid 1000, bez uprawnień jądra, `no-new-privileges`; port szeregowy otwierają dzięki grupie `dialout`.
 
 ## Kontenery i ich katalogi
 
@@ -97,6 +114,7 @@ Dziennik zleceń z panelu jest w `logs/maintenance.log` (katalog tylko dla roota
 - `supla`: podłączony jest cały `config/` (wpis w katalogu roota), nie `config/supla` - łącznik mógłby podmienić `config/supla` na dowiązanie do dowolnego katalogu hosta, a Docker podłączyłby go jako root. Kontener działa jako uid 1000 bez uprawnień jądra; kanały `Cmd` w konfiguracji pisanej przez łącznik dają wykonanie poleceń w tym kontenerze, czyli nic ponad to, co łącznik już ma.
 - `bridge`: uid 1000, bez uprawnień jądra, `no-new-privileges`.
 - Pliki `config/supla/conflict-report.json` i `config/supla/supla-status.json` zapisuje kontener `supla` (raport konfliktu kanałów i stan rejestracji). Łącznik czyta je jak dane z zewnątrz: najwyżej 64 KB, bez dowiązań, każde pole sprawdzane, listy kanałów liczone z surowego raportu, raporty starsze niż bieżąca konfiguracja pomijane. Na ich podstawie łącznik może sam tylko wycofać numer kanału, który serwer wcześniej przyjął, a teraz zgłasza jako brakujący - czyli odłączyć urządzenie od kanału, nic więcej. Sfałszowany raport mógłby tak odłączyć kanały, ale kontener `supla` ma i tak zapis w całym `config/` i połączenie z SUPLA w swoich rękach.
+- Lista kanałów, które serwer SUPLA przyjął (`registered` w `channels.lock.json`), jest związana z serwerem i tożsamością urządzenia: `supla-device` dopisuje do obu plików skrót `identity` (pierwsze 8 bajtów SHA-256 z nazwy serwera i GUID). Zmiana serwera w panelu, nowa tożsamość albo raport z innym skrótem zerują tę listę, więc raport z innego serwera nie wycofa kanałów przyjętych gdzie indziej. Czasy w raportach z przyszłości (ponad 5 minut) są odrzucane.
 - Usunąć kanał z SUPLA mogą: właściciel konta w SUPLA Cloud (każdy kanał bramki, gdy bramka zgłosiła flagi usuwania - domyślnie tak, a serwer pamięta je na zawsze) i użytkownik panelu z hasłem („Usuń z SUPLA…”, z potwierdzeniem; bez hasła panel jest tylko do podglądu). Historia usuniętego kanału przepada w SUPLA, a kopia zapasowa bramki jej nie zawiera.
 - W repozytorium nie ma już plików w `config/` (wzór konfiguracji to `devices.example.yaml` w katalogu głównym), więc `git` uruchomiony przez roota przy aktualizacji niczego w `config/` nie zapisuje; `host/update.sh` na czas zmiany wersji odsuwa `config/` i wyłącza w `git` wszystko, co mogłoby uruchomić polecenie (`core.fsmonitor`, `core.hooksPath`, `core.sshCommand`, protokoły `ext` i `file`).
 
