@@ -20,8 +20,11 @@ box_info_t g_box;
 
 void box_info_init(void)
 {
+    // Bazowy MAC (6 B). Nie esp_efuse_mac_get_default(): na układach z 802.15.4 (C6, C5) zwraca 8 B
+    // (EUI-64 z wstawionym FF:FE) - przepełniłby bufor, a końcówka nazwy byłaby „fffeXX” zamiast
+    // ostatnich bajtów MAC (sprawdzone na ESP32-C6: id e8f60afffefb przy MAC e8:f6:0a:fb:6d:04).
     uint8_t mac[6] = {0};
-    esp_efuse_mac_get_default(mac);
+    esp_read_mac(mac, ESP_MAC_BASE);
     snprintf(g_box.id, sizeof(g_box.id), "%02x%02x%02x%02x%02x%02x", mac[0], mac[1], mac[2], mac[3], mac[4],
              mac[5]);
     snprintf(g_box.hostname, sizeof(g_box.hostname), "m2s-radio-%02x%02x%02x", mac[3], mac[4], mac[5]);
