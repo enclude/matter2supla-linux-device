@@ -98,7 +98,10 @@ unpacked_ok() {   # unpacked_ok: rozpakowane drzewo ma tylko zwykłe pliki i kat
   [ -z "$bad" ] || { echo "Kopia odrzucona po rozpakowaniu ($(m2s_safe_text "${bad#"$TREE"/}")) - niczego nie zmieniono." >&2; return 1; }
 }
 
-# Klucze .env przyjmowane z kopii (--with-env) i dozwolone wartości. Reszta jest pomijana.
+# Klucze .env przyjmowane z kopii (--with-env) i dozwolone wartości. Reszta jest pomijana. Bez M2S_VERSION:
+# wersję obrazów wyznaczają pliki projektu na tym hoście (kopia z wcześniejszej wersji wskazałaby stare
+# obrazy do nowych plików compose; brakującą linię dopisuje host/install.sh). Bez M2S_HOST_MAINTENANCE:
+# zlecenia z panelu do hosta włącza się świadomie na każdym hoście.
 declare -A ENV_KEYS=(
   [INFRA_IF]='[A-Za-z0-9_.-]{1,15}'
   [COMPOSE_PROFILES]='(usb-thread)?'
@@ -109,8 +112,12 @@ declare -A ENV_KEYS=(
   [SUPLA_MAIL]='[A-Za-z0-9._%+@-]{0,254}'
   [M2S_WEB_PASSWORD]='[A-Za-z0-9._~+=@%,:/-]{0,128}'
   [TZ]='[A-Za-z0-9_+/-]{1,64}'
-  [M2S_VERSION]='[A-Za-z0-9._-]{0,64}'
   [M2S_WEB_HOSTS]='[A-Za-z0-9.,-]{0,512}'
+  [M2S_WEB_TLS]='[A-Za-z0-9]{0,8}'
+  [M2S_CHANNEL_DELETION]='[A-Za-z0-9]{0,8}'
+  # Kontroler Matter przeniesiony z bramki ESP (host/import-esp.sh): bez tych wartości założyłby nowy, pusty fabric.
+  [MATTER_VENDOR_ID]='[0-9]{1,5}'
+  [MATTER_FABRIC_ID]='[0-9]{1,20}'
 )
 merge_env() {   # merge_env <.env z kopii>: pokazuje zmiany dozwolonych kluczy, pyta i zapisuje .env tego hosta
   local source="$1" line key value current file ok answer
@@ -130,7 +137,8 @@ merge_env() {   # merge_env <.env z kopii>: pokazuje zmiany dozwolonych kluczy, 
   [ "${#wanted[@]}" -gt 0 ] || { echo "W .env z kopii nie ma ustawień do przeniesienia."; return 0; }
   echo "Zmiany w .env tego hosta:"
   for key in "${!wanted[@]}"; do
-    current="$(sed -n "s/^$key=//p" .env 2>/dev/null | head -1)"
+    # Bez .env (nowy host, sam klon repozytorium) nie ma bieżących wartości - sed nie może przerwać skryptu.
+    current="$({ sed -n "s/^$key=//p" .env 2>/dev/null || true; } | head -1)"
     [ "$current" = "${wanted[$key]}" ] && continue
     if [ "$key" = M2S_WEB_PASSWORD ]; then echo "  $key: (zmiana hasła)"; else echo "  $key: '$current' -> '${wanted[$key]}'"; fi
   done
