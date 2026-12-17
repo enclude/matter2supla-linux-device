@@ -26,6 +26,14 @@ SERVER_INFO = {
     "bluetooth_enabled": False,
 }
 
+@pytest.fixture(autouse=True)
+def radio_fakes_on_loopback(monkeypatch):
+    """Atrapy pudełek radiowych słuchają na 127.0.0.1 - w prawdziwej pracy ogłoszenia z pętlą zwrotną są odrzucane."""
+    from m2s_bridge import radios
+
+    monkeypatch.setattr(radios, "ALLOW_LOOPBACK_ADDRESSES", True)
+
+
 # Panel bez hasła działa tylko do podglądu - testy zmieniające stan logują się nagłówkiem Basic.
 PANEL_PASSWORD = "haslo-testowe"
 PANEL_AUTH = {"Authorization": "Basic " + base64.b64encode(f"admin:{PANEL_PASSWORD}".encode()).decode()}

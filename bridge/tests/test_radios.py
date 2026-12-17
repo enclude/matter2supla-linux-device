@@ -25,7 +25,6 @@ def fast(monkeypatch):
     monkeypatch.setattr(radios, "BUSY_DELAY_SEC", 0.01)
     monkeypatch.setattr(radios, "ATTACH_POLL_SEC", 0.01)
     monkeypatch.setattr(radios, "OTA_POLL_SEC", 0.01)
-    monkeypatch.setattr(radios, "ALLOW_LOOPBACK_ADDRESSES", True)   # atrapy pudełek na 127.0.0.1
 
 
 @pytest.fixture
