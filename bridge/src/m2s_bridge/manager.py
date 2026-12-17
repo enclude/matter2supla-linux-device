@@ -42,7 +42,7 @@ from .core import DIMMER_TYPE, LIGHT_TYPES, RGB_KINDS, RGB_TYPE, BridgeCore
 from .diagnostics import build_diagnostics
 from .matter_client import MatterConnectionError, MatterError
 from .replace import ReplaceError, Slot
-from .supla_config import SUPLA_TYPES, ChannelConflictError, write_supla_config
+from .supla_config import SUPLA_TYPES, ChannelConflictError, check_lock_file, write_supla_config
 from .topics import set_topic
 from .version import UpdateChecker
 from .zigbee_model import ZigbeeError, check_backup, z2m_names
@@ -569,6 +569,13 @@ class Manager:
         new_config = dataclasses.replace(new_config, names=tuple(kept))
         if no_channel is not None:
             new_config = dataclasses.replace(new_config, no_channel=tuple(dict.fromkeys(no_channel)))
+        if self.supla_output is not None:
+            # Przed zapisem devices.yaml: zmiana, której nie przyjęłaby blokada kanałów SUPLA, nie trafia
+            # na dysk (inaczej plik byłby niezgodny z blokadą, a konfiguracja SUPLA nie dałaby się wygenerować).
+            try:
+                check_lock_file(new_config, self.supla_output)
+            except ChannelConflictError as err:
+                raise ManagerError(f"zmiana odrzucona: {err}") from err
         if self.config_path is not None:
             save_config(new_config, self.config_path)  # najpierw plik: nieudany zapis niczego nie zmienia
         self.config = new_config

@@ -228,3 +228,23 @@ async def test_supla_account_from_panel(paths):
     # po restarcie łącznika dane z panelu mają pierwszeństwo przed zmiennymi środowiskowymi
     again = Manager(parse_config({}), paths[0], paths[1], "inny.example.org", "inny@example.org")
     assert again.snapshot()["supla"] == {"server": "svr12.supla.org", "mail": "ktos@example.org"}
+
+
+async def test_change_breaking_channel_lock_is_not_saved(manager, paths):
+    """L1: zmiana sprzeczna z blokadą kanałów SUPLA nie trafia do devices.yaml - plik na dysku zostaje
+    bez zmian, a panel dostaje czytelny błąd."""
+    await connect(manager, make_node(on=True), make_node(node_id=5, on=False))
+    await manager.auto_add()
+    before = paths[0].read_bytes()
+    lock = paths[1].parent / "channels.lock.json"
+    assert "1" in json.loads(lock.read_text())["channels"]
+    devices = [d for d in manager.config.devices if d.supla_channel != 1]  # usunięcie kanału 1
+    with pytest.raises(ManagerError, match="trwałość kanałów SUPLA") as err:
+        await manager._apply(devices)
+    assert "kanał 1" in str(err.value)
+    assert paths[0].read_bytes() == before
+    assert [d.supla_channel for d in manager.config.devices] == [0, 1]
+    lock.write_text("{zepsute")
+    with pytest.raises(ManagerError, match="nie można odczytać"):
+        await manager._apply(devices)
+    assert paths[0].read_bytes() == before

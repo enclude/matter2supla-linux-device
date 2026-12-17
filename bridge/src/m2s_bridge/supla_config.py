@@ -261,6 +261,22 @@ def check_lock(config: Config, locked: dict[str, dict[str, str]]) -> None:
         )
 
 
+def check_lock_file(config: Config, output: str | Path) -> None:
+    """Kontrola konfiguracji z blokadą kanałów obok pliku SUPLA (przed zapisem devices.yaml).
+    Brak blokady = nic do sprawdzenia; nieczytelna blokada to ChannelConflictError (nie wiadomo,
+    czy zmiana jest bezpieczna)."""
+    lock_path = Path(output).parent / LOCK_FILE_NAME
+    if not lock_path.exists():
+        return
+    try:
+        locked = json.loads(lock_path.read_text(encoding="utf-8")).get("channels", {})
+        if not isinstance(locked, dict):
+            raise ValueError("pole channels nie jest słownikiem")
+    except (OSError, ValueError, AttributeError) as err:
+        raise ChannelConflictError(f"nie można odczytać {lock_path.name} ({err}) - zmiana kanałów wstrzymana") from err
+    check_lock(config, locked)
+
+
 def write_supla_config(
     config: Config, output: str | Path, server: str, mail: str, force: bool = False
 ) -> Path:
