@@ -9,9 +9,17 @@ Kontrakt (API w wersji 1) opisuje `radio-firmware/README.md`:
 - HTTP: `GET /api/status` bez tokenu; przejęcie `POST /api/claim` + potwierdzenie dowolnym zapytaniem
   z tokenem w 60 s (tu: `GET /api/claim`); dataset, nowa sieć, diagnostyka, OTA i restart z tokenem.
 
-Łącznik zapamiętuje pudełko po `id` (nie po adresie IP) w `config/radios.json` (0600, zapis atomowy,
-poza repozytorium, w kopii zapasowej razem z `config/`). Token nie trafia do odpowiedzi API ani do
-dziennika: jest tylko w pliku, a `logs.add_secret` wycina go z dziennika pokazywanego w panelu.
+Łącznik zapamiętuje pudełko po `id` w `config/radios.json` (0600, zapis atomowy, poza repozytorium,
+w kopii zapasowej razem z `config/`). Token nie trafia do odpowiedzi API ani do dziennika: jest tylko
+w pliku, a `logs.add_secret` wycina go z dziennika pokazywanego w panelu.
+
+Adres pudełka jest przypięty: zapytania (także bez tokenu) idą pod adres z przejęcia, a nie pod adres
+z ostatniego ogłoszenia mDNS - ogłoszenie z cudzym `id` może nadać każdy w sieci lokalnej. Nowy adres
+z mDNS łącznik przyjmuje dopiero wtedy, gdy pudełko pod nim udowodni znajomość tokenu (`GET /api/prove`,
+HMAC z losowym nonce, bez wysyłania tokenu). Pudełko ze starszym firmware (bez `prove`) zmienia adres
+tylko po potwierdzeniu w panelu. Pudełko z `prove` przed pierwszym zapytaniem z tokenem pod danym
+adresem też musi dać poprawny dowód (wynik ważny `PROOF_TTL_SEC`, kasowany po błędzie połączenia
+albo odrzuceniu tokenu).
 
 Moduł widzi też inne routery graniczne Thread w sieci lokalnej (`_meshcop._udp`: Apple, Google,
 DIRIGERA, `otbr`) - tylko do informacji w panelu.
@@ -25,10 +33,13 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import hashlib
+import hmac
 import json
 import logging
 import os
 import re
+import secrets
 import struct
 import time
 from pathlib import Path
@@ -59,6 +70,16 @@ ATTACH_TIMEOUT_SEC = 120.0
 ATTACH_POLL_SEC = 3.0
 DISCOVERY_RETRY_SEC = (5.0, 300.0)
 MAX_OTA_BYTES = 4 * 1024 * 1024
+PROOF_TTL_SEC = 600.0       # jak długo dowód tokenu pod danym adresem jest ważny bez ponownego sprawdzenia
+MOVE_RETRY_SEC = 300.0      # co ile ponawiać dowód pod adresem, który go nie dał
+CLAIM_CONFIRM_RETRIES = 3   # 500 storage_failed przy potwierdzeniu przejęcia: ponowienia (w 60 s przejęcia wstępnego)
+OTA_CONFIRM_SEC = 300.0     # jak długo po OTA czekać na powrót pudełka (zapytanie z tokenem potwierdza obraz)
+MAX_BOXES = 64              # najwięcej pudełek z ogłoszeń mDNS w pamięci (przejęte zawsze zostają)
+MAX_BORDER_ROUTERS = 64     # najwięcej routerów granicznych `_meshcop._udp`
+ADVERT_TTL_SEC = 3600.0     # ogłoszenie nieodnawiane tak długo znika z pamięci (przejęte pudełka zostają)
+MAX_TEXT = 64               # najdłuższy tekst z TXT/nazwy usługi trzymany w pamięci
+MAX_ADDRESSES = 8
+PROVE_CONTEXT = "m2s-prove-v1"
 
 ID_RE = re.compile(r"[0-9a-f]{12}")
 TOKEN_RE = re.compile(r"[0-9a-f]{64}")
@@ -95,12 +116,21 @@ ERRORS = {
     "receive_failed": "przesyłanie przerwane",
     "body_too_large": "zapytanie za duże",
     "not_found": "pudełko nie zna tej operacji (starsza wersja firmware?)",
+    "has_network": "pudełko ma sieć Thread, więc nie da się go przejąć przez sieć - wpisz unclaim yes w jego "
+                   "konsoli szeregowej (to skasuje sieć Thread pudełka) i przejmij je ponownie",
+    "rate_limited": "pudełko odrzuca zbyt częste zapytania - spróbuj za kilka sekund",
+    "storage_failed": "pudełko nie zapisało właściciela w pamięci - spróbuj ponownie za chwilę",
+    "bad_host": "pudełko odrzuciło adres, pod którym łącznik się łączy (nagłówek Host) - połącz się adresem "
+                "IP z mDNS albo nazwą .local",
+    "bad_origin": "pudełko odrzuciło zapytanie (nagłówek Origin)",
+    "invalid_nonce": "pudełko odrzuciło zapytanie o dowód tokenu (niepoprawny nonce)",
 }
 
 RESET_HELP = (
     "Żeby je odzyskać, potrzebny jest fizyczny dostęp: podłącz pudełko kablem USB do komputera, otwórz "
-    "konsolę szeregową (115200 bodów) i wpisz unclaim - albo przytrzymaj przycisk pudełka, jeśli go ma - "
-    "albo wgraj firmware od nowa z kasowaniem pamięci. Potem przejmij je w ciągu 15 minut."
+    "konsolę szeregową (115200 bodów) i wpisz unclaim yes - albo przytrzymaj przycisk pudełka przez 5 s, "
+    "jeśli go ma - albo wgraj firmware od nowa z kasowaniem pamięci. Zwolnienie kasuje też sieć Thread "
+    "pudełka; po ponownym przejęciu bramka może wgrać sieć ze swojej kopii. Potem przejmij je w ciągu 15 minut."
 )
 WINDOW_HELP = (
     "Okno przejęcia jest otwarte przez 15 minut od włączenia pudełka. Odłącz i podłącz jego zasilanie "
@@ -124,6 +154,17 @@ class BoxApiError(RadioError):
 
 class BoxUnreachable(RadioError):
     pass
+
+
+class ProofFailed(RadioError):
+    """Pod adresem odpowiada urządzenie, które nie udowodniło znajomości tokenu pudełka."""
+
+
+def prove_digest(token: str, box_id: str, nonce: str) -> str:
+    """Dowód tokenu jak w firmware (`radio-firmware/README.md`, „Dowód tokenu”): HMAC-SHA256 z kluczem
+    SHA-256(token jako 64 małe cyfry hex) i treścią `m2s-prove-v1\\n<id>\\n<nonce małymi literami>`."""
+    key = hashlib.sha256(token.encode()).digest()
+    return hmac.new(key, f"{PROVE_CONTEXT}\n{box_id}\n{nonce.lower()}".encode(), hashlib.sha256).hexdigest()
 
 
 # --- dataset Thread (TLV) -------------------------------------------------------------------------
@@ -187,6 +228,10 @@ def describe_dataset(info: DatasetInfo) -> str:
 
 # --- rekordy mDNS -----------------------------------------------------------------------------------
 
+def _short(value: Any, limit: int = MAX_TEXT) -> str:
+    return _text(value)[:limit]
+
+
 def _text(value: Any) -> str:
     if value is None:
         return ""
@@ -214,7 +259,7 @@ def instance_of(name: str, service_type: str) -> str:
 
 def _sorted_addresses(addresses: list[Any]) -> list[str]:
     """IPv4 najpierw: API pudełka działa na adresie IPv4 z Wi-Fi, a IPv6 link-local wymaga strefy."""
-    return sorted((str(a) for a in addresses), key=lambda a: (":" in a, a))
+    return sorted((str(a)[:MAX_TEXT] for a in addresses), key=lambda a: (":" in a, a))[:MAX_ADDRESSES]
 
 
 @dataclasses.dataclass
@@ -236,6 +281,7 @@ class BoxAdvert:
     addresses: list[str]
     hostname: str
     seen_at: float
+    prove: bool = False  # TXT `prove=1`: firmware zna `GET /api/prove`
 
 
 def parse_box_record(record: dict[str, Any], now: float | None = None) -> BoxAdvert | None:
@@ -249,21 +295,22 @@ def parse_box_record(record: dict[str, Any], now: float | None = None) -> BoxAdv
         port = 80
     ext = _text(props.get("xp")).lower() or None
     return BoxAdvert(
-        instance=instance_of(str(record.get("name") or ""), SERVICE_TYPE),
+        instance=instance_of(str(record.get("name") or ""), SERVICE_TYPE)[:MAX_TEXT],
         id=box_id,
-        kind=_text(props.get("kind")) or "unknown",
-        fw=_text(props.get("fw")),
-        chip=_text(props.get("chip")),
+        kind=_short(props.get("kind")) or "unknown",
+        fw=_short(props.get("fw")),
+        chip=_short(props.get("chip")),
         api=_int_or_none(props.get("api")),
         port=port,
         claimed=_text(props.get("claimed")) == "1",
-        role=_text(props.get("role")) or "unknown",
-        network_name=_text(props.get("net")) or None,
+        role=_short(props.get("role")) or "unknown",
+        network_name=_short(props.get("net")) or None,
         ext_panid=ext if ext and re.fullmatch(r"[0-9a-f]{16}", ext) else None,
         channel=_int_or_none(props.get("ch")),
         addresses=_sorted_addresses(record.get("addresses") or []),
-        hostname=_text(record.get("server")).rstrip("."),
+        hostname=_short(record.get("server")).rstrip("."),
         seen_at=time.time() if now is None else now,
+        prove=_text(props.get("prove")) == "1",
     )
 
 
@@ -293,12 +340,12 @@ def parse_meshcop_record(record: dict[str, Any], now: float | None = None) -> Bo
     elif isinstance(xp, (bytes, bytearray, str)) and re.fullmatch(r"[0-9a-fA-F]{16}", _text(xp)):
         ext = _text(xp).lower()  # część implementacji wpisuje tekst szesnastkowy
     return BorderRouterAdvert(
-        instance=instance_of(str(record.get("name") or ""), MESHCOP_TYPE),
-        network_name=_text(props.get("nn")) or None,
+        instance=instance_of(str(record.get("name") or ""), MESHCOP_TYPE)[:MAX_TEXT],
+        network_name=_short(props.get("nn")) or None,
         ext_panid=ext,
-        vendor=_text(props.get("vn")),
-        model=_text(props.get("mn")),
-        thread_version=_text(props.get("tv")),
+        vendor=_short(props.get("vn")),
+        model=_short(props.get("mn")),
+        thread_version=_short(props.get("tv")),
         addresses=_sorted_addresses(record.get("addresses") or []),
         seen_at=time.time() if now is None else now,
     )
@@ -317,20 +364,24 @@ class StoredRadio:
     kind: str = KIND_THREAD
     confirmed: bool = True  # False: token wydany, potwierdzenie przejęcia jeszcze trwa
     adopted_at: float = 0.0
+    prove: bool = False     # pudełko dało już poprawny dowód tokenu - od tej pory zawsze go wymagamy
 
 
 class RadioStore:
-    """`radios.json`: przejęte pudełka i to, które jest radiem Thread. Uprawnienia 0600, zapis atomowy."""
+    """`radios.json`: przejęte pudełka, to, które jest radiem Thread, i kopia datasetu, który bramka
+    wgrała albo utworzyła na pudełku (z kluczem sieci - dlatego plik ma 0600; jest w kopii zapasowej).
+    Zwolnienie pudełka kasuje jego sieć Thread, a z tej kopii bramka może ją wgrać ponownie."""
 
     def __init__(self, path: Path | None):
         self.path = path
         self.radios: dict[str, StoredRadio] = {}
         self.thread_radio: str | None = None
+        self.thread_dataset: str | None = None
         self.error: str | None = None
         self.load()
 
     def load(self) -> None:
-        self.radios, self.thread_radio, self.error = {}, None, None
+        self.radios, self.thread_radio, self.thread_dataset, self.error = {}, None, None, None
         if self.path is None or not self.path.exists():
             return
         try:
@@ -341,6 +392,7 @@ class RadioStore:
                     address=str(item.get("address", "")), port=int(item.get("port", 80)),
                     chip=str(item.get("chip", "")), kind=str(item.get("kind", KIND_THREAD)),
                     confirmed=bool(item.get("confirmed", True)), adopted_at=float(item.get("adopted_at", 0)),
+                    prove=item.get("prove") is True,
                 )
                 if not ID_RE.fullmatch(radio.id) or not TOKEN_RE.fullmatch(radio.token):
                     raise ValueError("niepoprawny wpis")
@@ -348,9 +400,13 @@ class RadioStore:
                 logs.add_secret(radio.token)
             thread = data.get("thread_radio")
             self.thread_radio = str(thread) if thread in self.radios else None
+            saved = data.get("thread_dataset")
+            if isinstance(saved, str) and HEX_RE.fullmatch(saved):
+                self.thread_dataset = saved.lower()
+                logs.add_secret(self.thread_dataset)
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as err:
             # Bez treści pliku w komunikacie - są w nim tokeny.
-            self.radios, self.thread_radio = {}, None
+            self.radios, self.thread_radio, self.thread_dataset = {}, None, None
             self.error = f"nie można odczytać {self.path.name}: {type(err).__name__}"
             log.error("pudełka radiowe: %s", self.error)
 
@@ -363,6 +419,7 @@ class RadioStore:
         data = {
             "version": 1,
             "thread_radio": self.thread_radio,
+            "thread_dataset": self.thread_dataset,
             "radios": [dataclasses.asdict(r) for r in sorted(self.radios.values(), key=lambda r: r.id)],
         }
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -391,25 +448,59 @@ class RadioStore:
 
 class BoxClient:
     """Zapytania do API pudełka. Każde w osobnym połączeniu (bez utrzymywania): pudełko ma tylko
-    4 gniazda HTTP. Odpowiedź 503 `busy` jest ponawiana, zapytania GET także po błędzie połączenia."""
+    4 gniazda HTTP. Odpowiedź 503 `busy` jest ponawiana, zapytania GET także po błędzie połączenia.
+
+    aiohttp wysyła `Host` z adresu w URL (IPv4, IPv6 w nawiasach, także ze strefą `%eth0`; port tylko
+    gdy inny niż 80) i nie wysyła `Origin` - dokładnie to, czego wymaga firmware.
+
+    `verify` (ustawia RadioService): wywoływane przed pierwszym zapytaniem z tokenem - dowód, że pod
+    tym adresem jest nasze pudełko. `on_auth_error`: po błędzie zapytania z tokenem (brak połączenia,
+    401/403), żeby następne zapytanie znów wymagało dowodu."""
 
     def __init__(self, address: str, port: int = 80, token: str | None = None, timeout: float = HTTP_TIMEOUT_SEC):
         host = f"[{address}]" if ":" in address else address
+        self.address, self.port = address, port
         self.base = f"http://{host}:{port}"
         self.token = token
         self.timeout = timeout
+        self.verify: Callable[[BoxClient], Awaitable[None]] | None = None
+        self.on_auth_error: Callable[[], None] | None = None
+        self._verified = False
 
     async def request(
         self, method: str, path: str, *, auth: bool = False, payload: Any = None, data: bytes | None = None,
         timeout: float | None = None, retries: int | None = None,
     ) -> dict[str, Any]:
-        import aiohttp
-
         headers = {"Accept": "application/json"}
         if auth:
             if not self.token:
                 raise RadioError("brak tokenu pudełka - najpierw je przejmij")
+            if self.verify is not None and not self._verified:
+                await self.verify(self)  # wyjątek = token nie wychodzi pod ten adres
+                self._verified = True
             headers["Authorization"] = f"Bearer {self.token}"
+            try:
+                return await self._send(method, path, headers, payload, data, timeout, retries)
+            except BoxUnreachable:
+                self._auth_failed()
+                raise
+            except BoxApiError as err:
+                if err.code in ("unauthorized", "unclaimed", "bad_host", "storage_failed"):
+                    self._auth_failed()
+                raise
+        return await self._send(method, path, headers, payload, data, timeout, retries)
+
+    def _auth_failed(self) -> None:
+        self._verified = False
+        if self.on_auth_error is not None:
+            self.on_auth_error()
+
+    async def _send(
+        self, method: str, path: str, headers: dict[str, str], payload: Any, data: bytes | None,
+        timeout: float | None, retries: int | None,
+    ) -> dict[str, Any]:
+        import aiohttp
+
         if data is not None:
             headers["Content-Type"] = "application/octet-stream"
         attempts = (BUSY_RETRIES if retries is None else retries) + 1
@@ -448,6 +539,16 @@ class BoxClient:
 
     async def claim_state(self) -> dict[str, Any]:
         return await self.request("GET", "/api/claim", auth=bool(self.token))
+
+    async def prove(self, box_id: str, token: str) -> None:
+        """`GET /api/prove` z nowym losowym nonce; ProofFailed, gdy odpowiedź nie zgadza się z tokenem.
+        Sam token nie jest wysyłany. 404/405 = firmware bez tej funkcji (BoxApiError not_found/...)."""
+        nonce = secrets.token_hex(16)
+        body = await self.request("GET", f"/api/prove?nonce={nonce}", retries=1)
+        proof = body.get("proof")
+        if (body.get("id") != box_id or body.get("nonce") != nonce or not isinstance(proof, str)
+                or not hmac.compare_digest(proof.encode(), prove_digest(token, box_id, nonce).encode())):
+            raise ProofFailed(f"urządzenie pod adresem {self.address} nie potwierdziło tokenu pudełka {box_id}")
 
     async def claim(self) -> str:
         body = await self.request("POST", "/api/claim", retries=0)
@@ -589,6 +690,8 @@ EVENT_TEXT = {
     "token_rejected": "odrzuca token bramki",
     "reset": "nie ma właściciela (zresetowane)",
 }
+TOKEN_PROBLEMS = ("token_rejected", "reset")
+OTA_POLL_SEC = 5.0
 
 
 class RadioService:
@@ -628,6 +731,9 @@ class RadioService:
         self._discovery: Any = None
         self._started_at = time.time()
         self.otbr_info: DatasetInfo | None = None        # sieć z dongla USB (otbr), bez klucza - do porównań
+        self._proven: dict[str, tuple[str, int, float]] = {}  # id -> adres i port z poprawnym dowodem tokenu, kiedy
+        self.moved: dict[str, dict[str, Any]] = {}        # id -> nowy adres z mDNS, jeszcze nieprzyjęty
+        self._tasks: set[asyncio.Task[None]] = set()
         # Do przełączania radia Thread - ustawia manager.py.
         self.set_controller_dataset: Callable[[str], Awaitable[None]] | None = None
         self.thread_node_count: Callable[[], int] = lambda: 0
@@ -670,21 +776,74 @@ class RadioService:
             if advert is None:
                 log.debug("mDNS: %s - rekord bez poprawnego id, pomijam", name)
                 return
+            if not self._room_for(name, advert):
+                log.debug("mDNS: za dużo pudełek w pamięci, pomijam %s", advert.id)
+                return
             self._box_names[name] = advert.id
             self.boxes[advert.id] = advert
             stored = self.store.radios.get(advert.id)
-            if stored is not None and advert.addresses and (stored.address, stored.port) != (advert.addresses[0], advert.port):
-                stored.address, stored.port = advert.addresses[0], advert.port
-                try:
-                    self.store.save()
-                except (OSError, RadioError) as err:
-                    log.warning("pudełka radiowe: nie można zapisać nowego adresu: %s", err)
+            if stored is not None:
+                self._note_address(stored, advert)
         elif service_type == MESHCOP_TYPE:
             if record is None:
                 self.border_routers.pop(instance_of(name, MESHCOP_TYPE), None)
                 return
             br = parse_meshcop_record(record, now)
+            if br.instance not in self.border_routers and len(self.border_routers) >= MAX_BORDER_ROUTERS:
+                oldest = min(self.border_routers.values(), key=lambda b: b.seen_at)
+                self.border_routers.pop(oldest.instance, None)
             self.border_routers[br.instance] = br
+
+    def _room_for(self, name: str, advert: BoxAdvert) -> bool:
+        """Limit ogłoszeń w pamięci: przy pełnej liście wypada najstarsze nieprzejęte pudełko. Przejęte
+        pudełka zawsze zostają (zalewanie ogłoszeniami w sieci lokalnej ich nie wypchnie)."""
+        self.expire_adverts(advert.seen_at)
+        if advert.id not in self.boxes and len(self.boxes) >= MAX_BOXES:
+            spare = [a for i, a in self.boxes.items() if i not in self.store.radios]
+            if not spare:
+                return False
+            self._forget_box(min(spare, key=lambda a: a.seen_at).id)
+        if name not in self._box_names and len(self._box_names) >= MAX_BOXES:
+            spare_names = [n for n, i in self._box_names.items() if i not in self.store.radios]
+            if not spare_names:
+                return False
+            self._box_names.pop(min(spare_names, key=lambda n: getattr(self.boxes.get(self._box_names[n]), "seen_at", 0.0)))
+        return True
+
+    def _forget_box(self, box_id: str) -> None:
+        self.boxes.pop(box_id, None)
+        for names in [n for n, i in self._box_names.items() if i == box_id]:
+            self._box_names.pop(names, None)
+        for table in (self.status, self.status_at, self.status_error, self.problems):
+            table.pop(box_id, None)
+
+    def expire_adverts(self, now: float | None = None) -> None:
+        """Usuwa nieprzejęte pudełka i routery graniczne, których ogłoszenie nie było odnawiane przez
+        `ADVERT_TTL_SEC` (i które nie są już ogłaszane)."""
+        now = time.time() if now is None else now
+        current = set(self._box_names.values())
+        for box_id, advert in list(self.boxes.items()):
+            if box_id not in self.store.radios and box_id not in current and now - advert.seen_at > ADVERT_TTL_SEC:
+                self._forget_box(box_id)
+        for instance, br in list(self.border_routers.items()):
+            if now - br.seen_at > ADVERT_TTL_SEC:
+                self.border_routers.pop(instance, None)
+
+    def _note_address(self, stored: StoredRadio, advert: BoxAdvert) -> None:
+        """Ogłoszenie przejętego pudełka pod innym adresem niż przypięty: tylko zapis kandydata. Przyjęcie
+        nowego adresu wymaga dowodu tokenu (`_check_moved`) albo potwierdzenia w panelu."""
+        if not advert.addresses:
+            return
+        if stored.address in advert.addresses and stored.port == advert.port:
+            self.moved.pop(stored.id, None)
+            return
+        candidate = (advert.addresses[0], advert.port)
+        info = self.moved.get(stored.id)
+        if info is not None and (info["address"], info["port"]) == candidate:
+            info["prove"] = advert.prove
+            return
+        self.moved[stored.id] = {"address": candidate[0], "port": candidate[1], "prove": advert.prove,
+                                 "state": "pending", "checked_at": 0.0, "error": None}
 
     async def start_discovery(self) -> None:
         if self.discovery_factory is None:
@@ -717,6 +876,8 @@ class RadioService:
                     log.exception("pudełka radiowe: błąd odczytu stanu")
                 await asyncio.sleep(STATUS_POLL_SEC)
         finally:
+            for task in list(self._tasks):
+                task.cancel()
             if self._discovery is not None:
                 try:
                     await self._discovery.stop()
@@ -732,12 +893,14 @@ class RadioService:
         return (advert.instance if advert else "") or (stored.name if stored else "") or f"pudełko {box_id}"
 
     def address_of(self, box_id: str) -> tuple[str, int] | None:
+        """Przejęte pudełko: wyłącznie adres przypięty (z przejęcia, dowodu tokenu albo potwierdzenia
+        w panelu). Nieprzejęte: adres z ostatniego ogłoszenia mDNS."""
+        stored = self.store.radios.get(box_id)
+        if stored is not None:
+            return (stored.address, stored.port) if stored.address else None
         advert = self.boxes.get(box_id)
         if advert is not None and advert.addresses:
             return advert.addresses[0], advert.port
-        stored = self.store.radios.get(box_id)
-        if stored is not None and stored.address:
-            return stored.address, stored.port
         return None
 
     def client(self, box_id: str, with_token: bool = True) -> BoxClient:
@@ -746,10 +909,119 @@ class RadioService:
             raise RadioError(f"nie znam adresu {self.name_of(box_id)} - pudełko nie jest widoczne w sieci")
         stored = self.store.radios.get(box_id)
         token = stored.token if with_token and stored is not None else None
-        return self.client_factory(target[0], target[1], token)
+        client = self.client_factory(target[0], target[1], token)
+        if token is not None:
+            client.verify = lambda c, b=box_id: self._verify(b, c)
+            client.on_auth_error = lambda b=box_id: self._proven.pop(b, None)
+        return client
+
+    def _prove_capable(self, box_id: str, stored: StoredRadio) -> bool:
+        """Czy wymagać dowodu: pudełko już go kiedyś dało albo stan z przypiętego adresu mówi `prove`."""
+        return stored.prove or (self.status.get(box_id) or {}).get("prove") is True
+
+    def _mark_proven(self, stored: StoredRadio, address: str, port: int) -> None:
+        self._proven[stored.id] = (address, port, time.monotonic())
+        if not stored.prove:
+            stored.prove = True
+            try:
+                self.store.save()
+            except (OSError, RadioError) as err:
+                log.warning("pudełka radiowe: nie można zapisać pliku: %s", err)
+
+    async def _verify(self, box_id: str, client: BoxClient) -> None:
+        """Przed pierwszym zapytaniem z tokenem: dowód, że pod przypiętym adresem jest nasze pudełko."""
+        stored = self.store.radios.get(box_id)
+        if stored is None or (client.address, client.port) != (stored.address, stored.port):
+            raise RadioError("adres pudełka zmienił się w trakcie operacji - spróbuj ponownie")
+        cached = self._proven.get(box_id)
+        if cached and cached[:2] == (client.address, client.port) and time.monotonic() - cached[2] < PROOF_TTL_SEC:
+            return
+        if not self._prove_capable(box_id, stored):
+            return  # starszy firmware: adres przypięty przy przejęciu albo potwierdzony w panelu
+        try:
+            await self.client_factory(client.address, client.port, None).prove(box_id, stored.token)
+        except BoxApiError as err:
+            if err.code in ("not_found", "method_not_allowed") and not stored.prove:
+                return  # stan mówił `prove`, ale funkcji nie ma - jak starszy firmware
+            raise
+        self._mark_proven(stored, client.address, client.port)
+
+    async def _check_moved(self, box_id: str, now: float) -> None:
+        """Nowy adres z mDNS: przyjęty po poprawnym dowodzie tokenu; bez `prove` czeka na potwierdzenie."""
+        info, stored = self.moved.get(box_id), self.store.radios.get(box_id)
+        if info is None or stored is None or not stored.confirmed:
+            return
+        if info["state"] != "pending" and now - info["checked_at"] < MOVE_RETRY_SEC:
+            return
+        info["checked_at"] = now
+        if not (stored.prove or info["prove"]):
+            info["state"] = "confirm"
+            return
+        try:
+            await self.client_factory(info["address"], info["port"], None).prove(box_id, stored.token)
+        except BoxApiError as err:
+            if err.code in ("not_found", "method_not_allowed") and not stored.prove:
+                info["state"] = "confirm"
+                return
+            self._move_unverified(box_id, info, str(err))
+            return
+        except RadioError as err:  # ProofFailed, BoxUnreachable
+            self._move_unverified(box_id, info, str(err))
+            return
+        self._move_to(stored, info["address"], info["port"], proven=True)
+
+    def _move_unverified(self, box_id: str, info: dict[str, Any], error: str) -> None:
+        if info["state"] != "unverified":
+            log.warning("pudełko radiowe %s: ogłoszenie pod adresem %s bez poprawnego dowodu tokenu (%s) - "
+                        "bramka zostaje przy adresie %s", self.name_of(box_id), info["address"], error,
+                        (self.address_of(box_id) or ("?",))[0])
+        info["state"], info["error"] = "unverified", error
+
+    def _move_to(self, stored: StoredRadio, address: str, port: int, proven: bool) -> None:
+        old = stored.address
+        stored.address, stored.port = address, port
+        self.moved.pop(stored.id, None)
+        self._proven.pop(stored.id, None)
+        if proven:
+            self._mark_proven(stored, address, port)
+        try:
+            self.store.save()
+        except (OSError, RadioError) as err:
+            log.warning("pudełka radiowe: nie można zapisać nowego adresu: %s", err)
+        log.info("pudełko radiowe %s: nowy adres %s (był %s, %s)", self.name_of(stored.id), address, old or "-",
+                 "dowód tokenu" if proven else "potwierdzone w panelu")
+
+    async def confirm_address(self, box_id: str) -> str:
+        """Przyjęcie nowego adresu z mDNS na prośbę użytkownika. Pudełko z dowodem tokenu musi go dać
+        także tutaj; starszy firmware - tylko to samo `id` w `GET /api/status`."""
+        stored = self._stored(box_id)
+        info = self.moved.get(box_id)
+        if info is None:
+            raise RadioError("pudełko nie zgłosiło nowego adresu")
+        address, port = info["address"], info["port"]
+        probe = self.client_factory(address, port, None)
+        if stored.prove or info["prove"]:
+            try:
+                await probe.prove(box_id, stored.token)
+            except BoxApiError as err:
+                if err.code not in ("not_found", "method_not_allowed") or stored.prove:
+                    raise RadioError(f"urządzenie pod adresem {address} nie potwierdziło tokenu ({err}) - adres bez zmian") from None
+            except RadioError as err:
+                raise RadioError(f"{err} - adres bez zmian") from None
+            else:
+                self._move_to(stored, address, port, proven=True)
+                return f"{self.name_of(box_id)}: nowy adres {address} potwierdzony dowodem tokenu."
+        status = await probe.status()
+        if status.get("id") != box_id:
+            raise RadioError(f"pod adresem {address} odpowiada pudełko o innym identyfikatorze - adres bez zmian")
+        self._move_to(stored, address, port, proven=False)
+        return (f"{self.name_of(box_id)}: adres zmieniony na {address}. Zaktualizuj firmware pudełka - nowsze "
+                "wersje potwierdzają swoją tożsamość same i nie trzeba tego robić ręcznie.")
 
     async def refresh_status(self, box_id: str, now: float | None = None) -> dict[str, Any] | None:
         now = time.time() if now is None else now
+        if box_id in self.moved:
+            await self._check_moved(box_id, now)
         try:
             status = await self.client(box_id, with_token=False).status()
         except BoxApiError as err:
@@ -784,10 +1056,20 @@ class RadioService:
         """True/False = token ważny/odrzucony; None = nie wiadomo (brak połączenia)."""
         try:
             state = await self.client(box_id).claim_state()
+        except ProofFailed:
+            # Pod przypiętym adresem nikt nie zna naszego tokenu: pudełko przejęte przez kogoś innego
+            # (albo pod tym adresem jest inne urządzenie) - dla użytkownika to samo co odrzucenie tokenu.
+            await self._token_problem(box_id, "unauthorized")
+            return False
+        except BoxApiError as err:
+            if err.code == "unclaimed":  # dowód tokenu: pudełko bez zatwierdzonego właściciela
+                await self._set_problem(box_id, "reset")
+                return False
+            return None
         except RadioError:
             return None
         if state.get("token_valid") is True:
-            if self.problems.get(box_id) in ("token_rejected", "reset"):
+            if self.problems.get(box_id) in TOKEN_PROBLEMS:
                 await self._set_problem(box_id, None)
             return True
         await self._set_problem(box_id, self._rejection(state))
@@ -812,9 +1094,12 @@ class RadioService:
             if err.code in ("unauthorized", "unclaimed"):
                 await self._token_problem(box_id, err.code)
             return None
+        except ProofFailed:
+            await self._token_problem(box_id, "unauthorized")
+            return None
         except RadioError:
             return None
-        if self.problems.get(box_id) in ("token_rejected", "reset"):
+        if self.problems.get(box_id) in TOKEN_PROBLEMS:
             await self._set_problem(box_id, None)
         self.diagnostics[box_id] = data
         self.diagnostics_at[box_id] = time.time() if now is None else now
@@ -823,6 +1108,7 @@ class RadioService:
     async def poll_once(self, now: float | None = None) -> None:
         """Stan wszystkich pudełek (bez tokenu); przejętych - ważność tokenu albo diagnostyka radia Thread."""
         now = time.time() if now is None else now
+        self.expire_adverts(now)
         if self.otbr_url:
             # Sieć z dongla USB: do oznaczenia „ta sama sieć” na liście routerów granicznych, a po
             # przełączeniu na pudełko - do przypomnienia, że otbr jeszcze działa (host/use-radio-box.sh).
@@ -871,24 +1157,32 @@ class RadioService:
         try:
             if stored is not None and stored.confirmed and await self.check_token(box_id):
                 return f"{advert.instance} jest już przejęte przez tę bramkę."
+            if not advert.addresses:
+                raise RadioError("pudełko nie podało adresu w ogłoszeniu mDNS")
+            # Adres z ogłoszenia, pod które poszło przejęcie, zostaje przypięty (zaufanie przy pierwszym
+            # kontakcie); token wraca tylko pod adres, który go wydał.
+            address, port = advert.addresses[0], advert.port
             try:
-                token = await self.client(box_id, with_token=False).claim()
+                token = await self.client_factory(address, port, None).claim()
             except BoxApiError as err:
                 if err.code == "already_claimed":
                     raise RadioError(f"{advert.instance} ma innego właściciela. {RESET_HELP}") from None
                 if err.code == "claim_window_closed":
                     raise RadioError(f"{advert.instance}: okno przejęcia jest zamknięte. {WINDOW_HELP}") from None
+                if err.code == "has_network":
+                    raise RadioError(f"{advert.instance}: {ERRORS['has_network']}.") from None
                 raise
             # Token zapisany przed potwierdzeniem: gdyby łącznik padł zaraz po potwierdzeniu, pudełko
             # miałoby właściciela, którego tokenu nikt nie zna.
-            address, port = self.address_of(box_id) or ("", advert.port)
             radio = StoredRadio(
                 id=box_id, token=token, name=advert.instance, address=address, port=port, chip=advert.chip,
                 kind=advert.kind, confirmed=False, adopted_at=time.time(),
             )
             self.store.put(radio)
+            self.moved.pop(box_id, None)
+            self._proven.pop(box_id, None)
             try:
-                state = await self.client(box_id).claim_state()
+                state = await self._confirm_claim(self.client_factory(address, port, token))
             except RadioError as err:
                 self.store.remove(box_id)
                 raise RadioError(f"przejęcie niepotwierdzone ({err}) - pudełko wycofa je samo po 60 s, spróbuj ponownie") from None
@@ -897,14 +1191,40 @@ class RadioService:
                 raise RadioError("pudełko nie potwierdziło przejęcia - spróbuj ponownie za minutę")
             radio.confirmed = True
             self.store.save()
+            if advert.prove:
+                try:
+                    await self.client_factory(address, port, None).prove(box_id, token)
+                    self._mark_proven(radio, address, port)
+                except RadioError as err:
+                    log.warning("pudełko radiowe %s: dowód tokenu po przejęciu nie powiódł się: %s", advert.instance, err)
             self.problems.pop(box_id, None)
             log.info("pudełko radiowe %s (%s) przejęte", advert.instance, box_id)
-            return f"{advert.instance} przejęte. Token jest zapisany w bramce (config/{FILE_NAME}, w kopii zapasowej)."
+            text = f"{advert.instance} przejęte. Token jest zapisany w bramce (config/{FILE_NAME}, w kopii zapasowej)."
+            if self.store.thread_dataset and advert.ext_panid is None:
+                text += (" Bramka ma kopię sieci Thread, którą wcześniej wgrała na pudełko "
+                         f"({describe_dataset(parse_dataset(self.store.thread_dataset))}) - możesz ją wgrać ponownie "
+                         "(„Wgraj sieć z kopii bramki”), bez parowania urządzeń od nowa.")
+            if not advert.prove:
+                text += " Firmware pudełka nie potwierdza swojej tożsamości (brak dowodu tokenu) - zaktualizuj je."
+            return text
         finally:
             self.busy.pop(box_id, None)
 
+    async def _confirm_claim(self, client: BoxClient) -> dict[str, Any]:
+        """`GET /api/claim` z tokenem zatwierdza przejęcie. 500 `storage_failed` (zapis w NVS się nie
+        udał, pudełko nadal bez właściciela) da się ponowić w 60 s przejęcia wstępnego."""
+        for attempt in range(CLAIM_CONFIRM_RETRIES + 1):
+            try:
+                return await client.claim_state()
+            except BoxApiError as err:
+                if err.code != "storage_failed" or attempt >= CLAIM_CONFIRM_RETRIES:
+                    raise
+            await asyncio.sleep(BUSY_DELAY_SEC)
+        raise RadioError("pudełko nie potwierdziło przejęcia")  # nieosiągalne
+
     async def release(self, box_id: str) -> str:
-        """Zapomina pudełko w łączniku. Pudełko zachowuje właściciela do `unclaim` w konsoli."""
+        """Zapomina pudełko w łączniku. Pudełko zachowuje właściciela do `unclaim yes` w konsoli (to
+        kasuje też jego sieć Thread). Kopia datasetu w `radios.json` zostaje."""
         if box_id not in self.store.radios:
             raise RadioError("ta bramka nie przejęła tego pudełka")
         name = self.name_of(box_id)
@@ -912,9 +1232,13 @@ class RadioService:
         self.store.remove(box_id)
         self.problems.pop(box_id, None)
         self.diagnostics.pop(box_id, None)
+        self.moved.pop(box_id, None)
+        self._proven.pop(box_id, None)
         log.info("pudełko radiowe %s zwolnione w łączniku", name)
         text = (f"{name}: bramka zapomniała token. Pudełko nadal uznaje stary token - żeby przejęła je inna "
-                "bramka, wpisz unclaim w jego konsoli szeregowej.")
+                "bramka, wpisz unclaim yes w jego konsoli szeregowej albo przytrzymaj jego przycisk przez 5 s. "
+                "Uwaga: to kasuje sieć Thread pudełka; jeśli było jedynym routerem granicznym, urządzenia Thread "
+                "zostaną bez sieci, dopóki bramka nie przejmie pudełka ponownie i nie wgra sieci z kopii.")
         if was_thread:
             text += (" To było radio Thread bramki - urządzenia Thread działają dalej przez pudełko, ale bramka "
                      "nie widzi już jego stanu i nie zapisze datasetu do kopii zapasowej.")
@@ -945,8 +1269,31 @@ class RadioService:
             self.busy.pop(box_id, None)
         new = result.get("version") or version
         log.info("pudełko radiowe %s: wgrano firmware %s, restart", self.name_of(box_id), new)
+        task = asyncio.get_running_loop().create_task(self._confirm_after_ota(box_id, time.monotonic()))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
         return (f"Wgrano firmware {new}. Pudełko uruchamia się ponownie; jeśli nowa wersja nie połączy się "
                 "z Wi-Fi w 10 minut, wróci samo do poprzedniej.")
+
+    async def _confirm_after_ota(self, box_id: str, started: float) -> None:
+        """Po OTA: gdy pudełko wróci po restarcie, jedno zapytanie z tokenem (`GET /api/claim`) - firmware
+        potwierdza wtedy nowy obraz od razu, zamiast czekać na wygrzanie Wi-Fi."""
+        try:
+            while time.monotonic() - started < OTA_CONFIRM_SEC:
+                await asyncio.sleep(OTA_POLL_SEC)
+                if box_id not in self.store.radios:
+                    return
+                status = await self.refresh_status(box_id)
+                uptime = (status or {}).get("uptime_s")
+                if not isinstance(uptime, int) or uptime > time.monotonic() - started + OTA_POLL_SEC:
+                    continue  # jeszcze stary obraz przed restartem albo brak odpowiedzi
+                self._proven.pop(box_id, None)  # po restarcie nowy dowód tokenu
+                if await self.check_token(box_id):
+                    log.info("pudełko radiowe %s: nowy firmware odpowiada na zapytanie z tokenem", self.name_of(box_id))
+                return
+            log.warning("pudełko radiowe %s: nie wróciło po aktualizacji w %.0f s", self.name_of(box_id), OTA_CONFIRM_SEC)
+        except Exception:  # zadanie w tle nie może zatrzymać łącznika
+            log.exception("pudełka radiowe: sprawdzenie po aktualizacji")
 
     # --- radio Thread ---
 
@@ -958,7 +1305,19 @@ class RadioService:
         dataset = await self.client(box_id).dataset()
         if dataset is None:
             raise RadioError(f"{self.name_of(box_id)} nie ma sieci Thread")
+        if dataset != self.store.thread_dataset:
+            self._save_dataset(dataset)
         return dataset
+
+    def _save_dataset(self, dataset: str) -> None:
+        """Kopia datasetu radia Thread w `radios.json` (0600, w kopii zapasowej): zwolnienie pudełka
+        kasuje jego sieć, a z kopii bramka wgra ją ponownie bez parowania urządzeń."""
+        logs.add_secret(dataset)
+        self.store.thread_dataset = dataset
+        try:
+            self.store.save()
+        except (OSError, RadioError) as err:
+            log.warning("pudełka radiowe: nie można zapisać kopii datasetu: %s", err)
 
     async def otbr_dataset(self) -> str:
         """Aktywny dataset z działającego `otbr`: REST ot-br-posix `GET /node/dataset/active` z
@@ -1024,10 +1383,15 @@ class RadioService:
             if not thread.get("has_dataset"):
                 raise RadioError(f"{name} nie ma jeszcze sieci Thread - wybierz „Nowa sieć Thread”")
             self._guard_paired(force, "Sieć pudełka to inna sieć niż dotychczasowa")
-        elif mode in ("move", "restore"):
+        elif mode in ("move", "restore", "saved"):
             if mode == "restore" and not dataset:
                 raise RadioError("wklej dataset z kopii zapasowej (plik data/otbr/dataset-active.txt)")
-            source = dataset.strip() if dataset else await self.otbr_dataset()
+            if mode == "saved":
+                if not self.store.thread_dataset:
+                    raise RadioError("bramka nie ma kopii sieci Thread pudełka")
+                source = self.store.thread_dataset
+            else:
+                source = dataset.strip() if dataset else await self.otbr_dataset()
             info = parse_dataset(source)
             if not info.complete:
                 raise RadioError(ERRORS["incomplete_dataset"])
@@ -1039,7 +1403,7 @@ class RadioService:
                 )
             plan.update(dataset=source.lower())
         else:
-            raise RadioError("tryb: new, box, move albo restore")
+            raise RadioError("tryb: new, box, move, restore albo saved")
         return plan
 
     def start_switch(self, plan: dict[str, Any]) -> asyncio.Task[None]:
@@ -1071,6 +1435,8 @@ class RadioService:
             assert self.set_controller_dataset is not None
             await self.set_controller_dataset(dataset)
             self.store.thread_radio = box_id
+            logs.add_secret(dataset)
+            self.store.thread_dataset = dataset
             self.store.save()
             self.diagnostics_at.pop(box_id, None)
             log.info("pudełko radiowe %s jest radiem Thread (%s, rola %s)", plan["name"], mode, role)
@@ -1151,6 +1517,12 @@ class RadioService:
             notes.append("Firmware pudełka jest starszy niż wymaga bramka - zaktualizuj go.")
         if isinstance(api, int) and api > API_VERSION:
             notes.append("Firmware pudełka jest nowszy niż ta bramka - zaktualizuj bramkę.")
+        prove = bool((stored and stored.prove) or status.get("prove") is True
+                     or (advert and advert.prove and stored is None))
+        if stored is not None and stored.confirmed and not prove:
+            notes.append("Firmware pudełka nie potwierdza swojej tożsamości (brak dowodu tokenu) - zaktualizuj je. "
+                         "Do tego czasu nowy adres pudełka trzeba potwierdzać w panelu.")
+        moved = self.moved.get(box_id)
         return {
             "id": box_id,
             "name": self.name_of(box_id),
@@ -1186,6 +1558,10 @@ class RadioService:
             "ota_pending_verify": (status.get("ota") or {}).get("pending_verify"),
             "notes": notes,
             "counters": self._counters(box_id),
+            "prove": prove,
+            "address_change": None if moved is None or stored is None else {
+                "address": moved["address"], "state": moved["state"], "error": moved.get("error"),
+            },
         }
 
     def view(self) -> dict[str, Any]:
@@ -1220,4 +1596,15 @@ class RadioService:
                 "network_name": self.otbr_info.network_name, "channel": self.otbr_info.channel,
                 "ext_panid": self.otbr_info.ext_panid,
             },
+            "saved_network": self._saved_network(),
         }
+
+    def _saved_network(self) -> dict[str, Any] | None:
+        """Kopia sieci Thread w bramce - bez klucza, do przycisku „Wgraj sieć z kopii bramki”."""
+        if not self.store.thread_dataset:
+            return None
+        try:
+            info = parse_dataset(self.store.thread_dataset)
+        except RadioError:
+            return None
+        return {"network_name": info.network_name, "channel": info.channel, "ext_panid": info.ext_panid}

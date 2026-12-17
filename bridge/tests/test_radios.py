@@ -21,6 +21,7 @@ from radio_fakes import BOX_ID, OTHER_ID, FakeBox, FakeOtbr, dataset_hex, diagno
 def fast(monkeypatch):
     monkeypatch.setattr(radios, "BUSY_DELAY_SEC", 0.01)
     monkeypatch.setattr(radios, "ATTACH_POLL_SEC", 0.01)
+    monkeypatch.setattr(radios, "OTA_POLL_SEC", 0.01)
 
 
 @pytest.fixture
@@ -123,8 +124,10 @@ async def test_adopt_and_token_never_leaks(tmp_path, box, caplog):
     assert token not in json.dumps(svc.view()) and token not in repr(svc.store.radios[BOX_ID])
     assert token not in caplog.text
     assert token not in logs.clean(f"token={token[:40]} {token}")
-    # potwierdzenie było zapytaniem z tokenem, po zapisaniu tokenu
-    assert box.requests[-1][:2] == ("GET", "/api/claim") and box.requests[-1][2] == f"Bearer {token}"
+    # potwierdzenie było zapytaniem z tokenem, po zapisaniu tokenu; potem dowód tokenu (bez tokenu)
+    assert box.requests[-2][:2] == ("GET", "/api/claim") and box.requests[-2][2] == f"Bearer {token}"
+    assert box.requests[-1][:2] == ("GET", "/api/prove") and box.requests[-1][2] is None
+    assert svc.store.radios[BOX_ID].prove
     # ponowne przejęcie tego samego pudełka nie pyta o nowy token
     assert "już przejęte" in await svc.adopt(BOX_ID)
     # po restarcie łącznika pudełko jest znane po id
@@ -292,11 +295,13 @@ async def test_missing_box_event_and_back(tmp_path, box):
     await svc.refresh_status(BOX_ID, now=svc._started_at + 1000)
     assert svc.problems[BOX_ID] == "missing" and events == ["missing"]
     assert not svc.view()["boxes"][0]["reachable"]
-    # pudełko wraca pod nowym adresem (port) - zapamiętane po id
+    # pudełko wraca pod nowym adresem (port): przyjęty dopiero po poprawnym dowodzie tokenu
     await box.start()
     svc.on_record(radios.SERVICE_TYPE, box.record()["name"], box.record())
-    assert svc.store.radios[BOX_ID].port == box.port
+    assert svc.store.radios[BOX_ID].port == port  # samo ogłoszenie niczego nie zmienia
     await svc.refresh_status(BOX_ID)
+    assert svc.store.radios[BOX_ID].port == box.port and BOX_ID not in svc.moved
+    assert radios.RadioStore(tmp_path / "radios.json").radios[BOX_ID].port == box.port
     assert events == ["missing", "back"]
 
 
@@ -677,3 +682,286 @@ async def test_real_zeroconf_discovery(tmp_path):
         if zc is not None:
             await zc.async_close()
         await discovery.stop()
+
+
+# --- dowód tokenu, przypięty adres, limity ogłoszeń (H2) ---
+
+PROVE_TOKEN = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+
+
+def test_prove_digest_known_answer():
+    """Wektor kontrolny z radio-firmware/README.md („Dowód tokenu”), ten sam co w testach firmware."""
+    assert radios.hashlib.sha256(PROVE_TOKEN.encode()).hexdigest() == \
+        "2a8abfa8cb9906290437854193ca6bca41d4d4e26d1d454bd66a35158095e737"
+    assert radios.prove_digest(PROVE_TOKEN, "a1b2c3d4e5f6", "000102030405060708090a0b0c0d0e0f") == \
+        "d2f4aa15096ca721ce14d8bc14ab4c6618e1a4e3f2ff83395940bc708c847556"
+    upper = "FFEEDDCCBBAA99887766554433221100ffeeddccbbaa99887766554433221100"
+    assert radios.prove_digest(PROVE_TOKEN, "a1b2c3d4e5f6", upper) == \
+        "7bf09a8a3474bb5dc0ce51bba5abbc7be8535df3a407448062957ddbf7a88fa4"
+
+
+async def test_fake_box_prove_host_and_origin(tmp_path, box):
+    """Atrapa jak firmware: dowód tokenu, Host i Origin; klient łącznika przechodzi kontrolę Host."""
+    import aiohttp
+
+    box.claimed_hash = box._hash(PROVE_TOKEN)
+    url = f"http://127.0.0.1:{box.port}"
+    async with aiohttp.ClientSession() as session:
+        async with session.get(f"{url}/api/prove?nonce=000102030405060708090a0b0c0d0e0f") as r:
+            assert r.status == 200 and (await r.json())["proof"] == radios.prove_digest(
+                PROVE_TOKEN, BOX_ID, "000102030405060708090a0b0c0d0e0f")
+        for nonce in ("", "abc", "00" * 15, "00" * 33, "zz" * 16):
+            async with session.get(f"{url}/api/prove?nonce={nonce}") as r:
+                assert (r.status, (await r.json())["error"]) == (400, "invalid_nonce"), nonce
+        async with session.get(f"{url}/api/status", headers={"Host": "zly.example"}) as r:
+            assert (r.status, (await r.json())["error"]) == (421, "bad_host")
+        async with session.get(f"{url}/api/status", headers={"Host": "127.0.0.1:1"}) as r:
+            assert r.status == 421
+        async with session.get(f"{url}/api/status", headers={"Host": f"m2s-radio-{BOX_ID[6:]}.local."}) as r:
+            assert r.status == 200
+        for origin in ("http://zly.example", "null", f"https://127.0.0.1:{box.port}"):
+            async with session.post(f"{url}/api/claim", headers={"Origin": origin}) as r:
+                assert (r.status, (await r.json())["error"]) == (403, "bad_origin"), origin
+    client = radios.BoxClient("127.0.0.1", box.port)
+    assert (await client.status())["prove"] is True
+    await client.prove(BOX_ID, PROVE_TOKEN)
+    with pytest.raises(radios.ProofFailed):
+        await client.prove(BOX_ID, "f" * 64)
+    with pytest.raises(radios.ProofFailed):
+        await client.prove(OTHER_ID, PROVE_TOKEN)                       # inne id w odpowiedzi
+    box.unclaim()
+    with pytest.raises(radios.BoxApiError) as err:
+        await client.prove(BOX_ID, PROVE_TOKEN)
+    assert err.value.code == "unclaimed"
+    box.prove_tokens = 0
+    box.claimed_hash = box._hash(PROVE_TOKEN)
+    with pytest.raises(radios.BoxApiError) as err:
+        await radios.BoxClient("127.0.0.1", box.port).request("GET", "/api/prove?nonce=" + "00" * 16, retries=0)
+    assert err.value.code == "rate_limited" and "zbyt częste" in str(err.value)
+
+
+async def test_proof_cached_and_renewed(tmp_path, box, monkeypatch):
+    svc = await adopted(tmp_path, box)
+    proofs = lambda: sum(1 for r in box.requests if r[1] == "/api/prove")
+    assert proofs() == 1
+    await svc.client(BOX_ID).diagnostics()
+    await svc.client(BOX_ID).diagnostics()
+    assert proofs() == 1                                               # wynik dowodu w pamięci
+    monkeypatch.setattr(radios, "PROOF_TTL_SEC", 0)
+    await svc.client(BOX_ID).diagnostics()
+    assert proofs() == 2
+    monkeypatch.setattr(radios, "PROOF_TTL_SEC", 600)
+    with pytest.raises(radios.BoxApiError):
+        await radios.BoxClient("127.0.0.1", box.port, "0" * 64).diagnostics()
+    client = svc.client(BOX_ID)
+    box.busy_left = 0
+    box.claimed_hash, saved = box._hash("e" * 64), box.claimed_hash   # 401 kasuje wynik dowodu
+    svc._proven[BOX_ID] = ("127.0.0.1", box.port, radios.time.monotonic())
+    with pytest.raises(radios.BoxApiError):
+        await client.diagnostics()
+    assert BOX_ID not in svc._proven
+    box.claimed_hash = saved
+    await svc.client(BOX_ID).diagnostics()
+    assert proofs() == 3                                               # po 401 znów dowód
+
+
+async def test_spoofed_advert_never_gets_token(tmp_path, box):
+    """H2: ogłoszenie mDNS z id naszego pudełka i innym adresem nie przestawia adresu i nie dostaje
+    tokenu - ani z `prove=1` (zły dowód), ani bez niego (pudełko dało już dowód, więc jest wymagany)."""
+    svc = await adopted(tmp_path, box)
+    token = svc.store.radios[BOX_ID].token
+    for prove in (True, False):
+        impostor = FakeBox()
+        impostor.claimed_hash = impostor._hash("e" * 64)
+        impostor.prove_supported = prove
+        await impostor.start()
+        try:
+            svc.on_record(radios.SERVICE_TYPE, impostor.record()["name"], impostor.record())
+            assert svc.address_of(BOX_ID) == ("127.0.0.1", box.port)
+            await svc.poll_once()
+            await svc.check_token(BOX_ID)
+            await svc.client(BOX_ID).diagnostics()
+            assert svc.moved[BOX_ID]["state"] == "unverified", svc.moved
+            assert svc.store.radios[BOX_ID].port == box.port
+            assert radios.RadioStore(tmp_path / "radios.json").radios[BOX_ID].port == box.port
+            assert all(auth is None for _, _, auth in impostor.requests), impostor.requests
+            assert not any(token in str(r) for r in impostor.requests)
+            view = svc.view()["boxes"][0]
+            assert view["address_change"]["state"] == "unverified" and view["reachable"]
+            with pytest.raises(radios.RadioError, match="adres bez zmian"):
+                await svc.confirm_address(BOX_ID)
+            assert svc.store.radios[BOX_ID].port == box.port
+            assert BOX_ID not in svc.problems
+        finally:
+            await impostor.stop()
+        svc.moved.clear()
+    # pudełko znów ogłasza przypięty adres - kandydat znika
+    svc.on_record(radios.SERVICE_TYPE, box.record()["name"], box.record())
+    assert BOX_ID not in svc.moved
+
+
+async def test_other_device_at_pinned_address_gets_no_token(tmp_path, box):
+    """Pod przypiętym adresem (np. po zmianie adresów w DHCP) odpowiada inne urządzenie: przed tokenem
+    jest dowód, więc token nie wychodzi, a panel pokazuje odrzucenie."""
+    svc = await adopted(tmp_path, box)
+    port = box.port
+    await box.stop()
+    impostor = FakeBox()
+    impostor.claimed_hash = impostor._hash("e" * 64)
+    await impostor.start(port=port)
+    try:
+        svc._proven.clear()
+        with pytest.raises(radios.ProofFailed):
+            await svc.client(BOX_ID).diagnostics()
+        await svc.poll_once()
+        assert svc.problems[BOX_ID] == "token_rejected"
+        assert all(auth is None for _, _, auth in impostor.requests)
+    finally:
+        await impostor.stop()
+
+
+async def test_legacy_box_new_address_needs_confirmation(tmp_path, box):
+    """Pudełko bez `prove`: adres przypięty przy przejęciu, nowy tylko po potwierdzeniu w panelu."""
+    box.prove_supported = False
+    svc = await adopted(tmp_path, box)
+    stored = svc.store.radios[BOX_ID]
+    assert not stored.prove and not any(r[1] == "/api/prove" for r in box.requests)
+    assert any("nie potwierdza swojej tożsamości" in n for n in svc.view()["boxes"][0]["notes"])
+    old = box.port
+    await box.stop()
+    await box.start()
+    box.requests.clear()
+    svc.on_record(radios.SERVICE_TYPE, box.record()["name"], box.record())
+    await svc.poll_once()
+    assert stored.port == old and svc.moved[BOX_ID]["state"] == "confirm"
+    assert all(auth is None for _, _, auth in box.requests)            # pod nowy adres bez tokenu
+    assert svc.view()["boxes"][0]["address_change"] == {"address": "127.0.0.1", "state": "confirm", "error": None}
+    text = await svc.confirm_address(BOX_ID)
+    assert "Zaktualizuj firmware" in text and stored.port == box.port and BOX_ID not in svc.moved
+    assert (await svc.client(BOX_ID).diagnostics())["self"]["role"] == "leader"
+    # potwierdzenie sprawdza przynajmniej id pudełka pod nowym adresem
+    other = FakeBox(box_id=OTHER_ID)
+    other.prove_supported = False
+    await other.start()
+    try:
+        rec = other.record()
+        rec["properties"][b"id"] = BOX_ID.encode()
+        svc.on_record(radios.SERVICE_TYPE, rec["name"], rec)
+        await svc.poll_once()
+        with pytest.raises(radios.RadioError, match="innym identyfikatorze"):
+            await svc.confirm_address(BOX_ID)
+        assert stored.port == box.port
+    finally:
+        await other.stop()
+
+
+async def test_adopt_error_codes(tmp_path, box):
+    svc = service(tmp_path)
+    svc.on_record(radios.SERVICE_TYPE, box.record()["name"], box.record())
+    box.dataset = dataset_hex()
+    with pytest.raises(radios.RadioError, match="unclaim yes") as err:
+        await svc.adopt(BOX_ID)
+    assert "skasuje sieć Thread" in str(err.value)
+    box.dataset = None
+    box.claim_rate_limited = True
+    with pytest.raises(radios.RadioError, match="zbyt częste"):
+        await svc.adopt(BOX_ID)
+    box.claim_rate_limited = False
+    box.storage_fail_left = 2                                          # ponowione w 60 s przejęcia
+    assert "przejęte" in await svc.adopt(BOX_ID)
+    assert svc.store.radios[BOX_ID].confirmed and box.claimed_hash is not None
+    for code in ("has_network", "rate_limited", "storage_failed", "bad_host", "bad_origin", "invalid_nonce"):
+        assert code in radios.ERRORS
+    assert "unclaim yes" in radios.RESET_HELP and "kasuje też sieć Thread" in radios.RESET_HELP
+
+
+async def test_adopt_storage_failed_gives_up(tmp_path, box):
+    box.storage_fail_left = 10
+    svc = service(tmp_path)
+    svc.on_record(radios.SERVICE_TYPE, box.record()["name"], box.record())
+    with pytest.raises(radios.RadioError, match="niepotwierdzone"):
+        await svc.adopt(BOX_ID)
+    assert BOX_ID not in svc.store.radios and box.claimed_hash is None
+
+
+async def test_release_warns_about_erase_and_saved_network_is_reused(tmp_path, box):
+    """Zwolnienie kasuje sieć pudełka; bramka trzyma kopię datasetu (0600) i po ponownym przejęciu wgrywa ją."""
+    svc = await adopted(tmp_path, box)
+    svc.set_controller_dataset = Controller()
+    await svc.start_switch(await svc.prepare_thread(BOX_ID, "new", channel=20))
+    assert svc.job["done"], svc.job
+    formed = box.dataset
+    path = tmp_path / "radios.json"
+    assert json.loads(path.read_text())["thread_dataset"] == formed and stat.S_IMODE(os.stat(path).st_mode) == 0o600
+    assert formed not in json.dumps(svc.view()) and svc.view()["saved_network"]["channel"] == 20
+    text = await svc.release(BOX_ID)
+    assert "unclaim yes" in text and "kasuje sieć Thread" in text
+    box.unclaim()                                                      # unclaim yes w konsoli: sieć skasowana
+    assert box.dataset is None
+    svc.on_record(radios.SERVICE_TYPE, box.record()["name"], box.record())
+    assert "Wgraj sieć z kopii bramki" in await svc.adopt(BOX_ID)
+    svc.set_controller_dataset = Controller()
+    await svc.start_switch(await svc.prepare_thread(BOX_ID, "saved"))
+    assert svc.job["done"], svc.job
+    assert box.dataset == formed and svc.set_controller_dataset.datasets == [formed]
+    assert radios.RadioStore(path).thread_dataset == formed
+
+
+async def test_ota_confirmed_after_reboot(tmp_path, box):
+    """Po OTA, gdy pudełko wróci, jedno zapytanie z tokenem potwierdza nowy obraz."""
+    svc = await adopted(tmp_path, box)
+    token = svc.store.radios[BOX_ID].token
+    await svc.ota(BOX_ID, ota_image())
+    assert box.ota_pending_verify
+    box.requests.clear()
+    await asyncio.wait_for(asyncio.gather(*svc._tasks), 5)
+    assert not box.ota_pending_verify
+    assert ("GET", "/api/claim", f"Bearer {token}") in box.requests
+    assert ("GET", "/api/prove", None) in box.requests                  # po restarcie nowy dowód
+
+
+def test_advert_limits_and_expiry(tmp_path):
+    svc = service(tmp_path)
+    svc.store.put(radios.StoredRadio(id=BOX_ID, token="a" * 64, address="192.0.2.1"))
+    rec = FakeBox().record(port=80)
+    svc.on_record(radios.SERVICE_TYPE, rec["name"], rec, now=1000.0)
+    for i in range(200):
+        fake = FakeBox(box_id=f"{i:012x}")
+        rec = fake.record(port=80, fw="x" * 500, net="n" * 500)
+        rec["addresses"] = [f"192.0.2.{i % 250}"] * 50
+        svc.on_record(radios.SERVICE_TYPE, rec["name"], rec, now=1000.0 + i)
+        svc.on_record(radios.MESHCOP_TYPE, f"BR {i}._meshcop._udp.local.",
+                      {"name": f"BR {i}._meshcop._udp.local.", "addresses": [], "properties": {b"nn": b"y" * 500}},
+                      now=1000.0 + i)
+    assert len(svc.boxes) <= radios.MAX_BOXES and len(svc._box_names) <= radios.MAX_BOXES
+    assert len(svc.border_routers) <= radios.MAX_BORDER_ROUTERS
+    assert BOX_ID in svc.boxes                                         # przejęte nie wypada
+    assert f"{199:012x}" in svc.boxes                                  # najnowsze są
+    sample = svc.boxes[f"{199:012x}"]
+    assert len(sample.fw) <= radios.MAX_TEXT and len(sample.addresses) <= radios.MAX_ADDRESSES
+    assert all(len(br.network_name or "") <= radios.MAX_TEXT for br in svc.border_routers.values())
+    for name in list(svc._box_names):
+        svc.on_record(radios.SERVICE_TYPE, name, None)
+    svc.expire_adverts(now=1200.0 + radios.ADVERT_TTL_SEC)
+    assert list(svc.boxes) == [BOX_ID] and not svc.border_routers
+
+
+async def test_web_confirm_address(tmp_path, box):
+    box.prove_supported = False
+    manager, client = await make_web(tmp_path)
+    try:
+        manager.radios.on_record(radios.SERVICE_TYPE, box.record()["name"], box.record())
+        assert (await client.post(f"/api/radios/{BOX_ID}/adopt", json={})).status == 200
+        r = await client.post(f"/api/radios/{BOX_ID}/confirm-address", json={})
+        assert r.status == 400 and "nie zgłosiło nowego adresu" in (await r.json())["error"]
+        await box.stop()
+        await box.start()
+        manager.radios.on_record(radios.SERVICE_TYPE, box.record()["name"], box.record())
+        await manager.radios.poll_once()
+        view = await (await client.get("/api/radios")).json()
+        assert view["boxes"][0]["address_change"]["state"] == "confirm"
+        r = await client.post(f"/api/radios/{BOX_ID}/confirm-address", json={})
+        assert r.status == 200, await r.text()
+        assert manager.radios.store.radios[BOX_ID].port == box.port
+    finally:
+        await client.close()

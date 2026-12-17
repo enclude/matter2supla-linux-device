@@ -1663,7 +1663,7 @@ function render(state) {
 const RADIO_ROLE = { disabled: "wyłączone", detached: "poza siecią", child: "urządzenie końcowe", router: "router", leader: "lider", unknown: "nieznana" };
 const RADIO_PROBLEM = {
   missing: "Pudełko zniknęło z sieci (brak odpowiedzi od ponad 2 minut).",
-  token_rejected: "Pudełko odrzuca token tej bramki - zostało przejęte przez kogoś innego. Odzyskanie wymaga fizycznego dostępu (konsola: unclaim, przycisk albo wgranie firmware z kasowaniem pamięci).",
+  token_rejected: "Pudełko odrzuca token tej bramki (albo pod jego adresem odpowiada inne urządzenie) - zostało przejęte przez kogoś innego. Odzyskanie wymaga fizycznego dostępu (konsola: unclaim yes, przytrzymanie przycisku przez 5 s albo wgranie firmware z kasowaniem pamięci) - to kasuje też sieć Thread pudełka.",
   reset: "Pudełko nie ma właściciela - było zresetowane. Przejmij je ponownie.",
 };
 const RADIO_MODES = [
@@ -1672,6 +1672,8 @@ const RADIO_MODES = [
   ["box", "Użyj sieci, którą pudełko już ma", "Gdy pudełko ma sieć z wcześniejszej konfiguracji."],
   ["restore", "Odtwórz z kopii zapasowej", "Wklej dataset z pliku data/otbr/dataset-active.txt z kopii zapasowej."],
 ];
+// Tryb dostępny, gdy bramka ma kopię sieci, którą wcześniej wgrała albo utworzyła na pudełku.
+const RADIO_SAVED_MODE = ["saved", "Wgraj sieć z kopii bramki (bez ponownego parowania)", "Ta sama sieć Thread, którą pudełko miało przed zwolnieniem albo resetem - bramka trzyma jej kopię."];
 const radioWizard = {};  // id pudełka -> {open, mode, channel, name, dataset} (lista jest przebudowywana co 2 s)
 let radioBusy = false;
 const radioCountersOpen = new Set();  // id pudełek z rozwiniętymi licznikami
@@ -1721,14 +1723,15 @@ function radioFacts(b) {
   return list;
 }
 
-function radioWizardBox(b, statusBox) {
-  const w = radioWizard[b.id] || (radioWizard[b.id] = { open: false, mode: b.has_dataset ? "box" : "new", channel: "", name: "", dataset: "" });
+function radioWizardBox(b, statusBox, saved) {
+  const w = radioWizard[b.id] || (radioWizard[b.id] = { open: false, mode: b.has_dataset ? "box" : saved ? "saved" : "new", channel: "", name: "", dataset: "" });
   const details = el("details");
   details.open = w.open;
   details.addEventListener("toggle", () => { w.open = details.open; });
   details.append(el("summary", null, "Użyj tego pudełka jako radia Thread"));
   const form = el("div", "wizard");
-  for (const [mode, title, hint] of RADIO_MODES) {
+  const modes = saved ? [[RADIO_SAVED_MODE[0], RADIO_SAVED_MODE[1], `${RADIO_SAVED_MODE[2]} Sieć: ${saved.network_name || "?"}${saved.channel ? ", kanał " + saved.channel : ""}.`], ...RADIO_MODES] : RADIO_MODES;
+  for (const [mode, title, hint] of modes) {
     const label = el("label", "choice");
     const input = el("input");
     input.type = "radio"; input.name = "radio-mode-" + b.id; input.value = mode; input.checked = w.mode === mode;
@@ -1757,6 +1760,7 @@ function radioWizardBox(b, statusBox) {
       move: `Przenieść sieć Thread z dongla USB na „${b.name}”? Pudełko dołączy do tej samej sieci; po zakończeniu wykonaj na serwerze: sudo ./host/use-radio-box.sh`,
       box: `Przekazać kontrolerowi Matter sieć Thread pudełka „${b.name}”?`,
       restore: `Zapisać na „${b.name}” sieć Thread z kopii zapasowej i przekazać ją kontrolerowi Matter?`,
+      saved: `Wgrać na „${b.name}” sieć Thread z kopii bramki i przekazać ją kontrolerowi Matter?`,
     }[w.mode];
     if (!confirm(question)) return;
     const payload = { mode: w.mode };
@@ -1783,6 +1787,20 @@ function radioCard(b, data) {
   const statusBox = el("div");
   for (const note of b.notes || []) card.append(el("div", "notice warn", note));
   if (b.problem) card.append(el("div", "notice bad", RADIO_PROBLEM[b.problem] || b.problem));
+  const moved = b.address_change;
+  if (moved && moved.state === "unverified") {
+    card.append(el("div", "notice bad", `Pod adresem ${moved.address} ogłasza się urządzenie z identyfikatorem tego pudełka, ale nie potwierdziło tokenu bramki. Bramka go nie używa i zostaje przy adresie ${b.address || "?"}.${moved.error ? " (" + moved.error + ")" : ""}`));
+  } else if (moved && moved.state === "confirm") {
+    const box = el("div", "notice warn", `Pudełko zgłasza się pod nowym adresem ${moved.address}. Jego firmware nie potrafi udowodnić, że to ono, więc bramka nadal używa adresu ${b.address || "?"}. Potwierdź tylko wtedy, gdy wiesz, że pudełko zmieniło adres (np. nowy adres z routera) - a potem zaktualizuj jego firmware. `);
+    const ok = el("button", null, "Pudełko zmieniło adres - potwierdź");
+    ok.type = "button";
+    ok.onclick = () => {
+      if (!confirm(`Używać dla „${b.name}” adresu ${moved.address}? Bramka wyśle tam swój token.`)) return;
+      radioAct(statusBox, async () => (await radioPost(`/api/radios/${b.id}/confirm-address`, {})).message);
+    };
+    box.append(ok);
+    card.append(box);
+  }
   if (b.error && !b.problem) card.append(el("div", "meta", "Ostatni odczyt: " + b.error));
   card.append(radioFacts(b));
   const actions = el("div", "actions");
@@ -1819,13 +1837,13 @@ function radioCard(b, data) {
     };
     const release = el("button", null, "Zwolnij"); release.type = "button";
     release.onclick = () => {
-      if (!confirm(`Zapomnieć „${b.name}” w tej bramce?${b.thread_radio ? " To radio Thread bramki - urządzenia działają dalej, ale bramka przestanie widzieć jego stan i zapisywać dataset w kopii." : ""} Pudełko zachowa właściciela, dopóki nie wpiszesz unclaim w jego konsoli.`)) return;
+      if (!confirm(`Zapomnieć „${b.name}” w tej bramce?${b.thread_radio ? " To radio Thread bramki - urządzenia działają dalej, ale bramka przestanie widzieć jego stan." : ""} Pudełko zachowa właściciela, dopóki nie wpiszesz unclaim yes w jego konsoli albo nie przytrzymasz jego przycisku przez 5 s.\n\nUwaga: zwolnienie pudełka w ten sposób KASUJE jego sieć Thread. Jeśli było jedynym routerem granicznym, urządzenia Thread zostaną bez sieci, dopóki bramka nie przejmie pudełka ponownie i nie wgra sieci z kopii (bramka trzyma kopię w config/radios.json).`)) return;
       radioAct(statusBox, async () => (await radioPost(`/api/radios/${b.id}/release`, {})).message);
     };
     actions.append(diag, ota, file, reboot, release);
   }
   card.append(actions, statusBox);
-  if (b.ours && b.supported && !b.thread_radio && !b.problem) card.append(radioWizardBox(b, statusBox));
+  if (b.ours && b.supported && !b.thread_radio && !b.problem) card.append(radioWizardBox(b, statusBox, b.has_dataset ? null : data.saved_network));
   if (b.counters) {
     const c = b.counters;
     const d = el("details");

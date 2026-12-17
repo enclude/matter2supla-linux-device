@@ -6,12 +6,20 @@ oraz rekordy mDNS takie, jakie podaje MdnsDiscovery - bez prawdziwego multicastu
 
 Zachowanie jak firmware po zmianach z 2026-12-17: 503 `busy` także na `GET /api/status`, ścisłe typy
 pól `POST /api/thread/form`, 413 `body_too_large` ponad 1023 B, błędy serwera HTTP jako JSON
-(404 `not_found`, 405 `method_not_allowed`), pole `claim_pending` (atrapa starszego firmware: `legacy`)."""
+(404 `not_found`, 405 `method_not_allowed`), pole `claim_pending` (atrapa starszego firmware: `legacy`),
+dowód tokenu `GET /api/prove` (TXT `prove=1`, `"prove": true`; bez niego: `prove_supported = False`),
+sprawdzanie `Host` (421 `bad_host`) i `Origin` (403 `bad_origin`), 409 `has_network` przy przejęciu
+pudełka z siecią Thread, `unclaim` kasujące sieć, 500 `storage_failed` przy zatwierdzaniu przejęcia,
+po OTA restart (uptime od zera) i obraz czekający na potwierdzenie zapytaniem z tokenem.
+Uproszczenie: jedno przejęcie wstępne naraz (firmware: do 4, po jednym na adres klienta) i 429
+`rate_limited` przy przejęciu tylko na żądanie (`claim_rate_limited`)."""
 
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
+import re
 import secrets
 import struct
 import time
@@ -77,6 +85,14 @@ class FakeBox:
         self.rebooted = 0
         self.requests: list[tuple[str, str, str | None]] = []
         self.omr_prefix = "fd12:3456:789a:1::/64"
+        self.prove_supported = True      # firmware z GET /api/prove
+        self.prove_tokens = 10.0         # kubełek limitu dowodów (10, jeden żeton co 0,5 s)
+        self.prove_at = time.monotonic()
+        self.claim_rate_limited = False  # POST /api/claim -> 429 rate_limited
+        self.storage_fail_left = 0       # ile zatwierdzeń przejęcia kończy się 500 storage_failed
+        self.uptime_s = 3600
+        self.ota_pending_verify = False
+        self.host_names: set[str] = set()  # dodatkowe dozwolone wartości Host (bez portu)
         self.server: TestServer | None = None
 
     # --- przejęcie ---
@@ -103,13 +119,18 @@ class FakeBox:
             return "ok" if presented == self.claimed_hash else "denied"
         if self.pending is not None:
             if presented == self.pending[0] and not self.confirm_fails:
+                if self.storage_fail_left > 0:  # zapis skrótu w NVS nieudany: nadal bez właściciela
+                    self.storage_fail_left -= 1
+                    return "storage_failed"
                 self.claimed_hash, self.pending, self.window_open = self.pending[0], None, False
                 return "ok"
             return "denied"
         return "unclaimed"
 
     def unclaim(self) -> None:
+        """`unclaim yes` w konsoli: kasuje token i sieć Thread, restart z otwartym oknem."""
         self.claimed_hash, self.pending, self.window_open = None, None, True
+        self.dataset, self.role = None, "disabled"
 
     def claim_pending(self) -> bool:
         self._expire()
@@ -124,6 +145,7 @@ class FakeBox:
         app = web.Application(middlewares=[self._json_errors, self._log])
         app.add_routes([
             web.get("/api/status", self.h_status),
+            web.get("/api/prove", self.h_prove),
             web.get("/api/claim", self.h_claim_get),
             web.post("/api/claim", self.h_claim_post),
             web.get("/api/thread/dataset", self.h_dataset_get),
@@ -145,9 +167,26 @@ class FakeBox:
         except HTTPNotFound:
             return self.error(404, "not_found")
 
+    def _host_ok(self, value: str, with_port: bool = True) -> bool:
+        """Host jak w firmware: adres połączenia (tu 127.0.0.1) albo nazwa m2s-radio-xxxxxx(.local),
+        port - jeśli jest - równy portowi API."""
+        match = re.fullmatch(r"(\[[^\]]*\]|[^:\[\]]+)(?::(\d+))?", value)
+        if match is None:
+            return False
+        host, port = match.group(1), match.group(2)
+        if port is not None and (not with_port or int(port) != self.port):
+            return False
+        names = {"127.0.0.1", f"m2s-radio-{self.id[6:]}", f"m2s-radio-{self.id[6:]}.local", *self.host_names}
+        return host.lower().rstrip(".") in names
+
     @web.middleware
     async def _log(self, request: web.Request, handler: Any) -> web.StreamResponse:
         self.requests.append((request.method, request.path, request.headers.get("Authorization")))
+        if not self._host_ok(request.headers.get("Host", "")):
+            return self.error(421, "bad_host")
+        origin = request.headers.get("Origin")
+        if origin is not None and not (origin.startswith("http://") and self._host_ok(origin[7:])):
+            return self.error(403, "bad_origin")
         if request.path == "/api/status" and self.status_busy_left > 0:
             self.status_busy_left -= 1
             return self.error(503, "busy")
@@ -165,10 +204,17 @@ class FakeBox:
         result = self.check(request)
         if result == "ok":
             return None
+        if result == "storage_failed":
+            return self.error(500, "storage_failed")
         return self.error(403, "unclaimed") if result == "unclaimed" else self.error(401, "unauthorized")
 
-    async def start(self) -> None:
-        self.server = TestServer(self.app(), host="127.0.0.1")
+    def proof(self, nonce: str) -> str:
+        """HMAC-SHA256(SHA-256(token) - czyli zapisany skrót, `m2s-prove-v1\\n<id>\\n<nonce>`)."""
+        assert self.claimed_hash is not None
+        return hmac.new(self.claimed_hash, f"m2s-prove-v1\n{self.id}\n{nonce}".encode(), hashlib.sha256).hexdigest()
+
+    async def start(self, port: int | None = None) -> None:
+        self.server = TestServer(self.app(), host="127.0.0.1", port=port)
         await self.server.start_server()
 
     async def stop(self) -> None:
@@ -188,6 +234,8 @@ class FakeBox:
             b"id": self.id.encode(), b"api": b"1", b"port": str(port or self.port).encode(),
             b"claimed": b"1" if self.is_claimed() else b"0", b"role": self.role.encode(),
         }
+        if self.prove_supported:
+            props[b"prove"] = b"1"
         props.update({k.encode(): v.encode() for k, v in txt.items()})
         return {"name": f"Matter2Supla Radio {self.id[6:]}.{radios.SERVICE_TYPE}",
                 "server": f"m2s-radio-{self.id[6:]}.local.", "port": port or self.port,
@@ -210,18 +258,41 @@ class FakeBox:
     async def h_status(self, request: web.Request) -> web.Response:
         return web.json_response({
             "api": 1, "kind": "thread-br", "fw": "v0.6.0-12-gabc1234", "chip": self.chip, "id": self.id,
-            "hostname": f"m2s-radio-{self.id[6:]}", "uptime_s": 3600, "reset_reason": "poweron",
+            "hostname": f"m2s-radio-{self.id[6:]}", "uptime_s": self.uptime_s, "reset_reason": "poweron",
             "claimed": self.is_claimed(), **self._claim_fields(),
+            **({"prove": True} if self.prove_supported else {}),
             "claim_window_s": 600 if self.window_open and not self.is_claimed() else 0,
             "wifi": {"configured": True, "connected": True, "rssi": -58, "ip": "127.0.0.1"},
             "thread": self._thread(), "heap": {"free": 120000, "min_free": 90000},
-            "ota": {"running": "ota_0", "pending_verify": False},
+            "ota": {"running": "ota_0", "pending_verify": self.ota_pending_verify},
         })
+
+    async def h_prove(self, request: web.Request) -> web.Response:
+        if not self.prove_supported:
+            return self.error(404, "not_found")  # starszy firmware
+        nonce = request.query.get("nonce", "")
+        if not re.fullmatch(r"(?:[0-9a-fA-F]{2}){16,32}", nonce):
+            return self.error(400, "invalid_nonce")
+        now = time.monotonic()
+        self.prove_tokens = min(10.0, self.prove_tokens + (now - self.prove_at) / 0.5)
+        self.prove_at = now
+        if self.prove_tokens < 1:
+            return self.error(429, "rate_limited")
+        self.prove_tokens -= 1
+        self._expire()
+        if self.claimed_hash is None:  # także w czasie przejęcia wstępnego
+            return self.error(403, "unclaimed")
+        return web.json_response({"id": self.id, "nonce": nonce.lower(), "proof": self.proof(nonce.lower())})
 
     async def h_claim_get(self, request: web.Request) -> web.Response:
         token_valid = None
         if "Authorization" in request.headers:
-            token_valid = self.check(request) == "ok"
+            result = self.check(request)
+            if result == "storage_failed":
+                return self.error(500, "storage_failed")
+            token_valid = result == "ok"
+            if token_valid:
+                self.ota_pending_verify = False  # zapytanie z tokenem potwierdza nowy obraz
         return web.json_response({"claimed": self.is_claimed(), **self._claim_fields(),
                                   "claim_window_s": 600 if self.window_open else 0, "token_valid": token_valid})
 
@@ -229,6 +300,10 @@ class FakeBox:
         self._expire()
         if self.claimed_hash is not None:
             return self.error(409, "already_claimed")
+        if self.dataset:
+            return self.error(409, "has_network")
+        if self.claim_rate_limited:
+            return self.error(429, "rate_limited")
         if not self.window_open:
             return self.error(403, "claim_window_closed")
         if self.pending is not None:
@@ -310,6 +385,7 @@ class FakeBox:
         if request.content_type != "application/octet-stream" or request.content_length is None:
             return self.error(400, "receive_failed")
         self.ota_received = await request.read()
+        self.uptime_s, self.ota_pending_verify = 0, True  # restart z nowym obrazem
         return web.json_response({"version": "v0.7.0", "rebooting": True})
 
     async def h_reboot(self, request: web.Request) -> web.Response:
