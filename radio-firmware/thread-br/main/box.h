@@ -13,7 +13,7 @@
 #include "esp_wifi_types.h"
 #include "m2s_claim.h"
 
-#define M2S_API_VERSION 1
+#define M2S_API_VERSION 2
 #define M2S_KIND "thread-br"
 #define M2S_FW_NAME "Matter2Supla Thread BR"
 
@@ -58,8 +58,6 @@ m2s_auth_result_t auth_check_header(const char *authorization);
  */
 esp_err_t auth_release(void);
 void auth_open_window(void);
-/** Dowód tokenu dla GET /api/prove; ESP_ERR_INVALID_STATE = brak zatwierdzonego właściciela. */
-esp_err_t auth_prove(const char *nonce_lower, char out_hex[65]);
 /** Czy od startu obsłużono zapytanie z poprawnym tokenem właściciela (potwierdzanie OTA). */
 bool auth_owner_seen(void);
 bool auth_is_claimed(void);
@@ -127,6 +125,16 @@ esp_err_t thread_erase_network(void);
 void mdns_svc_init(void);
 /** Odświeża TXT, jeśli coś się zmieniło (wywoływać okresowo). */
 void mdns_svc_update(const thread_status_t *ts);
+
+// ---- certyfikat TLS (tls_cert.c) ----
+/** Wczytuje albo (pierwszy start) tworzy klucz i certyfikat. Wołać po starcie Wi-Fi (RNG). */
+esp_err_t tls_cert_init(void);
+const uint8_t *tls_cert_der(size_t *len);
+const uint8_t *tls_key_der(size_t *len);
+/** SHA-256 certyfikatu (DER) jako 64 małe cyfry hex - to przypina łącznik. */
+const char *tls_cert_fingerprint_hex(void);
+/** To samo jako „AB:CD:...” (do konsoli i porównania w panelu); cap >= 96. */
+void tls_cert_fingerprint_pretty(char *out, size_t cap);
 
 // ---- HTTP API (http_api.c, ota.c) ----
 esp_err_t http_api_start(void);

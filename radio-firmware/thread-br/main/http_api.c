@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// API HTTP pudełka dla łącznika (kontrakt w README, wersja api=1). Bez tokenu dostępne są
-// tylko: stan (GET /api/status), stan przejęcia (GET /api/claim), przejęcie (POST /api/claim),
-// dowód tokenu (GET /api/prove) i strona główna. Wszystko, co dotyka datasetu (klucza sieci
+// API HTTPS pudełka dla łącznika (kontrakt w README, wersja api=2). Tylko TLS (certyfikat
+// pudełka z tls_cert.c, łącznik przypina jego skrót przy przejęciu) - token i dataset nigdy
+// nie idą otwartym tekstem. Bez tokenu dostępne są tylko: stan (GET /api/status), stan
+// przejęcia (GET /api/claim), przejęcie (POST /api/claim) i strona główna. Wszystko, co dotyka datasetu (klucza sieci
 // Thread) albo zmienia pudełko, wymaga nagłówka `Authorization: Bearer <token>`.
 //
 // Każde zapytanie musi mieć nagłówek Host z adresem IP, na który przyszło, albo nazwą
@@ -18,13 +19,13 @@
 #include "cJSON.h"
 #include "esp_heap_caps.h"
 #include "esp_http_server.h"
+#include "esp_https_server.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
 #include "lwip/sockets.h"
 #include "m2s_api.h"
 #include "m2s_net.h"
-#include "m2s_prove.h"
 #include "m2s_util.h"
 #include "sdkconfig.h"
 
@@ -32,10 +33,6 @@
 #define BODY_MAX 1024  // największa treść JSON (PUT dataset, POST form); więcej = 413 body_too_large
 #define DATASET_HEX_MAX (254 * 2 + 1)
 #define JSON_MAX_DEPTH 4  // nasze treści mają głębokość 1; cJSON schodzi rekurencyjnie
-#define PROVE_BURST 10
-#define PROVE_REFILL_MS 500
-
-static m2s_rate_t s_prove_rate;
 
 static httpd_handle_t s_server;
 static volatile bool s_running;
@@ -121,7 +118,7 @@ static bool is_v4_mapped(const uint8_t a[16])
  */
 static bool request_allowed(httpd_req_t *req)
 {
-    m2s_net_ids_t ids = {.hostname = g_box.hostname, .port = CONFIG_M2S_HTTP_PORT};
+    m2s_net_ids_t ids = {.hostname = g_box.hostname, .port = CONFIG_M2S_HTTPS_PORT};
     uint8_t local[16];
     if (sock_addr(req, false, local)) {
         if (is_v4_mapped(local)) {
@@ -238,7 +235,8 @@ static esp_err_t h_status(httpd_req_t *req)
     cJSON_AddBoolToObject(o, "claimed", auth_is_claimed());
     cJSON_AddBoolToObject(o, "claim_pending", auth_is_pending());
     cJSON_AddNumberToObject(o, "claim_window_s", (double)auth_window_left_s());
-    cJSON_AddBoolToObject(o, "prove", true);
+    // Tylko do pokazania w panelu: ten sam skrót łącznik bierze z uzgadniania TLS, nie stąd.
+    cJSON_AddStringToObject(o, "cert_sha256", tls_cert_fingerprint_hex());
 
     cJSON *w = cJSON_AddObjectToObject(o, "wifi");
     cJSON_AddBoolToObject(w, "configured", wifi_has_credentials());
@@ -498,30 +496,6 @@ static esp_err_t h_form(httpd_req_t *req)
     return e;
 }
 
-static esp_err_t h_prove(httpd_req_t *req)
-{
-    CHECK_HOST(req);
-    if (!m2s_rate_take(&s_prove_rate, box_now_ms(), PROVE_BURST, PROVE_REFILL_MS)) {
-        return send_error(req, "429 Too Many Requests", "rate_limited");
-    }
-    char query[160];
-    char raw[M2S_PROVE_NONCE_MAX + 2];
-    char nonce[M2S_PROVE_NONCE_MAX + 1];
-    size_t qlen = httpd_req_get_url_query_len(req);
-    if (qlen == 0 || qlen >= sizeof(query) || httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK ||
-        httpd_query_key_value(query, "nonce", raw, sizeof(raw)) != ESP_OK ||
-        !m2s_prove_nonce(raw, nonce, sizeof(nonce))) {
-        return send_error(req, "400 Bad Request", "invalid_nonce");
-    }
-    char proof[M2S_PROVE_HEX_LEN + 1];
-    if (auth_prove(nonce, proof) != ESP_OK) {
-        return send_error(req, "403 Forbidden", "unclaimed");
-    }
-    char out[200];
-    snprintf(out, sizeof(out), "{\"id\":\"%s\",\"nonce\":\"%s\",\"proof\":\"%s\"}", g_box.id, nonce, proof);
-    return send_json(req, "200 OK", out);
-}
-
 static esp_err_t h_diag(httpd_req_t *req)
 {
     CHECK_HOST(req);
@@ -617,17 +591,27 @@ static esp_err_t h_server_error(httpd_req_t *req, httpd_err_code_t code)
 
 esp_err_t http_api_start(void)
 {
-    httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
-    cfg.server_port = CONFIG_M2S_HTTP_PORT;
-    cfg.max_uri_handlers = 12;
-    cfg.stack_size = 8192;
-    cfg.max_open_sockets = 4;
-    cfg.lru_purge_enable = true;
-    cfg.recv_wait_timeout = 10;
-    cfg.send_wait_timeout = 10;
-    esp_err_t e = httpd_start(&s_server, &cfg);
+    esp_err_t e = tls_cert_init();
     if (e != ESP_OK) {
-        ESP_LOGE(TAG, "nie udało się uruchomić serwera HTTP: %s", esp_err_to_name(e));
+        return e;
+    }
+    httpd_ssl_config_t cfg = HTTPD_SSL_CONFIG_DEFAULT();
+    cfg.servercert = tls_cert_der(&cfg.servercert_len);
+    cfg.prvtkey_pem = tls_key_der(&cfg.prvtkey_len);  // mbedTLS przyjmuje też DER
+    cfg.port_secure = CONFIG_M2S_HTTPS_PORT;
+    cfg.transport_mode = HTTPD_SSL_TRANSPORT_SECURE;
+    cfg.session_tickets = false;
+    cfg.httpd.max_uri_handlers = 12;
+    // Uzgadnianie TLS (ECDHE + podpis ECDSA) idzie w zadaniu serwera - stos większy niż przy HTTP.
+    cfg.httpd.stack_size = 10240;
+    // Każda otwarta sesja TLS to bufory mbedTLS; łącznik trzyma jedną sesję (keep-alive).
+    cfg.httpd.max_open_sockets = CONFIG_M2S_TLS_MAX_SESSIONS;
+    cfg.httpd.lru_purge_enable = true;
+    cfg.httpd.recv_wait_timeout = 10;
+    cfg.httpd.send_wait_timeout = 10;
+    e = httpd_ssl_start(&s_server, &cfg);
+    if (e != ESP_OK) {
+        ESP_LOGE(TAG, "nie udało się uruchomić serwera HTTPS: %s", esp_err_to_name(e));
         return e;
     }
     const httpd_uri_t uris[] = {
@@ -639,7 +623,6 @@ esp_err_t http_api_start(void)
         {.uri = "/api/thread/dataset", .method = HTTP_PUT, .handler = h_dataset_put},
         {.uri = "/api/thread/form", .method = HTTP_POST, .handler = h_form},
         {.uri = "/api/thread/diagnostics", .method = HTTP_GET, .handler = h_diag},
-        {.uri = "/api/prove", .method = HTTP_GET, .handler = h_prove},
         {.uri = "/api/ota", .method = HTTP_POST, .handler = h_ota},
         {.uri = "/api/reboot", .method = HTTP_POST, .handler = h_reboot},
     };
@@ -650,6 +633,6 @@ esp_err_t http_api_start(void)
         httpd_register_err_handler(s_server, k_server_errors[i].code, h_server_error);
     }
     s_running = true;
-    ESP_LOGI(TAG, "API HTTP na porcie %d", CONFIG_M2S_HTTP_PORT);
+    ESP_LOGI(TAG, "API HTTPS na porcie %d", CONFIG_M2S_HTTPS_PORT);
     return ESP_OK;
 }

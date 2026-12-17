@@ -12,7 +12,6 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "esp_system.h"
-#include "m2s_prove.h"
 #include "m2s_sha256.h"
 #include "m2s_util.h"
 #include "sdkconfig.h"
@@ -138,23 +137,6 @@ esp_err_t auth_release(void)
     ESP_LOGW(TAG, "pudełko zwolnione: sieć Thread i token skasowane - restart z otwartym oknem przejęcia");
     vTaskDelay(pdMS_TO_TICKS(200));  // dokończenie wypisywania na konsolę
     esp_restart();
-    return ESP_OK;
-}
-
-esp_err_t auth_prove(const char *nonce_lower, char out_hex[65])
-{
-    uint8_t key[M2S_HASH_LEN];
-    xSemaphoreTake(s_lock, portMAX_DELAY);
-    bool claimed = s_claim.claimed;
-    if (claimed) {
-        memcpy(key, s_claim.hash, sizeof(key));
-    }
-    xSemaphoreGive(s_lock);
-    if (!claimed) {
-        return ESP_ERR_INVALID_STATE;
-    }
-    m2s_prove_compute(key, g_box.id, nonce_lower, out_hex);
-    memset(key, 0, sizeof(key));
     return ESP_OK;
 }
 

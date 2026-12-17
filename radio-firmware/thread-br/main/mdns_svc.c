@@ -29,9 +29,9 @@ static size_t build_txt(const thread_status_t *ts, mdns_txt_item_t *items, char 
     items[n++] = (mdns_txt_item_t){"id", g_box.id};
     snprintf(bufs[0], 24, "%d", M2S_API_VERSION);
     items[n++] = (mdns_txt_item_t){"api", bufs[0]};
-    snprintf(bufs[1], 24, "%d", CONFIG_M2S_HTTP_PORT);
+    snprintf(bufs[1], 24, "%d", CONFIG_M2S_HTTPS_PORT);
     items[n++] = (mdns_txt_item_t){"port", bufs[1]};
-    items[n++] = (mdns_txt_item_t){"prove", "1"};  // GET /api/prove (dowód tokenu) dostępny
+    items[n++] = (mdns_txt_item_t){"proto", "https"};
     items[n++] = (mdns_txt_item_t){"claimed", auth_is_claimed() ? "1" : "0"};
     items[n++] = (mdns_txt_item_t){"role", ts ? ts->role : "unknown"};
     if (ts && ts->has_dataset) {
@@ -51,7 +51,7 @@ void mdns_svc_init(void)
     mdns_txt_item_t items[14];
     char bufs[3][24];
     size_t n = build_txt(NULL, items, bufs);
-    ESP_ERROR_CHECK(mdns_service_add(g_box.instance, SERVICE, PROTO, CONFIG_M2S_HTTP_PORT, items, n));
+    ESP_ERROR_CHECK(mdns_service_add(g_box.instance, SERVICE, PROTO, CONFIG_M2S_HTTPS_PORT, items, n));
     ESP_LOGI(TAG, "mDNS: %s.local, usługa %s.%s", g_box.hostname, SERVICE, PROTO);
 }
 

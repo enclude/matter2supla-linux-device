@@ -3,10 +3,19 @@
 
 menu "Matter2Supla - pudełko radiowe Thread"
 
-    config M2S_HTTP_PORT
-        int "Port API HTTP"
-        default 80
+    config M2S_HTTPS_PORT
+        int "Port API HTTPS"
+        default 443
         range 1 65535
+
+    config M2S_TLS_MAX_SESSIONS
+        int "Najwięcej równoczesnych połączeń TLS"
+        default 2
+        range 1 4
+        help
+            Każde połączenie to bufory mbedTLS (do ok. 20 KB przy dużych zapisach, np. OTA).
+            Łącznik używa jednego połączenia z keep-alive; nadmiarowe połączenie zamyka
+            najdawniej używane.
 
     config M2S_CLAIM_WINDOW_MIN
         int "Okno przejęcia po starcie (minuty, 0 = tylko z konsoli)"

@@ -100,7 +100,7 @@ static void device_url(char *out, size_t cap)
     char ip[16];
     wifi_ip4_str(ip, sizeof(ip));
     if (ip[0]) {
-        snprintf(out, cap, "http://%s/", ip);
+        snprintf(out, cap, "https://%s/", ip);
     } else {
         out[0] = '\0';
     }
@@ -215,7 +215,7 @@ static void cmd_help(void)
            "  unclaim yes                  zwalnia pudełko: kasuje sieć Thread i token, restart z oknem przejęcia\n"
            "  claim-window                 otwiera okno przejęcia (pudełko bez właściciela i bez sieci)\n"
            "  reboot                       restart\n"
-           "  factory-reset yes            kasuje Wi-Fi, token i sieć Thread, restart\n"
+           "  factory-reset yes            kasuje Wi-Fi, token, sieć Thread i certyfikat TLS, restart\n"
            "  ot <polecenie>               polecenie OpenThread CLI (np. ot state)\n");
 }
 
@@ -238,6 +238,9 @@ static void cmd_status(void)
     }
     printf("Właściciel: %s, okno przejęcia: %lld s\n", auth_is_claimed() ? "tak" : "brak",
            (long long)auth_window_left_s());
+    char fp[96];
+    tls_cert_fingerprint_pretty(fp, sizeof(fp));
+    printf("Certyfikat TLS (SHA-256): %s\n", fp);
 }
 
 static void factory_reset(void)
@@ -320,7 +323,7 @@ static void handle_line(char *line)
         if (argc > 1 && !strcmp(argv[1], "yes")) {
             factory_reset();
         } else {
-            printf("To skasuje Wi-Fi, token i sieć Thread. Potwierdź: factory-reset yes\n");
+            printf("To skasuje Wi-Fi, token, sieć Thread i certyfikat TLS. Potwierdź: factory-reset yes\n");
         }
     } else {
         printf("Nieznane polecenie - wpisz help\n");

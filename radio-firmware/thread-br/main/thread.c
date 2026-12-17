@@ -164,6 +164,11 @@ esp_err_t thread_erase_network(void)
     // czasu blokada stosu zostaje zajęta (nic nie włączy Thread ponownie).
     otError e = otInstanceErasePersistentInfo(in);
     if (e != OT_ERROR_NONE) {
+        // Przywrócenie poprzedniego stanu - bez tego Thread zostałby wyłączony do restartu.
+        if (otDatasetIsCommissioned(in)) {
+            otIp6SetEnabled(in, true);
+            otThreadSetEnabled(in, true);
+        }
         esp_openthread_lock_release();
         ESP_LOGE(TAG, "kasowanie sieci Thread nie powiodło się: %s", otThreadErrorToString(e));
         return ESP_FAIL;

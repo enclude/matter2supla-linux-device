@@ -1,7 +1,17 @@
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
-# ESP32-C5: PSRAM celowo wyłączone. Z CONFIG_SPIRAM OpenThread domyślnie przełącza się na 1024 bufory
-# wiadomości (CONFIG_OPENTHREAD_NUM_MESSAGE_BUFFERS), które bez CONFIG_OPENTHREAD_PLATFORM_MSGPOOL_MANAGEMENT
-# lądują w .bss wewnętrznej SRAM - zajęte było 99% HP SRAM. Bez PSRAM firmware działa też na
-# płytkach C5 bez pamięci zewnętrznej; 65 buforów jak na ESP32-C6.
-# CONFIG_SPIRAM is not set
+# ESP32-C5: PSRAM włączone tylko dla dużych przydziałów (bufory TLS 16 KB, większe bloki) -
+# wewnętrzna HP SRAM jest na C5 o połowę mniejsza niż na C6.
+#  - Bez PSRAM na płytce firmware też startuje (SPIRAM_IGNORE_NOTFOUND) i wszystko idzie do SRAM.
+#  - OpenThread zostaje w wewnętrznej SRAM z 65 buforami jak na C6: z domyślnym
+#    OPENTHREAD_PLATFORM_MALLOC_CAP_SPIRAM=y przełącza się na 1024 bufory w .bss wewnętrznej
+#    SRAM (zajęte było 99% HP SRAM).
+#  - mbedTLS przydziela przez malloc (MBEDTLS_DEFAULT_MEM_ALLOC), a malloc kładzie bloki większe
+#    niż 4 KB w PSRAM.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+CONFIG_SPIRAM_USE_MALLOC=y
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096
+CONFIG_OPENTHREAD_PLATFORM_MALLOC_CAP_SPIRAM=n
+CONFIG_OPENTHREAD_NUM_MESSAGE_BUFFERS=65
+CONFIG_MBEDTLS_DEFAULT_MEM_ALLOC=y
