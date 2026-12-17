@@ -92,6 +92,7 @@
   /* „Więcej” - objaśnienie zwinięte pod polem albo sekcją */
   details.more { margin-top: 4px; border-top: 0; padding-top: 0; }
   details.more > summary { font-weight: 400; font-size: 12px; color: var(--muted); }
+  summary .meta { font-weight: 400; }
   details.more > summary:hover { color: var(--ink); }
   details.more > div, details.more > p { margin-top: 4px; font-size: 12px; color: var(--muted); }
   #radios-brs, #map-table, #energy-table-box > div { overflow-x: auto; }
@@ -114,6 +115,7 @@
   #qr-live-hint.alert { color: var(--warn); font-weight: 600; }
   .notice a { color: inherit; font-weight: 600; }
   .notice code { font-size: 13px; }
+  #update-notice .notice { font-size: 13px; padding: 6px 12px; }
   footer { font-size: 12px; color: var(--muted); text-align: center; margin-top: 20px; }
   footer a { color: inherit; text-decoration: none; }
   footer a:hover, footer a:focus-visible { text-decoration: underline; }
@@ -280,6 +282,8 @@
   @media (max-width: 560px) {
     .line, .item.child .line { grid-template-columns: 44px 1fr; grid-template-areas: "chan info" "chan sum" "actions actions"; }
     .line .actions { justify-content: flex-start; flex-wrap: wrap; margin-top: 4px; }
+    .line.only-more, .item.child .line.only-more { grid-template-columns: 44px 1fr auto; grid-template-areas: "chan info actions" "chan sum sum"; }
+    .line.only-more .actions { margin-top: 0; }
     .details { margin-left: 0; }
   }
   @media (prefers-reduced-motion: reduce) { .switch .knob, .switch .knob::after { transition: none; } }
@@ -299,6 +303,7 @@
   /* Aktualizacje urządzeń i okno potwierdzenia (kopia, stan początkowy, tożsamość SUPLA) */
   .ota-row { display: grid; grid-template-columns: minmax(200px, 1.2fr) minmax(180px, 1fr) auto; gap: 6px 14px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
   .ota-row:first-child { border-top: 0; padding-top: 0; }
+  #ota-devices > div + div > .ota-row { border-top: 1px solid var(--line); padding-top: 10px; }
   .ota-row .avail { color: var(--on); font-weight: 600; }
   .ota-row .err { color: var(--bad); }
   progress { width: 100%; height: 10px; accent-color: var(--accent); }
@@ -715,13 +720,15 @@
   <div class="tab" id="tab-aktualizacje" role="tabpanel" hidden>
   <section>
     <h2>Aktualizacje urządzeń</h2>
-    <div class="actions" style="justify-content:flex-start; margin-bottom:12px">
+    <p class="lead">Firmware urządzeń Matter. Aktualizacja rusza tylko po „Aktualizuj”, naraz jedna.</p>
+    <details class="more"><summary>Więcej</summary><p>Nowe wersje sprawdza kontroler Matter w rejestrze DCL organizacji CSA (5-10 min po starcie, potem raz na dobę); łącznik pokazuje wynik tutaj i w powiadomieniach. Urządzenia Zigbee nie są jeszcze obsługiwane.</p></details>
+    <div class="chart-bar">
       <button type="button" id="ota-check-all">Sprawdź wszystkie</button>
+      <span class="meta" id="ota-info"></span>
     </div>
     <div id="ota-status"></div>
     <div id="ota-job"></div>
     <div id="ota-devices"><p class="empty">Wczytywanie…</p></div>
-    <p class="hint">Nowe wersje firmware urządzeń Matter sprawdza kontroler Matter w rejestrze DCL organizacji CSA (5-10 min po starcie, potem raz na dobę), a łącznik raz na dobę pokazuje wynik tutaj i w powiadomieniach. Nic nie aktualizuje się samo: aktualizacja rusza tylko po kliknięciu „Aktualizuj”. Naraz trwa jedna. Urządzenia Zigbee nie są jeszcze obsługiwane.</p>
   </section>
   <section>
     <h2>Ostatnie aktualizacje</h2>
@@ -736,14 +743,14 @@
       <div class="field">
         <label for="supla-server">Serwer</label>
         <input type="text" id="supla-server" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="np. svr12.supla.org" required>
-        <p class="hint">Adres serwera widać w SUPLA Cloud i w aplikacji, w ustawieniach konta.</p>
+        <p class="hint">Widać go w SUPLA Cloud, w ustawieniach konta.</p>
       </div>
       <div class="field">
         <label for="supla-mail">E-mail konta</label>
         <input type="text" id="supla-mail" inputmode="email" autocomplete="off" autocapitalize="none" spellcheck="false" required>
       </div>
       <button>Zapisz konto</button>
-      <p class="hint">Przed pierwszym połączeniem włącz w SUPLA Cloud dodawanie urządzeń. Po zapisaniu supla-device uruchomi się ponownie z nowymi danymi.</p>
+      <p class="hint">Przed pierwszym połączeniem włącz w SUPLA Cloud dodawanie urządzeń. Zapis łączy z SUPLA od nowa.</p>
     </form>
     <div id="supla-status"></div>
     <div id="supla-registration"></div>
@@ -781,8 +788,8 @@
     </div>
     <div id="backup-status"></div>
     <div id="backups"><p class="empty">Wczytywanie…</p></div>
-    <p class="hint">Kopie ręczne są tymczasowe: zostają najwyżej trzy (czwarta zastępuje najstarszą) i każda usuwa się sama po 3 dniach. Kopie z harmonogramu mają własną rotację.</p>
-    <p class="hint">Kopia zawiera wszystko, czego nie da się odtworzyć: tożsamość kontrolera Matter (parowania), klucze sieci Thread, identyfikator urządzenia SUPLA i konfigurację kanałów. Zawiera sekrety - trzymaj ją w bezpiecznym miejscu. Odtwarzanie: przycisk „Odtwórz…” przy kopii, sekcja niżej albo na hoście <code>sudo ./host/restore.sh plik.tar.gz</code>.</p>
+    <p class="hint">Kopia zawiera sekrety (parowania Matter, klucze Thread, tożsamość SUPLA) - trzymaj ją w bezpiecznym miejscu. Kopie ręczne: najwyżej trzy, każda znika po 3 dniach.</p>
+    <details class="more"><summary>Więcej</summary><p>Kopia zawiera wszystko, czego nie da się odtworzyć, także konfigurację kanałów. Kopie z harmonogramu mają własną rotację. Odtwarzanie: „Odtwórz…” przy kopii, sekcja niżej albo na hoście <code>sudo ./host/restore.sh plik.tar.gz</code>.</p></details>
   </section>
 
   <section id="identity-section" hidden>
@@ -804,7 +811,7 @@
         <button type="button" id="factory-reset" class="danger">Stan początkowy…</button>
       </div>
       <input type="file" id="restore-file" accept=".gz,.tgz,application/gzip,application/x-gzip" hidden>
-      <p class="hint">Odtworzyć można kopię z listy wyżej albo plik <code>m2s-…tar.gz</code> z komputera (z tej albo innej bramki). Przed odtworzeniem i przed stanem początkowym host zawsze robi kopię obecnego stanu - pojawi się na liście jako „sprzed resetu lub odtworzenia”. Na czas pracy usługi stoją, a panel jest niedostępny przez kilka minut.</p>
+      <p class="hint">Przed odtworzeniem i stanem początkowym host robi kopię obecnego stanu. Usługi i panel stoją wtedy przez kilka minut.</p>
     </div>
   </section>
   </div>
@@ -814,8 +821,8 @@
       <h2>Logi</h2>
       <div class="logbar">
         <select id="log-source" aria-label="Źródło dziennika">
-          <option value="matter">Kontroler Matter (parowanie, połączenia z urządzeniami)</option>
-          <option value="bridge">Łącznik (kanały, komendy, SUPLA)</option>
+          <option value="matter">Kontroler Matter</option>
+          <option value="bridge">Łącznik</option>
         </select>
         <input type="text" id="log-filter" placeholder="Filtr, np. commission albo @1:4" autocomplete="off" spellcheck="false" aria-label="Filtr wierszy">
         <label class="check"><input type="checkbox" id="log-important"><span>Tylko ostrzeżenia i błędy</span></label>
@@ -823,7 +830,7 @@
       </div>
       <div id="log-status"></div>
       <pre id="log-view" tabindex="0" aria-label="Dziennik"></pre>
-      <p class="hint">Ostatnie wiersze dziennika, odświeżane co 2 s, gdy zakładka jest otwarta. Kody parowania i długie ciągi (certyfikaty, klucze) są ukrywane. Parowanie przez Bluetooth widać w dzienniku kontrolera: kolejne kroki mają opis „commissioning step”.</p>
+      <p class="hint">Kody parowania, certyfikaty i klucze są ukrywane. Kroki parowania: „commissioning step” w dzienniku kontrolera.</p>
     </section>
   </div>
 
@@ -1157,8 +1164,7 @@ function renderPasswordSetup(state) {
   const box = $("password-setup");
   if (!mode) { box.replaceChildren(); return; }
   const info = el("div", "notice warn",
-    "Panel nie ma hasła, więc działa tylko do podglądu - zmiany (konto SUPLA, Wi-Fi, sieć Thread, pudełka radiowe, kopie) " +
-    "są zablokowane, bo mogłoby je zrobić każde konto na tym urządzeniu. ");
+    "Panel bez hasła - tylko podgląd. Zmiany są zablokowane, bo mógłby je zrobić każdy użytkownik tego urządzenia. ");
   if (mode === "readonly") {
     info.append("Hasło ustawisz na samym urządzeniu (http://127.0.0.1:8099, z innego komputera przez tunel SSH: " +
       "ssh -L 8099:127.0.0.1:8099 ...) albo w pliku .env (M2S_WEB_PASSWORD, potem restart łącznika).");
@@ -1825,6 +1831,7 @@ function deviceItem(dev, options = {}) {
   more.setAttribute("aria-expanded", String(open));
   more.onclick = toggleDetails;
   actions.append(more);
+  if (actions.children.length === 1) line.classList.add("only-more");   // czujnik, licznik: na telefonie przycisk obok nazwy
   line.append(chan, info, sum, actions);
   item.append(line);
   if (open) item.append(detailsBox(dev, options));
@@ -3324,7 +3331,7 @@ async function energyLoad() {
     notice($("energy-status"), "warn", list.storage_error
       ? `Historia nie jest zapisywana na dysku (${list.storage_error}) - wykresy znikną po restarcie łącznika. Na hoście, w katalogu projektu: sudo mkdir -p data/bridge && sudo chown 1000:1000 data/bridge && docker compose restart bridge`
       : null);
-    $("energy-hint").textContent = `Łącznik zapisuje pomiary liczników: moc co 5 minut przez ${list.raw_keep_days} dni, energię co godzinę przez ${Math.round(list.hourly_keep_days / 365)} lata, sumy dzienne bez limitu. Energia pochodzi z licznika urządzenia (po resecie licznika liczy od zera). Wykres należy do kanału SUPLA - zostaje po zamianie urządzenia.`;
+    $("energy-hint").textContent = `Historia: moc co 5 min (${list.raw_keep_days} dni), energia co godzinę (${Math.round(list.hourly_keep_days / 365)} lata), sumy dzienne bez limitu. Wykres należy do kanału SUPLA - zostaje po zamianie urządzenia.`;
     if (!meters.length) return;
     const select = $("energy-meter");
     const options = meters.map((m) => [String(m.channel), `${m.caption} · kanał ${m.channel}${m.detached ? " (odłączony)" : ""}`]);
@@ -4517,10 +4524,10 @@ function otaRender() {
   $("ota-check-all").disabled = otaUi.busy || data.check_all_running || !lastState.matter_connected;
   $("ota-check-all").textContent = data.check_all_running ? "Sprawdzanie…" : "Sprawdź wszystkie";
   const info = [];
-  if (!data.enabled) info.push("Codzienne sprawdzanie jest wyłączone (update_check: false) - sprawdzaj przyciskiem.");
-  if (data.last_check_all) info.push(`Ostatnie sprawdzenie wszystkich: ${otaWhen(data.last_check_all)}.`);
-  if (data.error) info.push(data.error);
-  if (!$("ota-status").querySelector(".bad")) notice($("ota-status"), data.error ? "warn" : "ok", info.join(" ") || null);
+  if (!data.enabled) info.push("codzienne sprawdzanie wyłączone (update_check: false)");
+  if (data.last_check_all) info.push(`ostatnio: ${otaWhen(data.last_check_all)}`);
+  $("ota-info").textContent = info.join(" · ");
+  if (!$("ota-status").querySelector(".bad")) notice($("ota-status"), "warn", data.error || null);
 
   const job = data.job;
   if (job) {
