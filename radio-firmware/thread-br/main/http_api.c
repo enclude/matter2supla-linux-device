@@ -174,7 +174,7 @@ static bool require_auth(httpd_req_t *req)
 }
 
 /** Czyta całą treść (do cap-1 bajtów) z zerem na końcu. -1 = za duża, -2 = błąd odbioru. */
-static int read_body(httpd_req_t *req, char *buf, size_t cap)
+__attribute__((unused)) static int read_body(httpd_req_t *req, char *buf, size_t cap)
 {
     size_t total = req->content_len;
     if (total >= cap) {
@@ -215,11 +215,16 @@ static const char *reset_reason_str(void)
 static esp_err_t h_status(httpd_req_t *req)
 {
     CHECK_HOST(req);
+#if CONFIG_M2S_BOX_ZIGBEE_RCP
+    rcp_status_t rs;
+    rcp_get_status(&rs);
+#else
     thread_status_t ts;
     if (!thread_get_status(&ts)) {
         // Stos Thread nie oddał blokady - nie wolno zgłosić „brak sieci” (has_dataset:false).
         return send_error(req, "503 Service Unavailable", "busy");
     }
+#endif
     char ip[16];
     wifi_ip4_str(ip, sizeof(ip));
 
@@ -243,7 +248,25 @@ static esp_err_t h_status(httpd_req_t *req)
     cJSON_AddBoolToObject(w, "connected", wifi_is_connected());
     cJSON_AddNumberToObject(w, "rssi", wifi_rssi());
     cJSON_AddStringToObject(w, "ip", ip);
+    cJSON_AddNumberToObject(w, "channel", wifi_channel());
+    cJSON_AddBoolToObject(w, "power_save", !wifi_ps_none());
 
+#if CONFIG_M2S_BOX_ZIGBEE_RCP
+    cJSON *r = cJSON_AddObjectToObject(o, "rcp");
+    cJSON_AddNumberToObject(r, "port", CONFIG_M2S_SPINEL_PORT);
+    cJSON_AddBoolToObject(r, "listening", rs.listening);
+    cJSON_AddBoolToObject(r, "connected", rs.connected);
+    cJSON_AddStringToObject(r, "client", rs.connected ? rs.peer : "");
+    cJSON_AddNumberToObject(r, "connected_s", (double)rs.connected_s);
+    cJSON_AddNumberToObject(r, "sessions", rs.sessions);
+    cJSON_AddNumberToObject(r, "rejected", rs.rejected);
+    cJSON_AddNumberToObject(r, "overflows", rs.overflows);
+    cJSON_AddNumberToObject(r, "resets", rs.resets);
+    cJSON_AddNumberToObject(r, "rx_bytes", (double)rs.rx_bytes);
+    cJSON_AddNumberToObject(r, "tx_bytes", (double)rs.tx_bytes);
+    cJSON_AddNumberToObject(r, "tx_dropped", (double)rs.tx_dropped);
+    cJSON_AddStringToObject(r, "last_end", rs.last_end ? rs.last_end : "");
+#else
     cJSON *t = cJSON_AddObjectToObject(o, "thread");
     cJSON_AddStringToObject(t, "role", ts.role);
     cJSON_AddBoolToObject(t, "has_dataset", ts.has_dataset);
@@ -261,6 +284,7 @@ static esp_err_t h_status(httpd_req_t *req)
     cJSON_AddNumberToObject(t, "children", ts.children);
     cJSON_AddNumberToObject(t, "routers", ts.routers);
     cJSON_AddStringToObject(t, "omr_prefix", ts.omr_prefix);
+#endif
 
     cJSON *hp = cJSON_AddObjectToObject(o, "heap");
     cJSON_AddNumberToObject(hp, "free", esp_get_free_heap_size());
@@ -305,10 +329,12 @@ static esp_err_t h_claim_post(httpd_req_t *req)
     CHECK_HOST(req);
     uint8_t peer[16];
     sock_addr(req, true, peer);  // bez adresu: zera - wszyscy tacy klienci dzielą jedno miejsce
-    bool has_network = false;
+    bool has_network = false;  // pudełko Zigbee nie ma sieci (stan jest na serwerze)
+#if !CONFIG_M2S_BOX_ZIGBEE_RCP
     if (!thread_has_network(&has_network)) {
         return send_error(req, "503 Service Unavailable", "busy");
     }
+#endif
     char tok[65];
     m2s_claim_result_t r = auth_claim(tok, peer, has_network);
     switch (r) {
@@ -334,6 +360,7 @@ static esp_err_t h_claim_post(httpd_req_t *req)
     }
 }
 
+#if !CONFIG_M2S_BOX_ZIGBEE_RCP
 static esp_err_t h_dataset_get(httpd_req_t *req)
 {
     CHECK_HOST(req);
@@ -511,6 +538,7 @@ static esp_err_t h_diag(httpd_req_t *req)
     cJSON_free(txt);
     return e;
 }
+#endif
 
 static esp_err_t h_ota(httpd_req_t *req)
 {
@@ -547,6 +575,22 @@ static esp_err_t h_root(httpd_req_t *req)
 {
     CHECK_HOST(req);
     char html[640];
+#if CONFIG_M2S_BOX_ZIGBEE_RCP
+    rcp_status_t rs;
+    rcp_get_status(&rs);
+    snprintf(html, sizeof(html),
+             "<!doctype html><html lang=\"pl\"><meta charset=\"utf-8\"><title>%s</title>"
+             "<body style=\"font-family:sans-serif\"><h1>%s</h1>"
+             "<p>Radio Zigbee (802.15.4) dla Matter2Supla.</p><ul>"
+             "<li>Firmware: %s (%s)</li><li>Serwer: %s</li><li>Właściciel: %s</li></ul>"
+             "<p>Pudełko obsługuje łącznik Matter2Supla - tu nie ma nic do ustawiania. "
+             "Stan: <a href=\"/api/status\">/api/status</a></p></body></html>",
+             g_box.hostname, g_box.hostname, g_box.version, g_box.chip_family,
+             rs.connected ? "połączony" : "niepołączony",
+             auth_is_claimed() ? "łącznik przejął pudełko" : "brak (czeka na łącznik)");
+    httpd_resp_set_type(req, "text/html; charset=utf-8");
+    return httpd_resp_sendstr(req, html);
+#else
     thread_status_t ts;
     if (!thread_get_status(&ts)) {
         ts.role = "zajęty - odśwież za chwilę";
@@ -562,6 +606,7 @@ static esp_err_t h_root(httpd_req_t *req)
              auth_is_claimed() ? "łącznik przejął pudełko" : "brak (czeka na łącznik)");
     httpd_resp_set_type(req, "text/html; charset=utf-8");
     return httpd_resp_sendstr(req, html);
+#endif
 }
 
 /** Błędy zgłaszane przez sam serwer (zła metoda, za długi nagłówek...) też jako JSON {"error":...}. */
@@ -622,10 +667,12 @@ esp_err_t http_api_start(void)
         {.uri = "/api/status", .method = HTTP_GET, .handler = h_status},
         {.uri = "/api/claim", .method = HTTP_GET, .handler = h_claim_get},
         {.uri = "/api/claim", .method = HTTP_POST, .handler = h_claim_post},
+#if !CONFIG_M2S_BOX_ZIGBEE_RCP
         {.uri = "/api/thread/dataset", .method = HTTP_GET, .handler = h_dataset_get},
         {.uri = "/api/thread/dataset", .method = HTTP_PUT, .handler = h_dataset_put},
         {.uri = "/api/thread/form", .method = HTTP_POST, .handler = h_form},
         {.uri = "/api/thread/diagnostics", .method = HTTP_GET, .handler = h_diag},
+#endif
         {.uri = "/api/ota", .method = HTTP_POST, .handler = h_ota},
         {.uri = "/api/reboot", .method = HTTP_POST, .handler = h_reboot},
     };

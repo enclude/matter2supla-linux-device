@@ -119,6 +119,10 @@ m2s_auth_result_t auth_check_header(const char *authorization)
 
 esp_err_t auth_release(void)
 {
+#if CONFIG_M2S_BOX_ZIGBEE_RCP
+    // Pudełko Zigbee nie przechowuje sieci (klucz i stan są na serwerze) - tylko koniec sesji radia.
+    rcp_drop_session("pudełko zwolnione");
+#else
     // Najpierw sieć, potem token: przerwa w połowie zostawia pudełko z właścicielem i bez sieci
     // (bezpiecznie), nigdy bez właściciela z kluczem sieci i otwartym oknem.
     esp_err_t e = thread_erase_network();
@@ -126,6 +130,7 @@ esp_err_t auth_release(void)
         ESP_LOGE(TAG, "zwolnienie przerwane - stos Thread zajęty, nic nie zmieniono; spróbuj ponownie");
         return e;
     }
+#endif
     xSemaphoreTake(s_lock, portMAX_DELAY);
     m2s_claim_reset(&s_claim, box_now_ms(), 0);  // do restartu żadnych przejęć
     xSemaphoreGive(s_lock);
@@ -134,7 +139,11 @@ esp_err_t auth_release(void)
         ESP_LOGE(TAG, "nie udało się usunąć tokenu: %s", esp_err_to_name(t));
     }
     box_cfg_set_claim_window_flag();
+#if CONFIG_M2S_BOX_ZIGBEE_RCP
+    ESP_LOGW(TAG, "pudełko zwolnione: token skasowany - restart z otwartym oknem przejęcia");
+#else
     ESP_LOGW(TAG, "pudełko zwolnione: sieć Thread i token skasowane - restart z otwartym oknem przejęcia");
+#endif
     vTaskDelay(pdMS_TO_TICKS(200));  // dokończenie wypisywania na konsolę
     esp_restart();
     return ESP_OK;

@@ -13,9 +13,17 @@
 #include "esp_wifi_types.h"
 #include "m2s_claim.h"
 
+#include "sdkconfig.h"
+
 #define M2S_API_VERSION 2
+#if CONFIG_M2S_BOX_ZIGBEE_RCP
+// Pudełko Zigbee: samo radio 802.15.4 (OpenThread RCP), strumień Spinel przez TLS do serwera (rcp.c).
+#define M2S_KIND "zigbee-rcp"
+#define M2S_FW_NAME "Matter2Supla Zigbee RCP"
+#else
 #define M2S_KIND "thread-br"
 #define M2S_FW_NAME "Matter2Supla Thread BR"
+#endif
 
 // ---- tożsamość i ustawienia (box.c) ----
 typedef struct {
@@ -72,6 +80,11 @@ bool wifi_has_credentials(void);
 bool wifi_is_connected(void);
 esp_netif_t *wifi_netif(void);
 int wifi_rssi(void);
+/** Kanał punktu dostępowego (1-14 = 2,4 GHz, od 36 = 5 GHz); 0 = brak połączenia. */
+int wifi_channel(void);
+/** Oszczędzanie energii Wi-Fi: true = WIFI_PS_NONE (mniejsze opóźnienia), false = WIFI_PS_MIN_MODEM. */
+esp_err_t wifi_set_ps_none(bool none);
+bool wifi_ps_none(void);
 /** Chwila (box_now_ms) uzyskania adresu IPv4, -1 = brak połączenia. */
 int64_t wifi_up_since_ms(void);                       // 0, gdy brak połączenia
 void wifi_ip4_str(char *out, size_t cap);  // pusty tekst, gdy brak adresu
@@ -121,9 +134,31 @@ bool thread_has_network(bool *has);
 /** Zatrzymuje Thread i kasuje trwałe dane OpenThread. Po sukcesie blokada stosu zostaje zajęta - zrestartować. */
 esp_err_t thread_erase_network(void);
 
+// ---- radio 802.15.4 jako RCP po sieci (rcp.c, tylko pudełko Zigbee) ----
+typedef struct {
+    bool listening;          // gniazdo TLS dla strumienia Spinel działa
+    bool connected;          // jest uwierzytelniony klient
+    char peer[48];           // adres klienta
+    int64_t connected_s;     // od kiedy połączony (s)
+    uint32_t sessions;       // sesje od startu
+    uint32_t rejected;       // odrzucone połączenia (TLS, zła linia, zły token)
+    uint32_t overflows;      // sesje zerwane przez przepełnienie bufora wysyłki
+    uint32_t resets;         // resety stosu radia po rozłączeniu
+    uint64_t rx_bytes;       // od klienta do radia
+    uint64_t tx_bytes;       // od radia do klienta
+    uint64_t tx_dropped;     // bajty z radia bez klienta (odrzucone)
+    const char *last_end;    // powód zakończenia ostatniej sesji
+} rcp_status_t;
+
+void rcp_init(void);
+void rcp_get_status(rcp_status_t *s);
+bool rcp_lock_probe(int timeout_ms);
+/** Zrywa sesję (np. przed zwolnieniem pudełka); radio dostaje reset stosu. */
+void rcp_drop_session(const char *why);
+
 // ---- mDNS (mdns_svc.c) ----
 void mdns_svc_init(void);
-/** Odświeża TXT, jeśli coś się zmieniło (wywoływać okresowo). */
+/** Odświeża TXT, jeśli coś się zmieniło (wywoływać okresowo). Pudełko Zigbee: `ts` = NULL. */
 void mdns_svc_update(const thread_status_t *ts);
 
 // ---- certyfikat TLS (tls_cert.c) ----

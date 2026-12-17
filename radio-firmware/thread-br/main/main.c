@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Pudełko radiowe Matter2Supla: router graniczny Thread z Wi-Fi jako łączem do sieci domowej.
+// Pudełko radiowe Matter2Supla: router graniczny Thread z Wi-Fi jako łączem do sieci domowej albo
+// (CONFIG_M2S_BOX_ZIGBEE_RCP) radio 802.15.4 dla stosu Zigbee na serwerze - strumień Spinel przez TLS.
 // Kolejność startu: NVS -> tożsamość -> certyfikat TLS -> token -> mDNS -> Wi-Fi -> port szeregowy
-// (Improv) -> OpenThread -> API HTTPS -> nadzór. Router graniczny startuje po pierwszym adresie z Wi-Fi.
+// (Improv) -> OpenThread (router graniczny albo RCP) -> API HTTPS -> nadzór. Router graniczny startuje
+// po pierwszym adresie z Wi-Fi.
 // Certyfikat przed Wi-Fi i Thread: nowy klucz powstaje przy włączonym źródle entropii SAR ADC,
 // które trzeba wyłączyć przed startem radia (tls_cert.c).
 
@@ -19,13 +21,16 @@
 
 static void on_wifi_got_ip(void)
 {
+#if !CONFIG_M2S_BOX_ZIGBEE_RCP
     thread_backbone_up();
+#endif
 }
 
 void app_main(void)
 {
     // Deskryptory eventfd używane przez OpenThread: netif, kolejka zadań, router graniczny
     // oraz sterownik radia (wbudowane radio albo RCP przez SPI) - jak w przykładzie ot_br.
+    // Pudełko Zigbee: kolejka zadań, sterownik radia i budzenie pompy strumienia Spinel (rcp.c).
     esp_vfs_eventfd_config_t eventfd_config = {.max_fds = 4};
     ESP_ERROR_CHECK(esp_vfs_eventfd_register(&eventfd_config));
 
@@ -47,7 +52,11 @@ void app_main(void)
     mdns_svc_init();
     wifi_init(on_wifi_got_ip);
     serial_start();
+#if CONFIG_M2S_BOX_ZIGBEE_RCP
+    rcp_init();
+#else
     thread_init();
+#endif
     if (http_api_start() != ESP_OK) {
         ESP_LOGE(TAG, "API HTTPS nie działa - łącznik nie połączy się z pudełkiem; szczegóły: `status` w konsoli");
     }

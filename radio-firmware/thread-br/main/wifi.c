@@ -148,6 +148,30 @@ void wifi_init(wifi_got_ip_cb_t on_got_ip)
     }
     memset(pass, 0, sizeof(pass));
     ESP_ERROR_CHECK(esp_wifi_start());
+#if CONFIG_M2S_WIFI_PS_NONE
+    wifi_set_ps_none(true);
+#endif
+}
+
+static bool s_ps_none;
+
+esp_err_t wifi_set_ps_none(bool none)
+{
+    // Domyślnie (jak w przykładach ESP-IDF z koegzystencją) WIFI_PS_MIN_MODEM: radio częściej wolne dla
+    // 802.15.4, ale ruch do pudełka czeka na najbliższy DTIM punktu dostępowego (dziesiątki-setki ms).
+    esp_err_t err = esp_wifi_set_ps(none ? WIFI_PS_NONE : WIFI_PS_MIN_MODEM);
+    if (err == ESP_OK) {
+        s_ps_none = none;
+        ESP_LOGI(TAG, "oszczędzanie energii Wi-Fi: %s", none ? "wyłączone" : "WIFI_PS_MIN_MODEM");
+    } else {
+        ESP_LOGW(TAG, "nie udało się zmienić oszczędzania energii Wi-Fi: %s", esp_err_to_name(err));
+    }
+    return err;
+}
+
+bool wifi_ps_none(void)
+{
+    return s_ps_none;
 }
 
 bool wifi_has_credentials(void)
@@ -172,6 +196,15 @@ int wifi_rssi(void)
         return 0;
     }
     return ap.rssi;
+}
+
+int wifi_channel(void)
+{
+    wifi_ap_record_t ap;
+    if (!s_connected || esp_wifi_sta_get_ap_info(&ap) != ESP_OK) {
+        return 0;
+    }
+    return ap.primary;
 }
 
 void wifi_ip4_str(char *out, size_t cap)

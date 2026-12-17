@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Pudełko Zigbee (M2S_BOX_KIND=zigbee-rcp): po sdkconfig.defaults (i sdkconfig.defaults.<układ>).
+# OpenThread jako samo radio (RCP) jak przykład ESP-IDF examples/openthread/ot_rcp; zamiast UART
+# strumień Spinel idzie przez TLS (main/rcp.c). Opcje routera granicznego z sdkconfig.defaults
+# są tu wyłączane.
+CONFIG_M2S_BOX_ZIGBEE_RCP=y
+
+CONFIG_OPENTHREAD_RADIO=y
+# Wybór UART tylko po to, żeby skompilował się NCP HDLC (srcs_radio.cmake); sterownik UART nie jest
+# instalowany (host_connection_mode = NONE), a otPlatUartSend podmienia linker (main/CMakeLists.txt).
+CONFIG_OPENTHREAD_RCP_UART=y
+CONFIG_OPENTHREAD_BORDER_ROUTER=n
+CONFIG_OPENTHREAD_CLI=n
+CONFIG_OPENTHREAD_DIAG=n
+CONFIG_OPENTHREAD_COMMISSIONER=n
+CONFIG_OPENTHREAD_JOINER=n
+CONFIG_OPENTHREAD_SRP_CLIENT=n
+CONFIG_OPENTHREAD_DNS_CLIENT=n
+CONFIG_OPENTHREAD_TASK_SIZE=4096
+# Jak w ot_rcp: krytyczny czasowo kod radia w IRAM, takt 1 ms (dokładniejsze timery radia).
+CONFIG_OPENTHREAD_TIMING_OPTIMIZATION=y
+CONFIG_FREERTOS_HZ=1000
+
+# lwIP bez przekazywania IPv6 i bez punktów zaczepienia routera granicznego.
+CONFIG_LWIP_IPV6_FORWARD=n
+CONFIG_LWIP_FORCE_ROUTER_FORWARDING=n
+CONFIG_LWIP_HOOK_IP6_ROUTE_NONE=y
+CONFIG_LWIP_HOOK_ND6_GET_GW_NONE=y
+CONFIG_LWIP_HOOK_IP6_INPUT_NONE=y
+CONFIG_LWIP_HOOK_IP6_SELECT_SRC_ADDR_NONE=y
+CONFIG_MDNS_MAX_SERVICES=4
+# Jak w ot_rcp: stały poziom dziennika OpenThread (dynamiczny wymaga otLoggingSetLevel, którego RCP nie ma).
+CONFIG_OPENTHREAD_LOG_LEVEL_DYNAMIC=n
+CONFIG_OPENTHREAD_LOG_LEVEL_CRIT=y

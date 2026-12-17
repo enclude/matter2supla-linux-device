@@ -1,7 +1,45 @@
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-menu "Matter2Supla - pudełko radiowe Thread"
+menu "Matter2Supla - pudełko radiowe"
+
+    choice M2S_BOX_KIND
+        prompt "Rodzaj pudełka"
+        default M2S_BOX_THREAD_BR
+        help
+            Ustawiane przez skrypt budowy (build-docker.sh, zmienna CMake M2S_BOX_KIND) razem z plikiem
+            sdkconfig.defaults.<rodzaj> - nie zmieniać ręcznie w menuconfig.
+
+        config M2S_BOX_THREAD_BR
+            bool "Router graniczny Thread (thread-br)"
+        config M2S_BOX_ZIGBEE_RCP
+            bool "Radio 802.15.4 dla Zigbee po sieci (zigbee-rcp, OpenThread RCP przez TLS)"
+            depends on OPENTHREAD_RADIO
+    endchoice
+
+    config M2S_SPINEL_PORT
+        int "Port TLS strumienia Spinel"
+        depends on M2S_BOX_ZIGBEE_RCP
+        default 6638
+        range 1 65535
+
+    config M2S_SPINEL_TX_BUFFER
+        int "Bufor wysyłki strumienia Spinel (bajty)"
+        depends on M2S_BOX_ZIGBEE_RCP
+        default 16384
+        range 2048 65536
+        help
+            Ramki z radia czekające na wysłanie do serwera. Przepełnienie (serwer nie odbiera) zrywa
+            sesję - serwer łączy się ponownie i resetuje radio.
+
+    config M2S_WIFI_PS_NONE
+        bool "Wi-Fi bez oszczędzania energii (WIFI_PS_NONE)"
+        default n
+        help
+            Domyślnie WIFI_PS_MIN_MODEM jak w przykładach ESP-IDF z koegzystencją Wi-Fi i 802.15.4.
+            Bez oszczędzania ruch do pudełka nie czeka na DTIM punktu dostępowego (mniejsze opóźnienie
+            poleceń), kosztem dłuższego zajęcia wspólnego toru radiowego przez Wi-Fi. Da się też zmienić
+            w konsoli poleceniem `wifi-ps` (do restartu).
 
     config M2S_HTTPS_PORT
         int "Port API HTTPS"

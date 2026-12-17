@@ -28,10 +28,50 @@
 #define BUTTON_SHORT_MAX 30      // krótkie naciśnięcie: do 3 s
 #define BUTTON_LONG 50           // przytrzymanie: 5 s
 
+#if CONFIG_M2S_BOX_ZIGBEE_RCP
+// Pudełko Zigbee: zadanie OpenThread (RCP) też trzyma blokadę stosu; „w sieci” = jest klient strumienia.
+static void radio_tick(bool lock_ok)
+{
+    rcp_status_t rs;
+    rcp_get_status(&rs);
+    mdns_svc_update(NULL);
+    if (!wifi_has_credentials()) {
+        status_led_set(LED_NO_WIFI_CONFIG);
+    } else if (!wifi_is_connected()) {
+        status_led_set(LED_WIFI_CONNECTING);
+    } else {
+        status_led_set(rs.connected ? LED_OK : LED_NO_THREAD);
+    }
+    (void)lock_ok;
+}
+#define LOCK_PROBE rcp_lock_probe
+#else
 static bool thread_attached(const thread_status_t *ts)
 {
     return !strcmp(ts->role, "child") || !strcmp(ts->role, "router") || !strcmp(ts->role, "leader");
 }
+
+static void radio_tick(bool lock_ok)
+{
+    (void)lock_ok;
+    thread_status_t ts;
+    // Bez blokady stosu TXT i dioda zostają przy ostatnich wiarygodnych wartościach.
+    bool ts_ok = thread_get_status(&ts);
+    if (ts_ok) {
+        mdns_svc_update(&ts);
+    }
+    if (!wifi_has_credentials()) {
+        status_led_set(LED_NO_WIFI_CONFIG);
+    } else if (!wifi_is_connected()) {
+        status_led_set(LED_WIFI_CONNECTING);
+    } else if (ts_ok && !thread_attached(&ts)) {
+        status_led_set(LED_NO_THREAD);
+    } else if (ts_ok) {
+        status_led_set(LED_OK);
+    }
+}
+#define LOCK_PROBE thread_lock_probe
+#endif
 
 static void health_task(void *arg)
 {
@@ -41,7 +81,7 @@ static void health_task(void *arg)
     for (uint32_t tick = 0;; tick++) {
         esp_task_wdt_reset();
         if (tick % HEALTH_EVERY == 0) {
-            bool lock_ok = thread_lock_probe(LOCK_PROBE_MS);
+            bool lock_ok = LOCK_PROBE(LOCK_PROBE_MS);
             if (!lock_ok) {
                 lock_fails++;
                 ESP_LOGE(TAG, "zadanie OpenThread nie odpowiada (%d/%d)", lock_fails, LOCK_FAILS_MAX);
@@ -52,21 +92,7 @@ static void health_task(void *arg)
                 lock_fails = 0;
             }
             esp_task_wdt_reset();
-            thread_status_t ts;
-            // Bez blokady stosu TXT i dioda zostają przy ostatnich wiarygodnych wartościach.
-            bool ts_ok = thread_get_status(&ts);
-            if (ts_ok) {
-                mdns_svc_update(&ts);
-            }
-            if (!wifi_has_credentials()) {
-                status_led_set(LED_NO_WIFI_CONFIG);
-            } else if (!wifi_is_connected()) {
-                status_led_set(LED_WIFI_CONNECTING);
-            } else if (ts_ok && !thread_attached(&ts)) {
-                status_led_set(LED_NO_THREAD);
-            } else if (ts_ok) {
-                status_led_set(LED_OK);
-            }
+            radio_tick(lock_ok);
             ota_check_pending(lock_ok && http_api_running());
         }
 #if CONFIG_M2S_CLAIM_BUTTON

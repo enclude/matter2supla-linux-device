@@ -3,7 +3,8 @@
 //
 // mDNS: nazwa hosta pudełka i własna usługa `_m2s-radio._tcp` z rekordami TXT opisanymi
 // w README (kontrakt dla łącznika). Usługę `_meshcop._udp` ogłasza sam stos OpenThread
-// (esp_openthread_state.c w ESP-IDF), gdy pudełko jest w sieci Thread.
+// (esp_openthread_state.c w ESP-IDF), gdy pudełko jest w sieci Thread. Pudełko Zigbee ogłasza
+// zamiast roli i sieci Thread port strumienia Spinel (`sp`) i stan połączenia (`link`).
 
 #include <stdio.h>
 #include <string.h>
@@ -33,6 +34,16 @@ static size_t build_txt(const thread_status_t *ts, mdns_txt_item_t *items, char 
     items[n++] = (mdns_txt_item_t){"port", bufs[1]};
     items[n++] = (mdns_txt_item_t){"proto", "https"};
     items[n++] = (mdns_txt_item_t){"claimed", auth_is_claimed() ? "1" : "0"};
+#if CONFIG_M2S_BOX_ZIGBEE_RCP
+    // Pudełko Zigbee: port strumienia Spinel (TLS) i czy jest połączony serwer.
+    (void)ts;
+    rcp_status_t rs;
+    rcp_get_status(&rs);
+    snprintf(bufs[2], 24, "%d", CONFIG_M2S_SPINEL_PORT);
+    items[n++] = (mdns_txt_item_t){"sp", bufs[2]};
+    items[n++] = (mdns_txt_item_t){"link", rs.connected ? "1" : "0"};
+    return n;
+#else
     items[n++] = (mdns_txt_item_t){"role", ts ? ts->role : "unknown"};
     if (ts && ts->has_dataset) {
         items[n++] = (mdns_txt_item_t){"net", ts->network_name};
@@ -41,6 +52,7 @@ static size_t build_txt(const thread_status_t *ts, mdns_txt_item_t *items, char 
         items[n++] = (mdns_txt_item_t){"ch", bufs[2]};
     }
     return n;
+#endif
 }
 
 void mdns_svc_init(void)

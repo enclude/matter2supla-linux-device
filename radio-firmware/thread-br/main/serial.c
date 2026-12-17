@@ -12,7 +12,9 @@
 #include "box.h"
 #include "esp_log.h"
 #include "esp_openthread.h"
+#if CONFIG_OPENTHREAD_CLI
 #include "esp_openthread_cli.h"
+#endif
 #include "esp_openthread_lock.h"
 #include "esp_partition.h"
 #include "esp_system.h"
@@ -191,7 +193,11 @@ static void handle_improv(const uint8_t *frame, size_t len)
         bool online = wifi_is_connected();
         char flags[8];
         snprintf(flags, sizeof(flags), "%d",
+#if CONFIG_M2S_BOX_ZIGBEE_RCP
+                 IMPROV_NET_WIFI | (online ? IMPROV_NET_ONLINE : 0));
+#else
                  IMPROV_NET_WIFI | IMPROV_NET_THREAD | (online ? IMPROV_NET_ONLINE : 0));
+#endif
         device_url(url, sizeof(url));
         const char *strs[] = {flags, url};
         improv_result(IMPROV_CMD_GET_NETWORK_STATE, strs, online && url[0] ? 2 : 1);
@@ -206,6 +212,40 @@ static void handle_improv(const uint8_t *frame, size_t len)
 
 // ---------------- konsola ----------------
 
+#if CONFIG_M2S_BOX_ZIGBEE_RCP
+static void cmd_help(void)
+{
+    printf("Polecenia:\n"
+           "  status                       stan pudełka\n"
+           "  wifi \"nazwa\" [\"hasło\"]       ustawia Wi-Fi (zapis po udanym połączeniu)\n"
+           "  wifi-forget                  usuwa dane Wi-Fi\n"
+           "  wifi-ps none|min             oszczędzanie energii Wi-Fi (do restartu)\n"
+           "  unclaim yes                  zwalnia pudełko: kasuje token, restart z oknem przejęcia\n"
+           "  claim-window                 otwiera okno przejęcia (pudełko bez właściciela)\n"
+           "  reboot                       restart\n"
+           "  factory-reset yes            kasuje Wi-Fi, token i certyfikat TLS, restart\n");
+}
+
+static void cmd_status(void)
+{
+    rcp_status_t rs;
+    rcp_get_status(&rs);
+    char ip[16];
+    wifi_ip4_str(ip, sizeof(ip));
+    printf("%s %s (%s), id %s, %s.local\n", M2S_FW_NAME, g_box.version, g_box.chip_family, g_box.id, g_box.hostname);
+    const char *ws = !wifi_has_credentials() ? "nieustawione" : wifi_is_connected() ? "połączone" : "brak połączenia";
+    printf("Wi-Fi: %s %s, RSSI %d, kanał %d, oszczędzanie energii %s\n", ws, ip, wifi_rssi(), wifi_channel(),
+           wifi_ps_none() ? "wyłączone" : "włączone");
+    printf("Strumień Spinel (TLS, port %d): %s%s%s, sesje %u, odrzucone %u, przepełnienia %u, resety radia %u\n",
+           CONFIG_M2S_SPINEL_PORT, !rs.listening ? "nie działa" : rs.connected ? "połączony z " : "czeka na serwer",
+           rs.connected ? rs.peer : "", "", (unsigned)rs.sessions, (unsigned)rs.rejected, (unsigned)rs.overflows,
+           (unsigned)rs.resets);
+    printf("Bajty: do radia %llu, z radia %llu, z radia bez klienta %llu; ostatnie rozłączenie: %s\n",
+           (unsigned long long)rs.rx_bytes, (unsigned long long)rs.tx_bytes, (unsigned long long)rs.tx_dropped,
+           rs.last_end && rs.last_end[0] ? rs.last_end : "-");
+    printf("Właściciel: %s, okno przejęcia: %lld s\n", auth_is_claimed() ? "tak" : "brak",
+           (long long)auth_window_left_s());
+#else
 static void cmd_help(void)
 {
     printf("Polecenia:\n"
@@ -238,6 +278,7 @@ static void cmd_status(void)
     }
     printf("Właściciel: %s, okno przejęcia: %lld s\n", auth_is_claimed() ? "tak" : "brak",
            (long long)auth_window_left_s());
+#endif
     printf("OTA: numer bezpieczeństwa %u, najwyższy potwierdzony %u, obrazy %s\n", (unsigned)ota_security_version(),
            (unsigned)ota_min_security_version(),
 #if CONFIG_SECURE_SIGNED_ON_UPDATE
@@ -277,6 +318,7 @@ static void handle_line(char *line)
     if (!*line) {
         return;
     }
+#if CONFIG_OPENTHREAD_CLI
     if (!strncmp(line, "ot ", 3)) {
         printf("> %s\n", line);
         if (esp_openthread_cli_input(line + 3) != ESP_OK) {
@@ -284,6 +326,7 @@ static void handle_line(char *line)
         }
         return;
     }
+#endif
     char *argv[4];
     int argc = m2s_split_args(line, argv, 4);
     if (argc < 0) {
@@ -317,6 +360,22 @@ static void handle_line(char *line)
         }
     } else if (!strcmp(cmd, "wifi-forget")) {
         wifi_forget();
+#if CONFIG_M2S_BOX_ZIGBEE_RCP
+    } else if (!strcmp(cmd, "wifi-ps")) {
+        if (argc > 1 && (!strcmp(argv[1], "none") || !strcmp(argv[1], "min"))) {
+            wifi_set_ps_none(!strcmp(argv[1], "none"));
+        } else {
+            printf("Użycie: wifi-ps none|min\n");
+        }
+    } else if (!strcmp(cmd, "unclaim")) {
+        if (argc > 1 && !strcmp(argv[1], "yes")) {
+            auth_release();  // restart
+        } else {
+            printf("To skasuje token łącznika (sieć Zigbee jest na serwerze i zostaje). Potwierdź: unclaim yes\n");
+        }
+    } else if (!strcmp(cmd, "claim-window")) {
+        auth_open_window();
+#else
     } else if (!strcmp(cmd, "unclaim")) {
         if (argc > 1 && !strcmp(argv[1], "yes")) {
             auth_release();  // przy sukcesie restart
@@ -332,6 +391,7 @@ static void handle_line(char *line)
             printf("Uwaga: pudełko ma sieć Thread - przejęcie przez sieć jest zablokowane (409 has_network).\n"
                    "Najpierw `unclaim yes` albo `factory-reset yes`.\n");
         }
+#endif
     } else if (!strcmp(cmd, "reboot")) {
         esp_restart();
     } else if (!strcmp(cmd, "factory-reset")) {
