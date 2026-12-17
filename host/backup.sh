@@ -128,9 +128,10 @@ if [ -f data/zigbee/zigbee.db ] && [ -n "$(docker compose ps -q --status running
   fi
 fi
 
-# Pomijane: pliki obsługi zleceń panelu, dziennik kontrolera Matter (duży, a do odtworzenia niepotrzebny)
+# Pomijane: pliki obsługi zleceń panelu, dziennik kontrolera Matter (duży, a do odtworzenia niepotrzebny),
+# pliki firmware urządzeń Zigbee (pobrane i wgrane w panelu - do odtworzenia niepotrzebne)
 # i pliki baz zastąpione spójną kopią.
-SKIP=(data/matter/logs config/backup-request config/backup-result config/maintenance-request
+SKIP=(data/matter/logs data/bridge/zigbee-ota config/backup-request config/backup-result config/maintenance-request
       config/maintenance-result.json config/maintenance.log 'config/restore-upload.tar.gz*' config/host-units
       config/backup-status
       'config/.m2s-tmp-*' "${SKIP_DB[@]}")
