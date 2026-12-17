@@ -521,8 +521,8 @@ def config_to_raw(config: Config) -> dict[str, Any]:
 _FILE_HEADER = (
     "# Mapowanie urządzeń Matter i Zigbee na kanały SUPLA. Plik jest też zapisywany przez łącznik\n"
     "# (automatyczne dopisywanie urządzeń, panel WWW) - komentarze dodane ręcznie nie przetrwają.\n"
-    "# UWAGA: supla_channel jest trwały. Wolno tylko dopisywać urządzenia z kolejnym numerem;\n"
-    "# kanału nie usuwa się - zostaje jako `detached: true` (offline, bez źródła).\n"
+    "# UWAGA: supla_channel jest trwały. Wolno tylko dopisywać urządzenia z kolejnym numerem; kanał\n"
+    "# usuwa się w SUPLA Cloud albo w panelu (\"Usuń z SUPLA\"), nie tutaj.\n"
 )
 
 

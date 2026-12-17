@@ -745,7 +745,7 @@ class Manager:
     def _no_channel_after(self, devices: list[Device], released: list[tuple[int, int]]) -> list[tuple[int, int]]:
         """Lista "bez kanału" po zmianie składu grup.
 
-        Światło wyjęte z grupy nie dostaje kanału samo (kanał jest nieusuwalny) - trafia na listę
+        Światło wyjęte z grupy nie dostaje kanału samo (nowy kanał to nowy numer w SUPLA) - trafia na listę
         i czeka na decyzję w panelu. Światło należące do jakiejś grupy na liście być nie musi.
         """
         grouped = {t for d in devices if d.type in GROUP_TYPES for t in d.members}

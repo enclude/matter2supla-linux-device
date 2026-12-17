@@ -362,7 +362,7 @@
           <option value="light_group">Z regulacją bieli (np. KAJPLATS WS)</option>
           <option value="light_rgb_group">Kolorowe (np. KAJPLATS CWS)</option>
         </select>
-        <p class="hint">Grupa jest jednorodna: należą do niej tylko światła jednego rodzaju. Rodzaju grupy nie da się potem zmienić. Grupa to jeden kanał SUPLA (ściemniacz CCT albo CCT + RGB) sterujący kilkoma światłami naraz. Kanał powstaje dopiero po dodaniu pierwszego światła i od tej chwili nie da się go usunąć; skład grupy można potem zmieniać dowolnie, np. po wymianie żarówki. Pojedyncze światła nadal można dodawać jako osobne kanały.</p>
+        <p class="hint">Grupa jest jednorodna: należą do niej tylko światła jednego rodzaju. Rodzaju grupy nie da się potem zmienić. Grupa to jeden kanał SUPLA (ściemniacz CCT albo CCT + RGB) sterujący kilkoma światłami naraz. Kanał powstaje dopiero po dodaniu pierwszego światła; usunąć go można tylko razem z historią (przycisk „Usuń z SUPLA…”). Skład grupy można potem zmieniać dowolnie, np. po wymianie żarówki. Pojedyncze światła nadal można dodawać jako osobne kanały.</p>
       </div>
       <button>Utwórz grupę</button>
     </form>
@@ -1170,7 +1170,7 @@ const GROUP_CONFIRM = "Zamienić kanał tego światła w grupę świateł? Numer
 const REMOVE_ZIGBEE_CONFIRM = "Usunąć urządzenie z sieci Zigbee? Dostanie polecenie opuszczenia sieci i zniknie z bazy łącznika - żeby go znowu użyć, trzeba je sparować od nowa.";
 const REMOVE_NODE_CONFIRM = "Usunąć urządzenie z kontrolera Matter? Zostanie rozparowane - żeby go znowu użyć, trzeba je zresetować i sparować od nowa.";
 const replaceChoice = {};  // nazwa kanału -> wybrany węzeł (lista jest przebudowywana co 2 s)
-const RELAY_COVER_CONFIRM = (c) => `Dodać jeden kanał rolety z dwóch przekaźników? Endpoint ${c.endpoint} = góra, endpoint ${c.endpoint_down} = dół (odwrotne podłączenie silnika poprawisz w SUPLA Cloud opcją odwróconego silnika). Pozycję liczy supla-device z czasów otwierania i zamykania ustawionych w SUPLA Cloud. Kanału nie da się później usunąć ani zamienić na dwa przekaźniki bez usunięcia całego urządzenia z SUPLA Cloud.`;
+const RELAY_COVER_CONFIRM = (c) => `Dodać jeden kanał rolety z dwóch przekaźników? Endpoint ${c.endpoint} = góra, endpoint ${c.endpoint_down} = dół (odwrotne podłączenie silnika poprawisz w SUPLA Cloud opcją odwróconego silnika). Pozycję liczy supla-device z czasów otwierania i zamykania ustawionych w SUPLA Cloud. Kanału nie da się później zamienić na dwa przekaźniki - można go tylko usunąć razem z historią.`;
 
 function timeAgo(seconds) {
   // „Ostatnio widziane” z czasu epoki podanego przez łącznik.
@@ -1957,7 +1957,7 @@ function renderGroups(state) {
     const status = el("div");
     save.onclick = () => act(async () => {
       const members = [...inner.querySelectorAll("input:checked")].map((i) => ({ node_id: i.dataset.node, endpoint: Number(i.dataset.endpoint) }));
-      if (group.supla_channel < 0 && members.length && !confirm("Po dodaniu pierwszego światła grupa dostanie kanał SUPLA, którego nie da się później usunąć bez usunięcia całego urządzenia z SUPLA Cloud. Kontynuować?")) return;
+      if (group.supla_channel < 0 && members.length && !confirm("Po dodaniu pierwszego światła grupa dostanie kanał SUPLA; usunąć go można tylko razem z historią. Kontynuować?")) return;
       await post(`/api/groups/${encodeURIComponent(group.name)}/members`, { members });
       groupsDirty = false;
     }, status);
@@ -3154,7 +3154,7 @@ $("virtual-form").addEventListener("submit", (e) => {
   const free = lastState.devices.some((d) => d.detached && d.type === kind);
   const question = free
     ? "Nowy kanał wirtualny przejmie wolny kanał SUPLA po usuniętym kanale tego rodzaju (SUPLA zachowa nazwę nadaną wcześniej w Cloud). Kontynuować?"
-    : "Utworzyć kanał wirtualny? Powstanie nowy kanał SUPLA, którego nie da się później usunąć bez usunięcia całego urządzenia z SUPLA Cloud.";
+    : "Utworzyć kanał wirtualny? Powstanie nowy kanał SUPLA (usunąć go można tylko razem z historią, przyciskiem „Usuń z SUPLA…”).";
   if (!confirm(question)) return;
   act(async () => {
     const result = await post("/api/virtual", { kind, caption });

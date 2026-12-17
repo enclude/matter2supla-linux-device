@@ -12,7 +12,7 @@ Stan ustawia SUPLA (aplikacja, harmonogram, scena) albo panel; łącznik zapisuj
 `config/virtual-state.json` (zapis atomowy) i publikuje jak stan zwykłego urządzenia. Kanał wirtualny
 nie zależy od kontrolera Matter: jest dostępny zawsze, gdy działa łącznik.
 
-Usunięcie kanału wirtualnego nie usuwa kanału SUPLA (kanały są trwałe): wpis zostaje w `devices.yaml`
+Usunięcie kanału wirtualnego nie usuwa kanału SUPLA (do tego służy „Usuń z SUPLA”, `Manager.remove_channel`): wpis zostaje w `devices.yaml`
 z `detached: true` (kanał bez źródła, offline), a następny kanał wirtualny tego samego rodzaju
 przejmuje jego numer.
 """
