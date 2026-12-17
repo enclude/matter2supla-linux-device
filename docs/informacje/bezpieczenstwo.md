@@ -120,6 +120,30 @@ Przy dodatku `docker-compose.zigbee-box.yml` radio Zigbee jest pudełkiem w siec
 
 Ten sam token pozwala wgrać pudełku firmware (bez podpisu obrazów - dowolny), jak przy pudełku Thread. Pudełko nie przechowuje klucza sieci Zigbee, więc jego kradzież daje tylko Wi-Fi z NVS i klucz certyfikatu.
 
+## Połączenia z internetem i firmware urządzeń
+
+Łącznik sam z siebie łączy się z internetem tylko w trzech sprawach, każda po HTTPS i każdą da się wyłączyć:
+
+| Po co | Dokąd | Domyślnie | Wyłącznik |
+| --- | --- | --- | --- |
+| informacja o nowym wydaniu bramki | `api.github.com` | raz na dobę | `update_check: false` |
+| firmware urządzeń Matter | rejestr DCL organizacji CSA (pyta kontroler `matterjs-server`, nie łącznik) | raz na dobę i przy „Sprawdź” | `update_check: false` (codzienne sprawdzanie) |
+| firmware urządzeń Zigbee | wybrane w panelu: serwery IKEA, Ledvance, Sonoff; `raw.githubusercontent.com` i `github.com` (indeksy zigpy-ota i Koenkk/zigbee-OTA oraz ich pliki) | **wyłączone** | przełącznik „Sprawdzaj aktualizacje urządzeń Zigbee” (`config/zigbee-updates.json`); codzienne sprawdzanie także `update_check: false` |
+
+Do tego dochodzi ruch usług, którymi łącznik nie steruje (SUPLA Cloud z `supla-device`, kontroler Matter).
+
+**Pobieranie dla Zigbee.** Indeksy i pliki pobiera łącznik (nie `zigpy` - jego pobieranie nie ma limitów): tylko `https://`, także po przekierowaniu (najwyżej 5), bez ciasteczek, z nagłówkiem `User-Agent: matter2supla`, indeks do 8 MB i 20 000 pozycji (60 s), plik do 5 MB (180 s), bez danych o instalacji. Indeks i plik to dane z zewnątrz: indeks sprawdza schemat JSON w `zigpy`, plik - rozmiar i suma kontrolna z indeksu, potem parser nagłówka OTA `zigpy` (na danych już ograniczonych rozmiarem). Pobrane pliki leżą w `data/bridge/zigbee-ota/cache` (64 MB, 30 dni), poza kopią zapasową.
+
+**Co chroni przed złym plikiem firmware** (i czego nie ma):
+
+- Suma kontrolna z indeksu (Koenkk: SHA-512 i rozmiar, zigpy-ota: SHA3-256 i rozmiar, IKEA: SHA3-256 albo sumy bloków w kontenerze podpisanym przez IKEA, Ledvance: SHA-256 i rozmiar, Sonoff: tylko rozmiar) wiąże plik z indeksem. Indeks i plik pochodzą zwykle z tego samego miejsca, więc kto może zmienić jedno, może zmienić oba - suma chroni przed uszkodzeniem w drodze, nie przed złym autorem.
+- Zgodność z urządzeniem: kod producenta i typ obrazu z zapytania urządzenia, zakres wersji sprzętu, nazwy producenta i modelu (jeśli indeks je podaje), wersja nowsza od zainstalowanej. `zigpy` porównuje wartości z indeksu; łącznik dodatkowo odrzuca plik, którego nagłówek różni się od indeksu albo od urządzenia, a `zigpy` pomija wersje, dla których źródła podają różne pliki.
+- Ostatnia linia obrony jest w urządzeniu: część producentów podpisuje firmware i bootloader odrzuca obcy plik (np. IKEA, Philips Hue, układy Silicon Labs z włączonym bezpiecznym startem), wiele tańszych urządzeń sprawdza tylko sumę CRC. Zły plik o pasującym producencie i typie może takie urządzenie uszkodzić.
+- Indeksy społeczności (Koenkk/zigbee-OTA, zigpy-ota) to pliki zebrane przez ludzi spoza firm-producentów i trzymane na GitHubie; panel oznacza je jako „społeczność”. Serwer producenta jest domyślnym i zalecanym źródłem.
+- Plik wgrany w panelu („Plik…”, do 5 MB): łącznik sprawdza nagłówek, producenta, typ obrazu, wersję sprzętu, adres docelowy i wersję - nie autentyczność. Plik leży w `data/bridge/zigbee-ota/local` (0600) i znika po udanej aktualizacji.
+
+Aktualizację zleca tylko zalogowany użytkownik panelu (panel bez hasła tylko podgląd), zawsze z potwierdzeniem; `zigpy` nie wysyła pliku urządzeniu bez tego zlecenia ([Aktualizacje](../instrukcja/aktualizacje.md#firmware-urządzeń-zigbee)).
+
 ## Kontenery i ich katalogi
 
 - `mqtt`: konfiguracja w `mosquitto/` (katalog projektu, należy do roota, podłączona tylko do odczytu). Dawniej leżała w `config/mosquitto`, który może zmieniać łącznik - a wpis `plugin` albo `include_dir` w konfiguracji Mosquitto ładuje dowolny kod. `host/post-update.sh` usuwa stary katalog. Broker działa jako uid 1883, bez uprawnień jądra, z systemem plików tylko do odczytu.

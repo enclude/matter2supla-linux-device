@@ -157,6 +157,12 @@ Biblioteka `zha` sama też sprawdza urządzenia zasilane z sieci, ale ostrożnie
 
 Grupa świateł jest dostępna, dopóki odpowiada choć jedno jej światło (tak samo jak dla Matter); polecenie grupy trafia tylko do dostępnych świateł. Ramka do natywnej grupy Zigbee nie ma potwierdzenia, więc nie wykrywa niedostępnych członków - robi to sprawdzanie każdego światła z osobna.
 
+## Aktualizacje firmware
+
+Urządzenia Zigbee z klastrem OTA są w zakładce **Aktualizacje** obok urządzeń Matter (oznaczenie „Zigbee”). Sprawdzanie w internecie jest domyślnie wyłączone; po włączeniu wybierasz źródła plików: serwery producentów (IKEA, Ledvance, Sonoff), indeks zigpy-ota albo indeks społeczności Zigbee2MQTT. Własny plik od producenta wgrywa się przyciskiem „Plik…”. Nic nie instaluje się samo, naraz trwa jedna aktualizacja Zigbee, a przesyłanie można przerwać. Szczegóły: [Aktualizacje - firmware urządzeń Zigbee](aktualizacje.md#firmware-urządzeń-zigbee).
+
+Przy pudełku Zigbee w Wi-Fi przesyłanie jest wolniejsze i znosi przerwy w łączu do 60 s; przy dłuższych łącznik ponawia przesyłanie (dwa razy).
+
 ## Kopia zapasowa
 
 `host/backup.sh` zapisuje `data/zigbee/` razem z resztą `data/`; bazę `zigbee.db` kopiuje przez działający łącznik (`m2s-bridge zigbee-backup`), bez zatrzymywania. Przy radiu ESP (Ziggurat) baza łącznika jest **jedynym** miejscem, gdzie zapisana jest sieć. Odtworzenie: [Kopia zapasowa](kopia-zapasowa.md).

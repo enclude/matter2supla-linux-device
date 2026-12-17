@@ -271,10 +271,50 @@ Zakładka „Aktualizacje” w panelu pokazuje wersję firmware każdego urządz
 
 Pliki z własnego źródła, poza DCL (`initiate_ota_upload`), nie są obsługiwane. Kontroler przyjmuje je tylko z opcją `--enable-test-net-dcl`, która luzuje też sprawdzanie certyfikatów urządzeń.
 
-**Zigbee.** Urządzenia Zigbee nie są jeszcze aktualizowane. Łącznik ma wyłączone OTA w bibliotece `zigpy` (`ota.enabled: false`). Moduł `device_updates.py` ma miejsce na drugie źródło (interfejs `UpdateBackend`). Do obsługi Zigbee trzeba:
+## Firmware urządzeń Zigbee
 
-- włączyć OTA w `zigpy` z wybranymi dostawcami plików, np. IKEA albo indeks Koenkk,
-- wyłączyć rozgłaszanie obrazów, żeby nic nie aktualizowało się samo,
-- podpiąć obiekt aktualizacji z biblioteki `zha` (wersja zainstalowana, dostępna, postęp, instalacja wybranej wersji).
+Ta sama zakładka pokazuje urządzenia Zigbee (oznaczenie „Zigbee”). Rozwiązanie jest takie jak w Zigbee2MQTT, zbudowane na bibliotece `zigpy`: jej dostawcy plików firmware (indeksy producentów i społeczności) i jej przesyłanie pliku przez klaster OTA Upgrade (`0x0019`). Zasady są te same co dla Matter: **nic nie instaluje się samo**, aktualizacja rusza tylko po „Aktualizuj” i potwierdzeniu, naraz jedna w sieci Zigbee.
 
-Do sprawdzenia przed tym jest, czy `zigpy` nie wyśle obrazu urządzeniu bez wyraźnej zgody.
+**Stan sprawdzenia:** sprawdzanie, przesyłanie, przerwanie, ponowne próby, plik właściciela i zakładka panelu sprawdzone testami (prawdziwe klasy dostawców `zigpy` z indeksem na lokalnym serwerze, atrapa urządzenia, Chromium z CSP panelu). Na bramce testowej z żarówką Zigbee (Ziggurat, ESP32-C5 po USB) sprawdzone: zapytanie urządzenia o wersję (Image Notify -> Query Next Image) i sprawdzenie wszystkich źródeł - dla tej żarówki żadne źródło nie ma pliku. **Przesyłanie pliku do prawdziwego urządzenia nie było wykonane** (brak nowszego pliku dla posiadanego urządzenia).
+
+### Ustawienie: skąd brać pliki
+
+Nad listą urządzeń jest przełącznik **„Sprawdzaj aktualizacje urządzeń Zigbee”** - domyślnie **wyłączony**. Wyłączony: łącznik w sprawie aktualizacji Zigbee nie łączy się z internetem; „Sprawdź” odczytuje tylko wersję z urządzenia, a plik można wgrać samemu. Po włączeniu wybierasz źródła (zapis w `config/zigbee-updates.json`):
+
+| Źródło | Co to jest | Domyślnie |
+| --- | --- | --- |
+| serwery producentów | IKEA (`fw.ota.homesmart.ikea.com`, certyfikat IKEA), Ledvance (`api.update.ledvance.com`), Sonoff (`zigbee-ota.sonoff.tech`) - indeks i pliki od producenta; pytany jest tylko serwer producenta danego urządzenia | zaznaczone |
+| indeks zigpy-ota | lista prowadzona przez autorów `zigpy` (z niej korzysta ZHA w Home Assistant), pliki na GitHubie | nie |
+| indeks Zigbee2MQTT | `Koenkk/zigbee-OTA` - pliki zebrane przez społeczność Zigbee2MQTT, kopie na GitHubie (część z serwerów producentów) | nie |
+
+Inni producenci nie mają serwera obsługiwanego przez `zigpy` - ich pliki są tylko w indeksach społeczności albo u producenta do pobrania ręcznie. Raz na dobę (pierwszy raz 20 min po starcie) łącznik sprawdza wszystkie urządzenia sam i tylko informuje (plakietka, powiadomienie „aktualizacje urządzeń”) - przy włączonym przełączniku i przy `update_check: true`.
+
+### Sprawdzanie
+
+„Sprawdź” przy urządzeniu zasilanym z sieci wysyła mu Image Notify; urządzenie odpowiada zapytaniem Query Next Image z kodem producenta, typem obrazu i bieżącą wersją pliku (`zigpy` odpowiada mu zawsze „brak obrazu” i zapamiętuje zapytanie w bazie `zigbee.db`). Urządzeniu na baterii łącznik nie wysyła nic - korzysta z ostatniego zapytania, które urządzenie samo wysłało; bez niego trzeba je obudzić przyciskiem i sprawdzić ponownie. Potem łącznik pyta wybrane źródła (indeks pobiera najwyżej raz na godzinę) i wybiera nowszą wersję dla tego producenta i typu obrazu (zgodność z wersją sprzętu, modelem i producentem, jeśli indeks je podaje). Wiersz pokazuje:
+
+- wersję zainstalowaną (wersja pliku z zapytania urządzenia, np. `0x21116770`, oraz `sw_build_id` z klastra Basic, jeśli jest),
+- dostępną wersję ze źródłem, rozmiarem, opisem zmian lub odnośnikiem (gdy indeks je podaje) i oznaczeniem „społeczność” dla indeksów społeczności,
+- uwagi: kod producenta i typ obrazu, błędy źródeł (np. „indeks Zigbee2MQTT: przekroczony czas”), najnowszą znaną wersję, gdy nie jest nowsza,
+- „nie obsługuje aktualizacji” dla urządzeń bez klastra OTA, a dla urządzeń na baterii ostrzeżenie, że aktualizacja trwa długo i wymaga budzenia.
+
+Pliki z indeksów społeczności i serwerów IKEA, Ledvance i Sonoff `zigpy` pobiera już przy sprawdzaniu, żeby porównać nagłówek pliku z urządzeniem; plik z indeksu zigpy-ota dopiero przy aktualizacji. Pobrane pliki są w `data/bridge/zigbee-ota/cache` (najwyżej 64 MB, najdłużej 30 dni, bez kopii zapasowej).
+
+### Własny plik
+
+„Plik…” wgrywa plik OTA od producenta (`.ota`, `.zigbee`, do 5 MB). Łącznik czyta nagłówek i odrzuca plik, gdy nie jest plikiem OTA Zigbee, jest dla innego producenta, innego typu obrazu, innej wersji sprzętu, innego egzemplarza (plik z adresem IEEE) albo nie jest nowszy od zainstalowanego. Pasujący plik zostaje w `data/bridge/zigbee-ota/local` (jeden na urządzenie, prawa 0600), a wiersz pokazuje jego wersję, producenta, typ obrazu, rozmiar i tekst nagłówka. „Aktualizuj z pliku” pyta o zgodę jeszcze raz; po udanej aktualizacji plik jest usuwany. Łącznik nie sprawdza, kto przygotował plik - wgrywaj tylko pliki od producenta.
+
+### Aktualizacja
+
+Okno potwierdzenia podaje źródło, rozmiar i szacowany czas (urządzenie zasilane z sieci: zwykle 10-60 minut, na baterii nawet kilka godzin), ostrzega, żeby nie wyłączać zasilania urządzenia ani bramki, i że sieć Zigbee działa w tym czasie wolniej (bloki pliku mają niższy priorytet niż polecenia). Potem:
+
+- **Postęp.** Urządzenie samo prosi o kolejne bloki pliku (`zigpy` wysyła najwyżej 50 B na blok); panel pokazuje procent, przesłane kilobajty, prędkość i szacowany czas do końca przesyłania. Po ostatnim bloku urządzenie sprawdza plik, wgrywa go i uruchamia się ponownie; `zigpy` odczytuje nową wersję i rozpoznaje urządzenie ponownie.
+- **Wynik.** Sukces, gdy urządzenie potwierdzi aktualizację (Upgrade End) i zgłosi nowszą wersję. Błąd z opisem, gdy urządzenie nie zaczęło pobierać, przestało pobierać przy N%, przerwało, odrzuciło plik (np. zły podpis) albo nie przyjęło pliku (ma już tę wersję albo potrzebuje innego obrazu). Gdy cały plik został wysłany, a nowej wersji nie udało się odczytać, wynik mówi, żeby sprawdzić wersję później.
+- **Odporność.** Pojedynczy brak odpowiedzi nie przerywa przesyłania: urządzenie ponawia prośbę o blok, a łącznik czeka do 60 s bez postępu (w `zigpy` domyślnie 30 s - dłużej ze względu na pudełko Zigbee w Wi-Fi, które miewa przerwy w łączu). Przerwane w połowie przesyłanie łącznik ponawia jeszcze dwa razy (po 20 s, od początku pliku); gdy sieć Zigbee przestała działać, czeka na nią do 5 minut.
+- **Przerwanie.** „Przerwij” działa do końca przesyłania: łącznik kończy wysyłanie, a na kolejną prośbę o blok `zigpy` odpowiada urządzeniu ABORT - urządzenie porzuca pobrany fragment i zostaje przy dotychczasowej wersji. Po przesłaniu całego pliku przerwać się już nie da.
+- **Restart łącznika w trakcie.** Działa tak samo jak przerwanie: nowy proces nie przesyła pliku, więc urządzenie dostaje ABORT i zostaje przy starej wersji. Zlecenie zapisane w `config/zigbee-updates.json` trafia po starcie do historii jako przerwane; aktualizację trzeba uruchomić ponownie (`zigpy` nie wznawia przesyłania - zaczyna od pierwszego bloku, o który poprosi urządzenie).
+- **Jedna naraz.** Drugiej aktualizacji Zigbee łącznik nie zleci, dopóki trwa pierwsza (przycisk jest nieaktywny). Aktualizacja Matter może trwać w tym samym czasie - to inna sieć radiowa.
+
+**Ta sama wersja i starsze.** Łącznik nie wysyła pliku o wersji równej zainstalowanej ani starszej. `zigpy` ma opcję wymuszenia (`force`), ale podmienia wtedy wersję w nagłówku pliku na `0xFFFFFFFE` - łącznik jej nie używa.
+
+**Czy `zigpy` wyśle plik bez zgody?** Nie. Menedżer OTA aplikacji `zigpy` jest wyłączony (`ota.enabled: false` w `zigbee.py`), więc sam nie pyta internetu i nie rozgłasza Image Notify. Na zapytanie urządzenia o nowy obraz klaster OTA w `zigpy` zawsze odpowiada „brak obrazu”; plik idzie do urządzenia wyłącznie w trakcie `Device.update_firmware`, które łącznik wywołuje tylko po „Aktualizuj”. Encja aktualizacji biblioteki `zha` korzysta z tej samej drogi i nikt jej nie wywołuje.
