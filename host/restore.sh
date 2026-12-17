@@ -187,7 +187,7 @@ fi
 # Z dotychczasowego config/ przechodzą do nowego tylko ustawienia tego hosta (lista jak w maintenance.py,
 # CONFIG_KEEP) i pliki obsługi zleceń panelu; reszta config/ pochodzi z kopii (po odtworzeniu nie zostają
 # np. reguły dodane po jej zrobieniu).
-CONFIG_KEEP=(web-sessions.json host-units maintenance-request maintenance-result.json maintenance.log backup-status)
+CONFIG_KEEP=(web-sessions.json web-password.json host-units maintenance-request maintenance-result.json maintenance.log backup-status)
 EXCLUDE=()
 for keep in "${CONFIG_KEEP[@]}"; do EXCLUDE+=("--exclude=config/$keep"); done
 

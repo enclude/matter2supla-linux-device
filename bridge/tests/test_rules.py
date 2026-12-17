@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from m2s_bridge import actions, rules, window
+from conftest import PANEL_AUTH, PANEL_PASSWORD
 from m2s_bridge.config import parse_config
 from m2s_bridge.core import BridgeCore
 from m2s_bridge.rules import RuleEngine, RuleStore
@@ -422,7 +423,7 @@ async def test_manager_and_web_rules_api(tmp_path):
     manager.mqtt = FakeMqtt()
     manager.matter_client = FakeClient()
     await manager.core.matter_connected(manager.matter_client, nodes())
-    client = TestClient(TestServer(create_app(manager)))
+    client = TestClient(TestServer(create_app(manager, PANEL_PASSWORD)), headers=PANEL_AUTH)
     await client.start_server()
     try:
         r = await client.post("/api/rules", json={"source": 0, "event": "on", "target": 1, "action": "on"})

@@ -18,6 +18,7 @@ import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
 from m2s_bridge import supla_identity
+from conftest import PANEL_AUTH, PANEL_PASSWORD
 from m2s_bridge.config import parse_config
 from m2s_bridge.manager import Manager
 from m2s_bridge.web import create_app
@@ -208,7 +209,7 @@ def test_view_and_request(tmp_path):
 async def test_panel_shows_block_and_requires_word(tmp_path):
     manager = Manager(parse_config({}), tmp_path / "devices.yaml", tmp_path / "supla" / "supla-device.yaml", "s", "m")
     write_status(tmp_path / "supla", "missing", fp(GUID_A))
-    client = TestClient(TestServer(create_app(manager, None)))
+    client = TestClient(TestServer(create_app(manager, PANEL_PASSWORD)), headers=PANEL_AUTH)
     await client.start_server()
     try:
         state = await (await client.get("/api/state")).json()

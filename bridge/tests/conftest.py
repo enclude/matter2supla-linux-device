@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 from typing import Any
 
@@ -23,6 +24,10 @@ SERVER_INFO = {
     "thread_credentials_set": False,
     "bluetooth_enabled": False,
 }
+
+# Panel bez hasła działa tylko do podglądu - testy zmieniające stan logują się nagłówkiem Basic.
+PANEL_PASSWORD = "haslo-testowe"
+PANEL_AUTH = {"Authorization": "Basic " + base64.b64encode(f"admin:{PANEL_PASSWORD}".encode()).decode()}
 
 
 def make_node(node_id: int = 1, on: bool | None = False, available: bool = True) -> dict[str, Any]:

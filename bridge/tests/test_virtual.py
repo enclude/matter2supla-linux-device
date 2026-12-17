@@ -22,7 +22,7 @@ from m2s_bridge.supla_config import (
 from m2s_bridge.topics import set_topic, state_topic
 from m2s_bridge.web import create_app
 
-from conftest import make_node
+from conftest import PANEL_AUTH, PANEL_PASSWORD, make_node
 from test_manager import FakeClient, FakeMqtt
 
 ALL_KINDS = [
@@ -427,7 +427,7 @@ async def test_virtual_channels_do_not_disturb_auto_add(paths):
 
 async def test_web_routes(paths):
     manager = await make_manager(paths)
-    client = TestClient(TestServer(create_app(manager)))
+    client = TestClient(TestServer(create_app(manager, PANEL_PASSWORD)), headers=PANEL_AUTH)
     await client.start_server()
     try:
         r = await client.post("/api/virtual", json={"kind": "virtual_switch", "caption": "Goście"})

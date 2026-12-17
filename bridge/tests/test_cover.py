@@ -20,7 +20,7 @@ from m2s_bridge.matter_client import MatterError
 from m2s_bridge.supla_config import build_supla_config, check_lock, lock_entries
 from m2s_bridge.web import create_app
 
-from conftest import make_node
+from conftest import PANEL_AUTH, PANEL_PASSWORD, make_node
 from test_manager import FakeClient, FakeMqtt
 
 COVER = Device(name="roleta", node_id=7, endpoint=1, type="cover", supla_channel=0)
@@ -409,7 +409,7 @@ async def test_panel_view_unavailable(paths):
 async def test_web_cover_endpoint(paths):
     manager = await make_manager(paths, cover_node())
     [dev] = await manager.auto_add()
-    client = TestClient(TestServer(create_app(manager)))
+    client = TestClient(TestServer(create_app(manager, PANEL_PASSWORD)), headers=PANEL_AUTH)
     await client.start_server()
     try:
         state = await (await client.get("/api/state")).json()

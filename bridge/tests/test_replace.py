@@ -18,7 +18,7 @@ from m2s_bridge.matter_client import MatterError
 from m2s_bridge.replace import ReplaceError, Slot, match
 from m2s_bridge.supla_config import LOCK_FILE_NAME, check_lock
 
-from conftest import make_node
+from conftest import PANEL_AUTH, PANEL_PASSWORD, make_node
 from test_manager import FakeMqtt
 from test_relay_cover import relay_node
 
@@ -526,7 +526,7 @@ async def test_web_endpoints(paths):
     from m2s_bridge.web import create_app
 
     manager = await make(paths, cct(3), make_node(5))
-    client = TestClient(TestServer(create_app(manager, None)))
+    client = TestClient(TestServer(create_app(manager, PANEL_PASSWORD)), headers=PANEL_AUTH)
     await client.start_server()
     response = await client.post("/api/devices/grillplats_5/replace", json={"node_id": 3})
     assert response.status == 400 and "ma już kanał" in (await response.json())["error"]

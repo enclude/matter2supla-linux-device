@@ -21,7 +21,7 @@ import socket
 import time
 from importlib import resources
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urlsplit
 
 from aiohttp import web
@@ -93,7 +93,93 @@ def check_web_security(config: WebConfig, password: str | None) -> None:
         )
 
 
-def _authorized(request: web.Request, password: str) -> bool:
+PASSWORD_FILE_NAME = "web-password.json"
+SETUP_PASSWORD_PATH = "/api/panel-password"
+
+
+class PanelPassword:
+    """Hasło panelu: M2S_WEB_PASSWORD z .env albo hasło ustawione w panelu przy pierwszym uruchomieniu - tylko
+    z tego urządzenia (pętla zwrotna) i tylko gdy żadnego hasła jeszcze nie ma. W pliku jest skrót scrypt.
+    Bez hasła panel działa tylko do podglądu: zmiany (konto SUPLA, tożsamość, Wi-Fi, Thread, pudełka radiowe,
+    kopie, odtwarzanie) dawałyby każdemu kontu na tym urządzeniu kontrolę nad bramką i jej sekretami."""
+
+    SCRYPT = {"n": 2**14, "r": 8, "p": 1}
+
+    def __init__(self, env_password: str | None, path: Path | None) -> None:
+        self.env = env_password or None
+        self.path = path
+        self._stored = self._load()
+
+    def _load(self) -> dict[str, Any] | None:
+        if self.path is None:
+            return None
+        try:
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
+            entry = raw["scrypt"]
+            salt, digest = bytes.fromhex(entry["salt"]), bytes.fromhex(entry["hash"])
+            if len(salt) < 16 or len(digest) != 32:
+                raise ValueError("za krótki skrót")
+            return {"salt": salt, "hash": digest}
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError, KeyError, TypeError) as err:
+            log.error("panel: plik hasła %s jest uszkodzony (%s) - panel tylko do podglądu", self.path, err)
+            return None
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.env or self._stored)
+
+    @property
+    def secret(self) -> str:
+        """Do kluczy sesji: zmiana hasła unieważnia sesje."""
+        return self.env or (self._stored["hash"].hex() if self._stored else "")
+
+    def _digest(self, given: str, salt: bytes) -> bytes:
+        return hashlib.scrypt(given.encode(), salt=salt, dklen=32, maxmem=64 * 1024 * 1024, **self.SCRYPT)
+
+    def verify(self, given: str) -> bool:
+        if self.env:
+            return hmac.compare_digest(given.encode(), self.env.encode())
+        if self._stored:
+            return hmac.compare_digest(self._digest(given, self._stored["salt"]), self._stored["hash"])
+        return False
+
+    def set_initial(self, new: str) -> None:
+        if self.configured:
+            raise ManagerError("hasło panelu jest już ustawione")
+        if self.path is None:
+            raise ManagerError("hasło wymaga katalogu konfiguracji na dysku")
+        if not 10 <= len(new) <= 128 or not new.isprintable():
+            raise ManagerError("hasło: 10-128 drukowalnych znaków")
+        salt = secrets.token_bytes(16)
+        digest = self._digest(new, salt)
+        tmp = self.path.with_name(f".{self.path.name}.{secrets.token_hex(4)}")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump({"scrypt": {"salt": salt.hex(), "hash": digest.hex(), **self.SCRYPT}}, handle)
+        os.replace(tmp, self.path)
+        self._stored = {"salt": salt, "hash": digest}
+
+
+def is_loopback(address: str | None) -> bool:
+    try:
+        ip = ipaddress.ip_address((address or "").split("%")[0])
+    except ValueError:
+        return False
+    return ip.is_loopback or bool(isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped and ip.ipv4_mapped.is_loopback)
+
+
+def local_request(request: web.Request) -> bool:
+    """Żądanie z tego urządzenia, wprost (nie przez pośrednika): adres i nazwa hosta z pętli zwrotnej, bez nagłówków
+    pośrednika. Pośrednik na tym samym hoście (np. nginx) wygląda jak pętla zwrotna - nagłówki go zdradzają."""
+    if any(h in request.headers for h in ("Forwarded", "X-Forwarded-For", "X-Real-IP", "X-Forwarded-Host")):
+        return False
+    host = urlsplit(f"//{request.host}").hostname or ""
+    return is_loopback(request.remote) and host in LOOPBACK_HOSTS
+
+
+def _authorized(request: web.Request, verify: Callable[[str], bool]) -> bool:
     header = request.headers.get("Authorization", "")
     if not header.startswith("Basic "):
         return False
@@ -102,7 +188,7 @@ def _authorized(request: web.Request, password: str) -> bool:
     except (binascii.Error, UnicodeDecodeError):
         return False
     _, _, given = decoded.partition(":")
-    return hmac.compare_digest(given.encode(), password.encode())
+    return verify(given)
 
 
 def address_key(address: str | None) -> str:
@@ -280,6 +366,12 @@ class SessionStore:
         self._save()
         return True
 
+    def rekey(self, password: str) -> None:
+        """Nowe hasło: dotychczasowe sesje tracą ważność."""
+        self._password = password
+        self._sessions = {}
+        self._save()
+
     def remove(self, token: str) -> None:
         if token and self._sessions.pop(self._key(token), None) is not None:
             self._save()
@@ -373,9 +465,10 @@ def create_app(
     update_dir: Path | None = None,
     upload_limit: int = mt.MAX_UPLOAD_BYTES,
 ) -> web.Application:
-    sessions = SessionStore(password or "", session_file)
-    limiter = LoginLimiter()
     config_dir = manager.config_path.parent if manager.config_path else None
+    auth = PanelPassword(password, config_dir / PASSWORD_FILE_NAME if config_dir else None)
+    sessions = SessionStore(auth.secret, session_file)
+    limiter = LoginLimiter()
     upload_lock = asyncio.Lock()
 
     def backup_folder(source: str) -> Path | None:
@@ -385,18 +478,18 @@ def create_app(
         response.set_cookie(SESSION_COOKIE, token, max_age=SESSION_TTL_SEC, httponly=True, samesite="Strict")
 
     def logged_in(request: web.Request) -> bool:
-        return not password or sessions.valid(request.cookies.get(SESSION_COOKIE, ""))
+        return not auth.configured or sessions.valid(request.cookies.get(SESSION_COOKIE, ""))
 
     async def basic_login(request: web.Request) -> bool:
         """Nagłówek Basic - dla skryptów i curl; liczy się do limitu prób jak formularz."""
-        assert password
+        assert auth.configured
         if "Authorization" not in request.headers or limiter.retry_after(request.remote) > 0:
             return False
         limiter.attempt(request.remote)   # liczona przed czekaniem w kolejce
         if not await limiter.throttle(request.remote):
             raise web.HTTPTooManyRequests(text='{"error": "za dużo prób logowania - spróbuj za chwilę"}',
                                           content_type="application/json", headers={"Retry-After": "10"})
-        if _authorized(request, password):
+        if _authorized(request, auth.verify):
             limiter.success(request.remote)
             return True
         log.warning("panel: nieudane logowanie (Basic) z %s", request.remote)
@@ -445,9 +538,15 @@ def create_app(
             if request.path.startswith("/api/"):
                 return web.json_response({"error": "wymagane logowanie"}, status=401)
             raise web.HTTPFound("/login")
-        if not password and sensitive(request):
+        if not auth.configured and sensitive(request):
             return web.json_response({"error": "kopie zapasowe, odtwarzanie i stan początkowy wymagają hasła panelu "
                                       "(M2S_WEB_PASSWORD w .env) - dają pełny dostęp do hosta i jego sekretów"}, status=403)
+        if not auth.configured and request.method != "GET" and request.path != SETUP_PASSWORD_PATH:
+            # Bez hasła tylko podgląd: zmiany (np. serwer SUPLA - wysyła tam GUID i AuthKey) mógłby zrobić każdy,
+            # kto ma konto na tym urządzeniu albo dostęp do pętli zwrotnej.
+            return web.json_response({"error": "panel bez hasła działa tylko do podglądu - ustaw hasło (baner na górze "
+                                      "panelu, tylko z tego urządzenia) albo M2S_WEB_PASSWORD w .env", "setup": True},
+                                     status=403)
         if request.method != "GET":
             is_photo = request.path == "/api/qr" and request.content_type.startswith("image/")
             is_firmware = bool(RADIO_OTA_PATH.fullmatch(request.path)) and request.content_type == "application/octet-stream"
@@ -485,7 +584,7 @@ def create_app(
         return login_page()
 
     async def login(request: web.Request) -> web.StreamResponse:
-        if not password:
+        if not auth.configured:
             raise web.HTTPFound("/")
         wait = too_many(request)
         if wait > 0:
@@ -500,7 +599,7 @@ def create_app(
             return page
         form = await request.post()
         given = str(form.get("password", ""))
-        if not hmac.compare_digest(given.encode(), password.encode()):
+        if not auth.verify(given):
             await asyncio.sleep(1)  # spowalnia zgadywanie hasła
             log.warning("panel: nieudane logowanie z %s", request.remote)
             return login_page("Nieprawidłowe hasło.", status=401)
@@ -517,11 +616,26 @@ def create_app(
 
     async def state(request: web.Request) -> web.Response:
         data = manager.snapshot()
-        data["auth"] = bool(password)
+        data["auth"] = auth.configured
+        # pierwsze hasło: tylko gdy go nie ma i tylko z tego urządzenia (pętla zwrotna)
+        data["auth_setup"] = not auth.configured and local_request(request)
         data["backups"] = list_backups(backup_dir, update_dir, config_dir)
         data["backup_request"] = backup_request_state(config_dir)
         data["maintenance"] = {**mt.request_state(config_dir), "upload_limit": upload_limit}
         return web.json_response(data, headers={"Cache-Control": "no-store"})
+
+    async def setup_password(request: web.Request) -> web.Response:
+        if auth.configured:
+            return web.json_response({"error": "hasło panelu jest już ustawione"}, status=409)
+        if not local_request(request):
+            return web.json_response({"error": "pierwsze hasło można ustawić tylko na tym urządzeniu: http://127.0.0.1:8099 "
+                                      "(z innego komputera przez tunel SSH) albo w .env (M2S_WEB_PASSWORD)"}, status=403)
+        auth.set_initial(str((await body(request)).get("password", "")))
+        sessions.rekey(auth.secret)
+        log.warning("panel: ustawiono hasło panelu (pierwsze uruchomienie)")
+        response = web.json_response({"ok": True})
+        set_session_cookie(response, sessions.create())
+        return response
 
     async def body(request: web.Request) -> dict[str, Any]:
         data = await request.json()
@@ -1084,6 +1198,7 @@ def create_app(
             web.get("/", index),
             web.get("/login", login_form),
             web.post("/login", login),
+            web.post(SETUP_PASSWORD_PATH, setup_password),
             web.post("/api/logout", logout),
             web.get("/api/state", state),
             web.get("/api/logs", log_view),

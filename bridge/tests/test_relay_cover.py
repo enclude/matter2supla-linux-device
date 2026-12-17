@@ -18,6 +18,7 @@ import yaml
 from aiohttp.test_utils import TestClient, TestServer
 
 from m2s_bridge import relay_cover
+from conftest import PANEL_AUTH, PANEL_PASSWORD
 from m2s_bridge.config import ConfigError, config_to_raw, load_config, parse_config
 from m2s_bridge.core import BridgeCore
 from m2s_bridge.manager import Manager, ManagerError
@@ -414,7 +415,7 @@ async def test_panel_view_unavailable(paths):
 async def test_web_routes(paths):
     held = [{"node_id": 7, "endpoint": 1}, {"node_id": 7, "endpoint": 2}]
     manager = await make_manager(paths, relay_node(), no_channel=held)
-    client = TestClient(TestServer(create_app(manager)))
+    client = TestClient(TestServer(create_app(manager, PANEL_PASSWORD)), headers=PANEL_AUTH)
     await client.start_server()
     try:
         state = await (await client.get("/api/state")).json()

@@ -272,6 +272,7 @@
   </header>
 
   <div id="update-notice"></div>
+  <div id="password-setup"></div>
   <div id="notices"></div>
 
   <nav class="tabs" role="tablist" aria-label="Części panelu">
@@ -986,6 +987,47 @@ async function post(path, payload) {
   return data;
 }
 
+let passwordSetupMode = null;
+function renderPasswordSetup(state) {
+  // Bez hasła panel jest tylko do podglądu; pierwsze hasło można ustawić wyłącznie na tym urządzeniu.
+  const mode = state.auth ? "" : state.auth_setup ? "setup" : "readonly";
+  if (mode === passwordSetupMode) return;   // bez przebudowy w trakcie wpisywania
+  passwordSetupMode = mode;
+  const box = $("password-setup");
+  if (!mode) { box.replaceChildren(); return; }
+  const info = el("div", "notice warn",
+    "Panel nie ma hasła, więc działa tylko do podglądu - zmiany (konto SUPLA, Wi-Fi, sieć Thread, pudełka radiowe, kopie) " +
+    "są zablokowane, bo mogłoby je zrobić każde konto na tym urządzeniu. ");
+  if (mode === "readonly") {
+    info.append("Hasło ustawisz na samym urządzeniu (http://127.0.0.1:8099, z innego komputera przez tunel SSH: " +
+      "ssh -L 8099:127.0.0.1:8099 ...) albo w pliku .env (M2S_WEB_PASSWORD, potem restart łącznika).");
+    box.replaceChildren(info);
+    return;
+  }
+  const form = el("form");
+  form.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px";
+  const field = el("input");
+  field.type = "password"; field.autocomplete = "new-password"; field.minLength = 10; field.maxLength = 128;
+  field.placeholder = "nowe hasło (co najmniej 10 znaków)";
+  const again = el("input");
+  again.type = "password"; again.autocomplete = "new-password"; again.placeholder = "powtórz hasło";
+  const save = el("button", "primary", "Ustaw hasło panelu");
+  save.type = "submit";
+  const status = el("div");
+  form.append(field, again, save);
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (field.value !== again.value) { notice(status, "bad", "Hasła się różnią."); return; }
+    try {
+      await post("/api/panel-password", { password: field.value });
+      passwordSetupMode = null;
+      notice(status, "ok", "Hasło ustawione - jesteś zalogowany.");
+      refresh();
+    } catch (err) { notice(status, "bad", err.message); }
+  };
+  box.replaceChildren(info, form, status);
+}
+
 function notice(container, kind, text) {
   container.replaceChildren(text ? el("div", "notice " + kind, text) : "");
 }
@@ -1632,6 +1674,7 @@ function render(state) {
   $("pills").replaceChildren(...pills.map(([text, ok]) => el("span", "pill " + (ok ? "ok" : "bad"), text + (ok ? "" : " - brak połączenia"))));
   notice($("notices"), "warn", state.supla_error);
   $("logout").hidden = !state.auth;
+  renderPasswordSetup(state);
   renderDevices(state);
   renderCandidates(state);
   renderGroups(state);

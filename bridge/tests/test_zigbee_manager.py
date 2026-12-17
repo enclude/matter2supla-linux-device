@@ -13,6 +13,7 @@ import yaml
 from aiohttp.test_utils import TestClient, TestServer
 
 from m2s_bridge import zigbee as zb
+from conftest import PANEL_AUTH, PANEL_PASSWORD
 from m2s_bridge.config import load_config, parse_config, zigbee_key
 from m2s_bridge.manager import Manager
 from m2s_bridge.web import create_app
@@ -173,7 +174,7 @@ async def test_detach_zigbee_channel_keeps_former_ieee(tmp_path):
 
 
 async def web_client(manager):
-    client = TestClient(TestServer(create_app(manager)))
+    client = TestClient(TestServer(create_app(manager, PANEL_PASSWORD)), headers=PANEL_AUTH)
     await client.start_server()
     return client
 

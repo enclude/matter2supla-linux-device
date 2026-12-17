@@ -14,6 +14,7 @@ import stat
 import pytest
 
 from m2s_bridge import host_net, logs, radios, thread_map
+from conftest import PANEL_AUTH, PANEL_PASSWORD
 
 from radio_fakes import (BOX_ID, OTHER_ID, FakeBox, FakeOtbr, TcpRelay, TlsRelay, dataset_hex, diagnostics_sample,
                          ota_image)
@@ -568,7 +569,7 @@ async def test_map_service_prefers_box(tmp_path, box):
 
 # --- panel ---
 
-async def make_web(tmp_path, password=None):
+async def make_web(tmp_path, password=PANEL_PASSWORD):
     from aiohttp.test_utils import TestClient, TestServer
 
     from m2s_bridge.config import parse_config
@@ -583,7 +584,8 @@ async def make_web(tmp_path, password=None):
     manager.matter_client = FakeClient(result=None)
     await manager.core.matter_connected(manager.matter_client, [make_node(on=False)])
     manager.radios.otbr_url = None
-    client = TestClient(TestServer(create_app(manager, password)))
+    headers = PANEL_AUTH if password == PANEL_PASSWORD else None
+    client = TestClient(TestServer(create_app(manager, password)), headers=headers)
     await client.start_server()
     return manager, client
 

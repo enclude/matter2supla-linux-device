@@ -19,6 +19,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestServer
 
 from m2s_bridge import logs, notify
+from conftest import PANEL_AUTH, PANEL_PASSWORD
 from m2s_bridge.config import parse_config
 from m2s_bridge.core import BridgeCore
 from m2s_bridge.notify import NotifyError, NotifyService
@@ -373,7 +374,7 @@ async def test_web_notify_api_never_returns_keys(tmp_path):
     from m2s_bridge.web import create_app
 
     manager = Manager(parse_config({}), tmp_path / "devices.yaml", tmp_path / "supla" / "s.yaml", "s", "m")
-    client = TestClient(TestServer(create_app(manager)))
+    client = TestClient(TestServer(create_app(manager, PANEL_PASSWORD)), headers=PANEL_AUTH)
     await client.start_server()
     try:
         r = await client.post("/api/notify/account", json={"token": "zly", "user": USER})

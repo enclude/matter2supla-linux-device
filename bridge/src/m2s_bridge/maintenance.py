@@ -56,7 +56,7 @@ _PRINTABLE = re.compile(r"[\x20-\x5b\x5d-\x7e]+")   # ASCII bez znaków sterują
 
 # Co zostaje w config/ po stanie początkowym i nie jest podmieniane przy odtworzeniu (ustawienia tego hosta);
 # host/restore.sh i host/factory-reset.sh mają tę samą listę. W config/ nie ma plików z repozytorium.
-CONFIG_KEEP = ("web-sessions.json", HOST_UNITS_NAME)
+CONFIG_KEEP = ("web-sessions.json", "web-password.json", HOST_UNITS_NAME)
 
 
 class MaintenanceError(ValueError):

@@ -12,11 +12,11 @@ from m2s_bridge.config import ConfigError, WebConfig, load_config, parse_config,
 from m2s_bridge.manager import Manager
 from m2s_bridge.web import LoginLimiter, check_web_security, create_app
 
-from conftest import make_node
+from conftest import PANEL_AUTH, PANEL_PASSWORD, make_node
 from test_manager import FakeClient, FakeMqtt
 
 
-async def make(tmp_path, password=None, auto_add=True):
+async def make(tmp_path, password=PANEL_PASSWORD, auto_add=True):
     manager = Manager(
         parse_config({"auto_add": auto_add}), tmp_path / "devices.yaml", tmp_path / "supla.yaml", "s", "m"
     )
@@ -24,7 +24,8 @@ async def make(tmp_path, password=None, auto_add=True):
     manager.matter_client = FakeClient(result={"node_id": 9})
     await manager.core.matter_connected(manager.matter_client, [make_node(on=False)])
     await manager.auto_add()
-    client = TestClient(TestServer(create_app(manager, password)))
+    headers = PANEL_AUTH if password == PANEL_PASSWORD else None
+    client = TestClient(TestServer(create_app(manager, password)), headers=headers)
     await client.start_server()
     return manager, client
 
@@ -127,7 +128,7 @@ async def test_login_form_instead_of_browser_popup(tmp_path):
 
 
 async def test_no_login_without_password(tmp_path):
-    manager, client = await make(tmp_path)
+    manager, client = await make(tmp_path, password=None)
     try:
         r = await client.get("/login", allow_redirects=False)
         assert r.status == 302 and r.headers["Location"] == "/"
@@ -222,7 +223,7 @@ async def test_light_endpoint(tmp_path):
     manager.matter_client = FakeClient()
     await manager.core.matter_connected(manager.matter_client, [bulb_node()])
     await manager.auto_add()
-    client = TestClient(TestServer(create_app(manager)))
+    client = TestClient(TestServer(create_app(manager, PANEL_PASSWORD)), headers=PANEL_AUTH)
     await client.start_server()
     try:
         name = (await (await client.get("/api/state")).json())["candidates"][0]["control"]["name"]
@@ -356,7 +357,7 @@ async def test_manual_backup_request(tmp_path):
     (tmp_path / "config").mkdir()
     backups = tmp_path / "backups"
     backups.mkdir()
-    client = TestClient(TestServer(create_app(manager, None, backups)))
+    client = TestClient(TestServer(create_app(manager, PANEL_PASSWORD, backups)), headers=PANEL_AUTH)
     await client.start_server()
     state = (await (await client.get("/api/state")).json())["backup_request"]
     assert state == {"supported": True, "pending": False, "stale": False, "last_result": None}
@@ -385,8 +386,7 @@ async def test_manual_backup_request(tmp_path):
     names = [b["name"] for b in (await (await client.get("/api/state")).json())["backups"]]
     assert names == sorted(names, key=lambda n: n.split("-", 2)[2], reverse=True) and names[0].endswith("210000.tar.gz")
     (backups / "m2s-manual-20261126-205900.tar.gz").unlink()
-    # M3: bez hasła panelu pobranie kopii (wszystkie sekrety hosta) jest odrzucane
-    assert (await client.get("/api/backups/m2s-manual-20261126-210000.tar.gz")).status == 403
+    assert (await client.get("/api/backups/m2s-manual-20261126-210000.tar.gz")).status == 200   # z hasłem
     assert (await client.post("/api/backups", json={})).status == 400  # dopiero co była kopia
 
     # zlecenie, którego host nie podjął (brak jednostki systemd): po 2 minutach można zlecić ponownie
@@ -409,7 +409,7 @@ async def test_device_updates_endpoints(tmp_path):
     node = make_node(on=False)
     node["attributes"].update({"0/40/9": 10, "0/40/10": "1.0", "0/42/2": 1})
     await manager.core.matter_connected(manager.matter_client, [node])
-    client = TestClient(TestServer(create_app(manager, None)))
+    client = TestClient(TestServer(create_app(manager, PANEL_PASSWORD)), headers=PANEL_AUTH)
     await client.start_server()
     try:
         data = await (await client.get("/api/device-updates")).json()
@@ -532,7 +532,7 @@ async def test_host_allow_list(tmp_path, monkeypatch, host, status):
     """M3: DNS rebinding - obca nazwa wskazująca na ten host nie dostaje żadnej trasy panelu."""
     monkeypatch.setenv("M2S_WEB_HOSTS", "panel.example")
     manager = Manager(parse_config({}), None, None, "s", "m")
-    client = TestClient(TestServer(create_app(manager, None)))
+    client = TestClient(TestServer(create_app(manager, PANEL_PASSWORD)), headers=PANEL_AUTH)
     await client.start_server()
     try:
         for path in ("/api/state", "/login", "/"):
@@ -555,6 +555,52 @@ async def test_sensitive_actions_need_password(tmp_path):
             assert r.status == 403 and "hasła" in (await r.json())["error"], path
     finally:
         await client.close()
+
+
+async def test_without_password_panel_is_read_only_until_first_password_set_locally(tmp_path):
+    """LOW: bez hasła każde konto na tym urządzeniu mogło zmienić serwer SUPLA (wysyła tam GUID i AuthKey), tożsamość,
+    Wi-Fi, sieć Thread, pudełka radiowe i zlecić kopię roota. Teraz bez hasła tylko podgląd; pierwsze hasło ustawia
+    się z pętli zwrotnej (nie przez pośrednika), potem obowiązuje logowanie."""
+    config = tmp_path / "config"
+    config.mkdir()
+    manager = Manager(parse_config({}), config / "devices.yaml", config / "supla.yaml", "s", "m")
+    manager.mqtt = FakeMqtt()
+    client = TestClient(TestServer(create_app(manager, None, tmp_path, config / "web-sessions.json")))
+    await client.start_server()
+    try:
+        state = await (await client.get("/api/state")).json()
+        assert state["auth"] is False and state["auth_setup"] is True
+        for path, payload in (("/api/supla", {"server": "zly.example", "email": "a@b.c"}), ("/api/backups", {}),
+                              ("/api/wifi", {"ssid": "x", "password": "y" * 8}), ("/api/radios/aabbccddeeff/release", {})):
+            r = await client.post(path, json=payload)
+            assert r.status == 403 and (await r.json())["setup"] is True, path
+        assert not (config / "backup-request").exists()
+        # przez pośrednika na tym samym hoście (nagłówki) - nie
+        r = await client.post("/api/panel-password", json={"password": "dlugie-haslo-1"},
+                              headers={"X-Forwarded-For": "192.0.2.7"})
+        assert r.status == 403 and not (config / "web-password.json").exists()
+        assert (await client.post("/api/panel-password", json={"password": "krotkie"})).status == 400
+        r = await client.post("/api/panel-password", json={"password": "dlugie-haslo-1"})
+        assert r.status == 200 and "m2s_session" in {c.key for c in client.session.cookie_jar}
+        stored = (config / "web-password.json").read_text()
+        assert "dlugie-haslo-1" not in stored and oct((config / "web-password.json").stat().st_mode & 0o777) == "0o600"
+        assert (await client.post("/api/panel-password", json={"password": "inne-haslo-22"})).status == 409
+        assert (await client.post("/api/backups", json={})).status == 200     # zalogowany przez ustawienie hasła
+        client.session.cookie_jar.clear()
+        assert (await client.get("/api/state")).status == 401
+        bad = {"Authorization": "Basic " + base64.b64encode(b"admin:zle-haslo").decode()}
+        assert (await client.get("/api/state", headers=bad)).status == 401
+        good = {"Authorization": "Basic " + base64.b64encode(b"admin:dlugie-haslo-1").decode()}
+        assert (await client.get("/api/state", headers=good)).status == 200
+    finally:
+        await client.close()
+    # po restarcie łącznika hasło z pliku nadal obowiązuje
+    again = TestClient(TestServer(create_app(manager, None, tmp_path, config / "web-sessions.json")))
+    await again.start_server()
+    try:
+        assert (await again.get("/api/state")).status == 401
+    finally:
+        await again.close()
 
 
 async def test_login_queue_under_overload_is_bounded(monkeypatch):

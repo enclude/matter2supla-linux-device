@@ -11,6 +11,7 @@ import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
 from m2s_bridge import cli, logs, runner, wifi
+from conftest import PANEL_AUTH, PANEL_PASSWORD
 from m2s_bridge.config import parse_config
 from m2s_bridge.manager import Manager, ManagerError
 from m2s_bridge.matter_client import MatterClient, MatterError
@@ -167,7 +168,7 @@ async def test_password_never_logged_or_shown_in_log_tab(tmp_path, caplog):
 
 async def test_web_api_never_returns_password(tmp_path):
     manager = make_manager(tmp_path, FakeClient())
-    client = TestClient(TestServer(create_app(manager)))
+    client = TestClient(TestServer(create_app(manager, PANEL_PASSWORD)), headers=PANEL_AUTH)
     await client.start_server()
     try:
         r = await client.post("/api/wifi", json={"ssid": SSID, "password": PASSWORD})

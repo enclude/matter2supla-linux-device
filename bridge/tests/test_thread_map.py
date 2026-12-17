@@ -18,6 +18,7 @@ import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
 from m2s_bridge import thread_map
+from conftest import PANEL_AUTH, PANEL_PASSWORD
 from m2s_bridge.manager import Manager
 from m2s_bridge.config import parse_config
 from m2s_bridge.thread_map import ThreadMapService, build, ext_address, parse_neighbors, parse_otbr_node
@@ -227,7 +228,7 @@ async def test_thread_map_api(tmp_path, monkeypatch):
     monkeypatch.setenv("M2S_OTBR_REST", "")
     manager = Manager(parse_config({}), tmp_path / "devices.yaml", tmp_path / "supla.yaml", "s", "m")
     manager.mqtt = FakeMqtt()
-    client = TestClient(TestServer(create_app(manager, None)))
+    client = TestClient(TestServer(create_app(manager, PANEL_PASSWORD)), headers=PANEL_AUTH)
     await client.start_server()
     try:
         data = await (await client.get("/api/thread-map")).json()

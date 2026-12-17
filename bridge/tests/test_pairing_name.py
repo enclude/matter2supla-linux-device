@@ -11,7 +11,7 @@ import yaml
 from m2s_bridge.config import load_config
 from m2s_bridge.manager import MAX_CAPTION_LEN
 
-from conftest import make_node
+from conftest import PANEL_AUTH, PANEL_PASSWORD, make_node
 from test_groups import make_manager, node, paths  # noqa: F401  (fixture)
 from test_relay_cover import relay_node
 
@@ -152,7 +152,7 @@ async def test_web_passes_name_and_rejects_non_text(paths):
 
     manager = await make_manager(paths)
     manager.matter_client.result = make_node(6, on=False)
-    client = TestClient(TestServer(create_app(manager)))
+    client = TestClient(TestServer(create_app(manager, PANEL_PASSWORD)), headers=PANEL_AUTH)
     await client.start_server()
     try:
         r = await client.post("/api/commission", json={"code": "MT:ABC", "name": 123})
