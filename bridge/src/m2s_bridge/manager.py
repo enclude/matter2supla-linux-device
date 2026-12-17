@@ -18,7 +18,7 @@ from typing import Any
 
 import aiomqtt
 
-from . import actions, cover, device_updates, energy, identity, light, logs, meter, notify, radios, relay_cover, remotes, rules, sensor, supla_identity, supla_status, thread_map, virtual, wifi
+from . import actions, cover, device_updates, energy, identity, light, logs, meter, notify, pairing_codes, radios, relay_cover, remotes, rules, sensor, supla_identity, supla_status, thread_map, virtual, wifi
 from . import device_settings as ds
 from . import replace as replacing
 from .config import (
@@ -276,6 +276,10 @@ class Manager:
         self._identity_checked: set[int] = set()  # nowe węzły już sprawdzone (z odciskiem albo bez)
         self._identity_pending: set[int] = set()  # trwa odczyt odcisku - `auto_add` czeka z kanałami
         self._fingerprint_retry: dict[int, float] = {}  # węzeł -> najbliższa próba odczytu (time.monotonic)
+        # Zapisane kody parowania urządzeń Matter (pairing_codes.py) - na przyszłe parowanie, np. z nową bramką.
+        self.pairing_codes = pairing_codes.PairingCodeStore(
+            config_path.parent / pairing_codes.FILE_NAME if config_path else None
+        )
         self._tasks: set[asyncio.Task[Any]] = set()
         self.identity_message: str | None = None  # ostatnie przejęcie kanałów poza parowaniem z panelu
         # Historia liczników energii (energy.py): baza w katalogu danych łącznika, bez niego tylko w pamięci.
@@ -1337,6 +1341,7 @@ class Manager:
             await self._client().command("remove_node", node_id=node_id, timeout=REMOVE_NODE_TIMEOUT_SEC)
         except (MatterError, MatterConnectionError) as err:
             raise ManagerError(f"kontroler nie usunął węzła {node_id}: {err}") from None
+        self.pairing_codes.node_gone(node_id, self._code_title(node_id))  # kod zostaje - na przyszłe parowanie
         self.core.nodes.pop(node_id, None)  # zdarzenie node_removed przyjdzie osobno
         no_channel = [t for t in self.config.no_channel if t[0] != node_id]
         names = [n for n in self.config.names if n[0] != node_id]
@@ -1448,12 +1453,16 @@ class Manager:
             if fingerprint is None:
                 log.warning("węzeł %d: bez odcisku certyfikatu - nie sprawdzono, czy był już sparowany", node_id)
                 return None
-            self.fingerprints.set(node_id, fingerprint)
+            self._remember_fingerprint(node_id, fingerprint)
             async with self._change_lock:
                 return await self._takeover(node_id)
         finally:
             self._identity_pending.discard(node_id)
             self._identity_checked.add(node_id)
+
+    def _remember_fingerprint(self, node_id: int, fingerprint: str) -> None:
+        self.fingerprints.set(node_id, fingerprint)
+        self.pairing_codes.attach_fingerprint(node_id, fingerprint)  # zapisany kod idzie za egzemplarzem
 
     async def _identify_then_add(self, node_id: int) -> None:
         """Nowy węzeł spoza parowania z panelu: rozpoznanie, potem zwykłe dopisanie kanałów."""
@@ -1497,7 +1506,7 @@ class Manager:
             if fingerprint is None:
                 self._fingerprint_retry[node_id] = now + FINGERPRINT_RETRY_SEC
                 continue
-            self.fingerprints.set(node_id, fingerprint)
+            self._remember_fingerprint(node_id, fingerprint)
             log.info("węzeł %d: zapisano odcisk certyfikatu urządzenia", node_id)
             if not self._in_use(node_id) and self._takeover_possible(node_id):
                 async with self._change_lock:
@@ -1872,6 +1881,8 @@ class Manager:
             node = await client.command("commission_with_code", timeout=COMMISSION_TIMEOUT_SEC, **args)
             node_id = node.get("node_id") if isinstance(node, dict) else None
             message = f"Sparowano węzeł {node_id}." if node_id is not None else "Sparowano."
+            if node_id is not None:
+                message += self._save_pairing_code(node_id, node, code, name)
             taken = None
             if node_id is not None and target.startswith(TARGET_REPLACE_PREFIX):
                 # Zamiana wybrana przy parowaniu ma pierwszeństwo przed rozpoznaniem po certyfikacie.
@@ -1903,6 +1914,39 @@ class Manager:
             if self._known_before_commission is not None:
                 self._known_before_commission = None
                 await self.auto_add()  # reszta endpointów nowego węzła idzie zwykłą drogą
+
+    def _save_pairing_code(self, node_id: int, node: Any, code: str, name: str) -> str:
+        """Po udanym parowaniu: kod przy urządzeniu (gdy przełącznik w panelu jest włączony); dopisek do komunikatu."""
+        if not self.pairing_codes.enabled or not isinstance(node_id, int) or is_zigbee(node_id):
+            return ""
+        try:
+            pairing_codes.normalize(code)
+        except pairing_codes.PairingCodesError as err:
+            # Kontroler przyjął kod w postaci, której łącznik nie rozpoznaje - nic do zapisania, parowanie udane.
+            log.info("węzeł %d: kod parowania w nieobsługiwanej postaci, nie zapisano: %s", node_id, err)
+            return ""
+        try:
+            entry = self.pairing_codes.save(code, self._code_device(node_id, node, name))
+        except pairing_codes.PairingCodesError as err:
+            # Treść kodu nigdy nie trafia do dziennika ani do komunikatu.
+            log.warning("węzeł %d: kod parowania nie został zapisany: %s", node_id, err)
+            return f" Kodu parowania nie zapisano: {err}."
+        log.info("węzeł %d: zapisano kod parowania (wpis %s)", node_id, entry.id)
+        return " Kod parowania zapisany w bramce."
+
+    def _code_device(self, node_id: int, node: Any, name: str = "") -> pairing_codes.DeviceInfo:
+        attrs = node.get("attributes") if isinstance(node, dict) else None
+        if not isinstance(attrs, dict) or not attrs:
+            attrs = self.core.nodes.get(node_id, {}).get("attributes") or {}
+        return pairing_codes.DeviceInfo(
+            node_id=node_id,
+            fingerprint=self.fingerprints.get(node_id),
+            vendor_id=attrs.get("0/40/2"),
+            product_id=attrs.get("0/40/4"),
+            vendor=attrs.get("0/40/1"),
+            product=attrs.get("0/40/3"),
+            name=name or self._local_name(node_id, None),
+        )
 
     async def _new_node_attributes(self, node_id: int, node: Any) -> dict[str, Any]:
         """Atrybuty świeżo sparowanego węzła: z odpowiedzi na parowanie albo ze zdarzenia node_added."""
@@ -2573,6 +2617,7 @@ class Manager:
             "lights": self.lights(),
             "candidates": candidates,
             "commission": self.commission_state,
+            "pairing_codes": self.pairing_codes_view(),  # bez samych kodów - te tylko przez reveal_pairing_code
             "identity_message": self.identity_message,
             "zigbee": self.zigbee_view(),
             "radios": self.radios.view(),
@@ -2580,6 +2625,74 @@ class Manager:
             "supla_identity": self.identity_view(),
             "supla_channels": self.supla_channels_view(),
         }
+
+    # --- zapisane kody parowania (pairing_codes.py) --------------------------
+
+    def _matter_nodes(self) -> set[int]:
+        return {n for n in self.core.nodes if not is_zigbee(n)}
+
+    def _code_title(self, node_id: int) -> str | None:
+        """Nazwa urządzenia z panelu (kanał, nazwa lokalna) albo None - wtedy nazwa zapisana przy kodzie."""
+        title = self._node_title(node_id)
+        return None if title == node_text(node_id) else title
+
+    def _code_titles(self) -> dict[int, str]:
+        return {n: t for n in self._matter_nodes() if (t := self._code_title(n))}
+
+    def pairing_codes_view(self) -> dict[str, Any]:
+        return self.pairing_codes.view(self._matter_nodes(), self._code_titles())
+
+    def set_pairing_codes_enabled(self, enabled: bool) -> None:
+        try:
+            self.pairing_codes.set_enabled(enabled)
+        except pairing_codes.PairingCodesError as err:
+            raise ManagerError(str(err)) from None
+        log.info("panel: zapisywanie kodów parowania %s", "włączone" if enabled else "wyłączone")
+
+    def add_pairing_code(self, node_id: int, code: str) -> pairing_codes.Entry:
+        """Kod dopisany ręcznie dla sparowanego urządzenia Matter (np. sparowanego przed tą funkcją)."""
+        if is_zigbee(node_id) or node_id not in self.core.nodes:
+            raise ManagerError("kod można dopisać tylko sparowanemu urządzeniu Matter")
+        device = self._code_device(node_id, None)
+        try:
+            payload, _ = pairing_codes.normalize(code)
+            vendor_id, product_id = pairing_codes.code_ids(payload)
+            # Kod QR podaje producenta i model - musi pasować do urządzenia (pomyłka przy wielu naklejkach).
+            if (vendor_id and device.vendor_id and vendor_id != device.vendor_id) or (
+                product_id and device.product_id and product_id != device.product_id
+            ):
+                raise ManagerError("ten kod QR należy do innego modelu urządzenia (producent lub model się nie zgadza)")
+            entry = self.pairing_codes.save(code, device, source="manual")
+        except pairing_codes.PairingCodesError as err:
+            raise ManagerError(str(err)) from None
+        log.info("węzeł %d: dopisano kod parowania w panelu (wpis %s)", node_id, entry.id)
+        return entry
+
+    def reveal_pairing_code(self, entry_id: str) -> dict[str, Any]:
+        try:
+            return self.pairing_codes.reveal(self.pairing_codes.get(entry_id))
+        except pairing_codes.PairingCodesError as err:
+            raise ManagerError(str(err)) from None
+
+    def pairing_code_qr(self, entry_id: str) -> str:
+        """Treść kodu QR wpisu (do obrazu); błąd, gdy zapisano tylko kod numeryczny."""
+        try:
+            entry = self.pairing_codes.get(entry_id)
+        except pairing_codes.PairingCodesError as err:
+            raise ManagerError(str(err)) from None
+        if entry.payload is None:
+            raise ManagerError("zapisano tylko kod numeryczny - kodu QR nie da się z niego odtworzyć")
+        return entry.payload
+
+    def remove_pairing_code(self, entry_id: str) -> None:
+        try:
+            entry = self.pairing_codes.remove(entry_id)
+        except pairing_codes.PairingCodesError as err:
+            raise ManagerError(str(err)) from None
+        log.info("panel: usunięto zapisany kod parowania (wpis %s)", entry.id)
+
+    def export_pairing_codes(self) -> dict[str, Any]:
+        return self.pairing_codes.export(self._matter_nodes(), self._code_titles())
 
     # --- tożsamość SUPLA (supla_identity.py, supla-device/entrypoint.sh) -----
 

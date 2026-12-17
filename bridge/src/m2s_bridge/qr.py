@@ -140,3 +140,27 @@ def decode_matter_frame(data: bytes) -> tuple[str | None, bool]:
     if not texts:
         texts = _scan(ImageOps.autocontrast(image, cutoff=2))   # błyszcząca naklejka, słabe światło
     return matter_code(texts)
+
+
+# Obraz kodu QR zapisanego kodu parowania (szczegóły urządzenia w panelu): generowany lokalnie, bez usług
+# zewnętrznych. zxing-cpp >= 2.3 ma create_barcode, starsze tylko write_barcode (oba dają obraz w odcieniach
+# szarości, jeden piksel na moduł).
+QR_IMAGE_SCALE = 8
+QR_QUIET_MODULES = 4   # margines wymagany przez specyfikację QR
+
+
+def encode_qr_png(text: str, scale: int = QR_IMAGE_SCALE) -> bytes:
+    """PNG z kodem QR o treści `text` (czarne moduły na białym tle, z marginesem)."""
+    create = getattr(zxingcpp, "create_barcode", None)
+    if create is not None:
+        bitmap = create(text, zxingcpp.BarcodeFormat.QRCode).to_image(scale=1, add_quiet_zones=False)
+    else:   # pragma: no cover - zxing-cpp 2.2
+        bitmap = zxingcpp.write_barcode(zxingcpp.BarcodeFormat.QRCode, text, quiet_zone=0)
+    view = memoryview(bitmap)
+    height, width = view.shape[0], view.shape[1]
+    image = Image.frombytes("L", (width, height), view.tobytes())
+    image = ImageOps.expand(image, border=QR_QUIET_MODULES, fill=255)
+    image = image.resize((image.width * scale, image.height * scale), Image.NEAREST)
+    out = io.BytesIO()
+    image.save(out, format="PNG", optimize=True)
+    return out.getvalue()

@@ -68,6 +68,7 @@ CA_DOWNLOAD_PATHS = {"/api/tls/ca.crt": "der", "/api/tls/ca.pem": "pem"}
 TLS_REFRESH_SEC = 3600       # sprawdzanie ważności certyfikatu i zmian adresów hosta
 # Skanowanie kodu QR na żywo (POST /api/qr/frame): przeglądarka wysyła klatkę co ok. 0,5 s i czeka na odpowiedź.
 QR_FRAME_PATH = "/api/qr/frame"
+PAIRING_CODE_ID = re.compile(r"[0-9a-f]{12}")
 QR_FRAME_MIN_GAP_SEC = 0.2   # najkrótszy odstęp między klatkami jednej sesji (albo jednego adresu)
 QR_FRAME_SLOTS = 2           # tyle klatek dekoduje się naraz (wątki), kolejne dostają 429
 
@@ -1087,6 +1088,70 @@ def create_app(
         code, other = qr_codes.matter_code([text])
         return web.json_response({"code": code, "other": other}, headers={"Cache-Control": "no-store"})
 
+    # --- zapisane kody parowania (pairing_codes.py) ------------------------------------------------
+    # Wszystko przez POST: strażnik wymaga wtedy hasła panelu (bez hasła - tylko podgląd), zgodnego Origin
+    # i JSON-a. Sam kod wychodzi z łącznika tylko w odpowiedzi na wyraźne żądanie (Pokaż, Kopiuj, obraz QR,
+    # pobranie listy), bez zapisu w pamięci przeglądarki (no-store); w dzienniku tylko numer wpisu.
+
+    def code_entry(request: web.Request) -> str:
+        entry_id = request.match_info["entry_id"]
+        if not PAIRING_CODE_ID.fullmatch(entry_id):
+            raise ManagerError("nie ma takiego zapisanego kodu")
+        return entry_id
+
+    def require_password() -> None:
+        if not auth.configured:   # strażnik już to zapewnia dla POST - tu na wypadek zmiany tras
+            raise web.HTTPForbidden(text='{"error": "kody parowania wymagają hasła panelu"}', content_type="application/json")
+
+    async def pairing_codes_settings(request: web.Request) -> web.Response:
+        enabled = (await body(request)).get("enabled")
+        if not isinstance(enabled, bool):
+            raise ValueError("enabled musi być wartością true/false")
+        manager.set_pairing_codes_enabled(enabled)
+        return web.json_response({"ok": True, "enabled": enabled})
+
+    async def pairing_code_add(request: web.Request) -> web.Response:
+        require_password()
+        data = await body(request)
+        code = data.get("code")
+        if not isinstance(code, str):
+            raise ValueError("code musi być tekstem")
+        entry = manager.add_pairing_code(int(str(data.get("node_id", ""))), code)
+        return web.json_response({"ok": True, "id": entry.id})
+
+    async def pairing_code_reveal(request: web.Request) -> web.Response:
+        require_password()
+        await body(request)
+        entry_id = code_entry(request)
+        revealed = manager.reveal_pairing_code(entry_id)
+        log.info("panel: odczytano zapisany kod parowania (wpis %s) z %s", entry_id, request.remote)
+        return web.json_response(revealed, headers={"Cache-Control": "no-store"})
+
+    async def pairing_code_qr(request: web.Request) -> web.Response:
+        require_password()
+        await body(request)
+        entry_id = code_entry(request)
+        png = await asyncio.to_thread(qr_codes.encode_qr_png, manager.pairing_code_qr(entry_id))
+        log.info("panel: obraz kodu QR zapisanego kodu parowania (wpis %s) dla %s", entry_id, request.remote)
+        return web.Response(body=png, content_type="image/png", headers={"Cache-Control": "no-store"})
+
+    async def pairing_code_remove(request: web.Request) -> web.Response:
+        require_password()
+        await body(request)
+        manager.remove_pairing_code(code_entry(request))
+        return web.json_response({"ok": True})
+
+    async def pairing_codes_export(request: web.Request) -> web.Response:
+        require_password()
+        await body(request)
+        log.info("panel: pobrano listę zapisanych kodów parowania (%s)", request.remote)
+        return web.json_response(
+            manager.export_pairing_codes(),
+            dumps=lambda data: json.dumps(data, ensure_ascii=False, indent=2),
+            headers={"Content-Disposition": 'attachment; filename="kody-parowania-matter.json"',
+                     "Cache-Control": "no-store"},
+        )
+
     async def backup_create(request: web.Request) -> web.Response:
         await body(request)
         request_backup(config_dir, backup_dir)
@@ -1457,6 +1522,12 @@ def create_app(
             web.post("/api/qr", qr),
             web.post(QR_FRAME_PATH, qr_frame),
             web.post("/api/qr/check", qr_check),
+            web.post("/api/pairing-codes", pairing_code_add),
+            web.post("/api/pairing-codes/settings", pairing_codes_settings),
+            web.post("/api/pairing-codes/export", pairing_codes_export),
+            web.post("/api/pairing-codes/{entry_id}/reveal", pairing_code_reveal),
+            web.post("/api/pairing-codes/{entry_id}/qr", pairing_code_qr),
+            web.post("/api/pairing-codes/{entry_id}/remove", pairing_code_remove),
             web.post("/api/supla", supla_account),
             web.post("/api/supla/new-identity", supla_new_identity),
             web.post("/api/thread-dataset", thread_dataset),
