@@ -9,7 +9,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from m2s_bridge.config import ConfigError, WebConfig, load_config, parse_config, save_config
 from m2s_bridge.manager import Manager
-from m2s_bridge.web import check_web_security, create_app
+from m2s_bridge.web import LoginLimiter, check_web_security, create_app
 
 from conftest import make_node
 from test_manager import FakeClient, FakeMqtt
@@ -426,5 +426,57 @@ async def test_device_updates_endpoints(tmp_path):
         assert r.status == 400 and "naraz" in (await r.json())["error"]
         assert (await client.post("/api/device-updates/forget", json={})).status == 200
         assert (await client.post("/api/device-updates/forget", json={})).status == 400
+    finally:
+        await client.close()
+
+
+def test_login_limiter_backoff_and_global_limit():
+    now = [1000.0]
+    limiter = LoginLimiter(clock=lambda: now[0])
+    for _ in range(LoginLimiter.FREE - 1):
+        limiter.failure("192.0.2.1")
+    assert limiter.retry_after("192.0.2.1") == 0
+    limiter.failure("192.0.2.1")
+    assert limiter.retry_after("192.0.2.1") == LoginLimiter.BASE_SEC
+    assert limiter.retry_after("192.0.2.2") == 0                       # inny adres może próbować
+    now[0] += LoginLimiter.BASE_SEC
+    limiter.failure("192.0.2.1")                                       # kolejna nieudana: dwa razy dłużej
+    assert limiter.retry_after("192.0.2.1") == 2 * LoginLimiter.BASE_SEC
+    for _ in range(20):
+        limiter.failure("192.0.2.1")
+    assert limiter.retry_after("192.0.2.1") == LoginLimiter.MAX_SEC
+    limiter.success("192.0.2.1")
+    assert limiter.retry_after("192.0.2.1") == 0
+    # wiele adresów: limit wspólny
+    fresh = LoginLimiter(clock=lambda: now[0])
+    for i in range(LoginLimiter.GLOBAL_LIMIT + 1):
+        fresh.failure(f"10.0.{i // 250}.{i % 250}")
+    assert fresh.retry_after("198.51.100.7") == LoginLimiter.GLOBAL_LOCK_SEC
+    # pamięć ograniczona
+    many = LoginLimiter(clock=lambda: now[0])
+    for i in range(LoginLimiter.MAX_ADDRESSES + 50):
+        many.failure(f"a{i}")
+        now[0] += 0.001
+    assert len(many._by_address) <= LoginLimiter.MAX_ADDRESSES
+
+
+async def test_login_attempts_are_limited(tmp_path):
+    """L8: po kilku nieudanych próbach logowanie z tego adresu jest wstrzymane - także poprawnym hasłem,
+    także przez nagłówek Basic; X-Forwarded-For nie zmienia adresu."""
+    manager, client = await make(tmp_path, password="tajne")
+    try:
+        bad = {"Authorization": "Basic " + base64.b64encode(b"admin:zle").decode()}
+        good = {"Authorization": "Basic " + base64.b64encode(b"admin:tajne").decode()}
+        assert (await client.get("/api/state", headers=good)).status == 200
+        for i in range(LoginLimiter.FREE - 1):
+            assert (await client.get("/api/state", headers={**bad, "X-Forwarded-For": f"203.0.113.{i}"})).status == 401
+        r = await client.post("/login", data={"password": "zle"}, allow_redirects=False)
+        assert r.status == 401
+        r = await client.get("/api/state", headers=good)
+        assert r.status == 429 and int(r.headers["Retry-After"]) > 0
+        r = await client.post("/login", data={"password": "tajne"}, headers={"X-Forwarded-For": "198.51.100.1"},
+                              allow_redirects=False)
+        assert r.status == 429 and "Za dużo nieudanych prób" in await r.text()
+        assert "m2s_session" not in r.cookies
     finally:
         await client.close()

@@ -80,6 +80,7 @@ Plik `config/devices.yaml` jest także zapisywany przez łącznik (przy dopisywa
   curl -u m2s:<hasło> http://<adres-rpi>:8099/api/state
   ```
 
+- Nieudane próby logowania (formularz i nagłówek Basic) są ograniczone: po 5 nieudanych próbach z jednego adresu logowanie z niego jest wstrzymane na 30 s, a każda kolejna nieudana próba podwaja czas (najwyżej godzina). Ponad 50 nieudanych prób w 10 minut z dowolnych adresów wstrzymuje logowanie dla wszystkich na 5 minut. Zalogowane już przeglądarki działają dalej, a restart łącznika zeruje liczniki. Liczy się adres połączenia, nie nagłówek `X-Forwarded-For` - za odwrotnym pośrednikiem wszystkie próby mają jego adres.
 - Panel można wyłączyć: `web.enabled: false`.
 
 ## Nagłówek i komunikaty

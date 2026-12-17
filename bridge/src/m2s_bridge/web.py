@@ -76,6 +76,68 @@ def _authorized(request: web.Request, password: str) -> bool:
     return hmac.compare_digest(given.encode(), password.encode())
 
 
+class LoginLimiter:
+    """Ograniczenie prób logowania (formularz i nagłówek Basic), w pamięci.
+
+    - Na adres: po `FREE` nieudanych próbach blokada na `BASE_SEC`, potem dwa razy dłużej przy każdej
+      kolejnej (najwyżej `MAX_SEC`); udane logowanie zeruje licznik adresu, wpis wygasa po `FORGET_SEC`
+      bez prób. Najwyżej `MAX_ADDRESSES` adresów (wypada najstarszy wpis).
+    - Razem: więcej niż `GLOBAL_LIMIT` nieudanych prób w `GLOBAL_WINDOW_SEC` z dowolnych adresów
+      blokuje logowanie na `GLOBAL_LOCK_SEC` (zgadywanie z wielu adresów). Zalogowane sesje działają dalej.
+
+    Adres to adres połączenia TCP (`request.remote`), nie nagłówek `X-Forwarded-For` - nagłówek może
+    wpisać każdy. Za odwrotnym pośrednikiem wszystkie próby mają jego adres; wtedy działa to jak limit
+    wspólny."""
+
+    FREE = 5
+    BASE_SEC = 30.0
+    MAX_SEC = 3600.0
+    FORGET_SEC = 3600.0
+    MAX_ADDRESSES = 1024
+    GLOBAL_LIMIT = 50
+    GLOBAL_WINDOW_SEC = 600.0
+    GLOBAL_LOCK_SEC = 300.0
+
+    def __init__(self, clock: Any = time.monotonic):
+        self._clock = clock
+        self._by_address: dict[str, list[float]] = {}   # adres -> [nieudane próby, zablokowany do, ostatnia próba]
+        self._recent: list[float] = []                  # czasy nieudanych prób (wszystkie adresy)
+        self._global_until = 0.0
+
+    def retry_after(self, address: str | None) -> float:
+        """Ile sekund do końca blokady (0 = można próbować)."""
+        now = self._clock()
+        entry = self._by_address.get(address or "?")
+        until = max(self._global_until, entry[1] if entry else 0.0)
+        return max(0.0, until - now)
+
+    def failure(self, address: str | None) -> None:
+        now = self._clock()
+        key = address or "?"
+        self._forget_old(now)
+        entry = self._by_address.get(key)
+        if entry is None:
+            if len(self._by_address) >= self.MAX_ADDRESSES:
+                self._by_address.pop(min(self._by_address, key=lambda k: self._by_address[k][2]))
+            entry = self._by_address[key] = [0.0, 0.0, now]
+        entry[0] += 1
+        entry[2] = now
+        if entry[0] >= self.FREE:
+            entry[1] = now + min(self.BASE_SEC * 2 ** (entry[0] - self.FREE), self.MAX_SEC)
+        self._recent = [t for t in self._recent if now - t < self.GLOBAL_WINDOW_SEC]
+        self._recent.append(now)
+        if len(self._recent) > self.GLOBAL_LIMIT:
+            self._global_until = now + self.GLOBAL_LOCK_SEC
+            self._recent.clear()
+
+    def success(self, address: str | None) -> None:
+        self._by_address.pop(address or "?", None)
+
+    def _forget_old(self, now: float) -> None:
+        for key in [k for k, e in self._by_address.items() if now - e[2] > self.FORGET_SEC and e[1] <= now]:
+            self._by_address.pop(key, None)
+
+
 class SessionStore:
     """Sesje panelu zapisane w pliku, żeby restart łącznika nie wylogowywał.
 
@@ -210,6 +272,7 @@ def create_app(
     upload_limit: int = mt.MAX_UPLOAD_BYTES,
 ) -> web.Application:
     sessions = SessionStore(password or "", session_file)
+    limiter = LoginLimiter()
     config_dir = manager.config_path.parent if manager.config_path else None
     upload_lock = asyncio.Lock()
 
@@ -224,7 +287,21 @@ def create_app(
             return True
         if sessions.valid(request.cookies.get(SESSION_COOKIE, "")):
             return True
-        return _authorized(request, password)  # nagłówek Basic - dla skryptów i curl
+        if "Authorization" not in request.headers or limiter.retry_after(request.remote) > 0:
+            return False
+        # nagłówek Basic - dla skryptów i curl; liczy się do limitu prób jak formularz
+        if _authorized(request, password):
+            limiter.success(request.remote)
+            return True
+        limiter.failure(request.remote)
+        log.warning("panel: nieudane logowanie (Basic) z %s", request.remote)
+        return False
+
+    def too_many(request: web.Request) -> float:
+        wait = limiter.retry_after(request.remote)
+        if wait > 0:
+            log.warning("panel: logowanie z %s wstrzymane na %.0f s (za dużo nieudanych prób)", request.remote, wait)
+        return wait
 
     def login_page(error: str = "", status: int = 200) -> web.Response:
         html = resources.files("m2s_bridge").joinpath("web_login.html").read_text(encoding="utf-8")
@@ -246,6 +323,10 @@ def create_app(
         if request.path == "/login":
             return await handler(request)
         if not logged_in(request):
+            if (password and "Authorization" in request.headers
+                    and not sessions.valid(request.cookies.get(SESSION_COOKIE, "")) and (wait := too_many(request))):
+                return web.json_response({"error": "za dużo nieudanych prób logowania - spróbuj później"},
+                                         status=429, headers={"Retry-After": str(int(wait) + 1)})
             if request.path.startswith("/api/"):
                 return web.json_response({"error": "wymagane logowanie"}, status=401)
             raise web.HTTPFound("/login")
@@ -288,12 +369,20 @@ def create_app(
     async def login(request: web.Request) -> web.StreamResponse:
         if not password:
             raise web.HTTPFound("/")
+        wait = too_many(request)
+        if wait > 0:
+            minutes = max(1, round(wait / 60))
+            page = login_page(f"Za dużo nieudanych prób logowania. Spróbuj ponownie za ok. {minutes} min.", status=429)
+            page.headers["Retry-After"] = str(int(wait) + 1)
+            return page
         form = await request.post()
         given = str(form.get("password", ""))
         if not hmac.compare_digest(given.encode(), password.encode()):
+            limiter.failure(request.remote)
             await asyncio.sleep(1)  # spowalnia zgadywanie hasła
             log.warning("panel: nieudane logowanie z %s", request.remote)
             return login_page("Nieprawidłowe hasło.", status=401)
+        limiter.success(request.remote)
         response = web.Response(status=303, headers={"Location": "/"})
         set_session_cookie(response, sessions.create())
         return response
