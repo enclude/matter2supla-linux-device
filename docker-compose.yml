@@ -93,6 +93,9 @@ services:
       TZ: "${TZ:-Europe/Warsaw}"                 # granice dni i godzin na wykresach energii
       M2S_DATA_DIR: "/data"
       M2S_INFRA_IF: "${INFRA_IF}"                # trasa do sieci Thread za pudełkiem radiowym (panel, „Radia”)
+      # Flagi usuwania pojedynczych kanałów w SUPLA Cloud (supla-device/extensions/m2s_device); off = bez flag.
+      # Serwer pamięta raz przyjęte flagi - wyłączenie nie cofa ich w Cloud.
+      M2S_CHANNEL_DELETION: "${M2S_CHANNEL_DELETION:-on}"
     volumes:
       - "./config:/config"                    # łącznik zapisuje tu devices.yaml i supla/ (uid 1000)
       - "./data/bridge:/data"                 # historia liczników energii energy.db (uid 1000, zapis paczkami)
