@@ -10,7 +10,7 @@
 # hasło panelu dawałoby inaczej uprawnienia roota. Bez tego jednostki są wyłączane i usuwane.
 # Plik config/host-units mówi panelowi, które jednostki są zainstalowane.
 #
-# Użycie: sudo ./host/install-backup-timer.sh [daily|weekly] [liczba-kopii]
+# Użycie: sudo ./host/install-backup-timer.sh [daily|weekly] [liczba-kopii] [GG:MM]
 #         sudo ./host/install-backup-timer.sh --refresh   odświeża jednostki z zachowaniem harmonogramu
 #                                                       i liczby kopii (host/update.sh, host/post-update.sh);
 #                                                       bez zainstalowanego timera nic nie robi
@@ -32,10 +32,11 @@ if [ "${1:-}" = --refresh ]; then
   [[ "$CALENDAR" =~ ^[A-Za-z0-9\ \*:,./-]+$ ]] || CALENDAR="*-*-* 03:30:00"
   KEEP="${KEEP:-14}"
 else
-  WHEN="${1:-daily}"; KEEP="${2:-14}"
+  WHEN="${1:-daily}"; KEEP="${2:-14}"; AT="${3:-03:30}"
+  [[ "$AT" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || { echo "Godzina kopii: GG:MM, np. 03:30" >&2; exit 1; }
   case "$WHEN" in
-    daily)  CALENDAR="*-*-* 03:30:00" ;;
-    weekly) CALENDAR="Sun *-*-* 03:30:00" ;;
+    daily)  CALENDAR="*-*-* $AT:00" ;;
+    weekly) CALENDAR="Sun *-*-* $AT:00" ;;
     *) echo "Pierwszy argument: daily, weekly albo --refresh" >&2; exit 1 ;;
   esac
   [[ "$KEEP" =~ ^[0-9]+$ ]] || { echo "Liczba kopii: liczba" >&2; exit 1; }
