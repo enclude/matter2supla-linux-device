@@ -208,7 +208,7 @@ m2s_layout_problems() {   # m2s_layout_problems <katalog projektu>: „PARENT|TR
   for compose in "$real"/compose.y*ml "$real"/compose.override.y*ml "$real"/docker-compose*.y*ml; do
     [ -e "$compose" ] || continue
     case "${compose##*/}" in
-      docker-compose.yml|docker-compose.bluetooth.yml|docker-compose.zigbee-esp.yml|docker-compose.zigbee-usb.yml) ;;
+      docker-compose.yml|docker-compose.bluetooth.yml|docker-compose.ble-proxy.yml|docker-compose.zigbee-esp.yml|docker-compose.zigbee-usb.yml) ;;
       *) echo "TREE $compose: nieznany plik compose (docker compose mógłby go wczytać)" ;;
     esac
   done

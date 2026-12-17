@@ -945,6 +945,20 @@ def test_layout_clean_tree_passes_and_chown_refuses_hardlinks(tree):
     assert r.returncode == 1 and "dowiązań twardych" in r.stderr and "chown" not in tree.calls()
 
 
+def test_layout_accepts_every_compose_file_from_repo(tree):
+    """Każdy plik docker-compose*.yml z repozytorium jest znany kontroli układu - inaczej post-update.sh,
+    backup.sh i reszta odmawiają pracy zaraz po wgraniu kodu (tak było z docker-compose.ble-proxy.yml)."""
+    names = sorted(p.name for p in REPO.glob("docker-compose*.y*ml"))
+    assert "docker-compose.ble-proxy.yml" in names
+    for name in names:
+        tree.write(name, "services: {}\n").chmod(0o644)
+    r = lib(tree, 'm2s_layout_problems "$DIR"')
+    assert r.returncode == 0 and r.stdout == "", r.stdout
+    tree.write("docker-compose.override.yml", "services: {}\n").chmod(0o644)
+    r = lib(tree, 'm2s_layout_problems "$DIR"')
+    assert "docker-compose.override.yml: nieznany plik compose" in r.stdout, r.stdout
+
+
 def test_safe_io_helper_never_follows_links(tree):
     """C2: host/lib-safe-io.py - zapis zastępuje dowiązanie (symboliczne i twarde) zamiast pisać przez nie,
     odczyt odmawia dowiązań, FIFO i plików z wieloma dowiązaniami, katalog-dowiązanie jest odrzucany."""
