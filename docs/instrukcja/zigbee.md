@@ -70,11 +70,13 @@ Urządzenia zostają w dotychczasowej sieci - bez ponownego parowania, o ile prz
 
 ## Parowanie
 
+Gdy sieć działa, sekcja pokazuje stan w jednym wierszu (kanał, liczba urządzeń); radio, PAN ID, adres koordynatora i czas kopii sieci są pod „Szczegóły sieci”.
+
 ![Sekcja „Sieć Zigbee” (przykładowe dane)](../img/panel-zigbee.png)
 
-1. W sekcji „Sieć Zigbee” wpisz opcjonalnie nazwę i wybierz, co ma się stać po sparowaniu - te same możliwości co przy parowaniu Matter: osobny kanał SUPLA, do grupy świateł, bez kanału SUPLA.
+1. W sekcji „Sieć Zigbee” rozwiń „Opcje”, wpisz opcjonalnie nazwę i wybierz, co ma się stać po sparowaniu - te same możliwości co przy parowaniu Matter: osobny kanał SUPLA, do grupy świateł, bez kanału SUPLA.
 2. „Otwórz sieć na 60 s”, potem wprowadź urządzenie w tryb parowania według jego instrukcji (zwykle przytrzymanie przycisku albo kilkukrotne włączenie i wyłączenie zasilania).
-3. Lista „Ostatnio dołączające urządzenia” pokazuje postęp: dołącza, rozpoznawanie, gotowe. Rozpoznanie trwa zwykle kilkanaście sekund; urządzenie na baterii trzeba czasem budzić przyciskiem.
+3. Lista „Ostatnio dołączały” pokazuje postęp: dołącza, rozpoznawanie, gotowe. Rozpoznanie trwa zwykle kilkanaście sekund; urządzenie na baterii trzeba czasem budzić przyciskiem.
 
 Kanał SUPLA powstaje dopiero wtedy, gdy rodzaj urządzenia jest pewny (kanału nie da się później zmienić). Urządzenie nieobsługiwane zostaje w sieci bez kanału, na liście [Urządzenia bez kanału](kanaly.md#urządzenia-bez-kanału), z przyciskiem „Diagnostyka”. Gdy w oknie parowania dołączy kilka urządzeń, wybór i nazwa (z kolejnym numerem) dotyczą wszystkich.
 

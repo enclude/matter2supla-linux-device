@@ -23,7 +23,9 @@ Zrzuty ekranu pokazują panel na przykładowych danych (skrypt [`docs/img/make_s
 | **System** | konto SUPLA ([Pierwsze uruchomienie](../pierwsze-kroki/pierwsze-uruchomienie.md#3-wpisz-konto-supla)), kopie zapasowe, odtworzenie, stan początkowy i tożsamość SUPLA ([niżej](#kopie-zapasowe)) |
 | **Logi** | dziennik kontrolera Matter i łącznika: [niżej](#logi) |
 
-Wybrana zakładka jest zapisana w adresie strony (np. `#grupy`), więc odświeżenie jej nie zmienia. Gdy adres nie wskazuje zakładki, panel wybiera ją sam przy otwarciu: bez wpisanego konta SUPLA „System” (tam jest formularz konta), z kontem na telefonie (ekran dotykowy, wąskie okno) „Parowanie”, a na komputerze „Kanały”. Dopóki konta nie ma, zakładka „Parowanie” pokazuje żółtą informację, że kanały pojawią się w SUPLA dopiero po jego wpisaniu.
+Wybrana zakładka jest zapisana w adresie strony (np. `#grupy`), więc odświeżenie jej nie zmienia. Gdy adres nie wskazuje zakładki, panel wybiera ją sam przy otwarciu: bez wpisanego konta SUPLA „System” (tam jest formularz konta), z kontem na telefonie (ekran dotykowy, wąskie okno) „Parowanie”, a na komputerze „Kanały”. Dopóki konta nie ma, zakładka „Parowanie” pokazuje żółtą informację „Brak konta SUPLA”.
+
+Na telefonie pasek zakładek przewija się w bok (wybrana zakładka jest zawsze widoczna). Dłuższe objaśnienia w zakładkach są zwinięte pod „Więcej” - szczegóły są w tej dokumentacji.
 
 ## Dostęp
 
@@ -168,7 +170,9 @@ W stopce widać wersję łącznika - nazwa z wersją jest odnośnikiem do repozy
 
 ![Sekcja „Parowanie urządzenia”](../img/panel-parowanie.png)
 
-Formularz przyjmuje kod `MT:…` albo kod numeryczny. Kod jest widoczny w polu (żeby dało się go sprawdzić przed parowaniem), nie trafia do dziennika ani do zapisanych plików. Kod można wpisać, zeskanować na żywo („Skanuj kod aparatem” - tylko po `https://`; podgląd z aparatu, kod odczytuje się sam: [Parowanie](../pierwsze-kroki/parowanie.md#skanowanie-kodu-qr-aparatem)) albo odczytać ze zdjęcia: „Zrób zdjęcie kodu QR” (aparat telefonu) / „Wybierz zdjęcie z galerii”. Zdjęcie i klatki podglądu są dekodowane lokalnie w łączniku i nigdzie nie są zapisywane; limit rozmiaru zdjęcia to 12 MB (przeglądarka zmniejsza zdjęcie przed wysłaniem).
+Formularz przyjmuje kod `MT:…` albo kod numeryczny. Kod jest widoczny w polu (żeby dało się go sprawdzić przed parowaniem), nie trafia do dziennika ani do zapisanych plików. Kod można wpisać, zeskanować na żywo („Skanuj kod” - tylko po `https://`; podgląd z aparatu, kod odczytuje się sam: [Parowanie](../pierwsze-kroki/parowanie.md#skanowanie-kodu-qr-aparatem)) albo odczytać ze zdjęcia: „Zdjęcie kodu” (aparat telefonu) / „Z galerii”. Zdjęcie i klatki podglądu są dekodowane lokalnie w łączniku i nigdzie nie są zapisywane; limit rozmiaru zdjęcia to 12 MB (przeglądarka zmniejsza zdjęcie przed wysłaniem).
+
+Pola „Nazwa”, „Po sparowaniu” i „Urządzenie jest już w sieci…” są w zwiniętej części „Opcje” - jej nagłówek pokazuje bieżący wybór, więc na telefonie kod, przyciski aparatu i „Sparuj” mieszczą się na jednym ekranie. Pod „Opcje” panel pokazuje, czyj Bluetooth posłuży do parowania („Bluetooth: serwer” albo „Bluetooth: ten telefon”).
 
 Pole „Nazwa” (opcjonalne, do 100 znaków) nadaje nowym kanałom nazwę lokalną, która jest też ich nazwą początkową w SUPLA: gniazdko dostaje samą nazwę, licznik tę nazwę z dopiskiem „licznik”, kolejne przekaźniki numer, czujniki kilku rodzajów dopisek rodzaju; światło dodawane do grupy albo urządzenie bez kanału dostaje ją jako nazwę w panelu. Puste pole - nazwa z modelu urządzenia. Szczegóły: [Parowanie](../pierwsze-kroki/parowanie.md#pole-nazwa).
 

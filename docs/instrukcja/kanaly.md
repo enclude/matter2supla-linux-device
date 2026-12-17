@@ -9,7 +9,7 @@ Kanały SUPLA bramki w zakładkach „Kanały” i „Grupy świateł” panelu:
 
 ![Sekcja „Kanały SUPLA”: gniazdko z licznikiem, rozwinięte światło i grupa ze swoimi światłami](../img/panel-kanaly.png)
 
-Na komputerze lista ma układ kolumn (kanał, nazwa i stan, informacje, przyciski) i zajmuje szerszą część okna; na telefonie te same dane układają się jedno pod drugim. Kliknięcie nazwy rozwija szczegóły. Lista urządzeń w zwartych wierszach: numer kanału, nazwa, stan (włączone / wyłączone / pomiar / niedostępne) i najważniejsza wartość - jasność światła, pomiary licznika, liczba świateł grupy. Przy urządzeniu niedostępnym widać, kiedy ostatnio dało znak życia.
+Na komputerze lista ma układ kolumn (kanał, nazwa i stan, informacje, przyciski) i zajmuje szerszą część okna; na telefonie te same dane układają się jedno pod drugim. Kliknięcie nazwy rozwija szczegóły. Lista urządzeń w zwartych wierszach: numer kanału, nazwa, stan z kolorową kropką (włączone / wyłączone / dostępne - czujniki i liczniki / niedostępne) i najważniejsza wartość - jasność światła, pomiary licznika, liczba świateł grupy. Przy urządzeniu niedostępnym widać, kiedy ostatnio dało znak życia.
 
 - **Przełącznik** - włącza i wyłącza urządzenie (dla grupy: wszystkie jej światła). Komenda idzie prosto do urządzenia; przełącznik i stan na liście pokazują to, co potwierdziło urządzenie.
 - **Znajdź** - urządzenie daje o sobie znać przez 15 s (żarówka pulsuje, gniazdko miga diodą); dla grupy robią to wszystkie jej światła. Przydaje się, gdy trzeba ustalić, która żarówka jest którym węzłem. Liczniki energii i czujniki tylko raportują stan, więc nie mają przełącznika ani przycisku „Znajdź”.
@@ -83,7 +83,7 @@ Pod listą kanałów jest sekcja „Kanały wirtualne”. Kanał wirtualny to ka
 
 Obsługa:
 
-- **Utwórz kanał wirtualny** - wybór rodzaju i nazwy (puste pole: nazwa z rodzaju i numeru, np. „Przełącznik wirtualny 1”). Licznik przy nagłówku pokazuje czynne kanały wirtualne; limit to 16, po jego osiągnięciu przycisk jest nieaktywny.
+- **Nowy kanał wirtualny** (rozwijane) → **Utwórz kanał wirtualny** - wybór rodzaju i nazwy (puste pole: nazwa z rodzaju i numeru, np. „Przełącznik wirtualny 1”). Licznik przy nagłówku pokazuje czynne kanały wirtualne; limit to 16, po jego osiągnięciu przycisk jest nieaktywny.
 - Na liście kanałów kanał wirtualny ma etykietę **wirtualny**, a w kolumnie informacji swój rodzaj zamiast modelu i węzła. Steruje się nim jak prawdziwym urządzeniem: przełącznikiem w wierszu, a w szczegółach suwakami jasności i bieli oraz kołem kolorów (te same elementy co dla świateł Matter). „Zmień nazwę” działa jak dla innych kanałów.
 - **Usuń kanał wirtualny** (w szczegółach) - kanał SUPLA zostaje jako **wolny kanał (offline)**, bez zmian w SUPLA. Następny kanał wirtualny tego samego rodzaju przejmie jego numer (całkiem usuwa się kanał przyciskiem „Usuń z SUPLA…”, [niżej](#usuwanie-kanału)); przed utworzeniem panel mówi, czy powstanie nowy kanał, czy zostanie przejęty wolny. Przejęty kanał zaczyna jako wyłączony, a SUPLA zachowuje nazwę nadaną mu wcześniej w Cloud.
 

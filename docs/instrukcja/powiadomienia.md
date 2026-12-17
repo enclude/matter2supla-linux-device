@@ -10,7 +10,7 @@ Bramka może wysyłać wiadomości na telefon przez [Pushover](https://pushover.
 
 1. Zainstaluj aplikację Pushover na telefonie (płatna jednorazowo po okresie próbnym) i załóż konto. Na stronie Pushover po zalogowaniu widać **klucz użytkownika** (user key).
 2. Na stronie Pushover utwórz aplikację („Create an Application/API Token”), np. o nazwie Matter2Supla - dostaniesz **klucz aplikacji** (API token).
-3. W panelu wpisz oba klucze (po 30 znaków) i kliknij „Zapisz klucze”. Pole „Urządzenie Pushover” jest opcjonalne - wpisz nazwę telefonu z konta Pushover, jeśli wiadomości mają trafiać tylko na niego.
+3. W panelu rozwiń „Klucze Pushover” (bez zapisanych kluczy ta część jest rozwinięta od razu), wpisz oba klucze (po 30 znaków) i kliknij „Zapisz klucze”. Pole „Urządzenie Pushover” jest opcjonalne - wpisz nazwę telefonu z konta Pushover, jeśli wiadomości mają trafiać tylko na niego.
 4. Kliknij „Wyślij wiadomość próbną”. Na telefonie powinna pojawić się „Wiadomość próbna z bramki Matter2Supla.”
 
 Klucze są zapisane w pliku `config/pushover.json` (prawa tylko dla właściciela). Panel ich nie pokazuje - widać tylko 4 ostatnie znaki; puste pole przy zapisie oznacza „bez zmiany”. Klucze nie trafiają do dzienników ani do odpowiedzi panelu, a łącznik wysyła je wyłącznie do `api.pushover.net` i tylko wtedy, gdy są wpisane. „Usuń klucze” kasuje plik.
@@ -30,7 +30,7 @@ Pod przyciskami widać liczniki: wysłane, nieudane, pominięte (limit albo peł
 | błąd SUPLA | błąd konfiguracji SUPLA w łączniku (np. brak konta, konflikt kanałów), gdy trwa ponad 2 minuty | zwykły |
 | uruchomienie łącznika | „Łącznik Matter2Supla uruchomiony (wersja …)” - domyślnie wyłączone | cichy |
 
-Każde zdarzenie włącza się osobno; „Powiadomienia włączone” wyłącza wszystkie naraz (konto zostaje). Obserwowane są urządzenia przypisane do kanałów, członkowie grup świateł i piloty.
+Zdarzenia, progi i godziny ciszy są w rozwijanej części „Zdarzenia bramki i godziny ciszy”. Każde zdarzenie włącza się osobno; „Powiadomienia włączone” wyłącza wszystkie naraz (konto zostaje). Obserwowane są urządzenia przypisane do kanałów, członkowie grup świateł i piloty.
 
 ## Reguły powiadomień
 

@@ -31,8 +31,8 @@ Dla innych urządzeń sposób wejścia w tryb parowania i resetu podaje instrukc
 1. Otwórz panel i przejdź do zakładki „Parowanie”.
 
    ![Panel WWW - parowanie](../img/panel-parowanie.png)
-2. Podaj kod: wpisz `MT:…` / kod numeryczny, naciśnij „Skanuj kod aparatem” ([niżej](#skanowanie-kodu-qr-aparatem); panel po `https://`) albo „Zrób zdjęcie kodu QR” (telefon; panel musi być dostępny z LAN: [Panel WWW](../instrukcja/panel.md#z-sieci-lan---z-hasłem)). Kod QR jest na naklejce urządzenia.
-3. Opcjonalnie wpisz **„Nazwa”** (np. „Lampa salon”) - [niżej](#pole-nazwa).
+2. Podaj kod: wpisz `MT:…` / kod numeryczny, naciśnij „Skanuj kod” ([niżej](#skanowanie-kodu-qr-aparatem); panel po `https://`) albo „Zdjęcie kodu” (telefon; panel musi być dostępny z LAN: [Panel WWW](../instrukcja/panel.md#z-sieci-lan---z-hasłem)). Kod QR jest na naklejce urządzenia.
+3. Pola z punktów 3-5 są w zwiniętej części **„Opcje”** pod przyciskami kodu; jej nagłówek pokazuje bieżący wybór (domyślnie „Osobny kanał SUPLA”). Opcjonalnie wpisz **„Nazwa”** (np. „Lampa salon”) - [niżej](#pole-nazwa).
 4. Pole „Urządzenie jest już w sieci…” zostaw **odznaczone** (parowanie przez Bluetooth).
 5. Wybierz w polu „Po sparowaniu”, co ma się stać z urządzeniem: osobny kanał SUPLA (domyślnie), dodanie światła do [grupy świateł](../instrukcja/kanaly.md#grupy-świateł), roleta na dwóch przekaźnikach, brak kanału albo zastąpienie urządzenia w istniejącym kanale ([niżej](#zamiana-urządzenia-i-ponowne-parowanie)). Kanał SUPLA jest trwały, więc światło przeznaczone tylko do grupy i podwójny przekaźnik sterujący roletą trzeba wskazać tu, przed parowaniem - z domyślnym wyborem każdy przekaźnik dostanie własny kanał i rolety z nich już nie będzie. Urządzenie sparowane „bez kanału” można zamienić w roletę później, z listy urządzeń bez kanału ([roleta na dwóch przekaźnikach](../informacje/urzadzenia.md#roleta-na-dwóch-przekaźnikach)).
 6. „Sparuj”. Parowanie trwa do kilku minut (limit: 5 minut); wynik pojawi się pod formularzem.
@@ -41,13 +41,13 @@ Po udanym parowaniu urządzenie obsługiwanego typu samo pojawia się w „Kana�
 
 ### Skanowanie kodu QR aparatem
 
-Przycisk „Skanuj kod aparatem” jest widoczny, gdy panel jest otwarty po `https://` (także z klikniętym ostrzeżeniem o certyfikacie) i przeglądarka udostępnia aparat. Otwiera podgląd z tylnego aparatu: wystarczy skierować telefon na kod QR z naklejki (z odległości ok. 10-20 cm), a kod odczyta się sam - bez robienia zdjęcia. Przy pierwszym użyciu przeglądarka pyta o zgodę na aparat. Gdy telefon ma latarkę dostępną dla przeglądarki, obok jest przycisk „Latarka”.
+Przycisk „Skanuj kod” jest widoczny, gdy panel jest otwarty po `https://` (także z klikniętym ostrzeżeniem o certyfikacie) i przeglądarka udostępnia aparat. Otwiera podgląd z tylnego aparatu: wystarczy skierować telefon na kod QR z naklejki (z odległości ok. 10-20 cm), a kod odczyta się sam - bez robienia zdjęcia. Przy pierwszym użyciu przeglądarka pyta o zgodę na aparat. Gdy telefon ma latarkę dostępną dla przeglądarki, obok jest przycisk „Latarka”.
 
 - Odczytany kod trafia do pola „Kod parowania” (komunikat „Rozpoznano kod parowania Matter”), telefon krótko wibruje, a aparat się wyłącza.
 - Przyjmowany jest tylko poprawny kod Matter (`MT:…`); inny kod QR (np. adres strony z opakowania) daje podpowiedź „to nie jest kod Matter”, a skanowanie trwa dalej.
 - Aparat wyłącza się też po „Zamknij aparat”, przejściu do innej zakładki panelu, przełączeniu aplikacji lub wygaszeniu ekranu i po minucie bez odczytu (wtedy podpowiedź, by zrobić zdjęcie albo wpisać kod).
 - Kod odczytuje przeglądarka, jeśli ma wbudowany czytnik kodów (`BarcodeDetector` - według dokumentacji Chrome na Androidzie z usługami Google Play; Chrome na Windows i Linuksie, Firefox i Safari go nie mają). W pozostałych przeglądarkach panel co ok. pół sekundy wysyła zmniejszoną klatkę podglądu do łącznika, który odczytuje ją tak samo jak zdjęcie (lokalnie, bez zapisywania, bez wpisu kodu do dziennika).
-- Po zwykłym `http://` przycisku nie ma - przeglądarki dają aparat tylko bezpiecznym stronom. Wtedy działa „Zrób zdjęcie kodu QR” i „Wybierz zdjęcie z galerii”, jak dotąd; obie drogi zostają też przy `https://`, np. gdy aparat nie łapie ostrości z bliska.
+- Po zwykłym `http://` przycisku nie ma - przeglądarki dają aparat tylko bezpiecznym stronom. Wtedy działa „Zdjęcie kodu” (aparat) i „Z galerii”, jak dotąd; obie drogi zostają też przy `https://`, np. gdy aparat nie łapie ostrości z bliska.
 
 **Stan:** napisane i sprawdzone testami (Chromium bez okna z atrapą aparatu: odczyt przez łącznik od początku do końca, gałąź z wbudowanym czytnikiem na atrapie, zwalnianie aparatu); na telefonie jeszcze niesprawdzone.
 
@@ -84,8 +84,8 @@ Parowanie:
 
 1. Otwórz panel na telefonie (`https://<adres-bramki>:8099`, zaloguj się) i przejdź do zakładki „Parowanie”. Ma być „Bluetooth: ten telefon”; w razie wątpliwości rozwiń „Bluetooth tego telefonu - diagnostyka” (wiersz „Kontroler w trybie pośrednika: tak”).
 2. Wprowadź urządzenie w tryb parowania (po resecie fabrycznym) i połóż telefon obok niego.
-3. Podaj kod: „Skanuj kod aparatem”, zdjęcie albo wpisanie ręczne.
-4. „Sparuj”, a w oknie Chrome wybierz urządzenie - często jako „Nieznane urządzenie” albo bez nazwy; to, które właśnie włączyłeś do prądu, zwykle jest na górze listy (najsilniejszy sygnał). Pole „Na liście pokaż tylko urządzenia ogłaszające usługę Matter” zawęża listę - jeśli po jego zaznaczeniu urządzenia nie ma, odznacz je (część urządzeń nie podaje usługi w ogłoszeniu w formie, którą Chrome filtruje).
+3. Podaj kod: „Skanuj kod”, zdjęcie albo wpisanie ręczne.
+4. „Sparuj”, a w oknie Chrome wybierz urządzenie - często jako „Nieznane urządzenie” albo bez nazwy; to, które właśnie włączyłeś do prądu, zwykle jest na górze listy (najsilniejszy sygnał). Pole „Pokaż tylko urządzenia z usługą Matter” (w „Opcje”) zawęża listę - jeśli po jego zaznaczeniu urządzenia nie ma, odznacz je (część urządzeń nie podaje usługi w ogłoszeniu w formie, którą Chrome filtruje).
 5. Do końca parowania (ok. 1,5 minuty) trzymaj telefon przy urządzeniu, nie wygaszaj ekranu (panel prosi o blokadę wygaszania) i nie przełączaj aplikacji. Postęp jest pod formularzem i w zakładce „Logi”.
 
 Parowanie przez telefon jest wolniejsze niż przez adapter serwera: Chrome nie podaje stronie rozmiaru pakietu Bluetooth, więc dane idą porcjami po 20 bajtów. Ostrzeżenie kontrolera o przekroczonym czasie sprawdzania unieważnionych certyfikatów (DCL) jest niegroźne - kontroler przyjmuje wtedy certyfikat urządzenia bez tego sprawdzenia.
