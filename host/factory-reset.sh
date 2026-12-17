@@ -3,7 +3,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Stan początkowy bramki: usuwa sieć Matter (fabric kontrolera i parowania), urządzenia, sieć Zigbee,
 # reguły, piloty, powiadomienia, historię energii, dane Wi-Fi i pudełka radiowe. Kod projektu,
-# .env (interfejs, hasło panelu, profile) i kopie zapasowe zostają.
+# .env (interfejs, hasło panelu, profile), kopie zapasowe i zapisane kody parowania urządzeń Matter
+# (config/pairing-codes.json - potrzebne właśnie przy ponownym parowaniu) zostają.
 #
 # Użycie: sudo ./host/factory-reset.sh [--drop-identity] [--new-thread] [--yes] [--start]
 #   domyślnie          tożsamość SUPLA ZOSTAJE (GUID/AuthKey, konto): w SUPLA Cloud to nadal to samo
@@ -93,7 +94,8 @@ done
 
 # 4. Konfiguracja: zostają ustawienia tego hosta i - zależnie od wyboru - tożsamość SUPLA z listą kanałów
 # oraz pudełko radiowe z siecią Thread.
-KEEP=(web-sessions.json web-password.json host-units maintenance-request maintenance-result.json maintenance.log backup-status)
+KEEP=(web-sessions.json web-password.json host-units maintenance-request maintenance-result.json maintenance.log backup-status
+      pairing-codes.json)
 if [ "$DROP_IDENTITY" != 1 ]; then
   KEEP+=(supla devices.yaml)
 fi

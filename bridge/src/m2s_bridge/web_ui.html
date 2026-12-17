@@ -3679,6 +3679,7 @@ $("factory-reset").onclick = async () => {
       textBlock(el("strong", null, "Usunięte zostaną:")),
       listBlock(["sieć Matter (kontroler i wszystkie parowania)", "urządzenia, grupy i kanały wirtualne", "sieć Zigbee",
         "reguły, piloty i powiadomienia", "historia energii", "dane Wi-Fi i pudełek radiowych"]),
+      textBlock("Zostają zapisane kody parowania urządzeń Matter (zakładka Parowanie) - przydadzą się przy ponownym parowaniu."),
       textBlock("Przed resetem host zrobi kopię zapasową (na liście jako „sprzed resetu lub odtworzenia”) - z niej można wszystko przywrócić."),
       textBlock(el("strong", null, "Urządzenia zostaną sparowane po swojej stronie: "), "pamiętają starą sieć. Przed ponownym parowaniem każde trzeba zresetować fabrycznie według instrukcji producenta."),
     ],

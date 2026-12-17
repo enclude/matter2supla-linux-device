@@ -117,6 +117,7 @@ class Tree:
         self.write("config/wifi.json", "{}")
         self.write("config/radios.json", '{"thread_radio": "box1"}')
         self.write("config/web-sessions.json", '{"tego": "hosta"}')
+        self.write("config/pairing-codes.json", '{"codes": []}')
         self.write("data/supla/guid_auth.yaml", GUID_OLD)
         self.write("data/matter/server.json", "{}")
         self.write("data/otbr/dataset-active.txt", DATASET + "\n")
@@ -274,6 +275,7 @@ def test_factory_reset_keeps_identity_and_thread_by_default(tree):
     assert (tree.root / "config/radios.json").exists()                 # pudełko z siecią Thread zostaje
     assert (tree.root / "config/supla/channels.lock.json").exists()
     assert tree.text("config/web-sessions.json") == '{"tego": "hosta"}'
+    assert (tree.root / "config/pairing-codes.json").exists()          # kody na ponowne parowanie zostają
     devices = yaml.safe_load(tree.text("config/devices.yaml"))
     assert [d["supla_channel"] for d in devices["devices"]] == [0, 1]
     assert devices["devices"][0]["detached"] is True and "node_id" not in devices["devices"][0]
@@ -292,6 +294,7 @@ def test_factory_reset_drop_identity_and_new_thread(tree):
     assert not (tree.root / "config/devices.yaml").exists()
     assert not (tree.root / "config/radios.json").exists()
     assert not (tree.root / "data/otbr/dataset-active.txt").exists()
+    assert (tree.root / "config/pairing-codes.json").exists()
     env = tree.text(".env")
     assert "SUPLA_SERVER=\n" in env and "SUPLA_MAIL=\n" in env and "M2S_WEB_PASSWORD=tego-hosta" in env
     assert "compose up -d" not in tree.calls()

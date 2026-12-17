@@ -56,6 +56,7 @@ _PRINTABLE = re.compile(r"[\x20-\x5b\x5d-\x7e]+")   # ASCII bez znaków sterują
 
 # Co zostaje w config/ po stanie początkowym i nie jest podmieniane przy odtworzeniu (ustawienia tego hosta);
 # host/restore.sh i host/factory-reset.sh mają tę samą listę. W config/ nie ma plików z repozytorium.
+# Stan początkowy zostawia też zapisane kody parowania (pairing-codes.json) - odtworzenie bierze je z kopii.
 CONFIG_KEEP = ("web-sessions.json", "web-password.json", HOST_UNITS_NAME)
 
 
@@ -86,6 +87,7 @@ _PARTS = (
     ("config/rules.json", "reguły"),
     ("config/remotes.json", "piloty"),
     ("config/radios.json", "pudełka radiowe"),
+    ("config/pairing-codes.json", "kody parowania"),
     (".env", "ustawienia hosta (.env)"),
 )
 
