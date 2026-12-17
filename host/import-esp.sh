@@ -203,7 +203,7 @@ mkdir -m 0700 "$WORK/root/config"
 if m2s_bridge_exists config/devices.yaml; then
   ( umask 077; m2s_bridge_read config/devices.yaml 16777216 > "$WORK/root/config/devices.yaml" )
 fi
-chown -R -h 1000:1000 "$WORK/root"
+m2s_chown_bridge "$WORK/root"
 set +e
 docker compose run --rm --no-deps -T -v "$WORK:/import:ro" bridge \
   import-esp /import/kopia.m2s --output-root /import/root --dry-run "${IMPORT_ARGS[@]}"

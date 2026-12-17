@@ -5,9 +5,11 @@
 # ani timer, ani panel WWW; panel tylko informuje, że jest nowsza wersja.
 #
 # Użycie (w katalogu projektu):
-#   sudo ./host/update.sh [--check] [--yes] [wersja]
+#   sudo ./host/update.sh [--check] [--yes] [--without-backup] [wersja]
 #     --check    tylko pokaż wersję zainstalowaną i najnowsze wydanie, niczego nie zmieniaj
 #     --yes      nie pytaj o potwierdzenie
+#     --without-backup  aktualizuj, mimo że kopia stanu się nie udała (np. treść łącznika blokuje kopię,
+#                a aktualizacja zawiera poprawki bezpieczeństwa); kopia plików projektu i tak powstaje
 #     wersja     np. 0.3.0 albo v0.3.0; domyślnie najnowsze wydanie z GitHuba
 #
 # Kolejność: kontrole wstępne (w tym pobranie obrazów nowej wersji) -> kopia zapasowa stanu
@@ -16,8 +18,9 @@
 # stabilnie, a łącznik zgłasza nową wersję. Gdy coś zawiedzie po rozpoczęciu zmian, skrypt
 # przywraca poprzednie pliki, .env i obrazy i uruchamia usługi ponownie.
 #
-# Nie są zmieniane: .env (poza linią M2S_VERSION i dopisaniem brakującej COMPOSE_PROFILES), data/, config/devices.yaml, config/supla/,
-# katalogi kopii oraz obrazy obcych usług (otbr, matter-server, mqtt).
+# Nie są zmieniane: .env (poza linią M2S_VERSION i dopisaniem brakującej COMPOSE_PROFILES), data/, config/
+# (katalog łącznika: git i tar jako root nigdy w nim nie piszą), katalogi kopii oraz obrazy obcych usług
+# (otbr, matter-server, mqtt).
 #
 # Zmienne:
 #   M2S_UPDATE_BACKUP_DIR  katalog kopii sprzed aktualizacji (domyślnie ./backups-update) - celowo
@@ -84,27 +87,32 @@ build_version() {   # wersja wbudowana w obraz działającego kontenera; stare o
   echo "${value:-$UNKNOWN}"
 }
 
-g() {   # git w katalogu projektu jako root; repozytorium należy do roota (m2s_require_safe_layout)
-  git -c safe.directory="$DIR" -C "$DIR" "$@"
+g() {   # git w katalogu projektu jako root; repozytorium należy do roota (m2s_require_safe_layout), a i tak
+  # bez poleceń z konfiguracji repozytorium (haki, fsmonitor, sshCommand, pager, edytor)
+  git -c safe.directory="$DIR" -c core.fsmonitor= -c core.hooksPath=/dev/null -c core.sshCommand=ssh \
+    -c core.pager=cat -c core.editor=false -c core.askPass= -c protocol.ext.allow=never -c protocol.file.allow=never \
+    -C "$DIR" "$@"
+}
+
+g_checkout() {   # g_checkout <ref>: przejście na wersję bez zapisu roota w config/ (katalog łącznika)
+  # Starsze wydania miały w config/ pliki z repozytorium: git zapisywałby je i usuwał jako root w katalogu,
+  # w którym łącznik może podmieniać dowiązania. Na czas przejścia config/ jest odsuwany (rename w katalogu
+  # roota), a to, co git w nim utworzy, jest usuwane.
+  local aside="" rc=0
+  if [ -e "$DIR/config" ] || [ -L "$DIR/config" ]; then
+    if ! aside="$(mktemp -d "$DIR/.m2s-config-aside.XXXXXX")" || ! mv -T -- "$DIR/config" "$aside/config"; then
+      echo "BŁĄD: nie można odsunąć config/ na czas zmiany wersji" >&2; return 1
+    fi
+  fi
+  g checkout --quiet --force --detach "$1" || rc=$?
+  # config/ utworzony teraz przez git należy do roota - łącznik nie mógł w nim nic zmienić ani podłożyć
+  if [ -d "$DIR/config" ] && [ ! -L "$DIR/config" ] && [ "$(stat -c %u "$DIR/config")" = "$EUID" ]; then rm -rf -- "$DIR/config"; fi
+  if [ -n "$aside" ]; then mv -T -- "$aside/config" "$DIR/config" && rmdir -- "$aside"; fi
+  return "$rc"
 }
 
 apply_tree() {   # nakłada drzewo plików na katalog projektu (bez config/); istniejące katalogi bez zmian
   tar -C "$1" --exclude=./config -cf - . | tar -C "$DIR" -xpf - --no-overwrite-dir
-  apply_config "$1/config"
-}
-
-apply_config() {   # pliki z repozytorium w config/ (mosquitto, wzór devices.yaml) - katalog łącznika, więc
-  # zapis bez podążania za dowiązaniami (host/lib-safe-io.py), nie przez tar jako root
-  local src="$1" rel
-  [ -d "$src" ] || return 0
-  while IFS= read -r -d '' rel; do
-    rel="${rel#./}"
-    if [ -d "$src/$rel" ]; then
-      m2s_bridge_mkdir "config/$rel" 755
-    else
-      cat -- "$src/$rel" | m2s_bridge_write "config/$rel" 644
-    fi
-  done < <(cd "$src" && find . -mindepth 1 \( -type d -o -type f \) -print0 | sort -z)
 }
 
 set_env_version() {   # dopisuje albo podmienia linię M2S_VERSION, reszty .env nie rusza
@@ -158,7 +166,7 @@ rollback() {
   echo "== Aktualizacja nie powiodła się - przywracam poprzedni stan" >&2
   cd "$DIR" || return
   if [ "$MODE" = git ] && [ -n "$PREV_REF" ]; then
-    g checkout --quiet "$PREV_REF" && echo "Pliki projektu: przywrócone ($PREV_REF)." >&2
+    g_checkout "$PREV_REF" && echo "Pliki projektu: przywrócone ($PREV_REF)." >&2
   elif [ "$MODE" = tar ] && [ -f "$TMP/project.tar.gz" ]; then
     tar -C "$DIR" -xzpf "$TMP/project.tar.gz" --no-overwrite-dir && echo "Pliki projektu: przywrócone z archiwum." >&2
   fi
@@ -193,11 +201,12 @@ on_exit() {
 }
 
 main() {
-  local check=0 yes=0 wanted="" arg
+  local check=0 yes=0 without_backup=0 wanted="" arg
   for arg in "$@"; do
     case "$arg" in
       --check) check=1 ;;
       --yes|-y) yes=1 ;;
+      --without-backup) without_backup=1 ;;
       -h|--help) usage; exit 0 ;;
       -*) echo "Nieznana opcja: $arg" >&2; usage >&2; exit 1 ;;
       *) [ -z "$wanted" ] || die "podaj najwyżej jedną wersję"; wanted="$arg" ;;
@@ -269,8 +278,9 @@ main() {
   if [ -e .git ]; then
     MODE=git
     command -v git >/dev/null || die "katalog projektu jest repozytorium git, a polecenia git nie ma"
-    if [ -n "$(g status --porcelain --untracked-files=no)" ]; then
-      g status --short --untracked-files=no >&2
+    # config/ należy do łącznika - jego zmiany nie blokują aktualizacji (i nie są nadpisywane)
+    if [ -n "$(g status --porcelain --untracked-files=no -- . ':(exclude)config')" ]; then
+      g status --short --untracked-files=no -- . ':(exclude)config' >&2
       die "w katalogu projektu są lokalne zmiany (lista wyżej). Zatwierdź je albo wycofaj (git stash) i uruchom skrypt ponownie."
     fi
     PREV_REF="$(g symbolic-ref -q --short HEAD || g rev-parse HEAD)"
@@ -312,9 +322,17 @@ main() {
 
   step "3/6 Kopia zapasowa do $UPDATE_DIR"
   local stamp; stamp="$(date +%Y%m%d-%H%M%S)"
-  M2S_BACKUP_DIR="$UPDATE_DIR" M2S_BACKUP_KEEP="$keep" "$DIR/host/backup.sh"
-  STATE_BACKUP="$(ls -1t "$UPDATE_DIR"/m2s-backup-*.tar.gz 2>/dev/null | head -1 || true)"
-  [ -f "$STATE_BACKUP" ] || die "kopia stanu nie powstała"
+  if M2S_BACKUP_DIR="$UPDATE_DIR" M2S_BACKUP_KEEP="$keep" "$DIR/host/backup.sh"; then
+    STATE_BACKUP="$(ls -1t "$UPDATE_DIR"/m2s-backup-*.tar.gz 2>/dev/null | head -1 || true)"
+  fi
+  if [ ! -f "$STATE_BACKUP" ]; then
+    # Treść łącznika (uid 1000) nie może na stałe zablokować aktualizacji, także z poprawkami bezpieczeństwa:
+    # bez kopii stanu aktualizacja idzie dalej tylko na jawne życzenie. Kod i obrazy i tak da się wycofać.
+    [ "$without_backup" = 1 ] || die "kopia stanu nie powstała (komunikat wyżej) - nic nie zostało zmienione. Napraw przyczynę
+albo, jeśli aktualizacja jest pilna, uruchom ponownie z --without-backup (dane data/ i config/ nie są przez nią zmieniane)."
+    echo "UWAGA: AKTUALIZACJA BEZ KOPII STANU (--without-backup). Ostatnie kopie: $DIR/backups/." >&2
+    STATE_BACKUP="(brak - --without-backup)"
+  fi
   # Archiwum plików projektu powstaje w katalogu tymczasowym roota i stamtąd jest rozpakowywane przy
   # wycofaniu; do katalogu kopii trafia tylko jego kopia (do ręcznego użycia). Katalog kopii należy do
   # roota (host/backup.sh: root:1000, 0750) - wycofanie i tak nie czyta niczego, co da się tam podmienić.
@@ -349,7 +367,7 @@ main() {
   CHANGED=1
   step "4/6 Pliki projektu w wersji $TARGET"
   if [ "$MODE" = git ]; then
-    g checkout --quiet --detach "v$TARGET"
+    g_checkout "v$TARGET"
   else
     apply_tree "$TMP/new"
   fi

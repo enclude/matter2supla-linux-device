@@ -60,8 +60,14 @@ services:
     image: eclipse-mosquitto:2
     container_name: mqtt
     network_mode: host
+    # Bez roota i uprawnień, system plików tylko do odczytu. Konfiguracja należy do roota (katalog projektu),
+    # nie do łącznika: plik zapisany przez łącznik mógłby załadować do brokera dowolną bibliotekę (`plugin`).
+    user: "1883:1883"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
     volumes:
-      - "./config/mosquitto:/mosquitto/config:ro"
+      - "./mosquitto:/mosquitto/config:ro"
     logging: *logging
     restart: unless-stopped
 
@@ -71,6 +77,8 @@ services:
     build: ./bridge
     container_name: bridge
     network_mode: host
+    cap_drop: [ALL]                           # uid 1000 bez żadnych uprawnień jądra
+    security_opt: ["no-new-privileges:true"]
     environment:
       SUPLA_SERVER: "${SUPLA_SERVER:-}"
       SUPLA_MAIL: "${SUPLA_MAIL:-}"
@@ -96,10 +104,18 @@ services:
     build: ./supla-device
     container_name: supla
     network_mode: host
+    # Konfigurację pisze łącznik, a supla-device umie z niej uruchamiać polecenia (kanały Cmd) - więc
+    # kontener ma tylko to, co łącznik: uid 1000, bez uprawnień jądra.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      SUPLA_CONFIG: "/m2s-config/supla/supla-device.yaml"
     volumes:
-      # Konfiguracja od łącznika; do zapisu tylko dla ochrony tożsamości SUPLA: odcisk GUID
-      # (identity.json) i stan dla panelu (identity-status.json) - patrz supla-device/entrypoint.sh.
-      - "./config/supla:/etc/supla-device"
+      # Cały config/, a nie config/supla: wpis „supla” należy do łącznika i mógłby wskazywać (dowiązanie)
+      # dowolny katalog hosta, który Docker podłączyłby jako root. Wpis „config” leży w katalogu roota.
+      # Zapis tylko dla ochrony tożsamości SUPLA: odcisk GUID (supla/identity.json) i stan dla panelu
+      # (supla/identity-status.json) - patrz supla-device/entrypoint.sh.
+      - "./config:/m2s-config"
       - "./data/supla:/var/lib/supla-device"   # GUID/AUTHKEY - sekret, kopia zapasowa! (uid 1000)
     depends_on: [mqtt, bridge]
     logging: *logging

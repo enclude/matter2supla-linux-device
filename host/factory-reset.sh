@@ -91,9 +91,9 @@ for entry in data/* data/.[!.]*; do   # inne katalogi w data/ (np. po starszych 
   case "${entry#data/}" in matter|bridge|zigbee|otbr|supla) ;; *) rm -rf -- "$entry" ;; esac
 done
 
-# 4. Konfiguracja: zostają pliki z repozytorium, ustawienia tego hosta i - zależnie od wyboru -
-# tożsamość SUPLA z listą kanałów oraz pudełko radiowe z siecią Thread.
-KEEP=(mosquitto devices.example.yaml web-sessions.json host-units maintenance-request maintenance-result.json maintenance.log)
+# 4. Konfiguracja: zostają ustawienia tego hosta i - zależnie od wyboru - tożsamość SUPLA z listą kanałów
+# oraz pudełko radiowe z siecią Thread.
+KEEP=(web-sessions.json host-units maintenance-request maintenance-result.json maintenance.log backup-status)
 if [ "$DROP_IDENTITY" != 1 ]; then
   KEEP+=(supla devices.yaml)
 fi

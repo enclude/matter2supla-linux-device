@@ -15,8 +15,10 @@
 #    zrzucenie uprawnień nie wystarcza. Dlatego root nigdy nie otwiera ścieżek w tych katalogach po nazwie:
 #    każdy odczyt, zapis, usunięcie i pakowanie robi host/lib-safe-io.py (openat z O_NOFOLLOW od deskryptora
 #    katalogu, zapis przez nowy plik tymczasowy i renameat, odczyt tylko zwykłych plików z jednym
-#    dowiązaniem), uruchomiony z prawami uid 1000 bez grup. Dane płyną przez potoki: proces uid 1000 nie
-#    dostaje deskryptorów plików otwartych przez roota.
+#    dowiązaniem). Pomocnik startuje jako root i sam, przed dostępem do plików, zrzuca uprawnienia do
+#    uid 1000 bez grup i wyłącza możliwość śledzenia (PR_SET_DUMPABLE=0) - samo `setpriv` + exec zostawiało
+#    proces, który konto uid 1000 mogło śledzić ptrace, zatrzymać albo podszyć się pod jego wyjście.
+#    Wejście, wyjście i błędy to zawsze potoki (nigdy terminal roota), każde wywołanie ma limit czasu.
 #
 # 3. Root zapisuje bezpośrednio tylko w katalogach należących do niego w całej ścieżce (`m2s_root_write`),
 #    a katalogi kopii zapasowych (`m2s_backup_dir`) są root:1000 0750 - bez dowiązań i plików specjalnych.
@@ -26,20 +28,22 @@
 M2S_BRIDGE_UID=1000
 M2S_SAFE_IO_PY="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/lib-safe-io.py"
 
-m2s_as_bridge() {   # m2s_as_bridge <polecenie...>: polecenie z prawami uid/gid 1000, bez grup i możliwości
-  if ! command -v setpriv >/dev/null 2>&1; then
-    echo "brak polecenia setpriv (pakiet util-linux) - nie da się bezpiecznie zapisać plików łącznika" >&2
-    return 126
-  fi
-  setpriv --reuid="$M2S_BRIDGE_UID" --regid="$M2S_BRIDGE_UID" --clear-groups --inh-caps=-all --no-new-privs -- "$@"
-}
-
-m2s_io() {   # m2s_io <katalog> <operacja> [argumenty]: host/lib-safe-io.py jako uid 1000 (opis operacji tam)
+m2s_io() {   # m2s_io <katalog> <operacja> [argumenty]: host/lib-safe-io.py (zrzuca uprawnienia sam; opis operacji tam)
   if ! command -v python3 >/dev/null 2>&1; then
-    echo "brak python3 - nie da się bezpiecznie wymieniać plików z łącznikiem (apt-get install python3-minimal)" >&2
+    echo "brak python3 - nie da się bezpiecznie wymieniać plików z łącznikiem (apt-get install python3)" >&2
     return 126
   fi
-  m2s_as_bridge python3 -I -S "$M2S_SAFE_IO_PY" "$@"
+  local limit="${M2S_IO_TIMEOUT:-120}"
+  case "${2:-}" in pack|rmtree) limit="${M2S_IO_TIMEOUT_LONG:-1800}" ;; esac
+  # Dane wejściowe tylko dla „write” i zawsze przez potok; poza tym /dev/null. Wyjście i błędy przez
+  # potoki czytane tutaj, nie przez terminal. Zatrzymany albo zawieszony pomocnik kończy `timeout`.
+  local -
+  set -o pipefail
+  if [ "${2:-}" = write ]; then
+    cat | { timeout -k 10 "$limit" python3 -I -S "$M2S_SAFE_IO_PY" "$@" 2>&1 1>&3 3>&- | cat >&2; } 3>&1 | cat
+  else
+    { timeout -k 10 "$limit" python3 -I -S "$M2S_SAFE_IO_PY" "$@" </dev/null 2>&1 1>&3 3>&- | cat >&2; } 3>&1 | cat
+  fi
 }
 
 m2s_bridge_split() {   # m2s_bridge_split <ścieżka>: „katalog-łącznika<TAB>reszta” (config/..., data/<katalog>/...)
@@ -128,6 +132,31 @@ m2s_root_only_dir() {   # m2s_root_only_dir <katalog>: katalog root:root 0700 (d
   m2s_root_dir "$dir"
 }
 
+m2s_env_get() {   # m2s_env_get <klucz> [plik]: wartość z .env odczytana jak przez docker compose
+  # (spacje wokół, cudzysłowy, komentarz „ #” po wartości bez cudzysłowów, „export ”); ostatnie wystąpienie.
+  local key="$1" file="${2:-${DIR:-.}/.env}" line value result="" found=0
+  [ -f "$file" ] || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    [[ "$line" =~ ^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*=[[:space:]]*(.*)$ ]] || continue
+    [ "${BASH_REMATCH[2]}" = "$key" ] || continue
+    value="${BASH_REMATCH[3]}"
+    if [[ "$value" =~ ^\"([^\"]*)\" ]] || [[ "$value" =~ ^\'([^\']*)\' ]]; then
+      value="${BASH_REMATCH[1]}"
+    else
+      [[ "$value" =~ ^(.*[^[:space:]]|)[[:space:]]+#.*$ ]] && value="${BASH_REMATCH[1]}"
+      [[ "$value" == \#* ]] && value=""
+      value="${value%"${value##*[![:space:]]}"}"
+    fi
+    result="$value"; found=1
+  done < "$file"
+  [ "$found" = 1 ] && printf '%s' "$result"
+}
+
+m2s_maintenance_enabled() {   # zlecenia odtworzenia i stanu początkowego z panelu: tylko przy jawnym M2S_HOST_MAINTENANCE=1
+  [ "$(m2s_env_get M2S_HOST_MAINTENANCE 2>/dev/null)" = 1 ]
+}
+
 m2s_safe_text() {   # m2s_safe_text <tekst> [długość]: tekst z archiwum/zlecenia do komunikatu - bez znaków spoza listy
   printf '%s' "$1" | LC_ALL=C tr -c 'A-Za-z0-9._/:=+ -' '?' | head -c "${2:-120}"
 }
@@ -163,6 +192,26 @@ m2s_layout_problems() {   # m2s_layout_problems <katalog projektu>: „PARENT|TR
       echo "TREE $real/.env: ma należeć do roota z prawami 600 (jest uid $(stat -c %u "$real/.env"), $(stat -c %a "$real/.env"))"
     fi
   fi
+  # Pliki z kilkoma dowiązaniami twardymi w kodzie: ta sama treść pod nazwą, którą ktoś inny może zmienić.
+  find "$real" \( "${prune[@]}" -false \) -prune -o -type f -links +1 -printf 'TREE %p: kilka dowiązań twardych\n' 2>/dev/null | head -5
+  # Git uruchamiany jako root (host/update.sh): bez poleceń i przekierowań z konfiguracji repozytorium.
+  if [ -f "$real/.git/config" ] && LC_ALL=C grep -Eiq \
+      '^[[:space:]]*\[[[:space:]]*(include|includeif|filter|diff|merge|credential|url|alias)([[:space:]"]|\])|^[[:space:]]*(fsmonitor|hookspath|sshcommand|askpass|editor|pager|gitproxy|worktree|textconv|fsmonitorhookversion)[[:space:]]*=' \
+      "$real/.git/config"; then
+    echo "TREE $real/.git/config: polecenia albo przekierowania (include, filter, fsmonitor, hooksPath, sshCommand, url...)"
+  fi
+  if [ -d "$real/.git/hooks" ]; then
+    find "$real/.git/hooks" -mindepth 1 ! -name '*.sample' -printf 'TREE %p: hak gita\n' 2>/dev/null | head -5
+  fi
+  # Pliki compose wczytywane bez pytania albo spoza projektu (COMPOSE_FILE ich nie wymienia, compose bierze override sam).
+  local compose
+  for compose in "$real"/compose.y*ml "$real"/compose.override.y*ml "$real"/docker-compose*.y*ml; do
+    [ -e "$compose" ] || continue
+    case "${compose##*/}" in
+      docker-compose.yml|docker-compose.bluetooth.yml|docker-compose.zigbee-esp.yml|docker-compose.zigbee-usb.yml) ;;
+      *) echo "TREE $compose: nieznany plik compose (docker compose mógłby go wczytać)" ;;
+    esac
+  done
   for entry in data data/otbr logs backups-upload; do
     if [ -L "$real/$entry" ]; then echo "TREE $real/$entry: dowiązanie symboliczne"
     elif [ -d "$real/$entry" ] && { [ "$(stat -c %u "$real/$entry")" != "$EUID" ] || [ -n "$(find "$real/$entry" -maxdepth 0 -perm /022)" ]; }; then
@@ -176,43 +225,24 @@ m2s_require_safe_layout() {   # m2s_require_safe_layout [katalog]: kończy prac�
   problems="$(m2s_layout_problems "$dir")"
   [ -n "$problems" ] || return 0
   {
-    echo "BŁĄD: katalog projektu $dir może zmieniać ktoś inny niż root - skrypty uruchamiane jako root"
-    echo "(także przez jednostki systemd i panel WWW) dałyby mu uprawnienia roota. Problemy:"
+    echo "BŁĄD: katalog projektu $dir nie jest bezpieczny dla skryptów uruchamianych jako root (także przez"
+    echo "jednostki systemd i panel WWW) - kto może zmienić ten kod, ma uprawnienia roota. Problemy:"
     printf '%s\n' "$problems" | sed -E 's/^(PARENT|TREE) /  - /'
-    if grep -q '^PARENT ' <<<"$problems"; then
-      echo "Katalog nadrzędny należy do zwykłego użytkownika albo każdy może w nim pisać. Przenieś projekt"
-      echo "do katalogu roota i napraw właścicieli:"
-      echo "  sudo mv $dir /opt/matter2supla && cd /opt/matter2supla && sudo ./host/install.sh --fix-owner"
-    else
-      echo "Naprawa (właściciel root, bez zapisu dla innych; dane łącznika bez zmian):"
-      echo "  sudo $dir/host/install.sh --fix-owner"
-    fi
+    echo "Samo zmienienie właściciela nie wystarcza: nie wiadomo, co zmieniono, póki katalog nie należał do roota."
+    echo "Pobierz kod od nowa i przenieś tylko dane, przez kontrolę kopii zapasowej (opis: docs/informacje/bezpieczenstwo.md):"
+    echo "  cd $dir && sudo docker compose down"
+    echo "  sudo tar -C $dir -czf /root/m2s-migracja.tar.gz --exclude=data/matter/logs data config .env"
+    echo "  sudo git clone https://github.com/enclude/matter2supla-linux-device.git /opt/matter2supla"
+    echo "  cd /opt/matter2supla && sudo ./host/install.sh [--lan]"
+    echo "  sudo ./host/restore.sh /root/m2s-migracja.tar.gz --force --with-env --start"
   } >&2
   exit 1
 }
 
-m2s_fix_layout() {   # m2s_fix_layout <katalog projektu>: kod i .env na roota, bez zapisu dla innych (install.sh --fix-owner)
-  local real entry name skip state
-  real="$(cd "$1" && pwd -P)" || return 1
-  if m2s_layout_problems "$real" | grep -q '^PARENT '; then
-    m2s_require_safe_layout "$real"
-  fi
-  chown -h 0:0 -- "$real"
-  chmod go-w -- "$real"
-  shopt -s nullglob dotglob
-  for entry in "$real"/*; do
-    name="${entry##*/}"; skip=0
-    for state in "${M2S_STATE_ENTRIES[@]}"; do
-      # shellcheck disable=SC2053  # wzorzec z listy
-      [[ "$name" == $state ]] && skip=1
-    done
-    [ "$skip" = 1 ] && continue
-    chown -R -h 0:0 -- "$entry"
-    [ -L "$entry" ] || chmod -R go-w -- "$entry"
-  done
-  shopt -u nullglob dotglob
-  if [ -f "$real/.env" ] && [ ! -L "$real/.env" ]; then chown -h 0:0 -- "$real/.env"; chmod 600 -- "$real/.env"; fi
-  for entry in data data/otbr; do
-    if [ -d "$real/$entry" ] && [ ! -L "$real/$entry" ]; then chown -h 0:0 -- "$real/$entry"; chmod go-w -- "$real/$entry"; fi
-  done
+m2s_chown_bridge() {   # m2s_chown_bridge <ścieżka>...: drzewa dla łącznika (uid 1000) - bez plików z kilkoma
+  # dowiązaniami twardymi: chown oddałby łącznikowi i-węzeł, który ma też inną nazwę (np. skrypt w host/).
+  local bad
+  bad="$(find "$@" -xdev -type f -links +1 -print -quit 2>/dev/null)"
+  [ -z "$bad" ] || { echo "BŁĄD: $(m2s_safe_text "$bad") ma kilka dowiązań twardych - nie zmieniam właściciela" >&2; return 1; }
+  chown -R -h "$M2S_BRIDGE_UID:$M2S_BRIDGE_UID" -- "$@"
 }

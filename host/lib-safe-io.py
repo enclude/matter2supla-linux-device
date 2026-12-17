@@ -3,26 +3,35 @@
 """Wymiana plików między skryptami hosta (root) a katalogami łącznika (config/, data/matter, data/supla,
 data/bridge, data/zigbee) bez podążania za dowiązaniami.
 
-Uruchamiany przez host/lib-safe-io.sh (`m2s_io`) z prawami uid 1000 (setpriv, bez grup), z `python3 -I -S`.
+Uruchamiany przez host/lib-safe-io.sh (`m2s_io`) jako root, z `python3 -I -S`. Zanim dotknie czegokolwiek,
+sam zrzuca uprawnienia (setgroups([]), setresgid/setresuid na uid/gid 1000, sprawdzenie, że się udało),
+ustawia PR_SET_NO_NEW_PRIVS i PR_SET_DUMPABLE=0 (konto uid 1000 nie może go śledzić ptrace ani czytać
+/proc/<pid>/fd), zakłada nową sesję (bez terminala sterującego) i zamyka deskryptory powyżej 2. Wejście
+i wyjście to zawsze potoki skryptu, nigdy terminal roota. Uruchomiony bez roota (testy) działa z prawami
+uruchamiającego; jako root, który nie może zrzucić uprawnień, odmawia pracy.
+
 Każda ścieżka jest otwierana element po elemencie od deskryptora katalogu bazowego (openat z O_NOFOLLOW),
 więc dowiązanie podłożone w katalogu łącznika - także podmienione w trakcie działania - nie prowadzi
-nigdzie poza ten katalog. Dane płyną wyłącznie przez standardowe wejście i wyjście (potoki skryptu):
+nigdzie poza ten katalog:
 
     write <ścieżka> <prawa> [--sanitize]  wejście -> nowy plik tymczasowy (O_EXCL) -> renameat na miejsce;
                                            istniejący plik albo dowiązanie jest zastępowane, nie otwierane
     read <ścieżka> [limit]                 zwykły plik z jednym dowiązaniem twardym -> wyjście
     exists <ścieżka>                       kod 0 - zwykły plik, 3 - brak, 4 - coś innego
     rm <ścieżka>...                        usuwa pliki i dowiązania (brak nie jest błędem), katalogów nie
-    rmtree <ścieżka>                       usuwa plik albo całe drzewo katalogu (bez wchodzenia w dowiązania)
+    rmtree <ścieżka>                       usuwa plik albo całe drzewo katalogu (bez wchodzenia w dowiązania);
+                                           bez rekurencji, katalogi bez praw dostępu dostają u+rwx
     mkdir <ścieżka> <prawa>                katalog (z nadrzędnymi), prawa ustawiane przez deskryptor
     mv <źródło> <cel>                      renameat w obrębie katalogu bazowego
     pack <ścieżka>... [--exclude WZÓR]... [--rename Z=NA]...
                                            archiwum tar (bez kompresji) na wyjście: tylko zwykłe pliki
-                                           z jednym dowiązaniem i katalogi; liczba pominiętych na stderr
+                                           z jednym dowiązaniem i katalogi o nazwach, które przyjmie
+                                           odtworzenie (host/lib-archive.sh); reszta jest pomijana i liczona
+                                           („SKIPPED n” na stderr)
 
 Ścieżki są względne wobec katalogu bazowego (pierwszy argument), bez „..”, „.” i pustych elementów.
-Katalog bazowy musi należeć do uruchamiającego (uid 1000) albo do roota. Kody: 0 - dobrze, 1 - błąd,
-2 - złe wywołanie, 3 - brak pliku.
+Katalog bazowy musi należeć do uid 1000 albo do roota. Kody: 0 - dobrze, 1 - błąd, 2 - złe wywołanie,
+3 - brak pliku.
 """
 
 from __future__ import annotations
@@ -33,12 +42,23 @@ import secrets
 import stat
 import sys
 import tarfile
-from typing import NoReturn
+import time
+from typing import BinaryIO, NoReturn
 
+BRIDGE_UID = 1000
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 WRITE_LIMIT = 256 * 1024 * 1024
 READ_LIMIT = 16 * 1024 * 1024
 CHUNK = 1024 * 1024
+# Limity drzew łącznika (katalog bez praw, tysiące poziomów, miliony plików nie mogą zablokować kopii ani
+# resetu). Pakowanie: te same limity co kontrola archiwum przy odtworzeniu (host/lib-archive.sh).
+PACK_MAX_DEPTH = 64
+PACK_MAX_MEMBERS = 200_000
+PACK_MAX_BYTES = 4 * 1024 * 1024 * 1024
+RMTREE_MAX_ENTRIES = 5_000_000
+TIME_LIMIT = float(os.environ.get("M2S_IO_TIME_LIMIT", "1200"))
+
+PR_GET_DUMPABLE, PR_SET_DUMPABLE, PR_SET_NO_NEW_PRIVS, PR_GET_NO_NEW_PRIVS = 3, 4, 38, 39
 
 
 class Missing(Exception):
@@ -50,11 +70,60 @@ def fail(message: str, code: int = 1) -> NoReturn:
     sys.exit(code)
 
 
+def isolate() -> None:
+    """Nowa sesja, deskryptory 0-2, zrzucenie uprawnień, bez śledzenia - przed jakimkolwiek dostępem do plików."""
+    os.closerange(3, 65536)
+    try:
+        os.setsid()
+    except PermissionError:
+        # lider grupy procesów (wywołanie wprost z powłoki): nowa sesja w procesie potomnym
+        pid = os.fork()
+        if pid:
+            _, status = os.waitpid(pid, 0)
+            os._exit(os.waitstatus_to_exitcode(status) & 0xFF)
+        os.setsid()
+    if os.geteuid() == 0 or os.getuid() == 0:
+        try:
+            os.setgroups([])
+            os.setresgid(BRIDGE_UID, BRIDGE_UID, BRIDGE_UID)
+            os.setresuid(BRIDGE_UID, BRIDGE_UID, BRIDGE_UID)
+        except OSError as err:
+            fail(f"nie można zrzucić uprawnień do uid {BRIDGE_UID} ({err.strerror}) - odmawiam pracy jako root")
+        if (os.getresuid() != (BRIDGE_UID,) * 3 or os.getresgid() != (BRIDGE_UID,) * 3
+                or set(os.getgroups()) - {BRIDGE_UID}):
+            fail("uprawnienia nie zostały zrzucone - odmawiam pracy")
+        try:
+            os.setuid(0)
+        except PermissionError:
+            pass
+        else:
+            fail("po zrzuceniu uprawnień nadal można wrócić do roota - odmawiam pracy")
+    try:
+        import ctypes
+
+        libc = ctypes.CDLL(None, use_errno=True)
+        libc.prctl.restype = ctypes.c_int
+        zero = ctypes.c_ulong(0)
+        if (libc.prctl(PR_SET_NO_NEW_PRIVS, ctypes.c_ulong(1), zero, zero, zero) != 0
+                or libc.prctl(PR_SET_DUMPABLE, ctypes.c_ulong(0), zero, zero, zero) != 0):
+            raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()))
+        if (libc.prctl(PR_GET_DUMPABLE, zero, zero, zero, zero) != 0
+                or libc.prctl(PR_GET_NO_NEW_PRIVS, zero, zero, zero, zero) != 1):
+            raise OSError(0, "prctl nie zadziałał")
+    except (ImportError, OSError, AttributeError) as err:
+        fail(f"nie można wyłączyć śledzenia procesu (prctl: {err}) - odmawiam pracy")
+
+
 def split(rel: str) -> list[str]:
     parts = rel.split("/")
     if not rel or any(p in ("", ".", "..") or "\0" in p for p in parts):
         fail(f"niedozwolona ścieżka: {rel!r}", 2)
     return parts
+
+
+def archive_name_ok(name: str) -> bool:
+    """Reguła nazw z host/lib-archive.sh (m2s_check_archive): drukowalne ASCII bez „\\”."""
+    return all(" " <= ch <= "~" for ch in name) and "\\" not in name and name not in (".", "..")
 
 
 def open_base(path: str) -> int:
@@ -171,29 +240,101 @@ def op_rm(base: int, *rels: str) -> None:
             pass
 
 
-def rmtree_at(parent: int, name: str) -> None:
+def open_dir_writable(parent: int, name: str, st: os.stat_result) -> int:
+    """Katalog do usuwania zawartości; własny katalog bez praw (np. 000) dostaje najpierw u+rwx.
+    chmod po nazwie: proces ma prawa uid 1000, więc nawet podmiana na dowiązanie zmieni tylko jego pliki."""
+    if st.st_uid == os.geteuid() and (st.st_mode & 0o700) != 0o700:
+        os.chmod(name, stat.S_IMODE(st.st_mode) | 0o700, dir_fd=parent)
+    return os.open(name, DIR_FLAGS, dir_fd=parent)
+
+
+def rmtree_at(parent: int, name: str) -> int:
+    """Usuwa drzewo bez rekurencji (głębokość bez znaczenia, jeden otwarty katalog naraz). Zwraca liczbę
+    elementów, których nie dało się usunąć; nie przerywa przy pierwszym błędzie."""
     try:
         st = os.stat(name, dir_fd=parent, follow_symlinks=False)
     except FileNotFoundError:
-        return
+        return 0
     if not stat.S_ISDIR(st.st_mode):
         os.unlink(name, dir_fd=parent)
-        return
-    fd = os.open(name, DIR_FLAGS, dir_fd=parent)
+        return 0
+    deadline = time.monotonic() + TIME_LIMIT
+    errors = seen = 0
     try:
-        for entry in list(os.scandir(fd)):
-            rmtree_at(fd, entry.name)
-    finally:
-        os.close(fd)
-    os.rmdir(name, dir_fd=parent)
+        cur = open_dir_writable(parent, name, st)
+    except OSError:
+        return 1
+    # Stos poziomów: (nazwa katalogu w nadrzędnym, lista podkatalogów do usunięcia).
+    stack: list[tuple[str, list[str]]] = []
+
+    def scan(fd: int) -> list[str]:
+        nonlocal errors, seen
+        subdirs = []
+        with os.scandir(fd) as entries:
+            for entry in entries:
+                seen += 1
+                try:
+                    if entry.is_dir(follow_symlinks=False):
+                        subdirs.append(entry.name)
+                    else:
+                        os.unlink(entry.name, dir_fd=fd)
+                except FileNotFoundError:
+                    pass
+                except OSError:
+                    errors += 1
+        return subdirs
+
+    stack.append((name, scan(cur)))
+    while stack:
+        if seen > RMTREE_MAX_ENTRIES or time.monotonic() > deadline:
+            os.close(cur)
+            fail(f"usuwanie przerwane: ponad {RMTREE_MAX_ENTRIES} elementów albo {TIME_LIMIT:.0f} s")
+        here, todo = stack[-1]
+        if todo:
+            child = todo.pop()
+            try:
+                cst = os.stat(child, dir_fd=cur, follow_symlinks=False)
+                if not stat.S_ISDIR(cst.st_mode):
+                    os.unlink(child, dir_fd=cur)
+                    continue
+                nxt = open_dir_writable(cur, child, cst)
+            except FileNotFoundError:
+                continue
+            except OSError:
+                errors += 1
+                continue
+            os.close(cur)
+            cur = nxt
+            stack.append((child, scan(cur)))
+            continue
+        stack.pop()
+        if not stack:
+            os.close(cur)
+            try:
+                os.rmdir(here, dir_fd=parent)
+            except OSError:
+                errors += 1
+            break
+        up = os.open("..", DIR_FLAGS, dir_fd=cur)
+        os.close(cur)
+        cur = up
+        try:
+            os.rmdir(here, dir_fd=cur)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            errors += 1
+    return errors
 
 
 def op_rmtree(base: int, rel: str) -> None:
     parts = split(rel)
     try:
-        rmtree_at(walk(base, parts), parts[-1])
+        errors = rmtree_at(walk(base, parts), parts[-1])
     except Missing:
-        pass
+        return
+    if errors:
+        fail(f"{rel}: nie udało się usunąć {errors} elementów")
 
 
 def op_mkdir(base: int, rel: str, mode: str) -> None:
@@ -207,6 +348,23 @@ def op_mv(base: int, src: str, dst: str) -> None:
     os.rename(s[-1], d[-1], src_dir_fd=walk(base, s), dst_dir_fd=walk(base, d))
 
 
+class Padded:
+    """Plik do tarfile: dokładnie `size` bajtów - plik skrócony w trakcie pakowania jest dopełniany zerami
+    (zamiast przerwania całej kopii), a dłuższy ucinany."""
+
+    def __init__(self, handle: BinaryIO, size: int) -> None:
+        self.handle, self.left, self.short = handle, size, False
+
+    def read(self, n: int = -1) -> bytes:
+        n = self.left if n < 0 else min(n, self.left)
+        data = self.handle.read(n) if n else b""
+        if len(data) < n:
+            self.short = True
+            data += bytes(n - len(data))
+        self.left -= len(data)
+        return data
+
+
 def op_pack(base: int, *args: str) -> None:
     tops, excludes, renames = [], [], {}
     it = iter(args)
@@ -218,7 +376,8 @@ def op_pack(base: int, *args: str) -> None:
             renames[src] = dst
         else:
             tops.append(arg)
-    skipped = 0
+    deadline = time.monotonic() + TIME_LIMIT
+    skipped = members = total = 0
     with tarfile.open(fileobj=sys.stdout.buffer, mode="w|", format=tarfile.PAX_FORMAT) as tar:
 
         def info(name: str, st: os.stat_result) -> tarfile.TarInfo:
@@ -226,51 +385,112 @@ def op_pack(base: int, *args: str) -> None:
             item.mode, item.uid, item.gid, item.mtime = stat.S_IMODE(st.st_mode), st.st_uid, st.st_gid, int(st.st_mtime)
             return item
 
-        def add(parent: int, entry: str, rel: str) -> None:
+        def add_file(parent: int, entry: str, rel: str) -> None:
+            nonlocal skipped, members, total
+            try:
+                fd, st = open_regular(parent, entry)
+            except Missing:
+                return
+            if members >= PACK_MAX_MEMBERS or total + st.st_size > PACK_MAX_BYTES:
+                os.close(fd)
+                skipped += 1
+                return
+            with os.fdopen(fd, "rb") as handle:
+                item = info(rel, st)
+                item.size = st.st_size
+                source = Padded(handle, st.st_size)
+                tar.addfile(item, source)  # type: ignore[arg-type]
+                if source.short:
+                    print(f"lib-safe-io: {rel}: plik skrócony w trakcie pakowania", file=sys.stderr)
+            members += 1
+            total += st.st_size
+
+        def pack_tree(parent: int, entry: str, rel: str) -> None:
+            """Bez rekurencji: stos (deskryptor, ścieżka, pozostałe nazwy), najwyżej PACK_MAX_DEPTH poziomów."""
+            nonlocal skipped, members
+            stack: list[tuple[int, str, list[str]]] = []
+
+            def enter(par: int, name: str, path: str) -> None:
+                nonlocal skipped, members
+                if len(stack) >= PACK_MAX_DEPTH or members >= PACK_MAX_MEMBERS:
+                    skipped += 1
+                    return
+                try:
+                    fd = os.open(name, DIR_FLAGS, dir_fd=par)
+                    names = sorted(e.name for e in os.scandir(fd))
+                except FileNotFoundError:
+                    return
+                except OSError:      # katalog bez praw odczytu albo podmieniony: pomijany, nie przerywa kopii
+                    skipped += 1
+                    return
+                item = info(path, os.fstat(fd))
+                item.type = tarfile.DIRTYPE
+                tar.addfile(item)
+                members += 1
+                names.reverse()
+                stack.append((fd, path, names))
+
+            visit(parent, entry, rel, enter)
+            while stack:
+                if time.monotonic() > deadline:
+                    fail(f"pakowanie przerwane po {TIME_LIMIT:.0f} s")
+                fd, path, names = stack[-1]
+                if not names:
+                    os.close(fd)
+                    stack.pop()
+                    continue
+                name = names.pop()
+                visit(fd, name, f"{path}/{name}", enter)
+
+        def visit(parent: int, entry: str, rel: str, enter) -> None:  # type: ignore[no-untyped-def]
             nonlocal skipped
             if any(fnmatch.fnmatchcase(rel, pattern) for pattern in excludes):
+                return
+            if not archive_name_ok(entry):
+                skipped += 1
                 return
             try:
                 st = os.stat(entry, dir_fd=parent, follow_symlinks=False)
             except FileNotFoundError:
                 return
             if stat.S_ISDIR(st.st_mode):
-                fd = os.open(entry, DIR_FLAGS, dir_fd=parent)
-                try:
-                    item = info(rel, os.fstat(fd))
-                    item.type = tarfile.DIRTYPE
-                    tar.addfile(item)
-                    for name in sorted(e.name for e in os.scandir(fd)):
-                        add(fd, name, f"{rel}/{name}")
-                finally:
-                    os.close(fd)
+                enter(parent, entry, rel)
             elif stat.S_ISREG(st.st_mode) and st.st_nlink == 1:
-                try:
-                    fd, st = open_regular(parent, entry)
-                except Missing:
-                    return
-                with os.fdopen(fd, "rb") as handle:
-                    item = info(rel, st)
-                    item.size = st.st_size
-                    tar.addfile(item, handle)
+                add_file(parent, entry, rel)
             else:
                 skipped += 1
 
         for top in tops:
             parts = split(top)
             try:
-                add(walk(base, parts), parts[-1], top)
+                pack_tree(walk(base, parts), parts[-1], top)
             except Missing:
                 pass
     if skipped:
         print(f"SKIPPED {skipped}", file=sys.stderr)
 
 
+def op_selftest(base: int) -> None:
+    """Stan procesu po isolate() (testy): uid, gid, grupy, dumpable, no_new_privs, sesja, deskryptory."""
+    import ctypes
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    zero = ctypes.c_ulong(0)
+    import json
+
+    print(json.dumps({"uid": os.getresuid(), "gid": os.getresgid(), "groups": sorted(os.getgroups()),
+                      "dumpable": libc.prctl(PR_GET_DUMPABLE, zero, zero, zero, zero),
+                      "nnp": libc.prctl(PR_GET_NO_NEW_PRIVS, zero, zero, zero, zero), "session": os.getsid(0) == os.getpid(),
+                      "fds": sorted(int(n) for n in os.listdir("/proc/self/fd")),
+                      "links": [os.readlink(f"/proc/self/fd/{fd}") for fd in (0, 1, 2)]}))
+
+
 OPS = {"write": op_write, "read": op_read, "exists": op_exists, "rm": op_rm, "rmtree": op_rmtree,
-       "mkdir": op_mkdir, "mv": op_mv, "pack": op_pack}
+       "mkdir": op_mkdir, "mv": op_mv, "pack": op_pack, "selftest": op_selftest}
 
 
 def main() -> None:
+    isolate()
     if len(sys.argv) < 3 or sys.argv[2] not in OPS:
         fail("użycie: lib-safe-io.py <katalog> <" + "|".join(OPS) + "> ...", 2)
     os.umask(0o077)

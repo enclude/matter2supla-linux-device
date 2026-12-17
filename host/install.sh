@@ -9,9 +9,7 @@
 # w katalogu domowym albo innym katalogu zwykłego użytkownika jest odrzucana z instrukcją przeniesienia.
 #
 # Użycie (w katalogu projektu, z podłączonym donglem albo z pudełkiem radiowym w sieci):
-#   sudo ./host/install.sh [--lan] [--thread=usb|box] [--zigbee=usb|esp] [--fix-owner] [interfejs]
-#     --fix-owner kod projektu i .env na właściciela root, bez zapisu dla grupy i innych (dane łącznika
-#                 w config/ i data/ bez zmian) - tylko gdy katalogi nadrzędne już należą do roota
+#   sudo ./host/install.sh [--lan] [--thread=usb|box] [--zigbee=usb|esp] [interfejs]
 #     --lan       panel WWW dostępny z sieci lokalnej, z wylosowanym hasłem
 #                 (bez tej opcji panel działa tylko na tym urządzeniu: 127.0.0.1:8099)
 #     --zigbee=usb  także Zigbee z donglem USB (Sonoff ZBDongle-P) - reguła udev /dev/zigbee po nazwie produktu
@@ -28,11 +26,10 @@ set -euo pipefail
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$DIR"
 
-LAN=0; IFACE=""; ZIGBEE=""; THREAD=""; FIX_OWNER=0
+LAN=0; IFACE=""; ZIGBEE=""; THREAD=""
 for arg in "$@"; do
   case "$arg" in
     --lan) LAN=1 ;;
-    --fix-owner) FIX_OWNER=1 ;;
     --thread=usb|--thread=box) THREAD="${arg#--thread=}" ;;
     --zigbee=usb|--zigbee=esp) ZIGBEE="${arg#--zigbee=}" ;;
     -*) echo "Nieznana opcja: $arg" >&2; exit 1 ;;
@@ -44,10 +41,6 @@ step() { echo; echo "== $*"; }
 . host/lib-thread-mode.sh
 # shellcheck source=host/lib-safe-io.sh
 . host/lib-safe-io.sh
-if [ "$FIX_OWNER" = 1 ]; then
-  m2s_fix_layout "$DIR"
-  echo "Właściciele w $DIR poprawieni (root, bez zapisu dla innych)."
-fi
 m2s_require_safe_layout
 
 step "1/7 Interfejs sieciowy"
@@ -68,15 +61,12 @@ if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1 ||
   systemctl enable --now docker
 fi
 docker --version
-# setpriv (util-linux): zlecenia z panelu zapisują pliki łącznika z jego prawami, nie jako root.
-if ! command -v setpriv >/dev/null; then
-  command -v apt-get >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq util-linux
-  command -v setpriv >/dev/null || { echo "Brak polecenia setpriv (pakiet util-linux) - zainstaluj je i uruchom skrypt ponownie." >&2; exit 1; }
-fi
-# python3: wymiana plików z katalogami łącznika bez podążania za dowiązaniami (host/lib-safe-io.py).
-if ! command -v python3 >/dev/null; then
-  command -v apt-get >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-minimal
-  command -v python3 >/dev/null || { echo "Brak python3 - zainstaluj go i uruchom skrypt ponownie." >&2; exit 1; }
+# python3 z ctypes i tarfile: wymiana plików z katalogami łącznika bez podążania za dowiązaniami
+# (host/lib-safe-io.py; python3-minimal nie ma ctypes, a bez niego pomocnik odmawia pracy).
+if ! python3 -I -S -c 'import ctypes, tarfile, fnmatch, secrets' >/dev/null 2>&1; then
+  command -v apt-get >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3
+  python3 -I -S -c 'import ctypes, tarfile' >/dev/null 2>&1 \
+    || { echo "Brak python3 z modułami ctypes i tarfile - zainstaluj pakiet python3 i uruchom skrypt ponownie." >&2; exit 1; }
 fi
 
 step "3/7 Radio Thread i ustawienia systemu"
@@ -190,14 +180,14 @@ else
 fi
 mkdir -p data/otbr data/matter data/supla data/bridge data/zigbee
 chown -h 0:0 data data/otbr && chmod go-w data data/otbr   # katalogi, w których skrypty hosta piszą jako root
-chown -R -h 1000:1000 data/matter data/supla data/bridge data/zigbee config
+m2s_chown_bridge data/matter data/supla data/bridge data/zigbee config
 chmod 700 data/zigbee
 m2s_bridge_mkdir config/supla 700
 if ! m2s_bridge_exists config/devices.yaml; then
   # Odczyt wzoru i zapis bez podążania za dowiązaniami (config/ należy do łącznika).
   WEB_ADDRESS=""
   [ "$LAN" = 1 ] && WEB_ADDRESS="$ADDRESS"
-  m2s_bridge_read config/devices.example.yaml \
+  cat devices.example.yaml \
     | if [ -n "$WEB_ADDRESS" ]; then sed "/^web:/,/^[a-z]/ s|^  host: .*|  host: $WEB_ADDRESS|"; else cat; fi \
     | m2s_bridge_write config/devices.yaml 644
   echo "Utworzono config/devices.yaml."

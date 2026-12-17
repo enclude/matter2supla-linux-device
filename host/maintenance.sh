@@ -18,8 +18,8 @@
 # wysłana z przeglądarki to treść spoza bramki: po kontroli trafia do backups-upload/ (tylko root),
 # nie obok prawdziwych kopii, a host/restore.sh przyjmuje ją tylko z --untrusted-upload.
 #
-# Wyłączenie zleceń z panelu: M2S_HOST_MAINTENANCE=0 w .env (skrypt odmawia, a host/install-backup-timer.sh
-# nie instaluje jednostki m2s-maintenance.path).
+# Zlecenia z panelu są domyślnie wyłączone: działają tylko przy M2S_HOST_MAINTENANCE=1 w .env (inaczej skrypt
+# odmawia, a host/install-backup-timer.sh nie instaluje jednostki m2s-maintenance.path).
 #
 #   action=restore source=backups|update archive=<nazwa> scope=full|identity
 #   action=restore source=upload archive=upload scope=full|identity
@@ -62,8 +62,8 @@ publish_log() {  # koniec dziennika roota, bez znaków sterujących, jako config
 fail() { result error "$1"; echo "BŁĄD: $1" >&2; exit 1; }
 
 [ "$(id -u)" -eq 0 ] || { echo "Uruchom przez sudo" >&2; exit 1; }
-if ! command -v setpriv >/dev/null || ! command -v python3 >/dev/null; then
-  echo "Brak setpriv albo python3 - nie da się bezpiecznie wymieniać plików z łącznikiem, zlecenie pominięte" >&2; exit 1
+if ! command -v python3 >/dev/null; then
+  echo "Brak python3 - nie da się bezpiecznie wymieniać plików z łącznikiem, zlecenie pominięte" >&2; exit 1
 fi
 if [ "${1:-}" = --finish ]; then
   # ExecStopPost: zlecenie zdjęte, a wynik „w toku” po przerwaniu (limit czasu, zatrzymanie) zamieniony na błąd.
@@ -82,8 +82,8 @@ fi
 m2s_bridge_exists "$REQUEST" || { echo "Brak zlecenia $REQUEST" >&2; exit 0; }
 RAW="$(m2s_bridge_read "$REQUEST" 1024 || true)"
 m2s_bridge_rm "$REQUEST"   # zlecenie wykonuje się raz, także po błędzie
-if grep -qsx 'M2S_HOST_MAINTENANCE=0' .env; then
-  fail "zlecenia z panelu są wyłączone na tym hoście (M2S_HOST_MAINTENANCE=0 w .env)"
+if ! m2s_maintenance_enabled; then
+  fail "zlecenia z panelu są wyłączone na tym hoście (włączenie: M2S_HOST_MAINTENANCE=1 w .env)"
 fi
 # Dziennik w katalogu roota (dziennik systemd też go dostaje); panel widzi tylko oczyszczoną kopię końca.
 m2s_root_only_dir "$LOGDIR" || fail "katalog dziennika $LOGDIR nie należy wyłącznie do roota"

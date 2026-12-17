@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 """Skrypty hosta (restore.sh, factory-reset.sh, maintenance.sh, install-backup-timer.sh) w drzewie
-tymczasowym z atrapami `docker`, `id`, `chown`, `setpriv` i `systemctl` - bez roota, Dockera i systemd.
+tymczasowym z atrapami `docker`, `id`, `chown`, `python3` i `systemctl` - bez roota, Dockera i systemd.
 
-Atrapa `setpriv` zapisuje wywołanie w dzienniku i uruchamia polecenie bez zmiany użytkownika: testy
-sprawdzają, że zapisy w katalogach łącznika idą przez nią (z prawami uid 1000), a nie przez ścieżkę jako root."""
+Atrapa `python3` zapisuje wywołanie w dzienniku i uruchamia prawdziwy interpreter: testy sprawdzają, że zapisy
+w katalogach łącznika idą przez host/lib-safe-io.py (który jako root zrzuca uprawnienia do uid 1000), a nie
+przez ścieżkę jako root."""
 
 from __future__ import annotations
 
@@ -40,18 +41,17 @@ esac
 exit 0
 """
 
-# Z FAKE_PRIVATE polecenie działa w osobnej przestrzeni nazw z katalogiem FAKE_PRIVATE zasłoniętym pustym
+# Z FAKE_PRIVATE pomocnik działa w osobnej przestrzeni nazw z katalogiem FAKE_PRIVATE zasłoniętym pustym
 # tmpfs tylko do odczytu - tak jak uid 1000 nie ma dostępu do plików roota. Zapis przez dowiązanie do
 # pliku w FAKE_PRIVATE z „prawami łącznika” nie trafia wtedy w ten plik, a zapis jako „root” - tak.
-FAKE_SETPRIV = """#!/bin/bash
-args="$*"
-while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done
-shift
-echo "setpriv ${args%% -- *} :: $*" >> "$FAKE_LOG"
+# Druga przestrzeń nazw (uid 1000 wewnątrz) - pomocnik uruchomiony jako root zrzuca uprawnienia sam,
+# a w przestrzeni nazw nie mógłby (i odmówiłby pracy).
+FAKE_PYTHON3 = """#!/bin/bash
+echo "python3 $*" >> "$FAKE_LOG"
 if [ -n "${FAKE_PRIVATE:-}" ]; then
-  exec unshare -r -m /bin/sh -c 'mount -t tmpfs -o ro none "$FAKE_PRIVATE" && exec "$@"' m2s-fake "$@"
+  exec unshare -r -m /bin/sh -c 'mount -t tmpfs -o ro none "$FAKE_PRIVATE" && exec unshare -U --map-user=1000 --map-group=1000 "$@"' m2s-fake "$FAKE_PY" "$@"
 fi
-exec "$@"
+exec "$FAKE_PY" "$@"
 """
 
 
@@ -86,13 +86,13 @@ class Tree:
         self.bin = root.parent / "fakebin"
         self.bin.mkdir(exist_ok=True)
         for name, body in (("docker", FAKE_DOCKER), ("id", "#!/bin/sh\necho 0\n"),
-                           ("chown", '#!/bin/sh\necho "chown $*" >> "$FAKE_LOG"\n'), ("setpriv", FAKE_SETPRIV), ("systemctl", '#!/bin/sh\necho "systemctl $*" >> "$FAKE_LOG"\n')):
+                           ("chown", '#!/bin/sh\necho "chown $*" >> "$FAKE_LOG"\n'), ("python3", FAKE_PYTHON3), ("systemctl", '#!/bin/sh\necho "systemctl $*" >> "$FAKE_LOG"\n')):
             path = self.bin / name
             path.write_text(body)
             path.chmod(0o755)
         self.log = root.parent / "calls.log"
         profiles = "usb-thread" if mode == "usb" else ""
-        self.write(".env", f"INFRA_IF=eth0\nM2S_WEB_PASSWORD=tego-hosta\nSUPLA_SERVER=svr0.example\nSUPLA_MAIL=a@example.invalid\nCOMPOSE_PROFILES={profiles}\n")
+        self.write(".env", f"INFRA_IF=eth0\nM2S_WEB_PASSWORD=tego-hosta\nSUPLA_SERVER=svr0.example\nSUPLA_MAIL=a@example.invalid\nCOMPOSE_PROFILES={profiles}\nM2S_HOST_MAINTENANCE=1\n")
         (root / ".env").chmod(0o600)   # układ jak po instalacji: .env tylko dla roota
         self.write("config/devices.yaml", yaml.safe_dump(DEVICES))
         self.write("config/supla/account.json", '{"server": "svr0.example"}')
@@ -103,7 +103,6 @@ class Tree:
         self.write("config/wifi.json", "{}")
         self.write("config/radios.json", '{"thread_radio": "box1"}')
         self.write("config/web-sessions.json", '{"tego": "hosta"}')
-        self.write("config/mosquitto/mosquitto.conf", "listener 1883\n")
         self.write("data/supla/guid_auth.yaml", GUID_OLD)
         self.write("data/matter/server.json", "{}")
         self.write("data/otbr/dataset-active.txt", DATASET + "\n")
@@ -177,7 +176,6 @@ def test_restore_full_from_panel_keeps_host_settings(tree):
     assert (tree.root / "data/bridge").is_dir()                        # katalogi łącznika odtworzone
     assert "z-kopii" not in tree.text(".env")                          # .env tego hosta
     assert tree.text("config/web-sessions.json") == '{"tego": "hosta"}'
-    assert tree.text("config/mosquitto/mosquitto.conf") == "listener 1883\n"
     safe = next(tree.root.glob("pre-restore-*"))
     assert (safe / "data/zigbee/zigbee.db").exists() and (safe / "config/rules.json").exists()
     assert "z-kopii" in (safe / ".env.z-kopii").read_text()
@@ -539,14 +537,15 @@ def test_restore_sets_fixed_owners(tree):
     assert r.returncode == 0, r.stderr
     calls = tree.calls()
     assert "chown -h 0:0 " in calls and "drzewo/data\n" in calls      # data/ - root
+    line = next(x for x in calls.splitlines() if x.startswith(f"chown -R -h 1000:1000 -- {tree.root}/.m2s-restore."))
     for item in ("matter", "supla", "bridge", "zigbee", "config"):   # M1: całe drzewa, bez właścicieli z archiwum
-        assert f"chown -R -h 1000:1000 {tree.root}/.m2s-restore." in calls and f"drzewo/{'' if item == 'config' else 'data/'}{item}\n" in calls
+        assert f"drzewo/{'' if item == 'config' else 'data/'}{item}" in line
     assert oct((tree.root / ".env").stat().st_mode & 0o777) == "0o600"
 
 
 @pytest.fixture
 def private(tmp_path):
-    """Katalog „tylko dla roota”: niewidoczny dla poleceń uruchamianych przez atrapę setpriv."""
+    """Katalog „tylko dla roota”: niewidoczny dla pomocnika uruchamianego przez atrapę python3."""
     path = tmp_path / "root-only"
     path.mkdir()
     return path
@@ -861,12 +860,13 @@ def test_import_esp_rollback_does_not_follow_symlinks(tree, private):
 
 def lib(tree: Tree, snippet: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
     """Fragment powłoki z dołączonym host/lib-safe-io.sh, w katalogu projektu (jak skrypty hosta)."""
-    full_env = {**os.environ, "PATH": f"{tree.bin}:{os.environ['PATH']}", "FAKE_LOG": str(tree.log), **(env or {})}
+    full_env = {**os.environ, "PATH": f"{tree.bin}:{os.environ['PATH']}", "FAKE_LOG": str(tree.log), "FAKE_PY": sys.executable, **(env or {})}
     return subprocess.run(["bash", "-c", f'set -uo pipefail; DIR="{tree.root}"; cd "$DIR"; . host/lib-safe-io.sh; {snippet}'],
                           env=full_env, capture_output=True, text=True, timeout=60)
 
 
-@pytest.mark.parametrize("damage", ["script", "compose", "env", "parent", "data"])
+@pytest.mark.parametrize("damage", ["script", "compose", "env", "parent", "data", "hardlink", "gitconfig", "hook",
+                                    "override"])
 def test_scripts_refuse_unsafe_project_layout(tree, damage):
     """C1: skrypt, plik compose, .env albo katalog nadrzędny do zmiany przez kogoś poza rootem - skrypty roota
     i instalacja jednostek systemd odmawiają z poleceniem naprawy."""
@@ -878,8 +878,16 @@ def test_scripts_refuse_unsafe_project_layout(tree, damage):
         (tree.root / ".env").chmod(0o644)
     elif damage == "parent":
         tree.root.parent.chmod(0o777)
-    else:
+    elif damage == "data":
         (tree.root / "data").chmod(0o777)
+    elif damage == "hardlink":                    # HIGH-2: ln host/maintenance.sh config/x przed migracją
+        os.link(tree.root / "host/maintenance.sh", tree.root / "config/x")
+    elif damage == "gitconfig":
+        tree.write(".git/config", "[core]\n\tbare = false\n\tfsmonitor = /tmp/x.sh\n").chmod(0o644)
+    elif damage == "hook":
+        tree.write(".git/hooks/post-checkout", "#!/bin/sh\n").chmod(0o755)
+    else:
+        tree.write("docker-compose.override.yml", "services: {}\n").chmod(0o644)
     try:
         for script, args in (("maintenance.sh", ()), ("backup.sh", ()), ("restore.sh", ("/brak.tar.gz",)),
                              ("install-backup-timer.sh", ("daily", "3"))):
@@ -887,25 +895,28 @@ def test_scripts_refuse_unsafe_project_layout(tree, damage):
             if script == "restore.sh":
                 assert r.returncode != 0
                 continue
-            assert r.returncode == 1 and "może zmieniać ktoś inny niż root" in r.stderr, (script, r.stderr)
-            assert ("/opt/matter2supla" in r.stderr) == (damage == "parent"), r.stderr
-            assert "install.sh --fix-owner" in r.stderr
+            assert r.returncode == 1 and "nie jest bezpieczny" in r.stderr, (script, r.stderr)
+            assert "git clone" in r.stderr and "restore.sh /root/m2s-migracja.tar.gz" in r.stderr   # bez --fix-owner
+            assert "--fix-owner" not in r.stderr
         assert not (tree.root.parent / "systemd").exists()                  # żadnej jednostki roota
         assert not list((tree.root).glob("backups/m2s-backup-*"))
     finally:
         tree.root.parent.chmod(0o755)
 
 
-def test_fix_owner_repairs_tree_but_not_bridge_data(tree):
-    (tree.root / "host/backup.sh").chmod(0o777)
-    (tree.root / ".env").chmod(0o644)
-    (tree.root / "config/devices.yaml").chmod(0o666)                      # dane łącznika: bez zmian
-    assert "TREE" in lib(tree, "m2s_layout_problems \"$DIR\"").stdout
-    r = lib(tree, 'm2s_fix_layout "$DIR" && m2s_layout_problems "$DIR"')
-    assert r.returncode == 0 and r.stdout == "", r.stdout + r.stderr
-    assert oct((tree.root / "host/backup.sh").stat().st_mode & 0o777) == "0o755"
-    assert oct((tree.root / ".env").stat().st_mode & 0o777) == "0o600"
-    assert oct((tree.root / "config/devices.yaml").stat().st_mode & 0o777) == "0o666"
+def test_layout_clean_tree_passes_and_chown_refuses_hardlinks(tree):
+    """HIGH-2: czyste drzewo przechodzi kontrolę (z normalnym .git/config i przykładowymi hakami), a oddanie
+    drzewa łącznikowi odmawia, gdy jest w nim plik z kilkoma dowiązaniami twardymi."""
+    tree.write(".git/config", '[core]\n\trepositoryformatversion = 0\n[remote "origin"]\n\turl = https://example.invalid/r.git\n'
+                              '[branch "main"]\n\tremote = origin\n\tmerge = refs/heads/main\n').chmod(0o644)
+    tree.write(".git/hooks/pre-commit.sample", "#!/bin/sh\n").chmod(0o755)
+    for path in (tree.root / ".git", tree.root / ".git/hooks"):
+        path.chmod(0o755)
+    r = lib(tree, 'm2s_layout_problems "$DIR"')
+    assert r.returncode == 0 and r.stdout == "", r.stdout
+    os.link(tree.root / "host/backup.sh", tree.root / "data/supla/x")
+    r = lib(tree, "m2s_chown_bridge data/supla")
+    assert r.returncode == 1 and "dowiązań twardych" in r.stderr and "chown" not in tree.calls()
 
 
 def test_safe_io_helper_never_follows_links(tree):
@@ -934,7 +945,7 @@ def test_safe_io_helper_never_follows_links(tree):
     assert oct(home.stat().st_mode & 0o777) == "0o755"
     r = lib(tree, "m2s_bridge_rmtree config/supla-link && m2s_bridge_rm config/twarde")
     assert r.returncode == 0 and bashrc.exists() and not (tree.root / "config/supla-link").is_symlink()
-    assert "setpriv --reuid=1000 --regid=1000 --clear-groups" in tree.calls()
+    assert "python3 -I -S " in tree.calls() and "lib-safe-io.py config write maintenance.log 640" in tree.calls()
 
 
 def test_maintenance_log_and_archive_names_cannot_inject(tree):
@@ -1028,3 +1039,211 @@ def test_factory_reset_validates_dataset(tree):
     r = tree.run("factory-reset.sh", "--yes", "--start")
     assert r.returncode == 0, r.stderr + r.stdout
     assert "set-thread-dataset" not in tree.calls() and "nie zawiera datasetu" in r.stderr
+
+
+def test_safe_io_helper_isolates_itself(tree):
+    """HIGH-1: pomocnik nie zostaje procesem do śledzenia ptrace z terminalem roota: PR_SET_DUMPABLE=0,
+    no_new_privs, własna sesja, deskryptory tylko 0-2, a te są potokami albo /dev/null - nawet gdy skrypt
+    roota działa w terminalu."""
+    import pty
+
+    master, slave = pty.openpty()
+    try:
+        full_env = {**os.environ, "PATH": f"{tree.bin}:{os.environ['PATH']}", "FAKE_LOG": str(tree.log), "FAKE_PY": sys.executable}
+        r = subprocess.run(["bash", "-c", f'DIR="{tree.root}"; cd "$DIR"; . host/lib-safe-io.sh; m2s_io "$DIR" selftest > "$DIR/out.txt"'],
+                           env=full_env, stdin=slave, stdout=slave, stderr=slave, timeout=60)
+    finally:
+        os.close(master)
+        os.close(slave)
+    assert r.returncode == 0
+    out = (tree.root / "out.txt").read_text()
+    state = json.loads(out)
+    assert (state["dumpable"], state["nnp"], state["session"]) == (0, 1, True)
+    assert set(state["fds"]) <= {0, 1, 2, 3, 4}                       # 3 - katalog bazowy, 4 - listowanie /proc/self/fd
+    links = state["links"]
+    assert all(link.startswith("pipe:") or link == "/dev/null" for link in links), links
+
+
+@needs_userns
+def test_safe_io_helper_refuses_root_it_cannot_drop(tree):
+    """HIGH-1: uruchomiony jako root, który nie może zrzucić uprawnień (tu: root przestrzeni nazw bez setgroups),
+    pomocnik niczego nie robi."""
+    (tree.root / "config/x").write_text("x")
+    r = subprocess.run(["unshare", "-r", sys.executable, "-I", "-S", str(tree.root / "host/lib-safe-io.py"),
+                        str(tree.root / "config"), "rm", "x"], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 1 and "odmawiam" in r.stderr and (tree.root / "config/x").exists()
+
+
+def test_safe_io_hostile_trees_do_not_block_rmtree_or_pack(tree):
+    """MEDIUM-1: katalog łącznika z prawami 000 i drzewo 1500 poziomów nie blokują usuwania (reset, odtworzenie)
+    ani pakowania (kopia, aktualizacja) - dawny pomocnik padał na obu."""
+    locked = tree.root / "config/zamkniety"
+    (locked / "w").mkdir(parents=True)
+    (locked / "w/plik").write_text("x")
+    deep = tree.root / "config/gleboki"
+    deep.mkdir()
+    fd = os.open(deep, os.O_RDONLY)
+    for _ in range(1500):
+        os.mkdir("d", dir_fd=fd)
+        nxt = os.open("d", os.O_RDONLY, dir_fd=fd)
+        os.close(fd)
+        fd = nxt
+    os.close(fd)
+    (locked / "w").chmod(0)
+    locked.chmod(0)
+    r = lib(tree, 'm2s_io "$DIR" pack config > /dev/null')
+    assert r.returncode == 0 and "SKIPPED 2" in r.stderr, r.stderr       # zamknięty katalog i poziomy ponad limit
+    r = lib(tree, "m2s_bridge_rmtree config/zamkniety && m2s_bridge_rmtree config/gleboki")
+    assert r.returncode == 0, r.stderr
+    assert not locked.exists() and not deep.exists()
+
+
+ENV_BASE = "INFRA_IF=eth0\nM2S_WEB_PASSWORD=tego-hosta\nCOMPOSE_PROFILES=\n"
+
+
+@pytest.mark.parametrize("line,enabled", [
+    ("", False), ("M2S_HOST_MAINTENANCE=0", False), ("M2S_HOST_MAINTENANCE=yes", False), ("M2S_HOST_MAINTENANCE=", False),
+    ("# M2S_HOST_MAINTENANCE=1", False), ("M2S_HOST_MAINTENANCE=1 1", False), ("M2S_HOST_MAINTENANCE=1\nM2S_HOST_MAINTENANCE=0", False),
+    ("M2S_HOST_MAINTENANCE=1", True), ('M2S_HOST_MAINTENANCE="1"', True), ("M2S_HOST_MAINTENANCE='1'  # włączone", True),
+    ("  M2S_HOST_MAINTENANCE = 1   # komentarz", True), ("export M2S_HOST_MAINTENANCE=1\r", True),
+])
+def test_maintenance_switch_parsing(tree, line, enabled):
+    """Decyzja: zlecenia z panelu tylko przy jawnym 1, odczytanym jak przez docker compose; wszystko inne - wyłączone."""
+    tree.write(".env", ENV_BASE + line + "\n")
+    r = lib(tree, "m2s_maintenance_enabled")
+    assert (r.returncode == 0) == enabled, (line, r.stderr)
+
+
+def test_maintenance_is_opt_in(tree):
+    """Decyzja: bez M2S_HOST_MAINTENANCE=1 jednostka zleceń nie jest instalowana, maintenance.sh odmawia,
+    post-update.sh wyłącza jednostkę z wcześniejszej instalacji i mówi o tym; kopie ręczne działają dalej."""
+    units = tree.root.parent / "systemd"
+    units.mkdir()
+    env = {"M2S_SYSTEMD_DIR": str(units)}
+    r = tree.run("install-backup-timer.sh", "daily", "14", env=env)          # .env z M2S_HOST_MAINTENANCE=1
+    assert r.returncode == 0 and (units / "m2s-maintenance.path").exists()
+    tree.write(".env", ENV_BASE)
+    r = tree.run("post-update.sh", env=env)
+    assert r.returncode == 0, r.stderr
+    assert "WYŁĄCZONE" in r.stdout and not (units / "m2s-maintenance.path").exists()
+    assert "disable --now m2s-maintenance.path" in tree.calls()
+    assert (units / "m2s-backup-manual.path").exists()
+    assert tree.text("config/host-units") == "backup=1\nmaintenance=0\n"
+    request(tree, action="factory", keep_identity="1", keep_thread="1")
+    r = tree.run("maintenance.sh")
+    assert r.returncode == 1 and "wyłączone" in result(tree)["message"]
+    assert tree.text("data/matter/server.json") == "{}"
+
+
+def test_restore_rolls_back_when_placing_fails(tree):
+    """MEDIUM-1: błąd po przeniesieniu dotychczasowego data/ i config/ przywraca je i uruchamia usługi;
+    nic nie zostaje w połowie (dawniej: brak data/, usługi zatrzymane)."""
+    fake_mv = tree.bin / "mv"
+    fake_mv.write_text('#!/bin/bash\ncase "$*" in *drzewo/config*) echo "mv: awaria" >&2; exit 1 ;; esac\nexec /bin/mv "$@"\n')
+    fake_mv.chmod(0o755)
+    (tree.bin / "docker").write_text(FAKE_DOCKER.replace('esac', '  "compose ps -q --status running") echo abc ;;\nesac'))
+    good = archive(tree.root / "backups" / "m2s-backup-20261217-033000.tar.gz", BACKUP_FILES)
+    r = tree.run("restore.sh", str(good), "--force")
+    assert r.returncode != 0 and "przywracam" in r.stderr
+    assert tree.text("data/supla/guid_auth.yaml") == GUID_OLD and tree.text("config/rules.json") == "[]"
+    assert not list(tree.root.glob("pre-restore-*")) and not list(tree.root.glob(".m2s-restore.*"))
+    assert tree.calls().rstrip().endswith("docker compose up -d")
+
+
+def test_restore_does_not_depend_on_hostile_config_tree(tree):
+    """MEDIUM-1: config/ z katalogiem bez praw i tysiącem poziomów nie zatrzymuje odtworzenia - dotychczasowy
+    config/ trafia do pre-restore-* w całości (rename), bez pakowania i usuwania przez pomocnika."""
+    locked = tree.root / "config/zamkniety"
+    locked.mkdir()
+    (tree.root / "config/twarde").write_text("x")
+    locked.chmod(0)
+    deep = tree.root / "config/gleboki"
+    deep.mkdir()
+    fd = os.open(deep, os.O_RDONLY)
+    for _ in range(1200):
+        os.mkdir("d", dir_fd=fd)
+        nxt = os.open("d", os.O_RDONLY, dir_fd=fd)
+        os.close(fd)
+        fd = nxt
+    os.close(fd)
+    good = archive(tree.root / "backups" / "m2s-backup-20261217-033000.tar.gz", BACKUP_FILES)
+    try:
+        r = tree.run("restore.sh", str(good), "--force")
+        assert r.returncode == 0, r.stderr
+        assert tree.text("data/supla/guid_auth.yaml") == GUID_ARCHIVE
+        assert tree.text("config/web-sessions.json") == '{"tego": "hosta"}'   # ustawienie tego hosta przeniesione
+        safe = next(tree.root.glob("pre-restore-*"))
+        assert (safe / "config/gleboki").is_dir() and (safe / "config/zamkniety").exists()
+    finally:
+        for path in tree.root.glob("pre-restore-*/config/zamkniety"):
+            path.chmod(0o700)
+        for path in [*tree.root.glob("pre-restore-*/config/gleboki"), deep]:   # sprzątanie pytest jest rekurencyjne
+            subprocess.run(["rm", "-rf", str(path)], check=False)
+
+
+def test_backup_skips_names_restore_would_reject_and_checks_itself(tree):
+    """MEDIUM-2: nazwy ze znakiem nowej linii albo spoza ASCII trafiały do kopii, a odtworzenie odrzucało całą
+    kopię - każda kopia była po cichu bezużyteczna. Teraz są pomijane i liczone (panel: kopia niepełna),
+    a gotowa kopia przechodzi tę samą kontrolę co przy odtworzeniu."""
+    tree.write("config/zły\nplik", "x")
+    tree.write("config/zażółć.json", "{}")
+    r = tree.run("backup.sh")
+    assert r.returncode == 0, r.stderr
+    assert "KOPIA NIEPEŁNA - pominięto 2" in r.stderr
+    out = next((tree.root / "backups").glob("m2s-backup-*.tar.gz"))
+    check = lib(tree, f'. host/lib-archive.sh; m2s_check_archive "{out}"')
+    assert check.returncode == 0, check.stderr
+    assert tree.text("config/backup-status") == f"{out.name} 2\n"
+    r = tree.run("restore.sh", str(out), "--force")
+    assert r.returncode == 0, r.stderr
+
+
+def test_backup_self_check_rejects_unrestorable_archive(tree):
+    """MEDIUM-2: kopia, której nie przyjęłoby odtworzenie (tu: plik w data/otbr pakowany przez roota z nazwą
+    spoza ASCII), jest błędem w chwili tworzenia, nie w dniu awarii."""
+    (tree.root / "data/otbr/zażółć").write_text("x")
+    r = tree.run("backup.sh")
+    assert r.returncode == 1 and "nie przeszłaby kontroli" in r.stderr
+    assert not list((tree.root / "backups").glob("m2s-backup-*.tar.gz"))
+
+
+def test_manual_backup_rate_limited_by_host(tree):
+    """LOW: zlecenia kopii ręcznej z panelu (łącznik) nie uruchamiają kopii roota częściej niż co 10 minut."""
+    env = {"M2S_BACKUP_KIND": "manual"}
+    assert tree.run("backup.sh", env=env).returncode == 0
+    r = tree.run("backup.sh", env=env)
+    assert r.returncode == 1 and "raz na 10 minut" in r.stderr
+    assert len(list((tree.root / "backups").glob("m2s-manual-*.tar.gz"))) == 1
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="potrzebny git")
+def test_update_git_checkout_never_writes_into_config(tree):
+    """MEDIUM-4/HIGH-2: git jako root nie zapisuje ani nie usuwa plików w config/ (katalog łącznika), także przy
+    przejściu na starsze wydanie, które miało tam pliki z repozytorium; zmiany łącznika w config/ nie blokują
+    aktualizacji, a haki i fsmonitor z konfiguracji repozytorium nie są uruchamiane."""
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+    git = lambda *a: subprocess.run(["git", "-C", str(tree.root), *a], env=env, check=True, capture_output=True, text=True)  # noqa: E731
+    git("init", "-q")
+    tree.write("docker-compose.yml", "services: {}\n")
+    git("add", "docker-compose.yml", "config/rules.json")
+    git("commit", "-qm", "stara")
+    git("tag", "v1")
+    git("rm", "-q", "--cached", "config/rules.json")
+    git("commit", "-qm", "nowa")
+    git("tag", "v2")
+    victim = tree.root.parent / "ofiara"
+    victim.write_text("NIETKNIĘTE\n")
+    (tree.root / "config/rules.json").unlink()
+    (tree.root / "config/rules.json").symlink_to(victim)               # łącznik podmienia plik na dowiązanie
+    marker = tree.root.parent / "hak-uruchomiony"
+    tree.write(".git/hooks/post-checkout", f"#!/bin/sh\ntouch {marker}\n").chmod(0o755)
+    funcs = subprocess.run(["sed", "-n", "/^g() {/,/^}/p;/^g_checkout() {/,/^}/p", str(tree.root / "host/update.sh")],
+                           capture_output=True, text=True, check=True).stdout
+    script = funcs + ('\ng status --porcelain --untracked-files=no -- . ":(exclude)config"; echo "STATUS-KONIEC"'
+                      '\ng_checkout v1 && g_checkout v2 && echo OK')
+    r = subprocess.run(["bash", "-c", f'set -euo pipefail; DIR="{tree.root}"\n{script}'], env=env, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0 and r.stdout.startswith("STATUS-KONIEC") and r.stdout.rstrip().endswith("OK"), r.stdout + r.stderr
+    assert (tree.root / "config/rules.json").is_symlink() and victim.read_text() == "NIETKNIĘTE\n"
+    assert tree.text("config/devices.yaml") and not marker.exists()
+    assert not list(tree.root.glob(".m2s-config-aside.*"))

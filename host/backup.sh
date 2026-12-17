@@ -31,6 +31,8 @@ DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$DIR"
 # shellcheck source=host/lib-safe-io.sh
 . host/lib-safe-io.sh
+# shellcheck source=host/lib-archive.sh
+. host/lib-archive.sh
 DEST="${M2S_BACKUP_DIR:-$DIR/backups}"
 KEEP="${M2S_BACKUP_KEEP:-14}"
 MANUAL_KEEP="${M2S_MANUAL_KEEP:-3}"
@@ -59,6 +61,16 @@ if [ "${1:-}" = --finish ]; then
   printf '%s\n' "${SERVICE_RESULT:-unknown}" | tr -cd 'a-z-\n' | m2s_bridge_write config/backup-result 644 || true
   m2s_bridge_rm config/backup-request || true
   exit 0
+fi
+
+# Kopia ręczna (zlecana z panelu, czyli przez łącznik) zatrzymuje kontroler i supla-device: najwyżej raz
+# na M2S_MANUAL_GAP_MIN minut, liczone przez hosta - także gdy poprzednia się nie udała.
+if [ "${M2S_BACKUP_KIND:-}" = manual ]; then
+  m2s_root_only_dir "$DIR/logs" || exit 1
+  if [ -f "$DIR/logs/backup-manual.last" ] && [ -n "$(find "$DIR/logs/backup-manual.last" -mmin "-${M2S_MANUAL_GAP_MIN:-10}")" ]; then
+    echo "BŁĄD: kopia ręczna najwyżej raz na ${M2S_MANUAL_GAP_MIN:-10} minut - pominięta" >&2; exit 1
+  fi
+  : | m2s_root_write "$DIR/logs/backup-manual.last" 600
 fi
 
 m2s_backup_dir "$DEST"   # root:1000 0750 - panel WWW (gid 1000) udostępnia kopie do pobrania
@@ -120,6 +132,7 @@ fi
 # i pliki baz zastąpione spójną kopią.
 SKIP=(data/matter/logs config/backup-request config/backup-result config/maintenance-request
       config/maintenance-result.json config/maintenance.log 'config/restore-upload.tar.gz*' config/host-units
+      config/backup-status
       'config/.m2s-tmp-*' "${SKIP_DB[@]}")
 PRUNE=()
 for path in "${SKIP[@]}"; do PRUNE+=(-path "$path" -o); done
@@ -165,7 +178,8 @@ fi
 ) || { sed 's/^/  /' "$STAGE/pack.err" >&2; echo "BŁĄD: pakowanie nie powiodło się" >&2; exit 1; }
 PACK_SKIPPED="$(sed -n 's/^SKIPPED \([0-9]*\)$/\1/p' "$STAGE/pack.err" | tail -1)"
 SKIPPED=$((SKIPPED + ${PACK_SKIPPED:-0}))
-[ "$SKIPPED" = 0 ] || echo "UWAGA: pominięto $SKIPPED dowiązań albo plików specjalnych w data/ i config/" >&2
+[ "$SKIPPED" = 0 ] || echo "UWAGA: KOPIA NIEPEŁNA - pominięto $SKIPPED elementów data/ i config/ (dowiązania, pliki specjalne," \
+  "katalogi bez praw, nazwy spoza drukowalnego ASCII albo przekroczone limity). Panel pokazuje to przy kopii." >&2
 # Część łącznika: wyłącznie zwykłe pliki i katalogi pod jego katalogami.
 BRIDGE_RE="^(${BRIDGE_TOP[*]})(/|\$)"; BRIDGE_RE="${BRIDGE_RE// /|}"
 BAD="$(LC_ALL=C tar --quoting-style=escape -tvf "$STAGE/bridge.tar" | awk '{ t = substr($1, 1, 1); if (t != "-" && t != "d") print }' | head -1)"
@@ -178,11 +192,17 @@ BAD="$(LC_ALL=C tar --quoting-style=escape -tf "$STAGE/bridge.tar" | grep -Ev "$
 m2s_bridge_rm "$SNAP" "$ZIGBEE_SNAP" || true   # pliki w katalogach łącznika usuwa uid 1000
 restart; STOPPED=""
 
-tar -tzf "$STAGE/out.tar.gz" >/dev/null   # kontrola, że archiwum da się odczytać
+# Samokontrola: kopia musi przejść dokładnie tę kontrolę, którą przejdzie przy odtworzeniu (host/lib-archive.sh).
+# Kopia, której nie dałoby się odtworzyć, jest błędem teraz, a nie odkryciem w dniu awarii.
+m2s_check_archive "$STAGE/out.tar.gz" || { echo "BŁĄD: kopia nie przeszłaby kontroli przy odtworzeniu - odrzucona" >&2; exit 1; }
 chown -h 0:1000 "$STAGE/out.tar.gz"
 chmod 640 "$STAGE/out.tar.gz"
 mv -fT -- "$STAGE/out.tar.gz" "$OUT"   # katalog roboczy jest w katalogu kopii: rename, bez zgadywanych nazw
 rm -rf -- "$STAGE"; trap - EXIT
+# Dla panelu: ile elementów pominięto w każdej z ostatnich kopii (kopia niepełna).
+{ m2s_bridge_read config/backup-status 65536 2>/dev/null || true; printf '%s %s\n' "${OUT##*/}" "$SKIPPED"; } \
+  | LC_ALL=C grep -E '^m2s-[a-z]+-[0-9]{8}-[0-9]{6}\.tar\.gz [0-9]{1,9}$' | tail -50 \
+  | m2s_bridge_write config/backup-status 644 || echo "UWAGA: nie zapisano config/backup-status" >&2
 
 # Rotacja: zostają najnowsze kopie.
 # Nazwy z katalogu są sprawdzane przed usunięciem (nie są dzielone na słowa jak w xargs).

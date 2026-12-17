@@ -6,19 +6,8 @@ backups-update/
 backups-upload/
 logs/
 pre-restore-*/
-config/devices.yaml
-config/supla/
-config/web-sessions.json
-config/wifi.json
-config/wifi.json.tmp
-config/virtual-state.json
-config/virtual-state.json.tmp
-config/fingerprints.json
-config/fingerprints.json.tmp
-config/radios.json
-config/radios.json.tmp
-config/device-updates.json
-config/device-updates.json.tmp
+# config/ należy do łącznika i nie ma w nim plików z repozytorium (wzory: devices.example.yaml, mosquitto/)
+/config/
 
 # Python
 __pycache__/
@@ -28,16 +17,6 @@ __pycache__/
 
 # Zbudowany firmware RCP
 rcp-build/
-config/backup-request
-config/backup-result
-config/maintenance-request
-config/maintenance-request.tmp
-config/maintenance-result.json
-config/maintenance-result.json.tmp
-config/maintenance.log
-config/restore-upload.tar.gz
-config/restore-upload.tar.gz.part
-config/host-units
 
 # Zbudowana strona dokumentacji (mkdocs)
 /site/

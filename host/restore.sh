@@ -33,7 +33,10 @@
 # Właściciele i prawa po odtworzeniu nie pochodzą z archiwum: data/ - root 0755, data/otbr - root, pliki
 # 0600 i katalogi 0700; config/ i data/{matter,supla,bridge,zigbee} - uid 1000, 0600/0700; .env - root 0600.
 # Inne katalogi w data/ z kopii są pomijane.
-# Dotychczasowy stan zostaje w katalogu pre-restore-RRRRMMDD-GGMMSS.
+# Dotychczasowy stan zostaje w katalogu pre-restore-RRRRMMDD-GGMMSS: data/ i config/ są tam przenoszone
+# w całości przez rename(2) - bez pakowania i usuwania treści łącznika, której root nie może ufać (katalog
+# bez praw, tysiące poziomów, dowiązania). Wszystko, co może się nie udać, dzieje się przed pierwszym
+# przeniesieniem; po nim błąd przywraca poprzednie data/, config/ i usługi.
 #
 # NIE uruchamiaj jednocześnie starej i odtworzonej instalacji: miałyby tę samą tożsamość
 # w Matter, Thread i SUPLA.
@@ -106,7 +109,6 @@ declare -A ENV_KEYS=(
   [M2S_WEB_PASSWORD]='[A-Za-z0-9._~+=@%,:/-]{0,128}'
   [TZ]='[A-Za-z0-9_+/-]{1,64}'
   [M2S_VERSION]='[A-Za-z0-9._-]{0,64}'
-  [M2S_HOST_MAINTENANCE]='[01]'
   [M2S_WEB_HOSTS]='[A-Za-z0-9.,-]{0,512}'
 )
 merge_env() {   # merge_env <.env z kopii>: pokazuje zmiany dozwolonych kluczy, pyta i zapisuje .env tego hosta
@@ -182,11 +184,10 @@ if [ -d data ] && [ -n "$(ls -A data 2>/dev/null)" ] && [ "$FORCE" != 1 ]; then
 fi
 [ ! -L data ] && [ ! -L config ] || { echo "data/ albo config/ jest dowiązaniem symbolicznym - odtworzenie tego nie obsługuje." >&2; exit 1; }
 
-# W config/ zostają pliki z repozytorium i ustawienia tego hosta (lista jak w maintenance.py,
-# CONFIG_KEEP) oraz pliki obsługi zleceń panelu. Pozostałe są usuwane przed rozpakowaniem, żeby po
-# odtworzeniu nie zostały pliki spoza kopii (np. reguły dodane po jej zrobieniu).
-CONFIG_KEEP=(mosquitto devices.example.yaml web-sessions.json host-units
-             maintenance-request maintenance-result.json maintenance.log restore-upload.tar.gz)
+# Z dotychczasowego config/ przechodzą do nowego tylko ustawienia tego hosta (lista jak w maintenance.py,
+# CONFIG_KEEP) i pliki obsługi zleceń panelu; reszta config/ pochodzi z kopii (po odtworzeniu nie zostają
+# np. reguły dodane po jej zrobieniu).
+CONFIG_KEEP=(web-sessions.json host-units maintenance-request maintenance-result.json maintenance.log backup-status)
 EXCLUDE=()
 for keep in "${CONFIG_KEEP[@]}"; do EXCLUDE+=("--exclude=config/$keep"); done
 
@@ -215,49 +216,56 @@ chown -h 0:0 "$TREE/data" && chmod 755 "$TREE/data"
 [ -d "$TREE/data/otbr" ] && chown -R -h 0:0 "$TREE/data/otbr" && chmod -R go-rwx "$TREE/data/otbr"
 for item in matter supla bridge zigbee; do   # katalogi kontenerów działających jako uid 1000
   mkdir -p "$TREE/data/$item"
-  chown -R -h 1000:1000 "$TREE/data/$item"
 done
-chown -R -h 1000:1000 "$TREE/config"
 chmod -R u+rwX,go-rwx "$TREE/data" "$TREE/config"
 chmod 755 "$TREE/data"
 [ -f "$TREE/.env" ] && chown -h 0:0 "$TREE/.env" && chmod 600 "$TREE/.env"
-mkdir -p config
-[ "$(stat -c %d "$TREE")" = "$(stat -c %d config)" ] || { echo "config/ jest na innym systemie plików niż katalog projektu - niczego nie zmieniono." >&2; exit 1; }
+for entry in data config; do
+  if [ -e "$entry" ] && [ "$(stat -c %d "$TREE")" != "$(stat -c %d "$entry")" ]; then
+    echo "$entry/ jest na innym systemie plików niż katalog projektu - niczego nie zmieniono." >&2; exit 1
+  fi
+done
 
 # shellcheck source=host/lib-thread-mode.sh
 . host/lib-thread-mode.sh
+RUNNING="$(docker compose ps -q --status running 2>/dev/null || true)"
 # Z profilem usb-thread jawnie: zatrzymuje też otbr, nawet gdy .env nie ma jeszcze COMPOSE_PROFILES.
 docker compose --profile "$THREAD_PROFILE" down 2>/dev/null || true
-SAFE=""
-if [ -d data ] || [ -d config/supla ] || [ -f config/devices.yaml ] || [ -f .env ]; then
-  SAFE="pre-restore-$STAMP"
-  mkdir -p "$SAFE"
-  chmod 700 "$SAFE"
-  [ -d data ] && mv data "$SAFE/"
-  # Kopia config/ jako uid 1000 bez podążania za dowiązaniami (host/lib-safe-io.py), rozpakowana w katalogu roota.
-  if [ -d config ]; then
-    mkdir -m 700 "$SAFE/config"
-    m2s_io "$DIR" pack config | ( umask 077; tar --no-same-owner --no-same-permissions -xf - -C "$SAFE" ) \
-      || echo "UWAGA: kopia config/ do $SAFE niepełna"
-  fi
-  [ -f .env ] && cp -a .env "$SAFE/"
-  echo "Dotychczasowy stan przeniesiony do $DIR/$SAFE"
-fi
-for entry in config/* config/.[!.]*; do
-  [ -e "$entry" ] || [ -L "$entry" ] || continue
-  name="${entry#config/}"
-  keep=0
-  for k in "${CONFIG_KEEP[@]}"; do [ "$name" = "$k" ] && keep=1; done
-  [ "$keep" = 1 ] || m2s_bridge_rmtree "config/$name"
+# Ustawienia tego hosta z config/ (łącznik już stoi): odczyt bez podążania za dowiązaniami, zapis w drzewie
+# roboczym roota. Plik, którego nie da się odczytać, jest pomijany - nie zatrzymuje odtworzenia.
+for name in "${CONFIG_KEEP[@]}"; do
+  m2s_bridge_exists "config/$name" || continue
+  ( umask 077; m2s_bridge_read "config/$name" 16777216 > "$TREE/config/$name" ) \
+    || { echo "UWAGA: nie przeniesiono config/$name"; rm -f -- "$TREE/config/$name"; }
 done
-# Na miejsce przez rename(2): nie podąża za dowiązaniem w miejscu docelowym, tylko je zastępuje.
-mv -T -- "$TREE/data" data
-for entry in "$TREE"/config/* "$TREE"/config/.[!.]*; do
-  [ -e "$entry" ] || continue
-  mv -fT -- "$entry" "config/${entry##*/}"
-done
+m2s_chown_bridge "$TREE/config" "$TREE/data/matter" "$TREE/data/supla" "$TREE/data/bridge" "$TREE/data/zigbee"
+
+# Od tej chwili zmiany na miejscu. Każdy błąd przywraca poprzedni stan (trap), potem usuwa katalog roboczy.
+SAFE="pre-restore-$STAMP"
+mkdir -m 700 "$SAFE"
+MOVED_DATA=0; MOVED_CONFIG=0; PLACED_DATA=0; PLACED_CONFIG=0; COMMITTED=0
+undo() {
+  [ "$COMMITTED" = 1 ] && return 0
+  set +e
+  echo "BŁĄD w trakcie odtwarzania - przywracam poprzedni stan." >&2
+  [ "$PLACED_CONFIG" = 1 ] && mv -T -- config "$STAGE/config-odrzucony"
+  [ "$PLACED_DATA" = 1 ] && mv -T -- data "$STAGE/data-odrzucony"
+  [ "$MOVED_CONFIG" = 1 ] && mv -T -- "$SAFE/config" config
+  [ "$MOVED_DATA" = 1 ] && mv -T -- "$SAFE/data" data
+  rm -f -- "$SAFE/.env"
+  rmdir -- "$SAFE" 2>/dev/null
+  [ -z "$RUNNING" ] || docker compose up -d >/dev/null 2>&1 || echo "Uruchom usługi ręcznie: docker compose up -d" >&2
+}
+trap 'undo; rm -rf -- "$STAGE"' EXIT
+[ -f .env ] && cp -a .env "$SAFE/"
+if [ -e data ]; then mv -T -- data "$SAFE/data"; MOVED_DATA=1; fi
+if [ -e config ]; then mv -T -- config "$SAFE/config"; MOVED_CONFIG=1; fi
+# Na miejsce przez rename(2) w katalogu roota: łącznik nie może podmienić ani data, ani config.
+mv -T -- "$TREE/data" data; PLACED_DATA=1
+mv -T -- "$TREE/config" config; PLACED_CONFIG=1
+COMMITTED=1
+echo "Dotychczasowy stan przeniesiony do $DIR/$SAFE"
 if [ -f "$TREE/.env" ]; then
-  if [ -z "$SAFE" ]; then SAFE="pre-restore-$STAMP"; mkdir -p "$SAFE"; chmod 700 "$SAFE"; fi
   if [ "$WITH_ENV" = 1 ]; then
     merge_env "$TREE/.env"
   fi

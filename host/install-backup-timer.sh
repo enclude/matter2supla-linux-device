@@ -5,8 +5,9 @@
 # oraz obsługę kopii ręcznej zlecanej z panelu WWW: panel zapisuje plik config/backup-request,
 # a systemd (jednostka .path) uruchamia wtedy host/backup.sh. Kontener panelu nie dostaje przez to
 # żadnych uprawnień do hosta ani do Dockera.
-# Tak samo działa odtworzenie kopii i stan początkowy z panelu: plik config/maintenance-request
-# uruchamia host/maintenance.sh (jednostki m2s-maintenance.path i .service).
+# Odtworzenie kopii i stan początkowy z panelu (plik config/maintenance-request uruchamia host/maintenance.sh,
+# jednostki m2s-maintenance.path i .service) są instalowane tylko przy M2S_HOST_MAINTENANCE=1 w .env -
+# hasło panelu dawałoby inaczej uprawnienia roota. Bez tego jednostki są wyłączane i usuwane.
 # Plik config/host-units mówi panelowi, które jednostki są zainstalowane.
 #
 # Użycie: sudo ./host/install-backup-timer.sh [daily|weekly] [liczba-kopii]
@@ -20,9 +21,9 @@ DIR="$(cd "$(dirname "$0")/.." && pwd)"
 . "$DIR/host/lib-safe-io.sh"
 # Jednostki uruchamiają skrypty z tego katalogu jako root: tylko gdy nikt poza rootem nie może ich zmienić.
 m2s_require_safe_layout
-# Zlecenia z panelu (odtworzenie, stan początkowy) można wyłączyć na stałe: M2S_HOST_MAINTENANCE=0 w .env.
-MAINTENANCE=1
-grep -qsx 'M2S_HOST_MAINTENANCE=0' "$DIR/.env" && MAINTENANCE=0
+# Zlecenia z panelu (odtworzenie, stan początkowy): włączane jawnie, M2S_HOST_MAINTENANCE=1 w .env.
+MAINTENANCE=0
+m2s_maintenance_enabled && MAINTENANCE=1
 SYSTEMD="${M2S_SYSTEMD_DIR:-/etc/systemd/system}"
 if [ "${1:-}" = --refresh ]; then
   [ -f "$SYSTEMD/m2s-backup.timer" ] || { echo "Kopia zapasowa z harmonogramem nie jest zainstalowana - pomijam."; exit 0; }
@@ -160,6 +161,7 @@ else
   systemctl disable --now m2s-maintenance.path 2>/dev/null || true
   rm -f "$SYSTEMD/m2s-maintenance.path" "$SYSTEMD/m2s-maintenance.service"
   systemctl daemon-reload
-  echo "Zlecenia odtworzenia i stanu początkowego z panelu: wyłączone (M2S_HOST_MAINTENANCE=0)."
+  echo "Zlecenia odtworzenia i stanu początkowego z panelu: wyłączone (włączenie: M2S_HOST_MAINTENANCE=1 w .env," \
+       "potem sudo ./host/install-backup-timer.sh --refresh)."
 fi
 systemctl list-timers m2s-backup.timer --no-pager | head -3
