@@ -14,7 +14,11 @@ services:
       M2S_ZIGBEE_BAUDRATE: "${M2S_ZIGBEE_BAUDRATE:-115200}"
       M2S_ZIGBEE_CHANNEL: "${M2S_ZIGBEE_CHANNEL:-}"   # kanał nowej sieci; puste = wybór w panelu
       M2S_ZIGBEE_DATA: "/zigbee"
-      # Czas bez znaku życia do stanu „niedostępne” (s); puste = 600 (zasilane z sieci) i 21600 (na baterii).
+      # Dostępność: urządzenie zasilane z sieci milczące M2S_ZIGBEE_PING s (puste = 60, 0 = wyłączone) dostaje
+      # pytanie; po M2S_ZIGBEE_PING_FAILURES (puste = 2) nieudanych z rzędu jest niedostępne (ok. 2 min).
+      # Czas bez znaku życia według biblioteki (s); puste = 600 (zasilane z sieci) i 21600 (na baterii).
+      M2S_ZIGBEE_PING: "${M2S_ZIGBEE_PING:-}"
+      M2S_ZIGBEE_PING_FAILURES: "${M2S_ZIGBEE_PING_FAILURES:-}"
       M2S_ZIGBEE_MAINS_TIMEOUT: "${M2S_ZIGBEE_MAINS_TIMEOUT:-}"
       M2S_ZIGBEE_BATTERY_TIMEOUT: "${M2S_ZIGBEE_BATTERY_TIMEOUT:-}"
     devices:

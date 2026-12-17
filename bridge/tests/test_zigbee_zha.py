@@ -169,3 +169,50 @@ def test_channel_mask():
     mask = zb._channel_mask((11, 15, 26))
     assert isinstance(mask, t.Channels)
     assert mask == t.Channels.from_channel_list([11, 15, 26])
+
+
+def test_availability_hooks_match_zigpy_and_zha():
+    """To, na czym opiera się sprawdzanie dostępności w zigbee.py, i domyślne wartości opisane w dokumentacji."""
+    import inspect
+
+    import zigpy.application
+    import zigpy.util
+    import zigpy.zdo.types as zdo_types
+    from zha.application import const as zha_const
+    from zha.application.helpers import DeviceAvailabilityChecker, DeviceOptions
+    from zha.zigbee import device as zha_device
+
+    app_class = zigpy.application.ControllerApplication
+    # słuchacz ramek: zigpy woła `handle_message(sender, profile, cluster, src_ep, dst_ep, data)` dla każdej ramki
+    assert issubclass(app_class, zigpy.util.ListenableMixin)
+    assert '"handle_message"' in inspect.getsource(app_class.packet_received)
+    listener_params = list(inspect.signature(zb._RadioListener.handle_message).parameters)[1:]
+    assert len(listener_params) == 6
+    # ponowne dołączenie: radio i zigpy wołają `handle_join` (bez zdarzenia dla znanego urządzenia)
+    join_params = inspect.signature(app_class.handle_join).parameters
+    assert list(join_params)[1:4] == ["nwk", "ieee", "parent_nwk"] and "handle_rejoin" in join_params
+    assert zdo_types.ZDOCmd.Device_annce == zb.ZDO_DEVICE_ANNCE
+    # zha: 2 h / 6 h domyślnie, sprawdzanie co 30-45 s, dwa nieudane pytania o Basic
+    assert zha_const.CONF_DEFAULT_CONSIDER_UNAVAILABLE_MAINS == 7200
+    assert zha_const.CONF_DEFAULT_CONSIDER_UNAVAILABLE_BATTERY == 21600
+    assert DeviceOptions().consider_unavailable_mains == 7200
+    assert DeviceAvailabilityChecker._REFRESH_INTERVAL == (30, 45)
+    assert zha_device._CHECKIN_GRACE_PERIODS == 2
+
+
+def test_ping_read_on_real_cluster_signature():
+    device = synthetic_device()
+    basic = device.endpoints[1].add_input_cluster(general.Basic.cluster_id)
+    assert general.Basic.AttributeDefs.zcl_version.id == 0
+    params = inspect_params(basic.read_attributes)
+    assert "allow_cache" in params
+    fake = mock.Mock(spec=["device", "ieee", "is_mains_powered", "status"])
+    fake.device = device
+    cluster, attr = zb.ZigbeeService._ping_target(fake)
+    assert cluster is basic and attr == 0
+
+
+def inspect_params(func):
+    import inspect
+
+    return inspect.signature(func).parameters

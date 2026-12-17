@@ -255,6 +255,18 @@ class FakeDevice:
     def cluster(self, endpoint: int, cluster_id: int) -> FakeCluster:
         return self.device.endpoints[endpoint].in_clusters[cluster_id]
 
+    def clusters(self) -> list[FakeCluster]:
+        return [c for ep in self.device.endpoints.values() for c in ep.in_clusters.values()]
+
+    def unplug(self, error: Exception | None = None) -> None:
+        """Wyjęte z prądu: komendy, odczyty i zapisy kończą się błędem (domyślnie brak odpowiedzi)."""
+        for cluster in self.clusters():
+            cluster.fail = cluster.read_fail = error or TimeoutError()
+
+    def plug_in(self) -> None:
+        for cluster in self.clusters():
+            cluster.fail = cluster.read_fail = None
+
     def get_diagnostics_json(self) -> dict[str, Any]:
         return {"ieee": self.ieee, "quirk_applied": False}
 
@@ -316,6 +328,25 @@ class FakeApp:
         self.topology = FakeTopology()
         self.scans = 0
         self.backups = self
+        self.radio_listeners: list[Any] = []
+        self.joins: list[tuple[Any, ...]] = []
+
+    # Słuchacze zigpy (ListenableMixin) i dołączanie urządzeń - jak w ControllerApplication.
+    def add_listener(self, listener: Any) -> int:
+        self.radio_listeners.append(listener)
+        return len(self.radio_listeners)
+
+    def remove_listener(self, listener: Any) -> None:
+        self.radio_listeners.remove(listener)
+
+    def frame(self, ieee: str, profile: int = 260, cluster: int = 6) -> None:
+        """Ramka od urządzenia: zigpy woła `handle_message` słuchaczy, zanim przekaże ją urządzeniu."""
+        sender = type("Sender", (), {"ieee": ieee})()
+        for listener in list(self.radio_listeners):
+            listener.handle_message(sender, profile, cluster, 1, 1, b"")
+
+    def handle_join(self, nwk: int, ieee: Any, parent_nwk: Any, *, handle_rejoin: bool = True) -> None:
+        self.joins.append((nwk, str(ieee), handle_rejoin))
 
     async def permit(self, time_s: int = 60) -> None:
         self.permits.append(time_s)

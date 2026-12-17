@@ -27,6 +27,7 @@ from __future__ import annotations
 import asyncio
 import collections
 import contextlib
+import dataclasses
 import json
 import logging
 import os
@@ -57,6 +58,30 @@ GROUP_PREFIX = "m2s:"  # nazwa natywnej grupy Zigbee dla grupy świateł łączn
 GROUP_ID_RANGE = (0x0100, 0xFEFF)  # jak w zha: poniżej 0x0100 przydzielają piloty touchlink
 TAKEOVER_NAME = "takeover.json"  # kopia z Zigbee2MQTT czekająca na zapis do radia (zawiera klucz sieci)
 ENERGY_SCAN_CHANNELS = zm.CHANNELS
+
+# Dostępność urządzeń zasilanych z sieci. Biblioteka zha uznaje je za niedostępne dopiero po
+# `consider_unavailable_mains` ciszy i dwóch nieudanych pytaniach (co 30-45 s), czyli po 10 min z hakiem
+# przy naszym `M2S_ZIGBEE_MAINS_TIMEOUT`. Łącznik pyta sam: urządzenie milczące `ping_sec` (60 s) dostaje
+# odczyt jednego atrybutu, a po `ping_failures` (2) nieudanych odczytach z rzędu jest niedostępne.
+# Urządzeń na baterii (uśpionych) nie pytamy nigdy - zostaje im czas biblioteki.
+KEEPALIVE_TICK_SEC = 5.0
+PINGS_PER_TICK = 5  # najwyżej tyle nowych pytań na takt ...
+PING_SPACING_SEC = 1.0  # ... startujących co sekundę; przy wielu urządzeniach odstęp rośnie (1 s na urządzenie)
+PING_CONCURRENCY = 2
+PING_TIMEOUT_SEC = 8.0
+OFFLINE_PING_SEC = 300.0  # urządzenie niedostępne: sprawdzamy rzadko (powrót bez ogłoszenia się)
+REFRESH_DELAY_SEC = 1.0  # po ponownym dołączeniu urządzenie kończy start, zanim zapytamy o stan
+REFRESH_TIMEOUT_SEC = 5.0
+ZDO_DEVICE_ANNCE = 0x0013
+# Atrybuty stanu odczytywane po powrocie urządzenia (StartUpOnOff mogło zmienić stan bez raportu);
+# tylko te, które urządzenie już zgłaszało (są w pamięci klastra).
+STATE_ATTRS: dict[int, tuple[int, ...]] = {
+    zm.ONOFF: (0x0000,),
+    zm.LEVEL: (0x0000,),
+    zm.COLOR: (0x0000, 0x0001, 0x0003, 0x0004, 0x0007, 0x0008),
+    zm.WINDOW_COVERING: (0x0008, 0x0009),
+}
+PING_TARGETS = ((zm.BASIC, 0x0000), (zm.ONOFF, 0x0000))  # ZCLVersion (obowiązkowy), awaryjnie OnOff
 
 ReadyCallback = Callable[[int, bool], Awaitable[None]]
 GatewayFactory = Callable[[ZigbeeSettings, Path, "int | None"], Awaitable[Any]]
@@ -192,6 +217,31 @@ def _write_refusal(result: Any) -> str | None:
     return None
 
 
+@dataclasses.dataclass
+class _Health:
+    """Dostępność urządzenia według łącznika (ponad tym, co wie zha)."""
+
+    failures: int = 0  # nieudane pytania z rzędu
+    offline: bool = False
+    returning: bool = False  # znów się odezwało; niedostępne do odczytu stanu (najwyżej kilka sekund)
+    last_try: float = 0.0
+    pinging: bool = False
+    refreshing: bool = False
+
+
+class _RadioListener:
+    """Słuchacz aplikacji zigpy: każda ramka od urządzenia (także ogłoszenie Device_annce) to znak życia."""
+
+    def __init__(self, service: "ZigbeeService") -> None:
+        self._service = service
+
+    def handle_message(self, sender: Any, profile: int, cluster: int, src_ep: int, dst_ep: int, message: bytes) -> None:
+        try:
+            self._service._on_frame(str(sender.ieee), int(profile), int(cluster))
+        except Exception:  # noqa: BLE001 - słuchacz nie może przerwać obsługi ramki w zigpy
+            log.exception("Zigbee: obsługa ramki")
+
+
 # --- prawdziwa biblioteka --------------------------------------------------------------------------
 
 
@@ -228,6 +278,7 @@ def build_zha_data(settings: ZigbeeSettings, data_dir: Path, channel: int | None
             quirks_configuration=QuirksConfiguration(enabled=True, setup_function=zhaquirks.setup),
             device_options=DeviceOptions(
                 # Zasilane z sieci: po tylu sekundach ciszy zha pyta urządzenie, a bez odpowiedzi - niedostępne.
+                # To tylko zabezpieczenie: szybciej (ok. 2 min) wykrywa to sprawdzanie w ZigbeeService.
                 consider_unavailable_mains=settings.mains_unavailable_sec,
                 consider_unavailable_battery=settings.battery_unavailable_sec,
                 enable_identify_on_join=True,
@@ -308,6 +359,13 @@ class ZigbeeService:
         self._desired_groups: dict[str, set[tuple[str, int]]] = {}
         self._group_lock = asyncio.Lock()
         self._busy: str | None = None  # długa operacja (zmiana kanału, skan) - drugiej nie zaczynamy
+        # Dostępność urządzeń zasilanych z sieci (adres IEEE -> stan); zegar i odstępy podmieniane w testach.
+        self._health: dict[str, _Health] = {}
+        self._ping_slots = asyncio.Semaphore(PING_CONCURRENCY)
+        self._started_at = 0.0
+        self.clock: Callable[[], float] = time.time  # ten sam zegar co `last_seen` w zigpy
+        self.ping_spacing = PING_SPACING_SEC
+        self.refresh_delay = REFRESH_DELAY_SEC
 
     # --- konfiguracja i stan -----------------------------------------------------------------
 
@@ -387,10 +445,18 @@ class ZigbeeService:
             "backup_at": self.backup_at,
             "backup_error": self.backup_error,
             "topology_at": self.topology_at,
+            "availability": {
+                "ping_sec": self.settings.ping_sec,
+                "ping_failures": self.settings.ping_failures,
+                "battery_timeout_sec": self.settings.battery_unavailable_sec,
+            },
         }
         if self.running:
             result["network"] = self._network_info()
             result["devices"] = sum(1 for d in self._devices() if d is not None)
+            pinged = sum(1 for d in self._devices() if self._pingable(d))
+            result["availability"]["ping_interval_sec"] = self.ping_interval(pinged) if self.settings.ping_sec else None
+            result["availability"]["offline"] = sorted(i for i, h in self._health.items() if h.offline)
         return result
 
     def _network_info(self) -> dict[str, Any] | None:
@@ -456,10 +522,12 @@ class ZigbeeService:
         self._lost.clear()
         self.gateway = await self._factory(self.settings, self.data_dir, channel)
         self._unsubs.append(self.gateway.on_all_events(self._on_gateway_event))
+        self._listen_radio(self.gateway.application_controller)
+        self._started_at = self.clock()
         nodes: dict[int, dict[str, Any]] = {}
         for device in self._devices():
             self._watch(device)
-            snapshot = snapshot_of(device)
+            snapshot = self._snap(device)
             if snapshot["initialized"]:
                 node = zm.node_of(snapshot)
                 nodes[zigbee_key(snapshot["ieee"])] = node
@@ -474,6 +542,39 @@ class ZigbeeService:
             self.settings.radio, info.get("channel"), info.get("pan_id"), len(nodes),
         )
         self._spawn(self._periodic(), "okresowe")
+        if self.settings.ping_sec > 0:
+            self._spawn(self._keepalive(), "dostępność")
+
+    def _listen_radio(self, app: Any) -> None:
+        """Ramki i ponowne dołączenia urządzeń wprost z zigpy (zha zgłasza tylko pierwsze dołączenie).
+
+        Znane urządzenie po powrocie zasilania ogłasza się (Device_annce) albo dołącza ponownie przez
+        koordynator; zigpy wywołuje wtedy `handle_join` („Device 0x... joined the network”), ale nie wysyła
+        żadnego zdarzenia, gdy adres sieciowy się nie zmienił. Dlatego oprócz słuchacza ramek opakowujemy
+        `handle_join` tej jednej instancji aplikacji (zdejmowane przy zatrzymaniu)."""
+        add_listener = getattr(app, "add_listener", None)
+        if add_listener is not None:
+            listener = _RadioListener(self)
+            add_listener(listener)
+            remove = getattr(app, "remove_listener", None)
+            if remove is not None:
+                self._unsubs.append(lambda: remove(listener))
+        original = getattr(app, "handle_join", None)
+        if original is None:
+            return
+
+        def handle_join(*args: Any, **kwargs: Any) -> Any:
+            result = original(*args, **kwargs)
+            ieee = kwargs.get("ieee", args[1] if len(args) > 1 else None)
+            if ieee is not None and kwargs.get("handle_rejoin", True):
+                try:
+                    self._alive(str(ieee), refresh=True)
+                except Exception:  # noqa: BLE001 - nie przerywamy dołączania w zigpy
+                    log.exception("Zigbee: obsługa ponownego dołączenia")
+            return result
+
+        app.handle_join = handle_join
+        self._unsubs.append(lambda: app.__dict__.pop("handle_join", None))
 
     async def _serve(self) -> None:
         await self._lost.wait()
@@ -501,6 +602,7 @@ class ZigbeeService:
             with contextlib.suppress(Exception):
                 await self.core.zigbee_disconnected()
         self._pushed.clear()
+        self._health.clear()
 
     async def stop(self) -> None:
         await self._shutdown()
@@ -597,7 +699,7 @@ class ZigbeeService:
                 await self._push(device)
 
     async def _push(self, device: Any) -> None:
-        snapshot = snapshot_of(device)
+        snapshot = self._snap(device)
         key = zigbee_key(snapshot["ieee"])
         if not snapshot["initialized"]:
             return  # rodzaj kanału ustalamy dopiero po pełnym rozpoznaniu urządzenia
@@ -661,6 +763,7 @@ class ZigbeeService:
         elif name == "device_removed" and ieee:
             self._join_entry(ieee, "removed")
             self._unwatch(ieee)
+            self._health.pop(ieee, None)
             self._spawn(self.reconcile(), "usunięte")
 
     async def _device_ready(self, ieee: str, joined_now: bool) -> None:
@@ -670,6 +773,199 @@ class ZigbeeService:
                 await self._push(device)
         if self.on_ready is not None:
             await self.on_ready(zigbee_key(ieee), joined_now)
+
+    # --- dostępność urządzeń zasilanych z sieci ---------------------------------------------------
+
+    def _snap(self, device: Any) -> dict[str, Any]:
+        """Zrzut urządzenia z dostępnością według łącznika (zha nie wie o naszym sprawdzaniu)."""
+        snapshot = snapshot_of(device)
+        if self._down(snapshot["ieee"]):
+            snapshot["available"] = False
+        return snapshot
+
+    def _down(self, ieee: str) -> bool:
+        health = self._health.get(ieee)
+        return health is not None and (health.offline or health.returning)
+
+    def _health_of(self, ieee: str) -> _Health:
+        health = self._health.get(ieee)
+        if health is None:
+            health = self._health[ieee] = _Health()
+        return health
+
+    @staticmethod
+    def _ping_target(device: Any) -> tuple[Any, int] | None:
+        """Klaster i atrybut do sprawdzenia: ZCLVersion z Basic, a gdy go nie ma - stan OnOff."""
+        endpoints = [
+            ep for ep_id, ep in sorted(getattr(device.device, "endpoints", {}).items())
+            if ep_id not in zm.SKIPPED_ENDPOINTS and hasattr(ep, "in_clusters")
+        ]
+        for cluster_id, attr_id in PING_TARGETS:
+            for endpoint in endpoints:
+                cluster = endpoint.in_clusters.get(cluster_id)
+                if cluster is not None:
+                    return cluster, attr_id
+        return None
+
+    def _pingable(self, device: Any) -> bool:
+        """Zasilane z sieci i rozpoznane. Urządzenia na baterii śpią - pytanie i tak by do nich nie doszło."""
+        return (
+            getattr(device, "is_mains_powered", None) is True
+            and _enum_name(getattr(device, "status", None)) == "INITIALIZED"
+            and self._ping_target(device) is not None
+        )
+
+    def ping_interval(self, count: int) -> float:
+        """Cisza do pierwszego pytania: `ping_sec`, a przy wielu urządzeniach 1 s na urządzenie (np. 120 s przy 120)."""
+        return max(float(self.settings.ping_sec), count * PING_SPACING_SEC)
+
+    def due_pings(self, now: float) -> list[Any]:
+        """Urządzenia do zapytania teraz, od najdłużej milczących; najwyżej PINGS_PER_TICK naraz."""
+        if self.settings.ping_sec <= 0:
+            return []
+        devices = [d for d in self._devices() if self._pingable(d)]
+        interval = self.ping_interval(len(devices))
+        due: list[tuple[float, Any]] = []
+        for device in devices:
+            health = self._health_of(str(device.ieee))
+            if health.pinging or health.refreshing:
+                continue
+            if health.offline:
+                wait = OFFLINE_PING_SEC
+            elif health.failures:
+                wait = interval / 2
+            else:
+                wait = interval
+            last = max(float(getattr(device, "last_seen", None) or 0.0), health.last_try, self._started_at)
+            overdue = now - last - wait
+            if overdue >= 0:
+                due.append((overdue, device))
+        due.sort(key=lambda item: item[0], reverse=True)
+        return [device for _, device in due[:PINGS_PER_TICK]]
+
+    async def _keepalive(self) -> None:
+        while True:
+            await asyncio.sleep(KEEPALIVE_TICK_SEC)
+            try:
+                self.keepalive_round()
+            except Exception:  # noqa: BLE001
+                log.exception("Zigbee: sprawdzanie dostępności")
+
+    def keepalive_round(self) -> list[tuple[str, float]]:
+        """Jeden takt: zaplanowane pytania (adres, opóźnienie startu) - rozłożone co `ping_spacing`."""
+        started = []
+        for index, device in enumerate(self.due_pings(self.clock())):
+            delay = index * self.ping_spacing
+            self._start_ping(device, delay)
+            started.append((str(device.ieee), delay))
+        return started
+
+    def _start_ping(self, device: Any, delay: float = 0.0, confirm: bool = False) -> None:
+        health = self._health_of(str(device.ieee))
+        health.pinging = True
+        health.last_try = self.clock()
+        self._spawn(self._ping(device, delay, confirm), "sprawdzenie")
+
+    async def _ping(self, device: Any, delay: float, confirm: bool) -> None:
+        """Odczyt jednego atrybutu; każda odpowiedź (także odmowa) znaczy, że urządzenie żyje.
+
+        `confirm` - sprawdzenie po nieudanej komendzie: brak odpowiedzi od razu oznacza „niedostępne”."""
+        ieee = str(device.ieee)
+        health = self._health_of(ieee)
+        error: BaseException | None = None
+        try:
+            if delay > 0:
+                await asyncio.sleep(delay)
+            target = self._ping_target(device)
+            if target is None:
+                return
+            cluster, attr_id = target
+            async with self._ping_slots:
+                health.last_try = self.clock()
+                try:
+                    async with asyncio.timeout(PING_TIMEOUT_SEC):
+                        await cluster.read_attributes([attr_id], allow_cache=False)
+                except Exception as err:  # noqa: BLE001 - brak odpowiedzi, błąd dostarczenia, błąd radia
+                    error = err
+        finally:
+            health.pinging = False
+        if self._health.get(ieee) is not health:
+            return  # urządzenie usunięte albo sieć zatrzymana w trakcie
+        if error is None:
+            self._alive(ieee, refresh=False)
+            return
+        health.failures = max(health.failures + 1, self.settings.ping_failures if confirm else 0)
+        log.debug("Zigbee: %s nie odpowiada (%d z rzędu): %s", ieee, health.failures, _describe(error))
+        if health.failures >= self.settings.ping_failures and not health.offline:
+            health.offline = True
+            health.returning = False
+            log.warning(
+                "Zigbee: urządzenie %s nie odpowiada (%s) - niedostępne",
+                ieee, "po nieudanej komendzie" if confirm else f"{health.failures} pytania z rzędu",
+            )
+            self._mark(ieee)
+
+    def _delivery_failed(self, device: Any) -> None:
+        """Komenda, zapis albo odczyt bez odpowiedzi: jedno szybkie sprawdzenie zamiast czekania na takt."""
+        if self.settings.ping_sec <= 0 or not self._pingable(device):
+            return
+        health = self._health_of(str(device.ieee))
+        if health.offline or health.pinging:
+            return
+        self._start_ping(device, confirm=True)
+
+    def _on_frame(self, ieee: str, profile: int, cluster: int) -> None:
+        """Ramka od urządzenia (słuchacz zigpy) - wywoływane dla każdej ramki, więc tanio."""
+        announce = profile == 0 and cluster == ZDO_DEVICE_ANNCE
+        health = self._health.get(ieee)
+        if announce or (health is not None and (health.offline or health.failures)):
+            self._alive(ieee, refresh=announce)
+
+    def _alive(self, ieee: str, refresh: bool) -> None:
+        """Znak życia. Po powrocie z „niedostępne” albo po ponownym dołączeniu - odczyt stanu z urządzenia."""
+        health = self._health_of(ieee)
+        health.failures = 0
+        if health.offline:
+            health.offline = False
+            health.returning = True  # kanał wraca dopiero ze świeżym stanem (najwyżej kilka sekund)
+            log.info("Zigbee: urządzenie %s znów odpowiada", ieee)
+            refresh = True
+        if refresh and not health.refreshing:
+            health.refreshing = True
+            self._spawn(self._refresh(ieee, health), "odczyt stanu")
+
+    async def _refresh(self, ieee: str, health: _Health) -> None:
+        """Stan wprost z urządzenia: po powrocie zasilania StartUpOnOff mógł go zmienić bez raportu."""
+        try:
+            if self.refresh_delay > 0:
+                await asyncio.sleep(self.refresh_delay)
+            device = next((d for d in self._devices() if str(d.ieee) == ieee), None)
+            if device is None or _enum_name(getattr(device, "status", None)) != "INITIALIZED":
+                return  # nowe urządzenie: stan przyjdzie z rozpoznania
+            read, error = 0, None
+            for ep_id, endpoint in sorted(getattr(device.device, "endpoints", {}).items()):
+                if ep_id in zm.SKIPPED_ENDPOINTS or error is not None:
+                    continue
+                for cluster_id, attrs in STATE_ATTRS.items():
+                    cluster = getattr(endpoint, "in_clusters", {}).get(cluster_id)
+                    wanted = [a for a in attrs if cluster is not None and cluster.get(a) is not None]
+                    if not wanted:
+                        continue
+                    try:
+                        async with asyncio.timeout(REFRESH_TIMEOUT_SEC):
+                            await cluster.read_attributes(wanted, allow_cache=False)
+                        read += len(wanted)
+                    except Exception as err:  # noqa: BLE001 - urządzenie jeszcze się uruchamia albo znów zniknęło
+                        error = err
+                        break
+            if error is None:
+                log.info("Zigbee: urządzenie %s - stan odczytany po ponownym dołączeniu (%d atrybutów)", ieee, read)
+            else:
+                log.info("Zigbee: urządzenie %s - odczyt stanu po ponownym dołączeniu: %s", ieee, _describe(error))
+        finally:
+            health.refreshing = False
+            health.returning = False
+            self._mark(ieee)
 
     # --- komendy (CommandSender dla core.py) -----------------------------------------------------
 
@@ -690,6 +986,7 @@ class ZigbeeService:
                 result = await getattr(cluster, command.name)(**command.args)
         except Exception as err:  # noqa: BLE001 - błąd radia, brak odpowiedzi, odmowa urządzenia
             self._note_failure(f"{ieee_of(node_id)} {command.name}", err)
+            self._delivery_failed(device)
             raise ZigbeeError(_describe(err)) from None
         self._check_status(result, f"{ieee_of(node_id)} {command.name}")
         self._expect(device, endpoint_id, command.expected)
@@ -731,6 +1028,7 @@ class ZigbeeService:
                 result = await cluster.write_attributes({attr_id: zcl_value})
         except Exception as err:  # noqa: BLE001
             self._note_failure(what, err)
+            self._delivery_failed(device)
             raise ZigbeeError(_describe(err)) from None
         refused = _write_refusal(result)
         if refused is not None:
@@ -760,6 +1058,7 @@ class ZigbeeService:
                 success, failure = await cluster.read_attributes([attr_id], allow_cache=False)
         except Exception as err:  # noqa: BLE001 - brak odpowiedzi (urządzenie wyłączone albo uśpione), błąd radia
             self._note_failure(f"{ieee_of(node_id)} odczyt {attribute_path}", err)
+            self._delivery_failed(device)
             raise ZigbeeError(_describe(err)) from None
         self._mark(str(device.ieee))
         if attr_id in success:
@@ -901,11 +1200,12 @@ class ZigbeeService:
             self._note_failure(f"{device.ieee} usunięcie", err)
             raise ZigbeeError(_describe(err)) from None
         self._pushed.pop(node_id, None)
+        self._health.pop(str(device.ieee), None)
         await self.core.zigbee_node(node_id, None)
         log.info("Zigbee: usunięto urządzenie %s", device.ieee)
 
     def snapshot(self, node_id: int) -> dict[str, Any]:
-        return snapshot_of(self._device(node_id))
+        return self._snap(self._device(node_id))
 
     def diagnostics(self, node_id: int) -> dict[str, Any]:
         device = self._device(node_id)
@@ -913,10 +1213,10 @@ class ZigbeeService:
         with contextlib.suppress(Exception):
             extra["zha"] = json.loads(json.dumps(device.get_diagnostics_json(), default=str))
             extra["zha"].pop("ieee", None)
-        return zm.diagnostics(snapshot_of(device), extra)
+        return zm.diagnostics(self._snap(device), extra)
 
     def snapshots(self) -> list[dict[str, Any]]:
-        return [snapshot_of(d) for d in self._devices()]
+        return [self._snap(d) for d in self._devices()]
 
     def device_info(self, node_id: int) -> dict[str, Any] | None:
         """Opis urządzenia dla panelu (jak „About” w Zigbee2MQTT) - bez zapytań do urządzenia; None poza siecią."""
@@ -949,7 +1249,7 @@ class ZigbeeService:
             "quirk": getattr(device, "quirk_class", None),
             "power_source": "Mains" if mains else "Battery" if mains is False else "Unknown",
             "logical_type": _enum_name(getattr(node_desc, "logical_type", None)) if node_desc is not None else None,
-            "available": bool(getattr(device, "available", False)),
+            "available": bool(getattr(device, "available", False)) and not self._down(str(device.ieee)),
             "last_seen": getattr(device, "last_seen", None),
             "lqi": _jsonable(getattr(device, "lqi", None)),
             "rssi": _jsonable(getattr(device, "rssi", None)),

@@ -1,0 +1,369 @@
+# SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+"""Dostępność urządzeń Zigbee (zigbee.py): sprawdzanie zasilanych z sieci, nieudana komenda, powrót po
+ponownym dołączeniu z odczytem stanu, urządzenia na baterii, rozłożenie pytań w czasie, grupy.
+
+Zegar jest podmieniony (`service.clock`), takty wywołujemy ręcznie (`keepalive_round`); urządzenia są
+syntetyczne (zigbee_fakes.py)."""
+
+import asyncio
+import json
+
+import pytest
+
+from m2s_bridge import zigbee as zb
+from m2s_bridge.config import parse_config, zigbee_key
+from m2s_bridge.core import BridgeCore
+from m2s_bridge.topics import state_topic
+from m2s_bridge.zigbee_model import ZigbeeError, ZigbeeSettings
+
+from zigbee_fakes import (
+    BULB2_IEEE,
+    BULB_IEEE,
+    CONTACT_IEEE,
+    PLUG_IEEE,
+    FakeGateway,
+    bulb_snapshot,
+    contact_snapshot,
+    factory_for,
+    plug_snapshot,
+)
+
+T0 = 1_700_000_000.0  # last_seen urządzeń w atrapach
+SETTINGS = ZigbeeSettings(radio="znp", path="/dev/zigbee")
+PLUG_STATE = "m2s/zigbee/0011223344556601/1/onoff/state"
+PLUG_SET = "m2s/zigbee/0011223344556601/1/onoff/set"
+PLUG_DEVICE = {"name": "plug_zb", "transport": "zigbee", "ieee": PLUG_IEEE, "endpoint": 1, "type": "onoff", "supla_channel": 0}
+
+
+class Recorder:
+    def __init__(self):
+        self.published = []
+
+    async def __call__(self, topic, payload, retain):
+        self.published.append((topic, payload))
+
+    def values(self, topic):
+        return [p for t, p in self.published if t == topic]
+
+    def last(self, topic):
+        values = self.values(topic)
+        return values[-1] if values else None
+
+
+class Clock:
+    def __init__(self, now=T0):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+
+@pytest.fixture(autouse=True)
+def no_background_ticks(monkeypatch):
+    monkeypatch.setattr(zb, "KEEPALIVE_TICK_SEC", 3600.0)  # takty tylko ręcznie
+
+
+@pytest.fixture
+def data_dir(tmp_path):
+    (tmp_path / "setup.json").write_text(json.dumps({"mode": "new", "channel": 20}))
+    return tmp_path
+
+
+async def start(data_dir, snapshots, devices=(PLUG_DEVICE,), settings=SETTINGS):
+    recorder = Recorder()
+    core = BridgeCore(parse_config({"devices": list(devices)}), recorder)
+    gateway = FakeGateway(snapshots)
+    service = zb.ZigbeeService(settings, core, data_dir, factory_for(gateway))
+    clock = Clock(T0 + 5)
+    service.clock = clock
+    service.ping_spacing = 0.0
+    service.refresh_delay = 0.0
+    task = asyncio.create_task(service.run())
+    async with asyncio.timeout(2):
+        while service.state != "running":
+            await asyncio.sleep(0.01)
+    return core, recorder, gateway, service, clock, task
+
+
+async def settle():
+    await asyncio.sleep(0.15)  # pytania w osobnych zadaniach + publikacja po 50 ms
+
+
+async def stop(task):
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+
+async def tick(service, clock, at):
+    clock.now = at
+    started = service.keepalive_round()
+    if started:
+        await settle()
+    return started
+
+
+async def test_unplugged_mains_device_goes_offline_after_two_missed_pings(data_dir):
+    core, recorder, gateway, service, clock, task = await start(data_dir, [plug_snapshot(on=True)])
+    plug = gateway.devices[PLUG_IEEE]
+    basic = plug.cluster(1, 0)
+    assert '"state": 1' in recorder.last(PLUG_STATE)
+    start_at = clock.now
+    assert await tick(service, clock, start_at + 59) == []  # po starcie najpierw cisza `ping_sec`
+    assert [ieee for ieee, _ in await tick(service, clock, start_at + 60)] == [PLUG_IEEE]
+    assert basic.reads == [[0]]  # ZCLVersion z klastra Basic
+    assert service._health[PLUG_IEEE].failures == 0
+    plug.last_seen = clock.now  # odpowiedź odświeża last_seen w zigpy
+
+    plug.unplug()
+    unplugged_at = clock.now
+    assert await tick(service, clock, unplugged_at + 59) == []
+    await tick(service, clock, unplugged_at + 60)
+    assert service._health[PLUG_IEEE].failures == 1
+    assert '"state": 1' in recorder.last(PLUG_STATE)  # jedno nieudane pytanie to jeszcze nie offline
+    assert await tick(service, clock, unplugged_at + 89) == []  # ponowne pytanie po połowie odstępu
+    await tick(service, clock, unplugged_at + 90)
+    assert recorder.last(PLUG_STATE) == '{"state": -1}'
+    assert service.status()["availability"]["offline"] == [PLUG_IEEE]
+    assert service.device_info(zigbee_key(PLUG_IEEE))["available"] is False
+    # niedostępne: rzadkie sprawdzanie (powrót bez ogłoszenia się), bez zalewania sieci
+    assert await tick(service, clock, unplugged_at + 90 + zb.OFFLINE_PING_SEC - 1) == []
+    assert len(await tick(service, clock, unplugged_at + 90 + zb.OFFLINE_PING_SEC)) == 1
+    # komenda do niedostępnego urządzenia jest odrzucona od razu (i panel dostaje błąd)
+    assert not await core.send_command(core.devices[0], "On")
+    await stop(task)
+
+
+async def test_silent_but_answering_device_stays_available(data_dir):
+    core, recorder, gateway, service, clock, task = await start(data_dir, [plug_snapshot(on=True)])
+    for minute in range(1, 6):
+        await tick(service, clock, T0 + 5 + 60 * minute)
+        gateway.devices[PLUG_IEEE].last_seen = clock.now
+    assert len(gateway.devices[PLUG_IEEE].cluster(1, 0).reads) == 5  # jedno pytanie na minutę ciszy
+    assert all(p != '{"state": -1}' for p in recorder.values(PLUG_STATE))
+    await stop(task)
+
+
+async def test_device_that_reports_is_never_pinged(data_dir):
+    core, recorder, gateway, service, clock, task = await start(data_dir, [plug_snapshot()])
+    for second in range(30, 600, 30):
+        gateway.devices[PLUG_IEEE].last_seen = T0 + second  # np. raporty mocy gniazdka
+        assert await tick(service, clock, T0 + second + 20) == []
+    await stop(task)
+
+
+async def test_failed_command_confirms_with_one_ping_then_offline(data_dir):
+    core, recorder, gateway, service, clock, task = await start(data_dir, [plug_snapshot(on=False)])
+    plug = gateway.devices[PLUG_IEEE]
+    plug.unplug()
+    assert not await core.send_command(core.devices[0], "On")  # błąd trafia do panelu (False -> ManagerError)
+    await settle()
+    assert plug.cluster(1, 0).reads == [[0]]  # jedno potwierdzenie, bez czekania na takt
+    assert recorder.last(PLUG_STATE) == '{"state": -1}'
+    assert "brak odpowiedzi" in service.status()["tx_failures"][0]["error"]
+    await stop(task)
+
+
+async def test_failed_command_with_answering_device_keeps_it_available(data_dir):
+    # np. chwilowe zakłócenie: komenda nie doszła, ale urządzenie odpowiada na pytanie
+    core, recorder, gateway, service, clock, task = await start(data_dir, [plug_snapshot(on=False)])
+    plug = gateway.devices[PLUG_IEEE]
+    plug.cluster(1, 6).fail = RuntimeError("MAC_CHANNEL_ACCESS_FAILURE")
+    await core.handle_mqtt(PLUG_SET, b"ON")
+    await settle()
+    assert plug.cluster(1, 0).reads == [[0]]
+    assert recorder.last(PLUG_STATE) == '{"state": 0}'  # faktyczny stan, nie przewidywany
+    # odmowa urządzenia (odpowiedź z błędem) to też znak życia - bez sprawdzania
+    plug.cluster(1, 6).fail = None
+    plug.cluster(1, 6).status = "UNSUP_CLUSTER_COMMAND"
+    with pytest.raises(ZigbeeError):
+        await service.device_command(zigbee_key(PLUG_IEEE), 1, 6, "On")
+    await settle()
+    assert plug.cluster(1, 0).reads == [[0]]
+    await stop(task)
+
+
+async def test_failed_write_or_read_also_counts(data_dir):
+    core, recorder, gateway, service, clock, task = await start(data_dir, [plug_snapshot(on=True)])
+    gateway.devices[PLUG_IEEE].unplug()
+    with pytest.raises(ZigbeeError):
+        await service.write_attribute(zigbee_key(PLUG_IEEE), "1/6/16387", 1)
+    await settle()
+    assert recorder.last(PLUG_STATE) == '{"state": -1}'
+    await stop(task)
+
+
+async def test_rejoin_after_power_return_reads_true_state(data_dir, caplog):
+    # Scenariusz z próby na sprzęcie: żarówka krótko bez prądu (łącznik nie zdążył uznać jej za niedostępną),
+    # po powrocie zasilania StartUpOnOff ją zgasił, a zigpy zapisał tylko „Device ... joined the network”.
+    core, recorder, gateway, service, clock, task = await start(data_dir, [plug_snapshot(on=True)])
+    onoff = gateway.devices[PLUG_IEEE].cluster(1, 6)
+    assert '"state": 1' in recorder.last(PLUG_STATE)
+    onoff.device[0] = 0  # stan w samym urządzeniu, pamięć zigpy nadal mówi „włączone”
+    with caplog.at_level("INFO", logger="m2s_bridge.zigbee"):
+        gateway.application_controller.handle_join(nwk=0x2B3C, ieee=PLUG_IEEE, parent_nwk=None)
+        await settle()
+    assert gateway.application_controller.joins == [(0x2B3C, PLUG_IEEE, True)]  # zigpy dalej robi swoje
+    assert onoff.reads == [[0]]
+    assert recorder.last(PLUG_STATE) == '{"state": 0}'
+    assert "stan odczytany po ponownym dołączeniu" in caplog.text
+    # samo ustalanie adresu (handle_rejoin=False) to nie powrót urządzenia
+    gateway.application_controller.handle_join(nwk=0x2B3C, ieee=PLUG_IEEE, parent_nwk=None, handle_rejoin=False)
+    await settle()
+    assert onoff.reads == [[0]]
+    await stop(task)
+
+
+async def test_offline_device_returns_with_fresh_state_on_announce(data_dir):
+    core, recorder, gateway, service, clock, task = await start(data_dir, [plug_snapshot(on=True)])
+    plug = gateway.devices[PLUG_IEEE]
+    plug.unplug()
+    assert not await core.send_command(core.devices[0], "Off")
+    await settle()
+    assert recorder.last(PLUG_STATE) == '{"state": -1}'
+    published = len(recorder.published)
+    plug.plug_in()
+    plug.cluster(1, 6).device[0] = 0  # po powrocie zasilania zgaszone
+    gateway.application_controller.frame(PLUG_IEEE, profile=0, cluster=zb.ZDO_DEVICE_ANNCE)
+    await settle()
+    after = [p for t, p in recorder.published[published:] if t == PLUG_STATE]
+    assert after == ['{"state": 0}']  # od razu prawdziwy stan, bez chwilowego „włączone” z pamięci
+    assert service.status()["availability"]["offline"] == []
+    await stop(task)
+
+
+async def test_any_frame_brings_offline_device_back(data_dir):
+    core, recorder, gateway, service, clock, task = await start(data_dir, [plug_snapshot(on=True)])
+    plug = gateway.devices[PLUG_IEEE]
+    plug.unplug()
+    assert not await core.send_command(core.devices[0], "Off")
+    await settle()
+    plug.plug_in()
+    gateway.application_controller.frame(PLUG_IEEE)  # zwykły raport
+    await settle()
+    assert recorder.last(PLUG_STATE) == '{"state": 1}'
+    # ramki urządzeń w dobrym stanie nie kosztują nic (bez odczytów)
+    reads = len(plug.cluster(1, 6).reads)
+    gateway.application_controller.frame(PLUG_IEEE)
+    await settle()
+    assert len(plug.cluster(1, 6).reads) == reads
+    await stop(task)
+
+
+async def test_battery_device_is_never_pinged(data_dir):
+    devices = [{"name": "drzwi", "transport": "zigbee", "ieee": CONTACT_IEEE, "endpoint": 1, "type": "contact", "supla_channel": 0}]
+    core, recorder, gateway, service, clock, task = await start(data_dir, [contact_snapshot()], devices)
+    sensor = gateway.devices[CONTACT_IEEE]
+    sensor.unplug()
+    for hour in range(1, 6):
+        assert await tick(service, clock, T0 + 3600 * hour) == []
+    assert all(not c.reads for c in sensor.clusters())
+    assert service.snapshot(zigbee_key(CONTACT_IEEE))["available"] is True  # o baterii decyduje czas zha
+    await stop(task)
+
+
+async def test_pings_are_staggered_capped_and_oldest_first(data_dir):
+    snapshots = []
+    for index in range(8):
+        snapshot = plug_snapshot()
+        snapshot["ieee"] = f"00:11:22:33:44:55:77:{index:02x}"
+        snapshot["last_seen"] = T0 - index  # ostatni najdłużej milczy
+        snapshots.append(snapshot)
+    core, recorder, gateway, service, clock, task = await start(data_dir, snapshots, devices=())
+    clock.now = T0 + 100
+    service._started_at = 0.0  # łącznik działa od dawna - liczy się tylko last_seen
+    service.ping_spacing = 1.0
+    started = service.keepalive_round()
+    assert [delay for _, delay in started] == [0.0, 1.0, 2.0, 3.0, 4.0]  # najwyżej 5 na takt, co sekundę
+    assert [ieee[-2:] for ieee, _ in started] == ["07", "06", "05", "04", "03"]
+    assert len(service.keepalive_round()) == 3  # pozostałe w następnym takcie, trwające pytania pominięte
+    assert service.keepalive_round() == []
+    assert service.ping_interval(10) == 60 and service.ping_interval(120) == 120  # 1 s na urządzenie
+    await stop(task)
+
+
+async def test_at_most_two_pings_in_flight(data_dir):
+    snapshots = []
+    for index in range(5):
+        snapshot = plug_snapshot()
+        snapshot["ieee"] = f"00:11:22:33:44:55:77:{index:02x}"
+        snapshots.append(snapshot)
+    core, recorder, gateway, service, clock, task = await start(data_dir, snapshots, devices=())
+    gate = asyncio.Event()
+    in_flight, peak = 0, 0
+
+    async def slow_read(attributes, allow_cache=False, **kwargs):
+        nonlocal in_flight, peak
+        in_flight += 1
+        peak = max(peak, in_flight)
+        await gate.wait()
+        in_flight -= 1
+        return {}, {}
+
+    for device in gateway.devices.values():
+        device.cluster(1, 0).read_attributes = slow_read
+    clock.now += 60
+    assert len(service.keepalive_round()) == 5
+    await asyncio.sleep(0.05)
+    assert peak == zb.PING_CONCURRENCY == 2
+    gate.set()
+    await settle()
+    assert in_flight == 0 and peak == 2
+    await stop(task)
+
+
+async def test_ping_disabled_keeps_library_behaviour(data_dir):
+    settings = ZigbeeSettings(radio="znp", path="/dev/zigbee", ping_sec=0)
+    core, recorder, gateway, service, clock, task = await start(data_dir, [plug_snapshot()], settings=settings)
+    plug = gateway.devices[PLUG_IEEE]
+    plug.unplug()
+    assert await tick(service, clock, T0 + 3600) == []
+    assert not await core.send_command(core.devices[0], "On")
+    await settle()
+    assert plug.cluster(1, 0).reads == []
+    assert '"state": 1' in recorder.last(PLUG_STATE)
+    assert service.status()["availability"]["ping_interval_sec"] is None
+    await stop(task)
+
+
+async def test_group_stays_available_while_one_light_answers(data_dir):
+    group = {
+        "name": "salon", "type": "light_group", "supla_channel": 0,
+        "members": [{"ieee": BULB_IEEE, "endpoint": 1}, {"ieee": BULB2_IEEE, "endpoint": 1}],
+    }
+    core, recorder, gateway, service, clock, task = await start(
+        data_dir, [bulb_snapshot(BULB_IEEE), bulb_snapshot(BULB2_IEEE)], devices=(group,),
+    )
+    topic = state_topic("m2s", core.devices[0])
+    assert not recorder.last(topic).startswith("-1")
+    gateway.devices[BULB_IEEE].unplug()
+    clock.now += 60
+    service.keepalive_round()
+    await settle()
+    clock.now += 30
+    service.keepalive_round()
+    await settle()
+    assert service.status()["availability"]["offline"] == [BULB_IEEE]
+    assert not recorder.last(topic).startswith("-1")  # druga żarówka odpowiada - grupa dostępna
+    assert await core.send_command(core.devices[0], "Off")
+    assert gateway.devices[BULB2_IEEE].cluster(1, 6).calls == [("off", {})]
+    assert gateway.devices[BULB_IEEE].cluster(1, 6).calls == []  # niedostępna nie dostaje komendy
+    gateway.devices[BULB2_IEEE].unplug()
+    clock.now += 60
+    service.keepalive_round()
+    await settle()
+    clock.now += 30
+    service.keepalive_round()
+    await settle()
+    assert recorder.last(topic).startswith("-1")
+    await stop(task)
+
+
+async def test_listeners_removed_on_shutdown(data_dir):
+    core, recorder, gateway, service, clock, task = await start(data_dir, [plug_snapshot()])
+    app = gateway.application_controller
+    assert len(app.radio_listeners) == 1 and "handle_join" in app.__dict__
+    await stop(task)
+    assert app.radio_listeners == [] and "handle_join" not in app.__dict__

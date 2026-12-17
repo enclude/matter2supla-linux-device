@@ -70,6 +70,11 @@ class ZigbeeSettings:
     channel: int | None = None  # domyślny kanał nowej sieci w kreatorze
     mains_unavailable_sec: int = 600
     battery_unavailable_sec: int = 21600
+    # Sprawdzanie urządzeń zasilanych z sieci (zigbee.py): po tylu sekundach ciszy łącznik pyta urządzenie
+    # (0 = wyłączone, zostaje tylko `mains_unavailable_sec` biblioteki), po tylu nieudanych pytaniach z rzędu
+    # urządzenie jest niedostępne.
+    ping_sec: int = 60
+    ping_failures: int = 2
 
     @property
     def enabled(self) -> bool:
@@ -79,7 +84,9 @@ class ZigbeeSettings:
 def settings_from_env(env: dict[str, str] | None = None) -> ZigbeeSettings:
     """`M2S_ZIGBEE_RADIO` (znp | ziggurat | ezsp, puste = wyłączone), `M2S_ZIGBEE_PATH`, `M2S_ZIGBEE_BAUDRATE`,
     `M2S_ZIGBEE_FLOW_CONTROL` (hardware | software | puste), `M2S_ZIGBEE_DATA`, `M2S_ZIGBEE_CHANNEL`,
-    `M2S_ZIGBEE_MAINS_TIMEOUT`, `M2S_ZIGBEE_BATTERY_TIMEOUT` (sekundy bez znaku życia do stanu „niedostępne”)."""
+    `M2S_ZIGBEE_MAINS_TIMEOUT`, `M2S_ZIGBEE_BATTERY_TIMEOUT` (sekundy bez znaku życia do stanu „niedostępne”
+    według biblioteki), `M2S_ZIGBEE_PING` (sekundy ciszy do sprawdzenia urządzenia zasilanego z sieci, 0 =
+    wyłączone), `M2S_ZIGBEE_PING_FAILURES` (nieudane sprawdzenia z rzędu do stanu „niedostępne”)."""
     env = dict(os.environ if env is None else env)
     radio = env.get("M2S_ZIGBEE_RADIO", "").strip().lower()
     if radio and radio not in RADIO_TYPES:
@@ -96,6 +103,9 @@ def settings_from_env(env: dict[str, str] | None = None) -> ZigbeeSettings:
     flow = env.get("M2S_ZIGBEE_FLOW_CONTROL", "").strip().lower() or None
     if flow not in (None, "hardware", "software"):
         raise ZigbeeError("M2S_ZIGBEE_FLOW_CONTROL: hardware, software albo puste")
+    ping = number("M2S_ZIGBEE_PING", 60, 0, 3600)
+    if ping is not None and 0 < ping < 30:
+        raise ZigbeeError(f"M2S_ZIGBEE_PING: 0 (wyłączone) albo 30-3600, jest {ping}")
     return ZigbeeSettings(
         radio=radio,
         path=env.get("M2S_ZIGBEE_PATH", "").strip() or DEFAULT_PATH.get(radio, ""),
@@ -105,6 +115,8 @@ def settings_from_env(env: dict[str, str] | None = None) -> ZigbeeSettings:
         channel=number("M2S_ZIGBEE_CHANNEL", None, CHANNELS[0], CHANNELS[-1]),
         mains_unavailable_sec=number("M2S_ZIGBEE_MAINS_TIMEOUT", 600, 60, 86400) or 600,
         battery_unavailable_sec=number("M2S_ZIGBEE_BATTERY_TIMEOUT", 21600, 600, 7 * 86400) or 21600,
+        ping_sec=60 if ping is None else ping,
+        ping_failures=number("M2S_ZIGBEE_PING_FAILURES", 2, 1, 10) or 2,
     )
 
 
