@@ -25,7 +25,7 @@ Matter2Supla Linux to bramka między urządzeniami **Matter** (przez Thread i pr
 
 ## Pomoc i zgłoszenia
 
-- Wgrywanie firmware radia Thread z przeglądarki: [matter2supla.zjawa.tech](https://matter2supla.zjawa.tech).
+- Wgrywanie firmware radia Thread, radia Zigbee i pudełka radiowego z przeglądarki, konsola płytki: [matter2supla.zjawa.tech](https://matter2supla.zjawa.tech).
 - Błędy i brakujące urządzenia: [zgłoszenia GitHub](https://github.com/enclude/matter2supla-linux-device/issues). Do zgłoszenia nowego urządzenia dołącz jego zrzut diagnostyczny z panelu (przycisk „Diagnostyka”; domyślny zrzut nie zawiera numeru seryjnego ani danych sieci, opis w [Panel WWW](instrukcja/panel.md#zrzut-diagnostyczny)).
 - Obrazy kontenerów i opisy zmian: [wydania GitHub](https://github.com/enclude/matter2supla-linux-device/releases).
 - Przegląd projektu, wymagania i tabela stanu prac: [README projektu](https://github.com/enclude/matter2supla-linux-device/blob/main/README.md).

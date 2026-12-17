@@ -22,7 +22,7 @@ Wariant z płytką ESP dodaje do stosu dwie małe usługi:
 - `zigbee-serial` - udostępnia port szeregowy płytki jako gniazdo TCP `127.0.0.1:6638` (polecenie `m2s-bridge serial-tcp` z obrazu łącznika). Płytki z mostkiem CH340/CH343 przy zwykłym otwarciu portu restartują się, a nawet wchodzą w tryb programowania; ta usługa otwiera port bez ruszania linii DTR/RTS i raz resetuje radio,
 - `ziggurat` - serwer Ziggurat (obraz `ghcr.io/zigpy/ziggurat-addon:0.5.1`). To tylko stos radiowy Zigbee nad radiem 802.15.4: nie ma własnej bazy urządzeń, panelu ani logiki - sieć, urządzenia, grupy i kopia są w łączniku. Serwer nie przechowuje stanu; przy każdym starcie łącznik wgrywa do niego sieć ze swojej bazy.
 
-Firmware płytki wgrywa się tak samo jak dla radia Thread: [Radio Thread](../pierwsze-kroki/radio.md) albo [strona wgrywania](https://matter2supla.zjawa.tech).
+Firmware płytki wgrywa się tak samo jak dla radia Thread: [Radio Thread](../pierwsze-kroki/radio.md) albo [strona wgrywania](https://matter2supla.zjawa.tech/#zigbee) (wybór „Radio Zigbee po USB” - ten sam obraz `ot_rcp`, inna nazwa w okienku wgrywania).
 
 ## Instalacja
 

@@ -9,15 +9,21 @@ Płytka ESP32-C5 albo ESP32-C6 pracuje jako **RCP** (Radio Co-Processor): samo r
 
 Strona **<https://matter2supla.zjawa.tech>** wgrywa gotowy firmware jednym kliknięciem, bez Dockera, ESP-IDF i esptoola:
 
-1. Otwórz stronę w Chrome albo Edge na komputerze (Firefox, Safari i telefony nie mają dostępu do portu szeregowego).
+1. Otwórz stronę w Chrome, Edge albo Operze na komputerze. Przeglądarka musi mieć dostęp do portu szeregowego (Web Serial); strona sama ostrzega, gdy go nie ma.
 2. Podłącz płytkę kablem USB do portu **UART** płytki.
-3. Kliknij „Wgraj firmware”, wybierz port z listy i poczekaj na komunikat o zakończeniu. Jeśli połączenie się nie udaje, przytrzymaj przycisk BOOT na płytce podczas startu wgrywania.
+3. Wybierz **„Radio Thread po USB”**, kliknij „Wgraj radio Thread”, wybierz port z listy i poczekaj na komunikat o zakończeniu. Jeśli połączenie się nie udaje, przytrzymaj przycisk BOOT na płytce podczas startu wgrywania.
 
-Strona sama rozpoznaje układ. Firmware to ten sam niezmieniony `ot_rcp` z ESP-IDF v5.5, budowany dla ESP32-C5, ESP32-C6 i ESP32-H2, w wariancie dla mostka USB-UART (UART0, 460800 bodów) i dla wbudowanego portu USB układu. Wszystko dzieje się w przeglądarce; strona niczego nie wysyła na serwer.
+Strona sama rozpoznaje układ i rodzaj gniazda. Firmware to ten sam niezmieniony `ot_rcp` z ESP-IDF v5.5, budowany dla ESP32-C5, ESP32-C6 i ESP32-H2, w wariancie dla mostka USB-UART (UART0, 460800 bodów) i dla wbudowanego portu USB układu. Przy przycisku widać wersję ESP-IDF, z której powstał firmware, a pod nim listę plików z sumami SHA-256 do wgrania esptoolem. Wszystko dzieje się w przeglądarce; strona niczego nie wysyła na serwer.
+
+Na tej samej stronie są też:
+
+- **„Radio Zigbee po USB”** - ten sam firmware `ot_rcp` na drugą płytkę, która pracuje jako radio Zigbee ([Zigbee](../instrukcja/zigbee.md)),
+- **„Pudełko radiowe Thread w sieci Wi-Fi”** - nowy firmware z tego repozytorium dla ESP32-C6 i C5 (router graniczny Thread z Wi-Fi, Wi-Fi ustawiane zaraz po wgraniu). Jest tylko zbudowany i sprawdzony testami na komputerze, **na płytce jeszcze nieuruchomiony**; opis w [`radio-firmware/README.md`](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md),
+- zakładka **„Konsola”** - podgląd tego, co wypisuje płytka, i polecenia dla pudełka radiowego (Web Serial, w przeglądarce).
 
 **Stan sprawdzenia:**
 
-- **ESP32-C5, wariant UART:** wgranie przez stronę zakończyło się powodzeniem, a po restarcie płytka startuje z wgranego firmware (log ROM kończy się na `entry …`, potem cisza, bo `ot_rcp` nie wypisuje nic na UART). Praca tak wgranej płytki w bramce (odpowiedź `rcp version` w OTBR) nie była jeszcze sprawdzana. W bramce na sprzęcie sprawdzony jest ten sam firmware dla ESP32-C5 wgrany esptoolem (opis niżej).
+- **ESP32-C5, wariant UART:** wgranie przez stronę zakończyło się powodzeniem, a po restarcie płytka startuje z wgranego firmware (log ROM kończy się na `entry ...`, potem cisza, bo `ot_rcp` nie wypisuje nic na UART). Praca tak wgranej płytki w bramce (odpowiedź `rcp version` w OTBR) nie była jeszcze sprawdzana. W bramce na sprzęcie sprawdzony jest ten sam firmware dla ESP32-C5 wgrany esptoolem (opis niżej).
 - **ESP32-C6, wariant UART** (2026-12-16): płytka z firmware ze strony działa jako radio Thread po USB; border router pracował z nią jako `leader` na odtworzonym datasecie sieci Thread.
 - **ESP32-H2 i wariant dla wbudowanego portu USB** nie były sprawdzane w bramce. Przy wbudowanym porcie USB dongle zgłasza się na hoście jako `/dev/ttyACM0`, a nie `/dev/ttyUSB0`.
 
