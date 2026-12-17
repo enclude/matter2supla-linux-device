@@ -12,7 +12,7 @@ Zrzuty ekranu pokazują panel na przykładowych danych (skrypt [`docs/img/make_s
 
 | Zakładka | Co jest w środku |
 | --- | --- |
-| **Kanały** | lista kanałów SUPLA z filtrami, przełącznikami, suwakami i szczegółami (urządzenia Zigbee z oznaczeniem „Zigbee”), kanały wirtualne, urządzenia bez kanału, zamiana i odłączanie urządzeń; opis: [Kanały i grupy świateł](kanaly.md). Liczba przy zakładce to liczba kanałów, a dopisek `+N` oznacza urządzenia czekające bez kanału |
+| **Kanały** | lista kanałów SUPLA z filtrami, przełącznikami, suwakami i szczegółami (oznaczenia „Matter” i „Zigbee” przy urządzeniach), kanały wirtualne, urządzenia bez kanału, zamiana i odłączanie urządzeń; opis: [Kanały i grupy świateł](kanaly.md). Liczba przy zakładce to liczba kanałów, a dopisek `+N` oznacza urządzenia czekające bez kanału |
 | **Grupy świateł** | tworzenie grup i zmiana ich składu: [Grupy świateł](kanaly.md#grupy-świateł) |
 | **Energia** | moc i zużycie energii liczników na wykresach (24 h, dzień, miesiąc, rok): [Wykresy energii](energia.md) |
 | **Mapa sieci** | urządzenia Thread albo Zigbee, ich role i jakość łączy między nimi: [Mapa sieci](mapa-sieci.md) |

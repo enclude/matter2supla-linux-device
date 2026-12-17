@@ -58,7 +58,7 @@ PORT = 18099
 PASSWORD = "przykladowe-haslo"
 
 NOW = time.time()
-COMMON = {"vendor": "IKEA of Sweden", "last_seen": NOW, "can_identify": True, "groups": []}
+COMMON = {"transport": "matter", "vendor": "IKEA of Sweden", "last_seen": NOW, "can_identify": True, "groups": []}
 PLUG = {**COMMON, "product": "GRILLPLATS Plug", "firmware": "1.4.6"}
 BULB_E27 = {**COMMON, "product": "KAJPLATS E27 WS globe 1521lm", "firmware": "1.1.0"}
 SENSOR = {**COMMON, "can_identify": False}
@@ -145,7 +145,7 @@ STATE = {
         {"node_id": "6", "endpoint": 1, "label": "KAJPLATS GU10 WS 575lm", "available": True, "supla_channel": None},
     ],
     "candidates": [
-        {"node_id": "4", "available": True, "vendor": "IKEA of Sweden", "product": "MYGGBETT door/window sensor",
+        {"node_id": "4", "transport": "matter", "available": True, "vendor": "IKEA of Sweden", "product": "MYGGBETT door/window sensor",
          "endpoint": None, "supported": False, "reason": "typ urządzenia jeszcze nieobsługiwany", "control": None},
         {"node_id": str((1 << 64) + 0x00124B000000A04), "transport": "zigbee", "ieee": "00:01:24:b0:00:00:0a:04",
          "available": True, "vendor": "Przykładowy producent", "product": "Pilot Zigbee", "endpoint": None,

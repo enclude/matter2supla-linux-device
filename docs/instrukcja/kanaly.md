@@ -9,12 +9,12 @@ Kanały SUPLA bramki w zakładkach „Kanały” i „Grupy świateł” panelu:
 
 ![Sekcja „Kanały SUPLA”: gniazdko z licznikiem, rozwinięte światło i grupa ze swoimi światłami](../img/panel-kanaly.png)
 
-Panel ma wygląd panelu bramki ESP: zielone tło, białe karty, zakładki jako przyciski u góry. Nad listą są **pigułki filtrów** z liczbą kanałów: Wszystkie, Światła, Gniazdka i przekaźniki, Rolety, Czujniki, Wirtualne, Zigbee (gdy są urządzenia obu rodzajów) i Offline (na czerwono; także kanały bez urządzenia). Widać tylko pigułki, dla których są kanały; wybór zostaje zapamiętany w przeglądarce. Gdy kanałów jest więcej, obok jest pole „Szukaj”: zawęża listę po nazwie, modelu, numerze węzła lub kanału i stanie (np. `wirtualny`, `wolny`, `odłączony`).
+Panel ma wygląd panelu bramki ESP: zielone tło, białe karty, zakładki jako przyciski u góry. Nad listą są **pigułki filtrów** z liczbą kanałów: Wszystkie, Światła, Gniazdka i przekaźniki, Rolety, Czujniki, Wirtualne, Matter i Zigbee (obie tylko wtedy, gdy są kanały obu rodzajów; grupa liczy się do rodzaju swoich świateł) i Offline (na czerwono; także kanały bez urządzenia). Widać tylko pigułki, dla których są kanały; wybór zostaje zapamiętany w przeglądarce. Gdy kanałów jest więcej, obok jest pole „Szukaj”: zawęża listę po nazwie, modelu, numerze węzła lub kanału i stanie (np. `wirtualny`, `wolny`, `odłączony`).
 
 Każdy kanał to jeden wiersz z kolumnami **Nr**, **Kanał** i **Stan**:
 
 - **Nr** - numer kanału SUPLA w zielonym kółku (szare kółko - kanał zależny, np. licznik; „-” - bez kanału).
-- **Kanał** - nazwa, a pod nią drobnym drukiem rodzaj, węzeł i endpoint (dla Zigbee adres IEEE), producent, model i firmware; przy urządzeniu niedostępnym - kiedy ostatnio dało znak życia. Kliknięcie nazwy rozwija szczegóły.
+- **Kanał** - nazwa z oznaczeniem rodzaju radia: **Matter** (granatowe, w ciemnym motywie jasne) albo **Zigbee** (czerwone) - w kolorach znaków Matter i Zigbee. Grupa świateł ma oznaczenie swoich świateł (mieszana - oba), a światła w niej - tylko w grupie mieszanej; kanał wirtualny ma oznaczenie „wirtualny”. Pod nazwą drobnym drukiem rodzaj, węzeł i endpoint (dla Zigbee adres IEEE), producent, model i firmware; przy urządzeniu niedostępnym - kiedy ostatnio dało znak życia. Kliknięcie nazwy rozwija szczegóły.
 - **Stan** - jak w aplikacji SUPLA: „włączone”, „świeci 65%, biel 30%” (z kropką w kolorze światła), „zgaszone (2/2 online)” dla grupy, pomiary licznika, wartości czujnika, położenie rolety. Kanał niedostępny jest wyszarzony, a stan to czerwone „offline”.
 
 Na telefonie w pierwszej linii jest numer, nazwa i przełącznik, niżej stan z przyciskami, a suwaki zajmują całą szerokość.
@@ -103,7 +103,7 @@ Szczegóły (tematy MQTT, typy kanałów, plik stanu): [Tematy MQTT](../dla-rozw
 
 ![Sekcja „Urządzenia bez kanału”](../img/panel-bez-kanalu.png)
 
-Sekcja pojawia się, gdy sparowane są urządzenia Matter albo Zigbee (oznaczenie „Zigbee”), które nie mają kanału SUPLA:
+Sekcja pojawia się, gdy sparowane są urządzenia Matter albo Zigbee (oznaczenie „Matter” albo „Zigbee”), które nie mają kanału SUPLA:
 
 - kilka czujników na jednym endpoincie (ALPSTUGA: temperatura i wilgotność, CO2, PM2.5): przy ręcznym dodawaniu przycisk dodaje ten kanał, na którym go naciśnięto, ale zdejmuje też blokadę „bez kanału” z całego endpointu, więc pozostałe czujniki dopiszą się wtedy same;
 - typy jeszcze nieobsługiwane (np. zamki, termostaty) - można je sparować i pobrać diagnostykę, na podstawie której dopisuje się obsługę;
