@@ -261,6 +261,23 @@ async def test_remove_device(data_dir):
     await stop(task)
 
 
+async def test_device_removed_unsubscribes_listeners(data_dir):
+    """L6: po `device_removed` słuchacze klastrów i `zha_event` urządzenia są wypisani, nie tylko zapomniani."""
+    core, _ = make_core()
+    gateway = FakeGateway([plug_snapshot()])
+    service = zb.ZigbeeService(SETTINGS, core, data_dir, factory_for(gateway))
+    task = await started(service)
+    device = gateway.devices[PLUG_IEEE]
+    service._watch(device)
+    cluster = device.cluster(1, 6)
+    assert any(cluster.listeners.values()) and device.__dict__["_listeners"]["zha_event"]
+    gateway.emit(Event("device_removed", device_info=Info(ieee=PLUG_IEEE)))
+    await asyncio.sleep(0.05)
+    assert not any(cluster.listeners.values()) and not device.__dict__["_listeners"]["zha_event"]
+    assert PLUG_IEEE not in service._cluster_unsubs
+    await stop(task)
+
+
 async def test_status_without_network_key(data_dir):
     core, _ = make_core()
     gateway = FakeGateway([plug_snapshot(), contact_snapshot()])

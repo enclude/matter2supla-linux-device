@@ -451,11 +451,8 @@ class ZigbeeService:
             with contextlib.suppress(Exception):
                 unsub()
         self._unsubs.clear()
-        for unsubs in self._cluster_unsubs.values():
-            for unsub in unsubs:
-                with contextlib.suppress(Exception):
-                    unsub()
-        self._cluster_unsubs.clear()
+        for ieee in list(self._cluster_unsubs):
+            self._unwatch(ieee)
         if self._flush_handle is not None:
             self._flush_handle.cancel()
             self._flush_handle = None
@@ -512,6 +509,12 @@ class ZigbeeService:
             if str(device.ieee) == ieee:
                 return device
         raise ZigbeeError(f"urządzenie Zigbee {ieee} nie jest w sieci")
+
+    def _unwatch(self, ieee: str) -> None:
+        """Wypisuje słuchaczy zdarzeń urządzenia (samo usunięcie listy zostawiłoby je w obiektach zha)."""
+        for unsub in self._cluster_unsubs.pop(ieee, []):
+            with contextlib.suppress(Exception):
+                unsub()
 
     def _watch(self, device: Any) -> None:
         """Zmiany atrybutów urządzenia (raporty) -> szybka publikacja stanu."""
@@ -618,7 +621,7 @@ class ZigbeeService:
             self._mark(ieee)
         elif name == "device_removed" and ieee:
             self._join_entry(ieee, "removed")
-            self._cluster_unsubs.pop(ieee, None)
+            self._unwatch(ieee)
             self._spawn(self.reconcile(), "usunięte")
 
     async def _device_ready(self, ieee: str, joined_now: bool) -> None:
