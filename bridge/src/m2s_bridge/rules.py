@@ -342,8 +342,17 @@ class RuleStore:
             return [], []
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
-            return ([parse_sensor_rule(r) for r in raw.get("rules", [])][:MAX_SENSOR_RULES],
-                    [parse_level_rule(r) for r in raw.get("level_rules", [])][:MAX_LEVEL_RULES])
+            rules = [parse_sensor_rule(r) for r in raw.get("rules", [])][:MAX_SENSOR_RULES]
+            level_rules = [parse_level_rule(r) for r in raw.get("level_rules", [])][:MAX_LEVEL_RULES]
+            # Powtórzony identyfikator (plik zmieniany ręcznie, import): nowy, żeby blokada pętli, włączanie
+            # i usuwanie trafiały w tę regułę, o którą chodzi.
+            seen: set[str] = set()
+            for rule in [*rules, *level_rules]:
+                if rule.id in seen:
+                    old, rule.id = rule.id, new_id()
+                    log.warning("reguły: powtórzony identyfikator %s - reguła dostaje %s", old, rule.id)
+                seen.add(rule.id)
+            return rules, level_rules
         except (OSError, ValueError, TypeError, AttributeError) as err:
             self.error = f"nie można odczytać {self.path.name}: {err}"
             log.error("reguły: %s", self.error)

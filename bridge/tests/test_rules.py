@@ -359,6 +359,19 @@ async def test_loop_from_file_is_disabled_at_load_with_reason(env, tmp_path):
     assert engine._find("rb").enabled and engine.view()["rules"][1]["blocked"] is None
 
 
+async def test_duplicate_ids_get_new_ids_so_loop_blocking_hits_the_right_rule(env, tmp_path):
+    """Powtórzony identyfikator: blokada pętli wyłączała pierwszą regułę o tym id zamiast tej zamykającej pętlę."""
+    path = tmp_path / "dup.json"
+    path.write_text(json.dumps({"version": 1, "rules": [
+        {"id": "rx", "source": 3, "event": "on", "target": 4, "action": "on"},
+        {"id": "rx", "source": 4, "event": "on", "target": 3, "action": "off"},
+    ]}), encoding="utf-8")
+    engine = RuleEngine(env.engine.runner, RuleStore(path), clock=env.clock)
+    first, second = engine.rules
+    assert first.id == "rx" and second.id != "rx"
+    assert first.enabled and not second.enabled and second.id in engine.blocked
+
+
 async def test_store_roundtrip_enable_test_remove(env, tmp_path):
     rule = env.engine.save_rule({"source": 0, "event": "on", "target": 1, "action": "on", "window": {"from": 60, "to": 120, "days": 3}})
     level = env.engine.save_level_rule({"source": 5, "measure": "temperature", "direction": "below", "level": 18, "target": 3, "action": "on"})
