@@ -246,6 +246,21 @@
   }
   @media (prefers-reduced-motion: reduce) { .switch .knob, .switch .knob::after { transition: none; } }
   @media (max-width: 560px) { .row { grid-template-columns: 44px 1fr; } .actions { grid-column: 1 / -1; justify-content: flex-start; } }
+  /* Aktualizacje urządzeń i okno potwierdzenia (kopia, stan początkowy, tożsamość SUPLA) */
+  .ota-row { display: grid; grid-template-columns: minmax(200px, 1.2fr) minmax(180px, 1fr) auto; gap: 6px 14px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+  .ota-row:first-child { border-top: 0; padding-top: 0; }
+  .ota-row .avail { color: var(--on); font-weight: 600; }
+  .ota-row .err { color: var(--bad); }
+  progress { width: 100%; height: 10px; accent-color: var(--accent); }
+  dialog.confirm { max-width: 560px; width: calc(100% - 32px); border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); padding: 20px; }
+  dialog.confirm::backdrop { background: rgba(0, 0, 0, 0.45); }
+  dialog.confirm h3 { margin: 0 0 10px; font-size: 17px; }
+  dialog.confirm ul { margin: 6px 0 10px; padding-left: 20px; }
+  dialog.confirm li { margin: 3px 0; }
+  dialog.confirm .actions { margin-top: 16px; }
+  dialog.confirm .choice { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0; }
+  dialog.confirm .choice input { margin-top: 4px; }
+  @media (max-width: 700px) { .ota-row { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -267,6 +282,7 @@
     <button type="button" role="tab" data-tab="akcje">Akcje</button>
     <button type="button" role="tab" data-tab="parowanie">Parowanie</button>
     <button type="button" role="tab" data-tab="radia">Radia <span class="count" id="count-radia"></span></button>
+    <button type="button" role="tab" data-tab="aktualizacje">Aktualizacje <span class="count" id="count-aktualizacje"></span></button>
     <button type="button" role="tab" data-tab="system">System</button>
     <button type="button" role="tab" data-tab="logi">Logi</button>
   </nav>
@@ -591,6 +607,23 @@
   </section>
   </div>
 
+  <div class="tab" id="tab-aktualizacje" role="tabpanel" hidden>
+  <section>
+    <h2>Aktualizacje urządzeń</h2>
+    <div class="actions" style="justify-content:flex-start; margin-bottom:12px">
+      <button type="button" id="ota-check-all">Sprawdź wszystkie</button>
+    </div>
+    <div id="ota-status"></div>
+    <div id="ota-job"></div>
+    <div id="ota-devices"><p class="empty">Wczytywanie…</p></div>
+    <p class="hint">Nowe wersje firmware urządzeń Matter sprawdza kontroler Matter w rejestrze DCL organizacji CSA (5-10 min po starcie, potem raz na dobę), a łącznik raz na dobę pokazuje wynik tutaj i w powiadomieniach. Nic nie aktualizuje się samo: aktualizacja rusza tylko po kliknięciu „Aktualizuj”. Naraz trwa jedna. Urządzenia Zigbee nie są jeszcze obsługiwane.</p>
+  </section>
+  <section>
+    <h2>Ostatnie aktualizacje</h2>
+    <div id="ota-history"><p class="empty">Brak.</p></div>
+  </section>
+  </div>
+
   <div class="tab" id="tab-system" role="tabpanel" hidden>
   <section>
     <h2>Konto SUPLA</h2>
@@ -641,6 +674,20 @@
   </div>
 
   <footer id="version"></footer>
+  <dialog class="confirm" id="confirm-dialog" aria-labelledby="confirm-title">
+    <form method="dialog">
+      <h3 id="confirm-title"></h3>
+      <div id="confirm-body"></div>
+      <div class="field" id="confirm-word-field" hidden>
+        <label for="confirm-word" id="confirm-word-label"></label>
+        <input type="text" id="confirm-word" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      </div>
+      <div class="actions">
+        <button type="button" id="confirm-cancel">Anuluj</button>
+        <button type="submit" id="confirm-ok" class="primary" value="ok"></button>
+      </div>
+    </form>
+  </dialog>
 </main>
 
 <script>
@@ -1253,7 +1300,7 @@ function renderCandidates(state) {
   }));
 }
 
-const TABS = ["kanaly", "grupy", "energia", "mapa", "akcje", "parowanie", "radia", "system", "logi"];
+const TABS = ["kanaly", "grupy", "energia", "mapa", "akcje", "parowanie", "radia", "aktualizacje", "system", "logi"];
 
 async function refreshLogs(force) {
   // Dziennik pobieramy tylko, gdy zakładka jest widoczna i włączone jest odświeżanie.
@@ -1285,6 +1332,7 @@ function showTab(name, remember) {
   if (name === "energia") energyLoad();
   if (name === "mapa") mapLoad(false);
   if (name === "akcje") actionsLoad(true);
+  if (name === "aktualizacje") otaLoad();
 }
 
 function renderCounts(state) {
@@ -1295,6 +1343,10 @@ function renderCounts(state) {
   $("count-kanaly").className = "count" + (waiting ? " alert" : "");
   $("count-kanaly").title = waiting ? `urządzenia bez kanału: ${waiting}` : "";
   $("count-grupy").textContent = groups || "";
+  const ota = state.device_updates || {};
+  $("count-aktualizacje").textContent = ota.job ? "…" : (ota.available_count || "");
+  $("count-aktualizacje").className = "count" + (ota.available_count && !ota.job ? " alert" : "");
+  $("count-aktualizacje").title = ota.job ? `trwa aktualizacja: ${ota.job.label}` : (ota.available_count ? `dostępne aktualizacje: ${ota.available_count}` : "");
 }
 
 let shownGroups = null;
@@ -3057,6 +3109,198 @@ function renderActionsLog(entries) {
 for (const button of document.querySelectorAll(".tabs button")) button.onclick = () => showTab(button.dataset.tab, true);
 window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
 showTab(location.hash.slice(1));
+
+// --- Okno potwierdzenia -------------------------------------------------------------------------
+function confirmDialog({ title, body, word, okLabel, danger, choices }) {
+  // Zwraca Promise: null (anulowano) albo obiekt z wybranymi opcjami. `word` - słowo do przepisania.
+  const dialog = $("confirm-dialog");
+  $("confirm-title").textContent = title;
+  const box = $("confirm-body");
+  box.replaceChildren(...body);
+  const inputs = {};
+  for (const c of choices || []) {
+    const label = el("label", "choice");
+    const input = el("input"); input.type = "checkbox"; input.checked = !!c.checked; inputs[c.key] = input;
+    const text = el("span"); text.append(el("strong", null, c.label), c.hint ? el("div", "hint", c.hint) : "");
+    label.append(input, text);
+    box.append(label);
+  }
+  $("confirm-word-field").hidden = !word;
+  $("confirm-word-label").textContent = word ? `Wpisz ${word}, żeby potwierdzić:` : "";
+  $("confirm-word").value = "";
+  const ok = $("confirm-ok");
+  ok.textContent = okLabel || "Potwierdź";
+  ok.className = danger ? "danger" : "primary";
+  const check = () => { ok.disabled = !!word && $("confirm-word").value.trim().toUpperCase() !== word; };
+  $("confirm-word").oninput = check;
+  check();
+  return new Promise((resolve) => {
+    $("confirm-cancel").onclick = () => dialog.close("cancel");
+    dialog.onclose = () => {
+      dialog.onclose = null;
+      if (dialog.returnValue !== "ok") { resolve(null); return; }
+      resolve(Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.checked])));
+    };
+    dialog.returnValue = "";
+    dialog.showModal();
+    (word ? $("confirm-word") : ok).focus();
+  });
+}
+
+function textBlock(...parts) {
+  const p = el("p");
+  p.append(...parts);
+  return p;
+}
+
+function listBlock(items) {
+  const ul = el("ul");
+  ul.append(...items.map((t) => el("li", null, t)));
+  return ul;
+}
+
+// --- Aktualizacje urządzeń ----------------------------------------------------------------------
+const otaUi = { data: null, busy: false };
+
+async function otaLoad() {
+  if ($("tab-aktualizacje").hidden) return;
+  try {
+    const response = await fetch("/api/device-updates");
+    if (response.status === 401) { location.href = "/login"; return; }
+    if (!response.ok) throw new Error("błąd " + response.status);
+    otaUi.data = await response.json();
+    otaRender();
+  } catch (err) {
+    notice($("ota-status"), "bad", "Nie udało się pobrać listy aktualizacji: " + err.message);
+  }
+}
+
+async function otaAct(fn, statusBox) {
+  if (otaUi.busy) return;
+  otaUi.busy = true;
+  try {
+    const data = await fn();
+    if (data && data.devices) { otaUi.data = data; }
+    notice(statusBox, "ok", null);
+  } catch (err) {
+    notice(statusBox, "bad", err.message);
+  } finally {
+    otaUi.busy = false;
+    otaRender();
+  }
+}
+
+function otaWhen(seconds) {
+  return seconds ? new Date(seconds * 1000).toLocaleString("pl-PL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+}
+
+async function otaStart(d, statusBox) {
+  const body = [
+    textBlock(`Zaktualizować „${d.label}” z wersji ${d.version || "?"} do ${d.offer.version_string}?`),
+    listBlock([
+      "Urządzenie pobierze plik przez sieć Thread (zwykle 5-15 minut), wgra go i uruchomi się ponownie. Przez ten czas może nie reagować albo być niedostępne.",
+      "Naraz trwa jedna aktualizacja. Nie wyłączaj zasilania urządzenia ani bramki.",
+      "Wynik jest pewny dopiero wtedy, gdy urządzenie zgłosi nową wersję.",
+    ]),
+  ];
+  if (d.battery !== null && d.battery !== undefined) {
+    body.push(el("div", "notice warn", `Urządzenie na baterii (${d.battery}%): aktualizuje się wolno, nawet kilkadziesiąt minut. Jeśli śpi, obudź je przyciskiem.` +
+      (d.battery <= 30 ? " Bateria jest słaba - przy słabej baterii pobieranie często się przerywa; wymień ją przed aktualizacją." : "")));
+  }
+  if (!await confirmDialog({ title: "Aktualizacja firmware", body, okLabel: "Aktualizuj" })) return;
+  await otaAct(() => post(`/api/device-updates/${encodeURIComponent(d.node_id)}/start`, { confirm: true }), statusBox);
+}
+
+function otaRender() {
+  const data = otaUi.data;
+  if (!data) return;
+  $("ota-check-all").disabled = otaUi.busy || data.check_all_running || !lastState.matter_connected;
+  $("ota-check-all").textContent = data.check_all_running ? "Sprawdzanie…" : "Sprawdź wszystkie";
+  const info = [];
+  if (!data.enabled) info.push("Codzienne sprawdzanie jest wyłączone (update_check: false) - sprawdzaj przyciskiem.");
+  if (data.last_check_all) info.push(`Ostatnie sprawdzenie wszystkich: ${otaWhen(data.last_check_all)}.`);
+  if (data.error) info.push(data.error);
+  if (!$("ota-status").querySelector(".bad")) notice($("ota-status"), data.error ? "warn" : "ok", info.join(" ") || null);
+
+  const job = data.job;
+  if (job) {
+    const box = el("div", "notice ok");
+    const minutes = Math.max(0, Math.round((Date.now() / 1000 - job.started) / 60));
+    box.append(el("div", "title", `Trwa aktualizacja: ${job.label} (${job.from_string || "?"} → ${job.target_string})`));
+    box.append(el("div", "meta", `${job.phase}${job.progress != null ? ` · ${job.progress}%` : ""} · od ${minutes} min`));
+    if (job.progress != null) { const bar = el("progress"); bar.max = 100; bar.value = job.progress; box.append(bar); }
+    const stop = el("button", null, "Przestań śledzić");
+    stop.title = "Łącznik przestanie śledzić tę aktualizację; urządzenie, które już pobiera plik, może ją dokończyć samo.";
+    stop.onclick = () => otaAct(() => post("/api/device-updates/forget", {}), $("ota-status"));
+    const actions = el("div", "actions"); actions.style.justifyContent = "flex-start"; actions.style.marginTop = "8px";
+    actions.append(stop);
+    box.append(actions);
+    $("ota-job").replaceChildren(box);
+  } else {
+    $("ota-job").replaceChildren();
+  }
+
+  const devices = data.devices || [];
+  if (!devices.length) {
+    $("ota-devices").replaceChildren(el("p", "empty", lastState.matter_connected ? "Brak sparowanych urządzeń Matter." : "Brak połączenia z kontrolerem Matter."));
+  } else {
+    $("ota-devices").replaceChildren(...devices.map((d) => {
+      const row = el("div", "ota-row");
+      const info = el("div");
+      info.append(el("div", "title", d.label));
+      const meta = [d.vendor, d.product].filter(Boolean).join(" ");
+      info.append(el("div", "meta", [meta, nodeName(d.node_id), d.battery != null ? `bateria ${d.battery}%` : "", d.available ? "" : "niedostępne"].filter(Boolean).join(" · ")));
+      const status = el("div");
+      status.append(el("div", null, `Wersja: ${d.version || "nieznana"}`));
+      const line = el("div", "meta");
+      if (!d.supported) line.append("bez aktualizacji przez Matter (brak klastra OTA Requestor)");
+      else if (d.state) line.append(`${d.state}${d.progress != null ? ` · ${d.progress}%` : ""}`);
+      else if (d.checking) line.append("sprawdzanie…");
+      else if (d.offer) {
+        line.append(el("span", "avail", `dostępna ${d.offer.version_string}`));
+        if (d.offer.release_notes_url && d.offer.release_notes_url.startsWith("https://")) {
+          const link = el("a", null, "opis wersji");
+          link.href = d.offer.release_notes_url; link.target = "_blank"; link.rel = "noopener noreferrer";
+          line.append(" · ", link);
+        }
+      } else if (d.check_error) line.append(el("span", "err", d.check_error));
+      else if (d.checked) line.append(`aktualna (sprawdzono ${otaWhen(d.checked)})`);
+      else line.append("nie sprawdzano");
+      status.append(line);
+      const actions = el("div", "actions");
+      const rowStatus = el("div");
+      if (d.supported) {
+        const check = el("button", null, "Sprawdź");
+        check.disabled = otaUi.busy || d.checking || !d.available;
+        check.onclick = () => otaAct(() => post("/api/device-updates/check", { node_id: d.node_id }), rowStatus);
+        actions.append(check);
+        if (d.offer) {
+          const go = el("button", "primary", "Aktualizuj");
+          go.disabled = otaUi.busy || !!job || !d.available || !!d.state;
+          go.title = job ? "Trwa inna aktualizacja - naraz tylko jedna" : (!d.available ? "Urządzenie jest niedostępne" : "");
+          go.onclick = () => otaStart(d, rowStatus);
+          actions.append(go);
+        }
+      }
+      row.append(info, status, actions);
+      const wrap = el("div");
+      wrap.append(row, rowStatus);
+      return wrap;
+    }));
+  }
+  const history = data.history || [];
+  $("ota-history").replaceChildren(...(history.length ? history.map((r) => {
+    const row = el("div", "row");
+    row.style.gridTemplateColumns = "1fr";
+    const info = el("div");
+    info.append(el("div", "title", `${r.ok ? "✓" : "✗"} ${r.label}`));
+    info.append(el("div", r.ok ? "meta" : "meta err", `${otaWhen(r.finished)} · ${r.message}${r.from_string ? ` (było: ${r.from_string})` : ""}`));
+    row.append(info);
+    return row;
+  }) : [el("p", "empty", "Brak.")]));
+}
+
+$("ota-check-all").addEventListener("click", () => otaAct(() => post("/api/device-updates/check", {}), $("ota-status")));
 for (const id of ["log-source", "log-important", "log-follow"]) $(id).addEventListener("change", () => refreshLogs(true));
 $("log-filter").addEventListener("input", () => refreshLogs(true));
 for (const button of document.querySelectorAll('.tabs button[data-tab="logi"]')) button.addEventListener("click", () => refreshLogs(true));
@@ -3064,6 +3308,7 @@ refresh();
 setInterval(refresh, 2000);
 setInterval(refreshLogs, 2000);
 setInterval(() => actionsLoad(false), 2000);
+setInterval(() => { if (!otaUi.busy) otaLoad(); }, 3000);
 </script>
 </body>
 </html>

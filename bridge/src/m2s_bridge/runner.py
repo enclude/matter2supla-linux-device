@@ -141,6 +141,11 @@ async def run(manager: Manager, web_password: str | None = None) -> None:
     web_runner = await start_web(manager, web_password) if manager.config.web.enabled else None
     # Informacja o nowszym wydaniu dla panelu; do wyłączenia przez `update_check: false`.
     update_task = asyncio.create_task(manager.updates.run()) if manager.config.update_check else None
+    # Aktualizacje urządzeń: śledzenie zleconej aktualizacji zawsze, codzienne sprawdzanie (tylko informacja)
+    # z tym samym wyłącznikiem `update_check`.
+    device_update_tasks = [asyncio.create_task(manager.device_updates.run_tracker())]
+    if manager.config.update_check:
+        device_update_tasks.append(asyncio.create_task(manager.device_updates.run()))
     # Odciski certyfikatów urządzeń sparowanych wcześniej - do rozpoznania ich po ponownym parowaniu.
     fingerprint_task = asyncio.create_task(manager.collect_fingerprints())
     energy_task = asyncio.create_task(_energy_loop(manager))
@@ -165,6 +170,8 @@ async def run(manager: Manager, web_password: str | None = None) -> None:
         if update_task is not None:
             update_task.cancel()
         fingerprint_task.cancel()
+        for task in device_update_tasks:
+            task.cancel()
         energy_task.cancel()
         automation_task.cancel()
         notify_task.cancel()

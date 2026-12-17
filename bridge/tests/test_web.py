@@ -394,3 +394,37 @@ async def test_manual_backup_request(tmp_path):
     assert (await (await client.get("/api/state")).json())["backup_request"]["stale"] is True
     assert (await client.post("/api/backups", json={})).status == 200
     await client.close()
+
+
+async def test_device_updates_endpoints(tmp_path):
+    offer = {"software_version": 20, "software_version_string": "2.0", "update_source": "main-net-dcl"}
+    manager = Manager(parse_config({}), tmp_path / "devices.yaml", tmp_path / "supla.yaml", "s", "m")
+    manager.mqtt = FakeMqtt()
+    manager.matter_client = FakeClient(result=offer)
+    node = make_node(on=False)
+    node["attributes"].update({"0/40/9": 10, "0/40/10": "1.0", "0/42/2": 1})
+    await manager.core.matter_connected(manager.matter_client, [node])
+    client = TestClient(TestServer(create_app(manager, None)))
+    await client.start_server()
+    try:
+        data = await (await client.get("/api/device-updates")).json()
+        assert data["devices"][0]["version"] == "1.0" and data["devices"][0]["supported"] is True
+        r = await client.post("/api/device-updates/check", json={"node_id": "1"})
+        assert r.status == 200 and (await r.json())["devices"][0]["offer"]["version_string"] == "2.0"
+        assert manager.matter_client.calls[-1] == ("check_node_update", {"node_id": 1})
+        state = await (await client.get("/api/state")).json()
+        assert state["device_updates"] == {"available_count": 1, "job": None}
+        # bez potwierdzenia nic nie rusza
+        r = await client.post("/api/device-updates/1/start", json={})
+        assert r.status == 400 and not any(c[0] == "update_node" for c in manager.matter_client.calls)
+        assert (await client.post("/api/device-updates/x/start", json={"confirm": True})).status == 400
+        r = await client.post("/api/device-updates/1/start", json={"confirm": True})
+        assert r.status == 200
+        assert manager.matter_client.calls[-1] == ("update_node", {"node_id": 1, "software_version": 20})
+        assert (await r.json())["job"]["target_string"] == "2.0"
+        r = await client.post("/api/device-updates/1/start", json={"confirm": True})
+        assert r.status == 400 and "naraz" in (await r.json())["error"]
+        assert (await client.post("/api/device-updates/forget", json={})).status == 200
+        assert (await client.post("/api/device-updates/forget", json={})).status == 400
+    finally:
+        await client.close()

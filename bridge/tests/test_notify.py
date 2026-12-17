@@ -390,3 +390,22 @@ async def test_web_notify_api_never_returns_keys(tmp_path):
         assert not (tmp_path / "pushover.json").exists()
     finally:
         await client.close()
+
+
+async def test_device_update_events(env):
+    from m2s_bridge.device_updates import Result
+
+    service, _, _, _, pushover = env
+    service.on_device_update("available", [("Lampa", "1.1.0"), ("Pilot", "1.8.7")])
+    service.on_device_update("result", Result(3, "Lampa", True, "zaktualizowano do wersji 1.1.0", 0.0))
+    service.on_device_update("result", Result(4, "Pilot", False, "urządzenie przerwało aktualizację", 0.0))
+    await service.drain()
+    assert [(f["message"], f["priority"]) for f in pushover.received] == [
+        ("Dostępne aktualizacje urządzeń: Lampa (1.1.0), Pilot (1.8.7). Aktualizacja tylko z panelu, zakładka „Aktualizacje”.", "-1"),
+        ("Aktualizacja urządzenia Lampa: zaktualizowano do wersji 1.1.0.", "-1"),
+        ("Aktualizacja urządzenia Pilot: urządzenie przerwało aktualizację.", "0"),
+    ]
+    service.update_settings({"events": {"device_update": False}})
+    service.on_device_update("available", [("Lampa", "1.2.0")])
+    await service.drain()
+    assert len(pushover.received) == 3

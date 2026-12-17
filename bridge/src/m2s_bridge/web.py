@@ -710,6 +710,38 @@ def create_app(
             "Cache-Control": "no-store",
         })
 
+    # --- aktualizacje urządzeń (device_updates.py) --------------------------
+
+    def node_id_of(request: web.Request) -> int:
+        raw = request.match_info["node_id"]
+        if not raw.isdigit() or len(raw) > 20:
+            raise ManagerError("błędny numer węzła")
+        return int(raw)
+
+    async def device_updates_get(request: web.Request) -> web.Response:
+        return web.json_response(manager.device_updates_view(), headers={"Cache-Control": "no-store"})
+
+    async def device_updates_check(request: web.Request) -> web.Response:
+        data = await body(request)
+        node = data.get("node_id")
+        if node is not None and not (isinstance(node, (int, str)) and str(node).isdigit()):
+            raise ValueError("node_id musi być numerem węzła")
+        await manager.device_update_check(None if node is None else int(node))
+        return web.json_response({"ok": True, **manager.device_updates_view()})
+
+    async def device_update_start(request: web.Request) -> web.Response:
+        data = await body(request)
+        if data.get("confirm") is not True:
+            raise ManagerError("aktualizacja wymaga potwierdzenia")
+        await manager.device_update_start(node_id_of(request))
+        log.info("panel: zlecono aktualizację firmware węzła %s", request.match_info["node_id"])
+        return web.json_response({"ok": True, **manager.device_updates_view()})
+
+    async def device_update_forget(request: web.Request) -> web.Response:
+        await body(request)
+        manager.device_update_forget()
+        return web.json_response({"ok": True, **manager.device_updates_view()})
+
     async def diagnostics(request: web.Request) -> web.Response:
         node_id = int(request.match_info["node_id"])
         dump = manager.diagnostics(node_id, full=request.query.get("full") == "1")
@@ -743,6 +775,10 @@ def create_app(
             web.post("/api/zigbee/energy-scan", zigbee_energy_scan),
             web.post("/api/zigbee/channel", zigbee_channel),
             web.get("/api/nodes/{node_id}/diagnostics", diagnostics),
+            web.get("/api/device-updates", device_updates_get),
+            web.post("/api/device-updates/check", device_updates_check),
+            web.post("/api/device-updates/forget", device_update_forget),
+            web.post("/api/device-updates/{node_id}/start", device_update_start),
             web.get("/api/radios", radios_view),
             web.get("/api/radios/{box_id}/diagnostics", radio_diagnostics),
             web.post("/api/radios/{box_id}/adopt", radio_adopt),

@@ -18,7 +18,7 @@ from typing import Any
 
 import aiomqtt
 
-from . import actions, cover, energy, identity, light, logs, meter, notify, radios, relay_cover, remotes, rules, sensor, thread_map, virtual, wifi
+from . import actions, cover, device_updates, energy, identity, light, logs, meter, notify, radios, relay_cover, remotes, rules, sensor, thread_map, virtual, wifi
 from . import replace as replacing
 from .config import (
     GROUP_MEMBER_TYPE,
@@ -283,6 +283,17 @@ class Manager:
         self.rules.change_listeners.append(self.notify.on_sensor)
         self.remotes.gesture_listeners.append(self.notify.on_gesture)
         self.radios.listeners.append(self.notify.on_radio)
+        # Aktualizacje firmware urządzeń Matter (device_updates.py): dostawca OTA wbudowany w kontroler,
+        # zlecenie tylko z panelu, stan w config/device-updates.json. Urządzenia Zigbee na razie bez aktualizacji.
+        self.device_updates = device_updates.DeviceUpdateService(
+            device_updates.MatterBackend(lambda: self.matter_client),
+            lambda: self.core.nodes,
+            lambda: self.core.matter is not None,
+            config_path.parent / device_updates.FILE_NAME if config_path else None,
+        )
+        self.device_updates.label = self._node_title
+        self.device_updates.eligible = lambda node_id: not is_zigbee(node_id)
+        self.device_updates.listeners.append(self.notify.on_device_update)
         # Sieć Zigbee (zigbee.py) - None, gdy łącznik działa bez niej; ustawiana w cli.py.
         self.zigbee: Any = None
         # Otwarta sieć Zigbee z wyborem „po sparowaniu”: urządzenia spoza `known` czekają na ten wybór.
@@ -2194,6 +2205,43 @@ class Manager:
         if method == "restore":
             self.remotes.sync(self.core.nodes)
 
+    # --- aktualizacje urządzeń ------------------------------------------------
+
+    def device_updates_view(self) -> dict[str, Any]:
+        return self.device_updates.view(enabled=self.config.update_check)
+
+    async def device_update_check(self, node_id: int | None) -> None:
+        """Sprawdzenie jednego urządzenia (czeka na wynik) albo wszystkich (w tle, panel odświeża listę)."""
+        try:
+            if node_id is not None:
+                await self.device_updates.check(node_id)
+                return
+            if self.core.matter is None:
+                raise ManagerError("brak połączenia z kontrolerem Matter")
+            if self.device_updates.check_all_running:
+                raise ManagerError("sprawdzanie już trwa")
+            self._spawn(self._device_update_check_all())
+        except device_updates.DeviceUpdateError as err:
+            raise ManagerError(str(err)) from None
+
+    async def _device_update_check_all(self) -> None:
+        try:
+            await self.device_updates.check_all()
+        except device_updates.DeviceUpdateError:
+            pass
+
+    async def device_update_start(self, node_id: int) -> None:
+        try:
+            await self.device_updates.start(node_id)
+        except device_updates.DeviceUpdateError as err:
+            raise ManagerError(str(err)) from None
+
+    def device_update_forget(self) -> None:
+        try:
+            self.device_updates.forget()
+        except device_updates.DeviceUpdateError as err:
+            raise ManagerError(str(err)) from None
+
     def snapshot(self) -> dict[str, Any]:
         info = self.server_info
         # grupy bez kanału (jeszcze puste) na końcu listy
@@ -2239,4 +2287,13 @@ class Manager:
             "identity_message": self.identity_message,
             "zigbee": self.zigbee_view(),
             "radios": self.radios.view(),
+            "device_updates": self._device_updates_summary(),
+        }
+
+    def _device_updates_summary(self) -> dict[str, Any]:
+        """Znaczek na zakładce „Aktualizacje”: liczba dostępnych wersji i bieżąca aktualizacja."""
+        job = self.device_updates.job
+        return {
+            "available_count": sum(1 for c in self.device_updates.checks.values() if c.offer is not None),
+            "job": {"label": job.label, "phase": job.phase, "progress": job.progress} if job else None,
         }

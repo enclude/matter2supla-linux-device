@@ -68,8 +68,10 @@ EVENTS = {
     "leak": "zalanie (każdy czujnik zalania)",
     "radio": "pudełko radiowe zniknęło, wróciło albo odrzuca token",
     "supla": "błąd konfiguracji SUPLA",
+    "device_update": "aktualizacje urządzeń: nowa wersja firmware i wynik aktualizacji",
 }
-DEFAULT_EVENTS = {"offline": True, "battery": True, "update": True, "start": False, "leak": True, "radio": True, "supla": True}
+DEFAULT_EVENTS = {"offline": True, "battery": True, "update": True, "start": False, "leak": True, "radio": True, "supla": True,
+                  "device_update": True}
 PRIORITIES = {-1: "cichy", 0: "zwykły", 1: "wysoki", 2: "alarmowy (powtarzany do potwierdzenia)"}
 
 
@@ -490,6 +492,17 @@ class NotifyService:
         }
         if event in texts:
             self._emit(*texts[event])
+
+    def on_device_update(self, event: str, data: Any) -> None:
+        """Aktualizacje urządzeń (device_updates.py, `listeners`): nowe wersje z codziennego sprawdzenia i wynik."""
+        if not self._active() or not self.settings.events.get("device_update"):
+            return
+        if event == "available" and data:
+            items = ", ".join(f"{label} ({version})" for label, version in data)
+            word = "Dostępna aktualizacja urządzenia" if len(data) == 1 else "Dostępne aktualizacje urządzeń"
+            self._emit(f"{word}: {items}. Aktualizacja tylko z panelu, zakładka „Aktualizacje”.", -1)
+        elif event == "result":
+            self._emit(f"Aktualizacja urządzenia {data.label}: {data.message}.", -1 if data.ok else 0)
 
     def started(self, version: str) -> None:
         if self._active() and self.settings.events.get("start"):
