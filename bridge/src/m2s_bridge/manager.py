@@ -18,7 +18,7 @@ from typing import Any
 
 import aiomqtt
 
-from . import cover, energy, identity, light, logs, meter, radios, relay_cover, sensor, thread_map, virtual, wifi
+from . import actions, cover, energy, identity, light, logs, meter, radios, relay_cover, remotes, sensor, thread_map, virtual, wifi
 from . import replace as replacing
 from .config import (
     GROUP_MEMBER_TYPE,
@@ -261,6 +261,12 @@ class Manager:
         self.radios.set_controller_dataset = self.set_thread_dataset
         self.radios.thread_node_count = self.thread_node_count
         self.thread_map.box_provider = self.radios.border_router_diagnostics
+        # Akcje lokalne (actions.py): piloty (remotes.py) - przypisania w config/remotes.json.
+        self.action_log = actions.ActionLog()
+        self.runner = actions.ActionRunner(self.core)
+        self.remotes = remotes.RemoteService(
+            self.runner, remotes.RemoteStore(config_path.parent / remotes.FILE_NAME if config_path else None), self.action_log
+        )
         # Sieć Zigbee (zigbee.py) - None, gdy łącznik działa bez niej; ustawiana w cli.py.
         self.zigbee: Any = None
         # Otwarta sieć Zigbee z wyborem „po sparowaniu”: urządzenia spoza `known` czekają na ten wybór.
@@ -271,6 +277,9 @@ class Manager:
         self.zigbee = service
         service.on_ready = self._zigbee_ready
         service.on_connected = self.auto_add
+        service.on_remote_event = lambda key, data, model: self.remotes.zigbee_event(
+            key, data, self._local_name(key, None) or model
+        )
 
     def _modernize_captions(self) -> None:
         """Nazwy z dawnym długim łącznikiem w dopisku: poprawione w pamięci i od razu zapisane w devices.yaml."""
@@ -368,10 +377,19 @@ class Manager:
             sensors = sensor.slots(attrs)
             covers = cover.endpoints(attrs)
             if not endpoints and not meters and not sensors and not covers:
-                if not any(n == node_id for n, _, _ in mapped):
-                    result.append(
-                        {**base, "endpoint": None, "supported": False, "reason": "typ urządzenia jeszcze nieobsługiwany"}
+                if any(n == node_id for n, _, _ in mapped):
+                    continue
+                if remotes.switch_endpoints(attrs) or (is_zigbee(node_id) and self.remotes.find(node_id)):
+                    reason = (
+                        "pilot - przyciski przypisuje się w zakładce Akcje"
+                        if self.remotes.find(node_id)
+                        else "pilot pominięty (przywrócisz go w zakładce Akcje)"
                     )
+                    result.append({**base, "endpoint": None, "supported": False, "remote": True, "reason": reason})
+                    continue
+                result.append(
+                    {**base, "endpoint": None, "supported": False, "reason": "typ urządzenia jeszcze nieobsługiwany"}
+                )
                 continue
             for endpoint in endpoints:
                 if (node_id, endpoint, "") in mapped:
@@ -543,6 +561,7 @@ class Manager:
     async def auto_add(self) -> list[Device]:
         """Dopisuje jako kanały wszystkie obsługiwane, niezmapowane endpointy."""
         added: list[Device] = []
+        self.remotes.sync(self.core.nodes)  # węzeł z klastrem Switch to pilot (bez kanału SUPLA)
         if self.config.auto_add:
             try:
                 added = await self._auto_add()
@@ -1193,6 +1212,7 @@ class Manager:
         await self._apply(list(self.config.devices), no_channel, names, regenerate=False)
         if not self._has_slots(node_id):
             self.fingerprints.forget(node_id)  # odcisk zostaje, gdy węzeł obsługiwał odłączone kanały
+        self.remotes.forget_node(node_id)
         log.info("węzeł %d usunięty z kontrolera Matter", node_id)
 
     async def _remove_zigbee(self, node_id: int) -> None:
@@ -1206,6 +1226,7 @@ class Manager:
         no_channel = [t for t in self.config.no_channel if t[0] != node_id]
         names = [n for n in self.config.names if n[0] != node_id]
         await self._apply(list(self.config.devices), no_channel, names, regenerate=False)
+        self.remotes.forget_node(node_id)
         log.info("%s usunięte z sieci Zigbee", node_text(node_id))
 
     async def convert_to_group(self, name: str) -> Device:
@@ -2075,6 +2096,31 @@ class Manager:
             view["meter"] = values
             view["energy"] = self.energy.summary(dev.supla_channel)  # dziś i w tym miesiącu, z historii
         return view
+
+    # --- akcje lokalne: piloty ------------------------------------------------
+
+    def actions_view(self) -> dict[str, Any]:
+        """Zakładka „Akcje”: kanały do wyboru, piloty i ostatnie zdarzenia."""
+        return {
+            "channels": actions.channel_catalog(self.core.devices, self.core),
+            "action_labels": actions.ACTION_LABELS,
+            "value_actions": {k: list(v) for k, v in actions.VALUE_RANGES.items()},
+            "remotes": self.remotes.view(self.core.nodes),
+            "log": self.action_log.view(),
+        }
+
+    def automation_tick(self) -> None:
+        """Co ok. 0,1 s (runner.py): powtarzanie akcji przy przytrzymaniu przycisku pilota."""
+        self.remotes.tick()
+
+    def remote_call(self, method: str, node_id: int, *args: Any) -> None:
+        """Zmiana pilota z panelu; błędy danych jako ManagerError (komunikat dla użytkownika)."""
+        try:
+            getattr(self.remotes, method)(node_id, *args)
+        except ValueError as err:
+            raise ManagerError(str(err)) from None
+        if method == "restore":
+            self.remotes.sync(self.core.nodes)
 
     def snapshot(self) -> dict[str, Any]:
         info = self.server_info

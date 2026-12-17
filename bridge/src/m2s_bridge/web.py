@@ -297,6 +297,51 @@ def create_app(
             raise ValueError("oczekiwano obiektu JSON")
         return data
 
+    # --- akcje lokalne (zakładka „Akcje”) ----------------------------------
+
+    async def actions_get(request: web.Request) -> web.Response:
+        return web.json_response(manager.actions_view(), headers={"Cache-Control": "no-store"})
+
+    def remote_id(request: web.Request) -> int:
+        raw = request.match_info["node_id"]
+        if not raw.isdigit():
+            raise ManagerError("błędny numer pilota")
+        return int(raw)
+
+    async def remote_bindings(request: web.Request) -> web.Response:
+        data = await body(request)
+        bindings = data.get("bindings")
+        if not isinstance(bindings, dict):
+            raise ManagerError("brak przypisań")
+        manager.remote_call("set_bindings", remote_id(request), bindings)
+        return web.json_response({"ok": True})
+
+    async def remote_name(request: web.Request) -> web.Response:
+        data = await body(request)
+        manager.remote_call("rename", remote_id(request), str(data.get("name") or ""))
+        return web.json_response({"ok": True})
+
+    async def remote_remove(request: web.Request) -> web.Response:
+        manager.remote_call("remove", remote_id(request))
+        return web.json_response({"ok": True})
+
+    async def remote_restore(request: web.Request) -> web.Response:
+        manager.remote_call("restore", remote_id(request))
+        return web.json_response({"ok": True})
+
+    async def remote_copy(request: web.Request) -> web.Response:
+        data = await body(request)
+        source = str(data.get("from") or "")
+        if not source.isdigit():
+            raise ManagerError("wybierz pilota, z którego skopiować przypisania")
+        manager.remote_call("copy", remote_id(request), int(source))
+        return web.json_response({"ok": True})
+
+    async def remote_test(request: web.Request) -> web.Response:
+        data = await body(request)
+        manager.remote_call("test", remote_id(request), str(data.get("gesture") or ""))
+        return web.json_response({"ok": True})
+
     async def commission(request: web.Request) -> web.Response:
         data = await body(request)
         name = data.get("name") or ""
@@ -651,6 +696,13 @@ def create_app(
             web.post("/api/radios/{box_id}/ota", radio_ota),
             web.post("/api/radios/{box_id}/thread", radio_thread),
             web.get("/api/backups/{name}", backup_download),
+            web.get("/api/actions", actions_get),
+            web.post("/api/remotes/{node_id}/bindings", remote_bindings),
+            web.post("/api/remotes/{node_id}/name", remote_name),
+            web.post("/api/remotes/{node_id}/remove", remote_remove),
+            web.post("/api/remotes/{node_id}/restore", remote_restore),
+            web.post("/api/remotes/{node_id}/copy", remote_copy),
+            web.post("/api/remotes/{node_id}/test", remote_test),
             web.post("/api/commission", commission),
             web.post("/api/backups", backup_create),
             web.post("/api/qr", qr),

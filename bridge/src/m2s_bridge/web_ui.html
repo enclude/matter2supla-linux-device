@@ -208,6 +208,20 @@
   .radio-card .wizard label.choice { display: flex; gap: 8px; align-items: baseline; font-weight: normal; }
   .radio-card textarea { width: 100%; min-height: 64px; font-family: ui-monospace, monospace; font-size: 12px; }
   .fixes { margin: 6px 0 0; padding-left: 20px; font-size: 13px; }
+  /* Akcje lokalne */
+  .act-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; }
+  .act-card h3 { font-size: 15px; margin: 0 0 4px; display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+  .act-card .actions { justify-content: flex-start; flex-wrap: wrap; margin-top: 8px; }
+  .act-card.off { opacity: 0.6; }
+  .bind { display: grid; grid-template-columns: minmax(150px, 1.1fr) minmax(150px, 1.4fr) minmax(130px, 1fr) 72px auto; gap: 6px 8px; align-items: center; padding: 4px 0; border-top: 1px solid var(--line); font-size: 13px; }
+  .bind:first-of-type { border-top: 0; }
+  .bind select, .bind input { padding: 5px 7px; font-size: 13px; }
+  .bind input[type=number] { width: 100%; font: inherit; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+  .bind.head { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); border-top: 0; }
+  .bind.hot { background: color-mix(in srgb, var(--accent) 12%, transparent); border-radius: 6px; }
+  #actions-log .row { grid-template-columns: 120px 90px 1fr; padding: 6px 0; font-size: 13px; }
+  #actions-log .bad { color: var(--bad); }
+  @media (max-width: 760px) { .bind { grid-template-columns: 1fr 1fr; } .bind.head { display: none; } }
   .fixes li { margin-bottom: 4px; }
   @media (max-width: 979px) {
     .line, .item.child .line { grid-template-columns: 44px 1fr auto; grid-template-areas: "chan info actions" "chan sum actions"; }
@@ -241,6 +255,7 @@
     <button type="button" role="tab" data-tab="grupy">Grupy świateł <span class="count" id="count-grupy"></span></button>
     <button type="button" role="tab" data-tab="energia">Energia</button>
     <button type="button" role="tab" data-tab="mapa">Mapa sieci</button>
+    <button type="button" role="tab" data-tab="akcje">Akcje</button>
     <button type="button" role="tab" data-tab="parowanie">Parowanie</button>
     <button type="button" role="tab" data-tab="radia">Radia <span class="count" id="count-radia"></span></button>
     <button type="button" role="tab" data-tab="system">System</button>
@@ -357,6 +372,20 @@
   <section>
     <h2>Łącza</h2>
     <div id="map-table"><p class="empty">Brak danych.</p></div>
+  </section>
+  </div>
+
+  <div class="tab" id="tab-akcje" role="tabpanel" hidden>
+  <section>
+    <h2>Piloty <span class="count" id="remotes-count"></span></h2>
+    <p class="hint" style="margin:0 0 12px">Pilot paruje się jak każde urządzenie (Matter albo Zigbee) i nie dostaje kanału SUPLA. Gestom przycisków przypisuje się akcje na kanałach bramki - bramka wykonuje je sama, bez SUPLA Cloud i bez Internetu. Pilot Zigbee pojawia się tu po pierwszym naciśnięciu przycisku; każdy nowy przycisk dopisuje się do listy, gdy go naciśniesz.</p>
+    <div id="remotes-status"></div>
+    <div id="remotes-list"><p class="empty">Wczytywanie…</p></div>
+    <div id="remotes-ignored"></div>
+  </section>
+  <section>
+    <h2>Ostatnie zdarzenia</h2>
+    <div id="actions-log"><p class="empty">Brak zdarzeń od startu łącznika.</p></div>
   </section>
   </div>
 
@@ -1147,7 +1176,7 @@ function renderCandidates(state) {
   // Światła należące do grupy są pokazane pod grupą, więc tutaj ich nie powtarzamy.
   const candidates = state.candidates.filter((c) => !c.in_group);
   $("candidates-section").hidden = !candidates.length;
-  $("candidates-hint-unsupported").hidden = !candidates.some((c) => !c.supported && !c.manual);
+  $("candidates-hint-unsupported").hidden = !candidates.some((c) => !c.supported && !c.manual && !c.remote);
   $("candidates").replaceChildren(...candidates.map((c) => {
     if (c.control) return deviceItem(c.control, { key: "c/" + c.control.name, canAdd: true });
     const item = el("div", "item");
@@ -1175,6 +1204,11 @@ function renderCandidates(state) {
       const caption = prompt(RENAME_PROMPT, c.caption || "");
       if (caption !== null) act(() => post("/api/names", { node_id: c.node_id, endpoint: c.endpoint || 0, caption }));
     };
+    if (c.remote) {
+      const go = el("a", "button primary", "Przypisz przyciski");
+      go.href = "#akcje";
+      actions.append(go);
+    }
     actions.append(rename, diagLink(c.node_id));
     if (c.can_remove && c.type !== "cover_relays") {
       const zigbee = c.transport === "zigbee";
@@ -1188,7 +1222,7 @@ function renderCandidates(state) {
   }));
 }
 
-const TABS = ["kanaly", "grupy", "energia", "mapa", "parowanie", "radia", "system", "logi"];
+const TABS = ["kanaly", "grupy", "energia", "mapa", "akcje", "parowanie", "radia", "system", "logi"];
 
 async function refreshLogs(force) {
   // Dziennik pobieramy tylko, gdy zakładka jest widoczna i włączone jest odświeżanie.
@@ -1219,12 +1253,13 @@ function showTab(name, remember) {
   if (remember && location.hash.slice(1) !== name) history.replaceState(null, "", "#" + name);
   if (name === "energia") energyLoad();
   if (name === "mapa") mapLoad(false);
+  if (name === "akcje") actionsLoad(true);
 }
 
 function renderCounts(state) {
   const groups = state.devices.filter(isGroup).length;
   // Wiersz „dwa przekaźniki jako roleta” to tylko inny wybór dla tych samych przekaźników - nie liczymy go.
-  const waiting = state.candidates.filter((c) => !c.in_group && c.type !== "cover_relays").length;
+  const waiting = state.candidates.filter((c) => !c.in_group && !c.remote && c.type !== "cover_relays").length;
   $("count-kanaly").textContent = state.devices.length - groups + (waiting ? ` +${waiting}` : "");
   $("count-kanaly").className = "count" + (waiting ? " alert" : "");
   $("count-kanaly").title = waiting ? `urządzenia bez kanału: ${waiting}` : "";
@@ -2443,6 +2478,207 @@ window.addEventListener("resize", () => {
   }, 150);
 });
 
+// --- Akcje lokalne: piloty ------------------------------------------------------------------------
+const actionsUi = { data: null, editing: new Set(), open: new Set() };
+
+function channelOptions(select, channels, chosen, filter, emptyLabel) {
+  // Lista kanałów bramki: „numer: nazwa”; kanał spoza filtra zostaje widoczny, gdy jest już wybrany.
+  select.replaceChildren(el("option", null, emptyLabel));
+  select.firstChild.value = "";
+  for (const c of channels) {
+    if (!filter(c) && c.channel !== chosen) continue;
+    const o = el("option", null, `${c.channel}: ${c.caption}`);
+    o.value = String(c.channel);
+    select.append(o);
+  }
+  select.value = chosen == null ? "" : String(chosen);
+  if (chosen != null && select.value !== String(chosen)) {
+    const o = el("option", null, `${chosen}: kanał niedostępny`);
+    o.value = String(chosen);
+    select.append(o);
+    select.value = String(chosen);
+  }
+}
+
+function actionPicker(data, binding, onChange) {
+  // Kanał, akcja (tylko obsługiwane przez kanał) i wartość dla akcji „jasność / biel / pozycja”.
+  const channel = el("select"), action = el("select"), value = el("input");
+  channel.setAttribute("aria-label", "Kanał");
+  action.setAttribute("aria-label", "Akcja");
+  value.type = "number"; value.setAttribute("aria-label", "Wartość w procentach");
+  channelOptions(channel, data.channels, binding ? binding.target : null, (c) => c.actions.length > 0, "- brak -");
+  const fillActions = () => {
+    const c = data.channels.find((x) => String(x.channel) === channel.value);
+    const chosen = action.value || (binding ? binding.action : "");
+    action.replaceChildren(...(c ? c.actions : []).map((a) => { const o = el("option", null, data.action_labels[a]); o.value = a; return o; }));
+    action.disabled = !c;
+    if (c && c.actions.includes(chosen)) action.value = chosen;
+    const range = data.value_actions[action.value];
+    value.hidden = !range;
+    if (range) { value.min = range[0]; value.max = range[1]; if (!value.value) value.value = binding && binding.value != null ? binding.value : 50; }
+  };
+  fillActions();
+  if (binding && binding.value != null) value.value = binding.value;
+  channel.onchange = () => { action.value = ""; fillActions(); onChange(); };
+  action.onchange = () => { value.value = ""; fillActions(); onChange(); };
+  value.oninput = onChange;
+  const read = () => {
+    if (!channel.value || !action.value) return null;
+    const result = { target: Number(channel.value), action: action.value };
+    if (data.value_actions[action.value]) result.value = Number(value.value);
+    return result;
+  };
+  return { channel, action, value, read };
+}
+
+async function actionsLoad(force) {
+  if ($("tab-akcje").hidden) return;
+  // Bez przebudowy w trakcie edycji: zmienione przypisania i otwarta lista wyboru by przepadły.
+  const focused = document.activeElement;
+  if (!force && (actionsUi.editing.size || ($("tab-akcje").contains(focused) && ["SELECT", "INPUT"].includes(focused.tagName)))) return;
+  try {
+    const response = await fetch("/api/actions");
+    if (response.status === 401) { location.href = "/login"; return; }
+    if (!response.ok) throw new Error("błąd " + response.status);
+    actionsUi.data = await response.json();
+    actionsRender();
+  } catch (err) {
+    notice($("remotes-status"), "bad", "Nie udało się pobrać akcji: " + err.message);
+  }
+}
+
+async function actionsAct(fn, statusBox, editKey) {
+  try {
+    await fn();
+    if (editKey) actionsUi.editing.delete(editKey);
+    notice(statusBox, "ok", "Zapisano.");
+  } catch (err) {
+    notice(statusBox, "bad", err.message);
+  }
+  actionsLoad(true);
+}
+
+function remoteCard(r, data) {
+  const key = "remote/" + r.node_id;
+  const card = el("div", "act-card" + (r.online ? "" : " off"));
+  const head = el("h3", null, r.name || (r.transport === "zigbee" ? "Pilot Zigbee" : "Pilot Matter"));
+  if (r.transport === "zigbee") head.append(el("span", "badge zigbee", "Zigbee"));
+  card.append(head);
+  const facts = [r.layout_label, nodeName(r.node_id), r.online ? "dostępny" : (r.known ? "niedostępny (śpi albo poza zasięgiem)" : "brak w kontrolerze")];
+  if (r.battery != null) facts.push(`bateria ${r.battery}%`);
+  if (r.last) facts.push(`ostatnio: ${r.last.label}, ${timeAgo(r.last.time)}`);
+  card.append(el("div", "meta", facts.join(" · ")));
+  const details = el("details");
+  details.open = actionsUi.open.has(key);
+  details.ontoggle = () => { if (details.open) actionsUi.open.add(key); else actionsUi.open.delete(key); };
+  const bound = r.gestures.filter((g) => g.binding).length;
+  details.append(el("summary", null, `Przypisania (${bound})`));
+  const inner = el("div");
+  const status = el("div");
+  const pickers = [];
+  if (!r.gestures.length) inner.append(el("p", "empty", "Naciśnij przyciski pilota - każdy pojawi się tu po pierwszym naciśnięciu."));
+  else {
+    const headRow = el("div", "bind head");
+    for (const t of ["Gest", "Kanał", "Akcja", "%", ""]) headRow.append(el("div", null, t));
+    inner.append(headRow);
+  }
+  for (const g of r.gestures) {
+    const row = el("div", "bind" + (r.last && r.last.key === g.key && Date.now() / 1000 - r.last.time < 5 ? " hot" : ""));
+    const picker = actionPicker(data, g.binding, () => actionsUi.editing.add(key));
+    pickers.push([g.key, picker]);
+    const test = el("button", null, "Próba");
+    test.disabled = !g.binding;
+    test.title = "Wykonaj przypisaną akcję tak, jakby gest został wykonany";
+    test.onclick = () => actionsAct(() => post(`/api/remotes/${r.node_id}/test`, { gesture: g.key }), status);
+    row.append(el("div", null, g.label), picker.channel, picker.action, picker.value, test);
+    inner.append(row);
+  }
+  const buttons = el("div", "actions");
+  const save = el("button", "primary", "Zapisz przypisania");
+  save.disabled = !r.gestures.length;
+  save.onclick = () => {
+    const bindings = {};
+    for (const [gesture, picker] of pickers) bindings[gesture] = picker.read();
+    actionsAct(() => post(`/api/remotes/${r.node_id}/bindings`, { bindings }), status, key);
+  };
+  const cancel = el("button", null, "Anuluj zmiany");
+  cancel.onclick = () => { actionsUi.editing.delete(key); actionsLoad(true); };
+  buttons.append(save, cancel);
+  inner.append(buttons, status);
+  details.append(inner);
+  card.append(details);
+
+  const tools = el("div", "actions");
+  const rename = el("button", null, "Zmień nazwę");
+  rename.onclick = () => {
+    const name = prompt("Nazwa pilota (tylko w panelu):", r.name || "");
+    if (name !== null) actionsAct(() => post(`/api/remotes/${r.node_id}/name`, { name }), status);
+  };
+  tools.append(rename);
+  const others = data.remotes.remotes.filter((o) => o.node_id !== r.node_id && o.layout === r.layout);
+  if (others.length) {
+    const from = el("select");
+    from.setAttribute("aria-label", "Pilot, z którego skopiować przypisania");
+    from.style.width = "auto";
+    from.append(...others.map((o) => { const opt = el("option", null, o.name || nodeName(o.node_id)); opt.value = o.node_id; return opt; }));
+    const copy = el("button", null, "Skopiuj przypisania z");
+    copy.onclick = () => {
+      if (confirm("Zastąpić przypisania tego pilota przypisaniami wybranego? Przydaje się po wymianie pilota na nowy.")) {
+        actionsAct(() => post(`/api/remotes/${r.node_id}/copy`, { from: from.value }), status);
+      }
+    };
+    tools.append(copy, from);
+  }
+  const remove = el("button", "danger", "Usuń pilota");
+  remove.onclick = () => {
+    if (confirm("Usunąć pilota z bramki? Przypisania przepadną, a pilot trafi na listę pominiętych (nie wróci sam). Z kontrolera Matter albo sieci Zigbee usuwa się go osobno, w zakładce Kanały.")) {
+      actionsAct(() => post(`/api/remotes/${r.node_id}/remove`, {}), status);
+    }
+  };
+  tools.append(remove);
+  card.append(tools);
+  return card;
+}
+
+function actionsRender() {
+  const data = actionsUi.data;
+  if (!data) return;
+  const rd = data.remotes;
+  $("remotes-count").textContent = rd.remotes.length ? `${rd.remotes.length}/${rd.limit}` : "";
+  if (rd.error) notice($("remotes-status"), "bad", rd.error);
+  $("remotes-list").replaceChildren(...(rd.remotes.length ? rd.remotes.map((r) => remoteCard(r, data))
+    : [el("p", "empty", "Brak pilotów. Sparuj pilota w zakładce Parowanie (Matter, np. IKEA BILRESA) albo otwórz sieć Zigbee i naciśnij przycisk pilota.")]));
+  const ignored = $("remotes-ignored");
+  ignored.replaceChildren();
+  if (rd.ignored.length) {
+    const box = el("details");
+    box.append(el("summary", null, `Pominięte piloty (${rd.ignored.length})`));
+    const inner = el("div");
+    for (const nodeId of rd.ignored) {
+      const row = el("div", "row");
+      row.style.gridTemplateColumns = "1fr auto";
+      const back = el("button", null, "Przywróć");
+      back.onclick = () => actionsAct(() => post(`/api/remotes/${nodeId}/restore`, {}), $("remotes-status"));
+      row.append(el("div", null, nodeName(nodeId)), back);
+      inner.append(row);
+    }
+    box.append(inner);
+    ignored.append(box);
+  }
+  renderActionsLog(data.log);
+}
+
+function renderActionsLog(entries) {
+  const box = $("actions-log");
+  if (!entries.length) { box.replaceChildren(el("p", "empty", "Brak zdarzeń od startu łącznika.")); return; }
+  box.replaceChildren(...entries.map((e) => {
+    const row = el("div", "row");
+    row.append(el("div", "meta", new Date(e.time * 1000).toLocaleString("pl-PL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" })),
+      el("div", "meta", e.kind), el("div", e.ok ? null : "bad", e.text));
+    return row;
+  }));
+}
+
 for (const button of document.querySelectorAll(".tabs button")) button.onclick = () => showTab(button.dataset.tab, true);
 window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
 showTab(location.hash.slice(1));
@@ -2452,6 +2688,7 @@ for (const button of document.querySelectorAll('.tabs button[data-tab="logi"]'))
 refresh();
 setInterval(refresh, 2000);
 setInterval(refreshLogs, 2000);
+setInterval(() => actionsLoad(false), 2000);
 </script>
 </body>
 </html>

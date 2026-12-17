@@ -258,6 +258,8 @@ class ZigbeeService:
         self.error: str | None = None
         self.on_ready: ReadyCallback | None = None  # manager: urządzenie gotowe (nowe albo po ponownym dołączeniu)
         self.on_connected: Callable[[], Awaitable[Any]] | None = None  # manager: sieć działa (kanały nowych urządzeń)
+        # Piloty (remotes.py): komenda wysłana przez urządzenie (`zha_event`) -> (klucz węzła, dane zdarzenia, model).
+        self.on_remote_event: Callable[[int, dict[str, Any], str], None] | None = None
         self.joining: collections.OrderedDict[str, dict[str, Any]] = collections.OrderedDict()
         self.permit_until = 0.0
         self.tx_failures: collections.deque[dict[str, Any]] = collections.deque(maxlen=TX_FAILURES_KEPT)
@@ -527,7 +529,21 @@ class ZigbeeService:
                 for name in ("attribute_updated", "attribute_cleared", "attribute_report", "attribute_written"):
                     with contextlib.suppress(Exception):
                         unsubs.append(on_event(name, lambda *_args, _ieee=ieee: self._mark(_ieee)))
+        # Naciśnięcia pilota: zha zgłasza komendy klastrów klienckich jako `zha_event` urządzenia (nie bramy).
+        device_on_event = getattr(device, "on_event", None)
+        if device_on_event is not None:
+            with contextlib.suppress(Exception):
+                unsubs.append(device_on_event("zha_event", lambda event, _device=device: self._remote_event(_device, event)))
         self._cluster_unsubs[ieee] = unsubs
+
+    def _remote_event(self, device: Any, event: Any) -> None:
+        data = getattr(event, "data", None)
+        if self.on_remote_event is None or not isinstance(data, dict) or "command" not in data:
+            return
+        try:
+            self.on_remote_event(zigbee_key(str(device.ieee)), data, str(getattr(device, "model", "") or ""))
+        except Exception:  # błąd obsługi pilota nie może zatrzymać sieci Zigbee
+            log.exception("Zigbee: błąd obsługi komendy pilota")
 
     def _mark(self, ieee: str) -> None:
         self._dirty.add(ieee)

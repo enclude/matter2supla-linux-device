@@ -205,6 +205,18 @@ class FakeDevice:
         self.is_coordinator = False
         self.device = FakeZigpyDevice(snapshot, self)
 
+    def on_event(self, name: str, callback: Any) -> Any:
+        """Zdarzenia urządzenia zha (tu: `zha_event` z komendami pilota)."""
+        listeners = self.__dict__.setdefault("_listeners", {})
+        listeners.setdefault(name, []).append(callback)
+        return lambda: listeners[name].remove(callback)
+
+    def emit_zha_event(self, data: dict[str, Any]) -> None:
+        """Jak `Device.emit_zha_event` w zha: obiekt zdarzenia z polem `data`."""
+        event = type("ZHAEvent", (), {"event": "zha_event", "data": data})()
+        for callback in list(self.__dict__.get("_listeners", {}).get("zha_event", [])):
+            callback(event)
+
     def cluster(self, endpoint: int, cluster_id: int) -> FakeCluster:
         return self.device.endpoints[endpoint].in_clusters[cluster_id]
 

@@ -48,7 +48,9 @@ async def _matter_loop(manager: Manager) -> None:
             while True:
                 event, data = await client.next_event()
                 await core.handle_event(event, data)
-                if event in ("node_added", "node_updated"):
+                if event == "node_event":
+                    manager.remotes.matter_event(data)  # naciśnięcia pilotów (klaster Switch)
+                elif event in ("node_added", "node_updated"):
                     await manager.auto_add()
                 elif event == "server_info_updated" and isinstance(data, dict):
                     manager.server_info = data
@@ -87,6 +89,19 @@ async def _energy_loop(manager: Manager) -> None:
                 await asyncio.to_thread(store.flush)
         except Exception:  # historia nie może zatrzymać łącznika
             log.exception("energia: błąd zapisu historii")
+
+
+AUTOMATION_TICK_SEC = 0.1
+
+
+async def _automation_loop(manager: Manager) -> None:
+    """Akcje lokalne zależne od czasu: powtarzanie przy przytrzymaniu przycisku pilota."""
+    while True:
+        await asyncio.sleep(AUTOMATION_TICK_SEC)
+        try:
+            manager.automation_tick()
+        except Exception:  # błąd jednej reguły nie może zatrzymać łącznika
+            log.exception("akcje lokalne: błąd")
 
 
 async def _session(manager: Manager) -> None:
@@ -133,6 +148,8 @@ async def run(manager: Manager, web_password: str | None = None) -> None:
     zigbee_task = asyncio.create_task(manager.zigbee.run()) if manager.zigbee is not None else None
     # Pudełka radiowe w sieci (mDNS i odczyt stanu); błędy mDNS ponawia samo (radios.py).
     radios_task = asyncio.create_task(manager.radios.run())
+    # Akcje lokalne (piloty, reguły) działają także bez brokera MQTT i bez SUPLA Cloud.
+    automation_task = asyncio.create_task(_automation_loop(manager))
     backoff = 1.0
     try:
         while True:
@@ -147,6 +164,7 @@ async def run(manager: Manager, web_password: str | None = None) -> None:
             update_task.cancel()
         fingerprint_task.cancel()
         energy_task.cancel()
+        automation_task.cancel()
         radios_task.cancel()
         with contextlib.suppress(asyncio.CancelledError, Exception):
             await radios_task  # zamyka gniazda mDNS
