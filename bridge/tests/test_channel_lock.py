@@ -248,6 +248,48 @@ def test_channel_deletion_option_in_generated_file():
     assert channel_deletion_enabled({}) is True
     assert channel_deletion_enabled({"M2S_CHANNEL_DELETION": "off"}) is False
     assert channel_deletion_enabled({"M2S_CHANNEL_DELETION": "1"}) is True
+    # puste (compose bez wartości w .env) albo auto - domyślne instalacji
+    assert channel_deletion_enabled({"M2S_CHANNEL_DELETION": ""}) is True
+    assert channel_deletion_enabled({"M2S_CHANNEL_DELETION": ""}, default=False) is False
+    assert channel_deletion_enabled({"M2S_CHANNEL_DELETION": "auto"}, default=False) is False
+    assert channel_deletion_enabled({"M2S_CHANNEL_DELETION": "on"}, default=False) is True
+    assert channel_deletion_enabled({"M2S_CHANNEL_DELETION": "off"}, default=True) is False
+
+
+def _flags(out):
+    return yaml.safe_load(out.read_text(encoding="utf-8"))["m2s"]["channel_deletion"]
+
+
+def test_install_from_before_deletion_flags_stays_without_them(tmp_path, monkeypatch):
+    # Instalacja sprzed flag (blokada w formacie 1): urządzenie jest już w SUPLA bez flag, a serwer nie pozwala
+    # ich cofnąć - bez M2S_CHANNEL_DELETION zostaje bez nich, także po przejściu blokady na format 2.
+    monkeypatch.delenv("M2S_CHANNEL_DELETION", raising=False)
+    out = tmp_path / "supla-device.yaml"
+    (tmp_path / LOCK_FILE_NAME).write_text(json.dumps({"channels": {"0": {"type": "CustomRelay", "name": "a"}}}))
+    write_supla_config(cfg(device("a", 0)), out, "s", "m")
+    assert _flags(out) is False
+    saved = json.loads((tmp_path / LOCK_FILE_NAME).read_text())
+    assert saved["version"] == 2 and saved["channel_deletion"] is False
+    # kolejne zapisy (nowy kanał, wycofanie, rejestracja) nie gubią wyboru
+    write_supla_config(cfg(device("a", 0), device("b", 1, node=9)), out, "s", "m")
+    mark_registered(out, [0, 1])
+    assert json.loads((tmp_path / LOCK_FILE_NAME).read_text())["channel_deletion"] is False
+    assert _flags(out) is False
+    # właściciel włącza je jawnie
+    monkeypatch.setenv("M2S_CHANNEL_DELETION", "on")
+    write_supla_config(cfg(device("a", 0), device("b", 1, node=9)), out, "s", "m")
+    assert _flags(out) is True
+
+
+def test_new_install_sends_deletion_flags(tmp_path, monkeypatch):
+    monkeypatch.setenv("M2S_CHANNEL_DELETION", "")   # compose przekazuje pustą wartość, gdy .env jej nie ma
+    out = tmp_path / "supla-device.yaml"
+    write_supla_config(cfg(device("a", 0)), out, "s", "m")
+    assert _flags(out) is True
+    assert "channel_deletion" not in json.loads((tmp_path / LOCK_FILE_NAME).read_text())
+    monkeypatch.setenv("M2S_CHANNEL_DELETION", "off")
+    write_supla_config(cfg(device("a", 0)), out, "s", "m")
+    assert _flags(out) is False
 
 
 def test_duplicate_numbers_rejected():

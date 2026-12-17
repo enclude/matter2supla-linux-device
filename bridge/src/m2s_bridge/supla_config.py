@@ -24,7 +24,10 @@ Blokada (format 2, wcześniejszy plik z samym `channels` wczytuje się bez zmian
   nieznany, np. po przejściu z formatu 1),
 - `hold_new` - po usunięciu kanału serwer blokuje dopisywanie kanałów do pierwszej udanej rejestracji,
   więc do tego czasu kanały z `new` nie trafiają do pliku supla-device,
-- `awaiting_cloud` - numery wycofane z panelu, które trzeba jeszcze usunąć w SUPLA Cloud.
+- `awaiting_cloud` - numery wycofane z panelu, które trzeba jeszcze usunąć w SUPLA Cloud,
+- `channel_deletion` - domyślne wysyłanie flag usuwania, gdy `M2S_CHANNEL_DELETION` nie jest ustawione:
+  `false` dla instalacji sprzed flag (blokada w formacie 1 albo z importu bramki ESP - urządzenie było
+  już zarejestrowane bez nich, a serwer nie pozwala ich cofnąć), brak pola = włączone.
 """
 
 from __future__ import annotations
@@ -44,8 +47,9 @@ from .topics import command_topic, position_topic, set_topic, state_topic
 
 LOCK_FILE_NAME = "channels.lock.json"
 LOCK_VERSION = 2
-# Flagi usuwania kanałów w SUPLA Cloud (rozszerzenie supla-device m2s_device); `M2S_CHANNEL_DELETION=off`
-# wyłącza ich wysyłanie. Serwer pamięta raz przyjęte flagi na zawsze - wyłączenie nie cofa ich w Cloud.
+# Flagi usuwania kanałów w SUPLA Cloud (rozszerzenie supla-device m2s_device): `M2S_CHANNEL_DELETION=on|off`;
+# puste = domyślne instalacji (`channel_deletion` w blokadzie: nowe instalacje - włączone, sprzed flag -
+# wyłączone). Serwer pamięta raz przyjęte flagi na zawsze - wyłączenie nie cofa ich w Cloud.
 CHANNEL_DELETION_ENV = "M2S_CHANNEL_DELETION"
 STATE_FILES_PATH = "/var/lib/supla-device"
 
@@ -234,8 +238,11 @@ def _ordered(config: Config) -> list[Device]:
     return devices
 
 
-def channel_deletion_enabled(env: dict[str, str] | None = None) -> bool:
-    value = (os.environ if env is None else env).get(CHANNEL_DELETION_ENV, "on").strip().lower()
+def channel_deletion_enabled(env: dict[str, str] | None = None, default: bool | None = None) -> bool:
+    """Wartość z `M2S_CHANNEL_DELETION`; puste albo `auto` - `default` (z blokady kanałów), bez niego włączone."""
+    value = (os.environ if env is None else env).get(CHANNEL_DELETION_ENV, "").strip().lower()
+    if value in ("", "auto"):
+        return True if default is None else default
     return value not in ("0", "off", "no", "false", "nie")
 
 
@@ -298,6 +305,7 @@ class ChannelLock:
     new: set[int] = dataclasses.field(default_factory=set)
     hold_new: bool = False
     awaiting_cloud: set[int] = dataclasses.field(default_factory=set)
+    channel_deletion: bool | None = None
 
     @property
     def held(self) -> set[int]:
@@ -320,6 +328,7 @@ class ChannelLock:
             "new": sorted(self.new),
             "hold_new": self.hold_new,
             "awaiting_cloud": sorted(self.awaiting_cloud),
+            **({} if self.channel_deletion is None else {"channel_deletion": self.channel_deletion}),
         }
 
 
@@ -363,6 +372,10 @@ def parse_lock(data: Any) -> ChannelLock:
         new=_numbers(data.get("new"), "new"),
         hold_new=data.get("hold_new") is True,
         awaiting_cloud=_numbers(data.get("awaiting_cloud"), "awaiting_cloud"),
+        # Format 1 (bez `version`) to instalacja sprzed flag usuwania kanałów: urządzenie jest już w SUPLA
+        # zarejestrowane bez nich, więc domyślnie zostaje bez nich (włączenie: M2S_CHANNEL_DELETION=on).
+        channel_deletion=(data["channel_deletion"] if isinstance(data.get("channel_deletion"), bool)
+                          else (False if "version" not in data and data.get("channels") else None)),
     )
     both = set(lock.channels) & set(lock.retired)
     if both:
@@ -449,7 +462,8 @@ def write_supla_config(
     if old is not None and not force:
         check_lock(config, {str(n): e for n, e in old.channels.items()}, old.retired)
     lock = _next_lock(config, old, force)
-    document = build_supla_config(config, server, mail, exclude=lock.held)
+    document = build_supla_config(config, server, mail, exclude=lock.held,
+                                  channel_deletion=channel_deletion_enabled(default=lock.channel_deletion))
     output.parent.mkdir(parents=True, exist_ok=True)
     header = (
         "# Plik wygenerowany przez `m2s-bridge gen-supla-config` z devices.yaml - nie edytuj ręcznie.\n"
@@ -484,6 +498,7 @@ def _next_lock(config: Config, old: ChannelLock | None, force: bool) -> ChannelL
         new=(old.new & set(active)) | added,
         hold_new=old.hold_new,
         awaiting_cloud=set(old.awaiting_cloud),
+        channel_deletion=old.channel_deletion,
     )
 
 

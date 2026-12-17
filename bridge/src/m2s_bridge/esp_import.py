@@ -64,7 +64,7 @@ from .config import (
     node_token,
     parse_config,
 )
-from .supla_config import LOCK_FILE_NAME, build_supla_config, check_lock, lock_entries
+from .supla_config import LOCK_FILE_NAME, build_supla_config, channel_deletion_enabled, check_lock, lock_entries
 
 log = logging.getLogger(__name__)
 
@@ -941,7 +941,10 @@ def _build_plan(
         config = parse_config(config_to_raw(config))  # pełna kontrola, jak przy starcie łącznika
         config_text = _FILE_HEADER + yaml.safe_dump(config_to_raw(config), sort_keys=False, allow_unicode=True)
         if not problems:
-            document = build_supla_config(config, server, mail)
+            # Urządzenie bramki ESP jest już zarejestrowane bez flag usuwania kanałów: blokada w formacie 1
+            # (niżej) zostawia je domyślnie wyłączone, więc i pierwszy plik ich nie wysyła.
+            document = build_supla_config(config, server, mail,
+                                          channel_deletion=channel_deletion_enabled(default=False))
             locked = lock_entries(config)
             check_lock(config, locked)
             for e in ctx.entries:
