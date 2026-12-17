@@ -307,6 +307,8 @@ class SuplaStatusWatcher:
         self.directory = directory
         self.started_at = time.time() if started_at is None else started_at
         self._seen: dict[str, tuple[int, int, int]] = {}
+        # Kolejność zapisu obu plików (czas z pliku ma rozdzielczość sekundy): (czas, mtime_ns pliku).
+        self._order: dict[str, tuple[int, int]] = {}
         self.status: RegistrationStatus | None = None
         self.report: ConflictReport | None = None
         self.decision: Decision | None = None
@@ -346,6 +348,7 @@ class SuplaStatusWatcher:
             try:
                 new_status = parse_status(data)
                 self.status = new_status
+                self._order[STATUS_FILE_NAME] = (new_status.time, self._seen.get(STATUS_FILE_NAME, (0,))[0])
                 self.errors.pop(STATUS_FILE_NAME, None)
             except ValueError as err:
                 self._error(STATUS_FILE_NAME, str(err))
@@ -354,6 +357,7 @@ class SuplaStatusWatcher:
             try:
                 new_report = parse_report(data)
                 self.report = new_report
+                self._order[REPORT_FILE_NAME] = (new_report.time, self._seen.get(REPORT_FILE_NAME, (0,))[0])
                 self.errors.pop(REPORT_FILE_NAME, None)
             except ValueError as err:
                 self._error(REPORT_FILE_NAME, str(err))
@@ -363,7 +367,9 @@ class SuplaStatusWatcher:
         """Raport nowszy niż ostatnia udana rejestracja (i z tego uruchomienia łącznika)."""
         if self.report is None or self.report.time < int(self.started_at):
             return False
-        if self.status is not None and self.status.registered and self.status.time >= self.report.time:
+        if self.status is not None and self.status.registered and (
+            self._order.get(STATUS_FILE_NAME, (0, 0)) >= self._order.get(REPORT_FILE_NAME, (0, 0))
+        ):
             return False
         return True
 

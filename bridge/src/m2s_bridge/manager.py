@@ -18,7 +18,7 @@ from typing import Any
 
 import aiomqtt
 
-from . import actions, cover, device_updates, energy, identity, light, logs, meter, notify, radios, relay_cover, remotes, rules, sensor, supla_identity, thread_map, virtual, wifi
+from . import actions, cover, device_updates, energy, identity, light, logs, meter, notify, radios, relay_cover, remotes, rules, sensor, supla_identity, supla_status, thread_map, virtual, wifi
 from . import device_settings as ds
 from . import replace as replacing
 from .config import (
@@ -28,7 +28,6 @@ from .config import (
     GROUP_TYPE,
     GROUP_TYPES,
     RGB_GROUP_TYPE,
-    MAX_SUPLA_CHANNEL,
     NO_CHANNEL,
     Config,
     ConfigError,
@@ -45,7 +44,18 @@ from .core import DIMMER_TYPE, LIGHT_TYPES, RGB_KINDS, RGB_TYPE, BridgeCore
 from .diagnostics import build_diagnostics
 from .matter_client import MatterConnectionError, MatterError
 from .replace import ReplaceError, Slot
-from .supla_config import SUPLA_TYPES, ChannelConflictError, check_lock_file, write_supla_config
+from .supla_config import (
+    SUPLA_TYPES,
+    ChannelConflictError,
+    check_lock_file,
+    load_lock,
+    mark_registered,
+    next_channel_number,
+    restore_lock_text,
+    retire_channels,
+    set_hold_new,
+    write_supla_config,
+)
 from .topics import set_topic
 from .version import UpdateChecker
 from .zigbee_model import ZigbeeError, check_backup, z2m_names
@@ -234,6 +244,9 @@ class Manager:
         self._supla_mail = supla_mail
         self._account_path = supla_output.parent / ACCOUNT_FILE_NAME if supla_output else None
         self._load_account()
+        # Stan rejestracji i raport konfliktu kanałów od supla-device (rozszerzenie m2s_device).
+        self.supla_watch = supla_status.SuplaStatusWatcher(supla_output.parent if supla_output else None)
+        self.supla_message: str | None = None  # ostatnie samoczynne wycofanie kanału (usunięcie w SUPLA Cloud)
         # Sieć Wi-Fi dla urządzeń Matter over Wi-Fi (plik obok devices.yaml, hasło tylko w nim).
         self._wifi_path = config_path.parent / wifi.WIFI_FILE_NAME if config_path else None
         self._wifi: wifi.WifiCredentials | None = None
@@ -528,10 +541,8 @@ class Manager:
         return candidate
 
     def _device_for(self, candidate: dict[str, Any], devices: list[Device]) -> Device:
-        channel = max((d.supla_channel for d in devices), default=-1) + 1
+        channel = self._next_channel(devices)
         kind = candidate.get("type") or "onoff"
-        if channel > MAX_SUPLA_CHANNEL:
-            raise ManagerError("wyczerpano numery kanałów SUPLA (0-127)")
         node = self.core.nodes.get(candidate["node_id"], {"attributes": {}})
         label = node["attributes"].get("0/40/5")
         local = self._local_name(candidate["node_id"], candidate["endpoint"]) if kind != "meter" else None
@@ -744,10 +755,11 @@ class Manager:
         return result
 
     def _next_channel(self, devices: list[Device]) -> int:
-        channel = max((d.supla_channel for d in devices), default=-1) + 1
-        if channel > MAX_SUPLA_CHANNEL:
-            raise ManagerError("wyczerpano numery kanałów SUPLA (0-127)")
-        return channel
+        """Najwyższy użyty numer + 1, także po numerach usuniętych z SUPLA (te nie wracają)."""
+        try:
+            return next_channel_number(self.config, self.supla_output, devices)
+        except ChannelConflictError as err:
+            raise ManagerError(str(err)) from None
 
     async def create_group(self, caption: str, members: list[tuple[int, int]], kind: str = GROUP_TYPE) -> Device:
         """Tworzy grupę świateł. Trwały kanał SUPLA powstaje dopiero z pierwszym światłem."""
@@ -1539,6 +1551,139 @@ class Manager:
         except (ChannelConflictError, ConfigError, ValueError, OSError) as err:
             self.supla_error = str(err)
             log.error("konfiguracja SUPLA: %s", err)
+
+    # --- usuwanie kanałów SUPLA (supla_status.py, rozszerzenie supla-device m2s_device) ----
+
+    def _without_channels(self, numbers: set[int]) -> tuple[list[Device], list[tuple[int, int]]]:
+        """Urządzenia i lista „bez kanału” po usunięciu kanałów `numbers` z SUPLA.
+
+        Urządzenie Matter/Zigbee zostaje sparowane, a jego endpoint trafia na listę „bez kanału”
+        (inaczej `auto_add` od razu założyłby mu nowy kanał). Gniazdko i jego licznik to osobne kanały:
+        usunięcie jednego nie rusza drugiego. Grupa świateł znika, a jej światła trafiają na listę
+        „bez kanału”. Kanał wirtualny i wolny kanał po odłączonym urządzeniu po prostu znikają.
+        """
+        devices: list[Device] = []
+        held: list[tuple[int, int]] = []
+        released: list[tuple[int, int]] = []
+        for dev in self.config.devices:
+            if dev.supla_channel not in numbers:
+                devices.append(dev)
+                continue
+            if dev.type in GROUP_TYPES:
+                released += list(dev.members)
+            elif dev.type in virtual.VIRTUAL_TYPES:
+                self.core.forget_virtual(dev)
+            elif dev.has_node and not dev.detached:
+                held.append((dev.node_id, dev.endpoint))
+                if dev.endpoint_down is not None:
+                    held.append((dev.node_id, dev.endpoint_down))
+        no_channel = self._no_channel_after(devices, released) + [t for t in held if t not in self.config.no_channel]
+        return devices, list(dict.fromkeys(no_channel))
+
+    async def _retire(self, numbers: set[int], reason: str) -> list[Device]:
+        """Wycofuje numery w blokadzie i zapisuje konfigurację bez tych kanałów (pod `_change_lock`)."""
+        if self.supla_output is None:
+            raise ManagerError("łącznik działa bez konfiguracji SUPLA")
+        removed = [d for d in self.config.devices if d.supla_channel in numbers]
+        devices, no_channel = self._without_channels(numbers)
+        try:
+            previous = retire_channels(self.supla_output, numbers, reason)
+        except ChannelConflictError as err:
+            raise ManagerError(str(err)) from None
+        try:
+            await self._apply(devices, no_channel)
+        except BaseException:
+            restore_lock_text(self.supla_output, previous)
+            raise
+        for number in numbers:
+            self.rules.forget_channel(number)
+            self.remotes.forget_channel(number)
+            self.notify.forget_channel(number)
+        return removed
+
+    async def remove_channel(self, name: str) -> str:
+        """Panel: usuwa kanał z SUPLA. Bramka przestaje wysyłać ten numer; do czasu usunięcia kanału
+        w SUPLA Cloud serwer odrzuca rejestrację (w Cloud „Konflikt” przy tym kanale i przycisk „Usuń”)."""
+        async with self._change_lock:
+            dev = self._find_channel(name)
+            if dev.supla_channel == NO_CHANNEL:
+                raise ManagerError("to urządzenie nie ma kanału SUPLA")
+            number = dev.supla_channel
+            await self._retire({number}, "panel")
+        label = dev.caption or dev.name
+        message = (
+            f"Kanał {number} („{label}”) usunięty z bramki. Teraz usuń go w SUPLA Cloud: urządzenie, kanał "
+            f"{number} (oznaczony „Konflikt”), „Usuń”. Do tego czasu bramka jest w SUPLA offline."
+        )
+        log.warning("panel: %s", message)
+        return message
+
+    async def check_supla_status(self) -> None:
+        """Odczyt plików od supla-device (co kilka sekund z runner.py): oznaczenie przyjętych kanałów
+        po udanej rejestracji, wycofanie kanałów usuniętych w SUPLA Cloud."""
+        output = self.supla_output
+        if output is None:
+            return
+        status, report = self.supla_watch.poll()
+        try:
+            written = output.stat().st_mtime
+        except OSError:
+            written = 0.0
+        if status is not None and status.registered and status.time >= int(written):
+            try:
+                changed, regenerate = mark_registered(output, status.numbers)
+            except ChannelConflictError as err:
+                log.error("supla: %s", err)
+                changed = regenerate = False
+            if changed:
+                log.info("supla: rejestracja udana, kanały przyjęte przez serwer: %s", sorted(status.numbers))
+            if regenerate:
+                log.info("supla: serwer znowu przyjmuje nowe kanały - dopisuję wstrzymane")
+                async with self._change_lock:
+                    self.regenerate_supla()
+        if report is None:
+            return
+        try:
+            lock = load_lock(output)
+        except ChannelConflictError as err:
+            log.error("supla: raport konfliktu bez decyzji: %s", err)
+            return
+        decision = supla_status.evaluate_report(report, lock, max(written, self.supla_watch.started_at))
+        if decision.kind in ("stale", "other_config"):
+            return
+        self.supla_watch.decision = decision
+        for message in decision.messages:
+            log.warning("supla: %s", message)
+        if decision.retire:
+            async with self._change_lock:
+                try:
+                    removed = await self._retire(set(decision.retire), "cloud")
+                except (ManagerError, ConfigError, OSError) as err:
+                    self.supla_error = f"Nie udało się wycofać kanałów usuniętych w SUPLA Cloud: {err}"
+                    log.error(self.supla_error)
+                    return
+            names = ", ".join(f"{d.supla_channel} („{d.caption or d.name}”)" for d in removed)
+            self.supla_message = f"W SUPLA Cloud usunięto kanał {names} - urządzenie zostaje sparowane, bez kanału."
+            log.warning("supla: %s", self.supla_message)
+        elif decision.hold:
+            try:
+                held = set_hold_new(output)
+            except ChannelConflictError as err:
+                log.error("supla: %s", err)
+                return
+            if held:
+                async with self._change_lock:
+                    self.regenerate_supla()
+
+    def supla_channels_view(self) -> dict[str, Any]:
+        """Stan rejestracji, konflikt i numery usunięte z SUPLA - dla zakładek Kanały i System."""
+        try:
+            lock = load_lock(self.supla_output) if self.supla_output else None
+        except ChannelConflictError:
+            lock = None
+        view = self.supla_watch.view(lock)
+        view["message"] = self.supla_message
+        return view
 
     # --- sieć Wi-Fi dla urządzeń Matter over Wi-Fi ---------------------------
 
@@ -2425,6 +2570,7 @@ class Manager:
             "radios": self.radios.view(),
             "device_updates": self._device_updates_summary(),
             "supla_identity": self.identity_view(),
+            "supla_channels": self.supla_channels_view(),
         }
 
     # --- tożsamość SUPLA (supla_identity.py, supla-device/entrypoint.sh) -----

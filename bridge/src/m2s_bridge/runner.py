@@ -91,6 +91,19 @@ async def _energy_loop(manager: Manager) -> None:
             log.exception("energia: błąd zapisu historii")
 
 
+SUPLA_STATUS_SEC = 3.0
+
+
+async def _supla_status_loop(manager: Manager) -> None:
+    """Stan rejestracji i raport konfliktu kanałów od supla-device (usunięcie kanału w SUPLA Cloud)."""
+    while True:
+        await asyncio.sleep(SUPLA_STATUS_SEC)
+        try:
+            await manager.check_supla_status()
+        except Exception:  # błąd odczytu nie może zatrzymać łącznika
+            log.exception("supla: błąd odczytu stanu rejestracji")
+
+
 AUTOMATION_TICK_SEC = 0.1
 
 
@@ -155,6 +168,7 @@ async def run(manager: Manager, web_password: str | None = None) -> None:
     radios_task = asyncio.create_task(manager.radios.run())
     # Akcje lokalne (piloty, reguły) działają także bez brokera MQTT i bez SUPLA Cloud.
     automation_task = asyncio.create_task(_automation_loop(manager))
+    supla_status_task = asyncio.create_task(_supla_status_loop(manager))
     notify_task = asyncio.create_task(manager.notify.run())  # wysyłka powiadomień Pushover (tylko gdy skonfigurowane)
     manager.notify.started(manager.updates.current)
     backoff = 1.0
@@ -174,6 +188,7 @@ async def run(manager: Manager, web_password: str | None = None) -> None:
             task.cancel()
         energy_task.cancel()
         automation_task.cancel()
+        supla_status_task.cancel()
         notify_task.cancel()
         radios_task.cancel()
         with contextlib.suppress(asyncio.CancelledError, Exception):
