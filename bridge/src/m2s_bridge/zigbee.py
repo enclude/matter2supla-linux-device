@@ -604,7 +604,9 @@ class ZigbeeService:
         info = getattr(event, "device_info", None)
         ieee = str(getattr(info, "ieee", None) or getattr(event, "ieee", "") or "")
         if name == "connection_lost":
-            log.warning("Zigbee: utracono połączenie z radiem: %s", getattr(event, "exception", None))
+            exc = getattr(event, "exception", None)
+            # Bez wyjątku = druga strona zamknęła połączenie (np. restart serwera Ziggurat), nie „None”.
+            log.warning("Zigbee: utracono połączenie z radiem: %s", exc if exc is not None else "połączenie zamknięte")
             self._lost.set()
         elif name == "device_joined" and ieee:
             log.info("Zigbee: dołącza urządzenie %s", ieee)

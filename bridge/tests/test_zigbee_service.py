@@ -174,6 +174,22 @@ async def test_connection_lost_restarts_and_marks_offline(data_dir, monkeypatch)
     await stop(task)
 
 
+async def test_connection_closed_without_exception_is_logged_readably(data_dir, monkeypatch, caplog):
+    # Na sprzęcie restart serwera Ziggurat dawał w dzienniku „utracono połączenie z radiem: None”.
+    monkeypatch.setattr(zb, "RETRY_MIN_SEC", 0.01)
+    core, _ = make_core()
+    gateway = FakeGateway([])
+    service = zb.ZigbeeService(SETTINGS, core, data_dir, factory_for(gateway))
+    task = await started(service)
+    with caplog.at_level("WARNING", logger="m2s_bridge.zigbee"):
+        gateway.emit(Event("connection_lost", exception=None))
+    assert "utracono połączenie z radiem: połączenie zamknięte" in caplog.text
+    async with asyncio.timeout(2):
+        while service.restarts == 0 or service.state != "running":
+            await asyncio.sleep(0.01)
+    await stop(task)
+
+
 async def test_reports_and_availability_reach_core(data_dir):
     core, recorder = make_core()
     gateway = FakeGateway([plug_snapshot(on=False)])
