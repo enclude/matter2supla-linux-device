@@ -1,8 +1,9 @@
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-"""Pudełka radiowe: przejęcie, klient API, przełączanie radia Thread, trasa IPv6, mapa - z atrapą
-pudełka (radio_fakes.py). Nic z tego nie było sprawdzane z prawdziwym pudełkiem."""
+"""Pudełka radiowe: przejęcie, przypięty certyfikat TLS, klient API, przełączanie radia Thread, trasa
+IPv6, mapa - z atrapą pudełka (radio_fakes.py, prawdziwy serwer HTTPS z jednorazowym certyfikatem).
+Nic z tego nie było sprawdzane z prawdziwym pudełkiem."""
 
 import asyncio
 import json
@@ -14,7 +15,8 @@ import pytest
 
 from m2s_bridge import host_net, logs, radios, thread_map
 
-from radio_fakes import BOX_ID, OTHER_ID, FakeBox, FakeOtbr, dataset_hex, diagnostics_sample, ota_image
+from radio_fakes import (BOX_ID, OTHER_ID, FakeBox, FakeOtbr, TcpRelay, TlsRelay, dataset_hex, diagnostics_sample,
+                         ota_image)
 
 
 @pytest.fixture(autouse=True)
@@ -62,12 +64,17 @@ def test_parse_box_record():
     rec = FakeBox().record(port=8080, net="Dom", xp="1122334455667788", ch="15")
     rec["addresses"] = ["fe80::1%eth0", "192.0.2.10"]
     advert = radios.parse_box_record(rec)
-    assert advert.id == BOX_ID and advert.kind == "thread-br" and advert.api == 1 and advert.port == 8080
+    assert advert.id == BOX_ID and advert.kind == "thread-br" and advert.api == 2 and advert.port == 8080
+    assert advert.https
     assert advert.addresses[0] == "192.0.2.10"  # IPv4 najpierw
     assert advert.instance == "Matter2Supla Radio d4e5f6"
     assert (advert.network_name, advert.ext_panid, advert.channel) == ("Dom", "1122334455667788", 15)
     rec["properties"][b"id"] = b"nie-mac"
     assert radios.parse_box_record(rec) is None
+    # bez TXT `port` i bez portu SRV: 443
+    old = {"name": "x", "addresses": ["192.0.2.1"], "properties": {b"id": BOX_ID.encode(), b"api": b"1"}}
+    advert = radios.parse_box_record(old)
+    assert advert.port == 443 and not advert.https
 
 
 def test_parse_meshcop_record():
@@ -106,7 +113,7 @@ async def test_unsupported_kind_adopt_refused(tmp_path):
     svc.on_record(radios.SERVICE_TYPE, rec["name"], rec)
     with pytest.raises(radios.RadioError, match="nieobsługiwane w tej wersji"):
         await svc.adopt(OTHER_ID)
-    rec = FakeBox().record(port=80, api="2")
+    rec = FakeBox().record(port=80, api="3")
     svc.on_record(radios.SERVICE_TYPE, rec["name"], rec)
     with pytest.raises(radios.RadioError, match="nowsze API"):
         await svc.adopt(BOX_ID)
@@ -124,10 +131,13 @@ async def test_adopt_and_token_never_leaks(tmp_path, box, caplog):
     assert token not in json.dumps(svc.view()) and token not in repr(svc.store.radios[BOX_ID])
     assert token not in caplog.text
     assert token not in logs.clean(f"token={token[:40]} {token}")
-    # potwierdzenie było zapytaniem z tokenem, po zapisaniu tokenu; potem dowód tokenu (bez tokenu)
-    assert box.requests[-2][:2] == ("GET", "/api/claim") and box.requests[-2][2] == f"Bearer {token}"
-    assert box.requests[-1][:2] == ("GET", "/api/prove") and box.requests[-1][2] is None
-    assert svc.store.radios[BOX_ID].prove
+    # stan i przejęcie bez tokenu, potwierdzenie zapytaniem z tokenem po zapisaniu tokenu i odcisku
+    assert box.requests == [("GET", "/api/status", None), ("POST", "/api/claim", None),
+                            ("GET", "/api/claim", f"Bearer {token}")]
+    assert svc.store.radios[BOX_ID].cert_sha256 == box.fingerprint
+    assert json.loads(path.read_text())["radios"][0]["cert_sha256"] == box.fingerprint
+    assert svc.view()["boxes"][0]["cert_sha256"] == radios.fingerprint_pretty(box.fingerprint)
+    assert svc.view()["boxes"][0]["cert_pinned"]
     # ponowne przejęcie tego samego pudełka nie pyta o nowy token
     assert "już przejęte" in await svc.adopt(BOX_ID)
     # po restarcie łącznika pudełko jest znane po id
@@ -187,8 +197,8 @@ async def test_401_during_pending_claim_is_reset_not_rejection(tmp_path, box):
     events = []
     svc.listeners.append(lambda event, info: events.append(event))
     box.unclaim()
-    await radios.BoxClient("127.0.0.1", box.port).claim()  # cudze przejęcie wstępne
-    state = await radios.BoxClient("127.0.0.1", box.port).claim_state()
+    await radios.BoxClient("127.0.0.1", box.port, pin=box.fingerprint).claim()  # cudze przejęcie wstępne
+    state = await radios.BoxClient("127.0.0.1", box.port, pin=box.fingerprint).claim_state()
     assert state["claimed"] is True and state["claim_pending"] is True
     assert await svc.check_token(BOX_ID) is False
     assert svc.problems[BOX_ID] == "reset" and events == ["reset"]
@@ -202,8 +212,8 @@ async def test_401_with_legacy_firmware_without_claim_pending(tmp_path, box):
     svc = await adopted(tmp_path, box)
     box.legacy = True
     box.unclaim()
-    await radios.BoxClient("127.0.0.1", box.port).claim()
-    assert "claim_pending" not in await radios.BoxClient("127.0.0.1", box.port).claim_state()
+    await radios.BoxClient("127.0.0.1", box.port, pin=box.fingerprint).claim()
+    assert "claim_pending" not in await radios.BoxClient("127.0.0.1", box.port, pin=box.fingerprint).claim_state()
     await svc.check_token(BOX_ID)
     assert svc.problems[BOX_ID] == "token_rejected"  # brak pola = false: zachowanie jak dotąd
 
@@ -212,7 +222,7 @@ async def test_diagnostics_401_during_pending_claim(tmp_path, box):
     svc = await adopted(tmp_path, box)
     svc.store.thread_radio = BOX_ID
     box.unclaim()
-    await radios.BoxClient("127.0.0.1", box.port).claim()
+    await radios.BoxClient("127.0.0.1", box.port, pin=box.fingerprint).claim()
     assert await svc.refresh_diagnostics(BOX_ID) is None
     assert svc.problems[BOX_ID] == "reset"
     box.unclaim()
@@ -275,7 +285,7 @@ async def test_fake_box_mirrors_firmware_http_contract(tmp_path, box):
         await client.request("GET", "/api/nie-ma")
     assert (err.value.code, err.value.status) == ("not_found", 404)
     async with aiohttp.ClientSession() as session:
-        async with session.get(f"http://127.0.0.1:{box.port}/api/thread/form") as response:
+        async with session.get(f"https://127.0.0.1:{box.port}/api/thread/form", ssl=False) as response:
             assert response.content_type == "application/json"
     # nazwa za długa w bajtach (9 x „ż” = 18 B) odrzucona już w łączniku, przed zapytaniem
     box.dataset = None
@@ -295,7 +305,7 @@ async def test_missing_box_event_and_back(tmp_path, box):
     await svc.refresh_status(BOX_ID, now=svc._started_at + 1000)
     assert svc.problems[BOX_ID] == "missing" and events == ["missing"]
     assert not svc.view()["boxes"][0]["reachable"]
-    # pudełko wraca pod nowym adresem (port): przyjęty dopiero po poprawnym dowodzie tokenu
+    # pudełko wraca pod nowym adresem (port): przyjęty, bo odpowiada pod nim przypięty certyfikat
     await box.start()
     svc.on_record(radios.SERVICE_TYPE, box.record()["name"], box.record())
     assert svc.store.radios[BOX_ID].port == port  # samo ogłoszenie niczego nie zmienia
@@ -343,7 +353,7 @@ async def test_busy_is_retried(tmp_path, box):
 
 
 async def test_unreachable(tmp_path):
-    client = radios.BoxClient("127.0.0.1", 9, timeout=1)
+    client = radios.BoxClient("127.0.0.1", 9, pin="0" * 64, timeout=1)
     with pytest.raises(radios.BoxUnreachable):
         await client.status()
 
@@ -359,7 +369,7 @@ async def test_errors_mapped(tmp_path, box):
         await client.form()
     assert err.value.code == "dataset_exists"
     with pytest.raises(radios.BoxApiError) as err:
-        await radios.BoxClient("127.0.0.1", box.port, "0" * 64).diagnostics()
+        await radios.BoxClient("127.0.0.1", box.port, "0" * 64, pin=box.fingerprint).diagnostics()
     assert err.value.code == "unauthorized" and err.value.status == 401
     box.unclaim()
     with pytest.raises(radios.BoxApiError) as err:
@@ -582,13 +592,20 @@ async def test_web_routes(tmp_path, box):
     manager, client = await make_web(tmp_path)
     try:
         manager.radios.on_record(radios.SERVICE_TYPE, box.record()["name"], box.record())
+        await manager.radios.poll_once()  # odczyt stanu - panel pokazuje odcisk certyfikatu przed przejęciem
         view = await (await client.get("/api/radios")).json()
         assert view["boxes"][0]["id"] == BOX_ID and not view["boxes"][0]["ours"]
+        shown = view["boxes"][0]["cert_sha256"]
+        assert shown == radios.fingerprint_pretty(box.fingerprint) and not view["boxes"][0]["cert_pinned"]
         state = await (await client.get("/api/state")).json()
-        assert state["radios"]["api_version"] == radios.API_VERSION
+        assert state["radios"]["api_version"] == radios.API_VERSION == 2
 
-        r = await client.post(f"/api/radios/{BOX_ID}/adopt", json={})
+        r = await client.post(f"/api/radios/{BOX_ID}/adopt", json={"cert_sha256": "AB" * 32})
+        assert r.status == 400 and "inny certyfikat" in (await r.json())["error"]
+        assert not box.is_claimed()
+        r = await client.post(f"/api/radios/{BOX_ID}/adopt", json={"cert_sha256": shown})
         assert r.status == 200, await r.text()
+        assert manager.radios.store.radios[BOX_ID].cert_sha256 == box.fingerprint
         token = manager.radios.store.radios[BOX_ID].token
         for path in ("/api/radios", "/api/state"):
             assert token not in await (await client.get(path)).text()
@@ -654,7 +671,8 @@ async def test_real_zeroconf_discovery(tmp_path):
     name = f"Matter2Supla Radio e2e{os.getpid() % 1000:03d}.{radios.SERVICE_TYPE}"
     info = zeroconf.ServiceInfo(
         radios.SERVICE_TYPE, name, addresses=[socket.inet_aton("127.0.0.1")], port=8099,
-        properties={"id": "0123456789ab", "kind": "thread-br", "api": "1", "claimed": "0", "fw": "v0.0.0-test"},
+        properties={"id": "0123456789ab", "kind": "thread-br", "api": "2", "proto": "https", "claimed": "0",
+                    "fw": "v0.0.0-test"},
         server="m2s-radio-e2e.local.",
     )
     try:
@@ -684,176 +702,222 @@ async def test_real_zeroconf_discovery(tmp_path):
         await discovery.stop()
 
 
-# --- dowód tokenu, przypięty adres, limity ogłoszeń (H2) ---
+# --- przypięty certyfikat TLS, adresy z mDNS, limity ogłoszeń ---
 
-PROVE_TOKEN = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
-
-
-def test_prove_digest_known_answer():
-    """Wektor kontrolny z radio-firmware/README.md („Dowód tokenu”), ten sam co w testach firmware."""
-    assert radios.hashlib.sha256(PROVE_TOKEN.encode()).hexdigest() == \
-        "2a8abfa8cb9906290437854193ca6bca41d4d4e26d1d454bd66a35158095e737"
-    assert radios.prove_digest(PROVE_TOKEN, "a1b2c3d4e5f6", "000102030405060708090a0b0c0d0e0f") == \
-        "d2f4aa15096ca721ce14d8bc14ab4c6618e1a4e3f2ff83395940bc708c847556"
-    upper = "FFEEDDCCBBAA99887766554433221100ffeeddccbbaa99887766554433221100"
-    assert radios.prove_digest(PROVE_TOKEN, "a1b2c3d4e5f6", upper) == \
-        "7bf09a8a3474bb5dc0ce51bba5abbc7be8535df3a407448062957ddbf7a88fa4"
-
-
-async def test_fake_box_prove_host_and_origin(tmp_path, box):
-    """Atrapa jak firmware: dowód tokenu, Host i Origin; klient łącznika przechodzi kontrolę Host."""
+async def test_fake_box_tls_host_and_origin(box):
+    """Atrapa jak firmware: HTTPS z certyfikatem pudełka, Host i Origin (tylko https://); odcisk z
+    uzgodnienia TLS (probe_certificate) = odcisk zgłaszany w GET /api/status."""
     import aiohttp
 
-    box.claimed_hash = box._hash(PROVE_TOKEN)
-    url = f"http://127.0.0.1:{box.port}"
+    assert await radios.probe_certificate("127.0.0.1", box.port) == box.fingerprint
+    url = f"https://127.0.0.1:{box.port}"
     async with aiohttp.ClientSession() as session:
-        async with session.get(f"{url}/api/prove?nonce=000102030405060708090a0b0c0d0e0f") as r:
-            assert r.status == 200 and (await r.json())["proof"] == radios.prove_digest(
-                PROVE_TOKEN, BOX_ID, "000102030405060708090a0b0c0d0e0f")
-        for nonce in ("", "abc", "00" * 15, "00" * 33, "zz" * 16):
-            async with session.get(f"{url}/api/prove?nonce={nonce}") as r:
-                assert (r.status, (await r.json())["error"]) == (400, "invalid_nonce"), nonce
-        async with session.get(f"{url}/api/status", headers={"Host": "zly.example"}) as r:
+        async with session.get(f"{url}/api/prove", ssl=False) as r:
+            assert (r.status, (await r.json())["error"]) == (404, "not_found")   # dowodu tokenu już nie ma
+        async with session.get(f"{url}/api/status", headers={"Host": "zly.example"}, ssl=False) as r:
             assert (r.status, (await r.json())["error"]) == (421, "bad_host")
-        async with session.get(f"{url}/api/status", headers={"Host": "127.0.0.1:1"}) as r:
+        async with session.get(f"{url}/api/status", headers={"Host": "127.0.0.1:1"}, ssl=False) as r:
             assert r.status == 421
-        async with session.get(f"{url}/api/status", headers={"Host": f"m2s-radio-{BOX_ID[6:]}.local."}) as r:
+        async with session.get(f"{url}/api/status", headers={"Host": f"m2s-radio-{BOX_ID[6:]}.local."}, ssl=False) as r:
             assert r.status == 200
-        for origin in ("http://zly.example", "null", f"https://127.0.0.1:{box.port}"):
-            async with session.post(f"{url}/api/claim", headers={"Origin": origin}) as r:
+        for origin in ("https://zly.example", "null", f"http://127.0.0.1:{box.port}"):
+            async with session.post(f"{url}/api/claim", headers={"Origin": origin}, ssl=False) as r:
                 assert (r.status, (await r.json())["error"]) == (403, "bad_origin"), origin
-    client = radios.BoxClient("127.0.0.1", box.port)
-    assert (await client.status())["prove"] is True
-    await client.prove(BOX_ID, PROVE_TOKEN)
-    with pytest.raises(radios.ProofFailed):
-        await client.prove(BOX_ID, "f" * 64)
-    with pytest.raises(radios.ProofFailed):
-        await client.prove(OTHER_ID, PROVE_TOKEN)                       # inne id w odpowiedzi
-    box.unclaim()
-    with pytest.raises(radios.BoxApiError) as err:
-        await client.prove(BOX_ID, PROVE_TOKEN)
-    assert err.value.code == "unclaimed"
-    box.prove_tokens = 0
-    box.claimed_hash = box._hash(PROVE_TOKEN)
-    with pytest.raises(radios.BoxApiError) as err:
-        await radios.BoxClient("127.0.0.1", box.port).request("GET", "/api/prove?nonce=" + "00" * 16, retries=0)
-    assert err.value.code == "rate_limited" and "zbyt częste" in str(err.value)
+        # zwykłe HTTP pod portem HTTPS nie działa
+        with pytest.raises(aiohttp.ClientError):
+            async with session.get(f"http://127.0.0.1:{box.port}/api/status") as r:
+                await r.read()
+    status = await radios.BoxClient("127.0.0.1", box.port, pin=box.fingerprint).status()
+    assert status["api"] == 2 and status["cert_sha256"] == box.fingerprint
+    # odcisk w postaci z konsoli pudełka (wielkie litery z dwukropkami) też jest przyjmowany
+    pretty = radios.fingerprint_pretty(box.fingerprint)
+    assert len(pretty) == 95 and radios.normalize_fingerprint(pretty) == box.fingerprint
+    assert (await radios.BoxClient("127.0.0.1", box.port, pin=pretty).status())["id"] == BOX_ID
+    for bad in ("", "ab" * 31, "zz" * 32, None):
+        with pytest.raises(radios.RadioError, match="odcisku"):
+            radios.BoxClient("127.0.0.1", box.port, pin=bad)
 
 
-async def test_proof_cached_and_renewed(tmp_path, box, monkeypatch):
-    svc = await adopted(tmp_path, box)
-    proofs = lambda: sum(1 for r in box.requests if r[1] == "/api/prove")
-    assert proofs() == 1
-    await svc.client(BOX_ID).diagnostics()
-    await svc.client(BOX_ID).diagnostics()
-    assert proofs() == 1                                               # wynik dowodu w pamięci
-    monkeypatch.setattr(radios, "PROOF_TTL_SEC", 0)
-    await svc.client(BOX_ID).diagnostics()
-    assert proofs() == 2
-    monkeypatch.setattr(radios, "PROOF_TTL_SEC", 600)
-    with pytest.raises(radios.BoxApiError):
-        await radios.BoxClient("127.0.0.1", box.port, "0" * 64).diagnostics()
-    client = svc.client(BOX_ID)
-    box.busy_left = 0
-    box.claimed_hash, saved = box._hash("e" * 64), box.claimed_hash   # 401 kasuje wynik dowodu
-    svc._proven[BOX_ID] = ("127.0.0.1", box.port, radios.time.monotonic())
-    with pytest.raises(radios.BoxApiError):
-        await client.diagnostics()
-    assert BOX_ID not in svc._proven
-    box.claimed_hash = saved
-    await svc.client(BOX_ID).diagnostics()
-    assert proofs() == 3                                               # po 401 znów dowód
-
-
-async def test_spoofed_advert_never_gets_token(tmp_path, box):
-    """H2: ogłoszenie mDNS z id naszego pudełka i innym adresem nie przestawia adresu i nie dostaje
-    tokenu - ani z `prove=1` (zły dowód), ani bez niego (pudełko dało już dowód, więc jest wymagany)."""
-    svc = await adopted(tmp_path, box)
-    token = svc.store.radios[BOX_ID].token
-    for prove in (True, False):
-        impostor = FakeBox()
-        impostor.claimed_hash = impostor._hash("e" * 64)
-        impostor.prove_supported = prove
-        await impostor.start()
-        try:
-            svc.on_record(radios.SERVICE_TYPE, impostor.record()["name"], impostor.record())
-            assert svc.address_of(BOX_ID) == ("127.0.0.1", box.port)
-            await svc.poll_once()
-            await svc.check_token(BOX_ID)
-            await svc.client(BOX_ID).diagnostics()
-            assert svc.moved[BOX_ID]["state"] == "unverified", svc.moved
-            assert svc.store.radios[BOX_ID].port == box.port
-            assert radios.RadioStore(tmp_path / "radios.json").radios[BOX_ID].port == box.port
-            assert all(auth is None for _, _, auth in impostor.requests), impostor.requests
-            assert not any(token in str(r) for r in impostor.requests)
-            view = svc.view()["boxes"][0]
-            assert view["address_change"]["state"] == "unverified" and view["reachable"]
-            with pytest.raises(radios.RadioError, match="adres bez zmian"):
-                await svc.confirm_address(BOX_ID)
-            assert svc.store.radios[BOX_ID].port == box.port
-            assert BOX_ID not in svc.problems
-        finally:
-            await impostor.stop()
-        svc.moved.clear()
-    # pudełko znów ogłasza przypięty adres - kandydat znika
-    svc.on_record(radios.SERVICE_TYPE, box.record()["name"], box.record())
-    assert BOX_ID not in svc.moved
-
-
-async def test_other_device_at_pinned_address_gets_no_token(tmp_path, box):
-    """Pod przypiętym adresem (np. po zmianie adresów w DHCP) odpowiada inne urządzenie: przed tokenem
-    jest dowód, więc token nie wychodzi, a panel pokazuje odrzucenie."""
-    svc = await adopted(tmp_path, box)
-    port = box.port
-    await box.stop()
-    impostor = FakeBox()
-    impostor.claimed_hash = impostor._hash("e" * 64)
-    await impostor.start(port=port)
+async def test_wrong_certificate_gets_nothing(box):
+    """Klient z przypiętym odciskiem: inny certyfikat pod tym samym adresem - CertificateMismatch, a serwer
+    nie dostaje żadnego zapytania (aiohttp sprawdza odcisk przed wysłaniem), więc i tokenu."""
+    impostor = FakeBox(cert="attacker")
+    await impostor.start()
     try:
-        svc._proven.clear()
-        with pytest.raises(radios.ProofFailed):
-            await svc.client(BOX_ID).diagnostics()
-        await svc.poll_once()
-        assert svc.problems[BOX_ID] == "token_rejected"
-        assert all(auth is None for _, _, auth in impostor.requests)
+        client = radios.BoxClient("127.0.0.1", impostor.port, "a" * 64, pin=box.fingerprint)
+        for call in (client.status, client.diagnostics, client.reboot):
+            with pytest.raises(radios.CertificateMismatch, match="nic nie zostało wysłane"):
+                await call()
+        assert impostor.requests == []
     finally:
         await impostor.stop()
 
 
-async def test_legacy_box_new_address_needs_confirmation(tmp_path, box):
-    """Pudełko bez `prove`: adres przypięty przy przejęciu, nowy tylko po potwierdzeniu w panelu."""
-    box.prove_supported = False
+async def test_keepalive_single_connection(tmp_path, box):
+    """Działający łącznik (run -> start_http): odczyty stanu i zapytania z tokenem idą jednym utrzymywanym
+    połączeniem z pudełkiem; operacje bez ponowień - osobnym."""
+    svc = service(tmp_path)
+    await svc.start_http()
+    try:
+        svc.on_record(radios.SERVICE_TYPE, box.record()["name"], box.record())
+        await svc.adopt(BOX_ID)
+        box.peers.clear()
+        for _ in range(3):
+            await svc.poll_once()
+        await svc.refresh_diagnostics(BOX_ID)
+        assert len(box.peers) == 7 and len(set(box.peers)) == 1, box.peers
+        await svc.reboot(BOX_ID)                                       # retries=0: własne połączenie
+        assert box.peers[-1] != box.peers[0]
+    finally:
+        await svc.close()
+
+
+async def test_spoofed_advert_never_gets_token(tmp_path, box):
+    """Ogłoszenie mDNS z id naszego pudełka i innym adresem: urządzenie z innym certyfikatem nie dostaje
+    ani jednego zapytania (więc i tokenu), adres zostaje, panel pokazuje ostrzeżenie."""
     svc = await adopted(tmp_path, box)
-    stored = svc.store.radios[BOX_ID]
-    assert not stored.prove and not any(r[1] == "/api/prove" for r in box.requests)
-    assert any("nie potwierdza swojej tożsamości" in n for n in svc.view()["boxes"][0]["notes"])
-    old = box.port
-    await box.stop()
-    await box.start()
+    impostor = FakeBox(cert="attacker")
+    await impostor.start()
+    try:
+        svc.on_record(radios.SERVICE_TYPE, impostor.record()["name"], impostor.record())
+        assert svc.address_of(BOX_ID) == ("127.0.0.1", box.port)
+        await svc.poll_once()
+        await svc.check_token(BOX_ID)
+        await svc.client(BOX_ID).diagnostics()
+        assert svc.moved[BOX_ID]["state"] == "unverified", svc.moved
+        assert svc.store.radios[BOX_ID].port == box.port
+        assert radios.RadioStore(tmp_path / "radios.json").radios[BOX_ID].port == box.port
+        assert impostor.requests == []
+        view = svc.view()["boxes"][0]
+        assert view["address_change"]["state"] == "unverified" and view["reachable"]
+        assert BOX_ID not in svc.problems
+        # prawdziwe pudełko nie odpowiada pod starym adresem: próba adresu z mDNS - nadal bez tokenu
+        port = box.port
+        await box.stop()
+        await svc.refresh_status(BOX_ID, now=svc._started_at + 10)
+        assert svc.store.radios[BOX_ID].port == port and impostor.requests == []
+        await box.start(port=port)
+    finally:
+        await impostor.stop()
+    # pudełko znów ogłasza znany adres - kandydat znika
+    svc.on_record(radios.SERVICE_TYPE, box.record()["name"], box.record())
+    assert BOX_ID not in svc.moved
+
+
+async def test_relay_attack_from_review_fails(tmp_path, box):
+    """Atak z przeglądu: pośrednik ogłasza id pudełka pod swoim adresem i przekazuje zapytania prawdziwemu
+    pudełku. Przy dowodzie tokenu przekazywał wyzwanie i przejmował adres, a potem dostawał token. Teraz:
+    pośrednik kończący TLS własnym certyfikatem nie dostaje żadnego zapytania; pośrednik przekazujący
+    surowe TCP ma ten sam certyfikat, ale pudełko odrzuca nagłówek Host z jego adresem (421), więc adres
+    zostaje. Nawet gdyby Host przeszedł, pośrednik widzi tylko szyfrogram - tokenu w nim nie ma."""
+    svc = await adopted(tmp_path, box)
+    token = svc.store.radios[BOX_ID].token
+    relay = TlsRelay(box)
+    await relay.start()
+    try:
+        svc.on_record(radios.SERVICE_TYPE, relay.record()["name"], relay.record())
+        await svc.poll_once()
+        await svc.refresh_diagnostics(BOX_ID)
+        assert svc.store.radios[BOX_ID].port == box.port and svc.moved[BOX_ID]["state"] == "unverified"
+        assert relay.requests == []
+    finally:
+        await relay.stop()
+    raw = TcpRelay(box)
+    await raw.start()
+    try:
+        svc.on_record(radios.SERVICE_TYPE, raw.record()["name"], raw.record())
+        await svc.poll_once()
+        assert svc.store.radios[BOX_ID].port == box.port and svc.moved[BOX_ID]["state"] == "unverified"
+        assert "nagłówek Host" in svc.moved[BOX_ID]["error"] and token.encode() not in raw.captured
+        box.host_ports.add(raw.port)                                     # Host przechodzi: adres przyjęty
+        await svc._check_moved(BOX_ID, 0, force=True)
+        assert svc.store.radios[BOX_ID].port == raw.port
+        box.requests.clear()
+        assert (await svc.client(BOX_ID).diagnostics())["self"]["role"] == "leader"
+        assert ("GET", "/api/thread/diagnostics", f"Bearer {token}") in box.requests
+        assert raw.captured and token.encode() not in raw.captured and b"Bearer" not in raw.captured
+    finally:
+        await raw.stop()
+
+
+async def test_relay_during_adoption_detected(tmp_path, box):
+    """Pośrednik kończący TLS w chwili przejęcia, który przekazuje odpowiedź pudełka bez zmian: odcisk
+    zgłaszany przez pudełko nie zgadza się z certyfikatem połączenia - przejęcie przerwane, bez POST."""
+    relay = TlsRelay(box)
+    await relay.start()
+    try:
+        svc = service(tmp_path)
+        svc.on_record(radios.SERVICE_TYPE, relay.record()["name"], relay.record())
+        with pytest.raises(radios.RadioError, match="pośrednik"):
+            await svc.adopt(BOX_ID)
+        assert [r[:2] for r in relay.requests] == [("GET", "/api/status")]
+        assert not box.is_claimed() and BOX_ID not in svc.store.radios
+    finally:
+        await relay.stop()
+
+
+async def test_factory_reset_new_certificate(tmp_path, box):
+    """Reset fabryczny pudełka = nowy certyfikat: bramka nie wysyła tokenu, panel pokazuje „pudełko
+    zresetowane - przejmij ponownie”, ponowne przejęcie przypina nowy certyfikat."""
+    svc = await adopted(tmp_path, box)
+    old = box.fingerprint
+    events = []
+    svc.listeners.append(lambda event, info: events.append((event, info["text"])))
+    await box.factory_reset()
+    assert box.fingerprint != old
     box.requests.clear()
+    await svc.poll_once()
+    assert svc.problems[BOX_ID] == "cert_changed"
+    assert events == [("cert_changed", radios.EVENT_TEXT["cert_changed"])]
+    assert "pudełko zresetowane - przejmij ponownie" in radios.EVENT_TEXT["cert_changed"]
+    assert box.requests == []                                          # żadne zapytanie, więc i token
+    assert await svc.check_token(BOX_ID) is False and box.requests == []
+    assert "Pudełko zresetowane - przejmij ponownie" in radios.CERT_CHANGED_HELP
+    text = await svc.adopt(BOX_ID)
+    assert "przejęte" in text and radios.fingerprint_pretty(box.fingerprint) in text
+    assert svc.store.radios[BOX_ID].cert_sha256 == box.fingerprint and BOX_ID not in svc.problems
+    assert radios.RadioStore(tmp_path / "radios.json").radios[BOX_ID].cert_sha256 == box.fingerprint
+
+
+async def test_old_http_firmware_refused(tmp_path, box):
+    """Pudełko ze starszym firmware (HTTP, API 1): bez przejęcia i bez zapytań, prośba o aktualizację."""
+    svc = service(tmp_path)
+    rec = box.record(api="1")
+    del rec["properties"][b"proto"]
+    svc.on_record(radios.SERVICE_TYPE, rec["name"], rec)
+    with pytest.raises(radios.RadioError, match="zaktualizuj firmware pudełka przez stronę wgrywania"):
+        await svc.adopt(BOX_ID)
+    await svc.poll_once()
+    assert box.requests == [] and "stronę wgrywania" in svc.status_error[BOX_ID]
+    assert any("stronę wgrywania" in n for n in svc.view()["boxes"][0]["notes"])
+    rec = box.record()
+    del rec["properties"][b"proto"]                                    # API 2 bez HTTPS też nie
+    svc.on_record(radios.SERVICE_TYPE, rec["name"], rec)
+    with pytest.raises(radios.RadioError, match="stronę wgrywania"):
+        await svc.adopt(BOX_ID)
+    assert box.requests == []
+
+
+async def test_stored_box_without_certificate_gets_no_token(tmp_path, box):
+    """Wpis z `radios.json` sprzed HTTPS (bez odcisku): token nigdy nie wychodzi, problem `legacy`;
+    pudełko z tym samym właścicielem trzeba zwolnić (unclaim yes) i przejąć ponownie."""
+    token = "c" * 64
+    (tmp_path / "radios.json").write_text(json.dumps({"version": 1, "radios": [
+        {"id": BOX_ID, "token": token, "address": "127.0.0.1", "port": box.port, "prove": True}]}))
+    box.claimed_hash = box._hash(token)
+    svc = service(tmp_path)
+    assert svc.store.radios[BOX_ID].cert_sha256 == ""
     svc.on_record(radios.SERVICE_TYPE, box.record()["name"], box.record())
     await svc.poll_once()
-    assert stored.port == old and svc.moved[BOX_ID]["state"] == "confirm"
-    assert all(auth is None for _, _, auth in box.requests)            # pod nowy adres bez tokenu
-    assert svc.view()["boxes"][0]["address_change"] == {"address": "127.0.0.1", "state": "confirm", "error": None}
-    text = await svc.confirm_address(BOX_ID)
-    assert "Zaktualizuj firmware" in text and stored.port == box.port and BOX_ID not in svc.moved
-    assert (await svc.client(BOX_ID).diagnostics())["self"]["role"] == "leader"
-    # potwierdzenie sprawdza przynajmniej id pudełka pod nowym adresem
-    other = FakeBox(box_id=OTHER_ID)
-    other.prove_supported = False
-    await other.start()
-    try:
-        rec = other.record()
-        rec["properties"][b"id"] = BOX_ID.encode()
-        svc.on_record(radios.SERVICE_TYPE, rec["name"], rec)
-        await svc.poll_once()
-        with pytest.raises(radios.RadioError, match="innym identyfikatorze"):
-            await svc.confirm_address(BOX_ID)
-        assert stored.port == box.port
-    finally:
-        await other.stop()
-
+    assert svc.problems[BOX_ID] == "legacy"
+    with pytest.raises(radios.RadioError, match="przejmij je ponownie"):
+        svc.client(BOX_ID)
+    with pytest.raises(radios.RadioError, match="unclaim yes"):
+        await svc.adopt(BOX_ID)                                        # pudełko nadal ma starego właściciela
+    assert all(auth is None for _, _, auth in box.requests)
+    box.unclaim()
+    await svc.adopt(BOX_ID)
+    assert svc.store.radios[BOX_ID].cert_sha256 == box.fingerprint and BOX_ID not in svc.problems
 
 async def test_adopt_error_codes(tmp_path, box):
     svc = service(tmp_path)
@@ -870,7 +934,7 @@ async def test_adopt_error_codes(tmp_path, box):
     box.storage_fail_left = 2                                          # ponowione w 60 s przejęcia
     assert "przejęte" in await svc.adopt(BOX_ID)
     assert svc.store.radios[BOX_ID].confirmed and box.claimed_hash is not None
-    for code in ("has_network", "rate_limited", "storage_failed", "bad_host", "bad_origin", "invalid_nonce"):
+    for code in ("has_network", "rate_limited", "storage_failed", "bad_host", "bad_origin"):
         assert code in radios.ERRORS
     assert "unclaim yes" in radios.RESET_HELP and "kasuje też sieć Thread" in radios.RESET_HELP
 
@@ -917,7 +981,6 @@ async def test_ota_confirmed_after_reboot(tmp_path, box):
     await asyncio.wait_for(asyncio.gather(*svc._tasks), 5)
     assert not box.ota_pending_verify
     assert ("GET", "/api/claim", f"Bearer {token}") in box.requests
-    assert ("GET", "/api/prove", None) in box.requests                  # po restarcie nowy dowód
 
 
 def test_advert_limits_and_expiry(tmp_path):
@@ -946,22 +1009,20 @@ def test_advert_limits_and_expiry(tmp_path):
     assert list(svc.boxes) == [BOX_ID] and not svc.border_routers
 
 
-async def test_web_confirm_address(tmp_path, box):
-    box.prove_supported = False
+async def test_web_no_confirm_address_route(tmp_path, box):
+    """Ręczne potwierdzanie adresu zniknęło razem z dowodem tokenu - adres zmienia się sam, gdy
+    certyfikat się zgadza."""
     manager, client = await make_web(tmp_path)
     try:
         manager.radios.on_record(radios.SERVICE_TYPE, box.record()["name"], box.record())
         assert (await client.post(f"/api/radios/{BOX_ID}/adopt", json={})).status == 200
         r = await client.post(f"/api/radios/{BOX_ID}/confirm-address", json={})
-        assert r.status == 400 and "nie zgłosiło nowego adresu" in (await r.json())["error"]
+        assert r.status in (404, 405)
         await box.stop()
         await box.start()
         manager.radios.on_record(radios.SERVICE_TYPE, box.record()["name"], box.record())
         await manager.radios.poll_once()
-        view = await (await client.get("/api/radios")).json()
-        assert view["boxes"][0]["address_change"]["state"] == "confirm"
-        r = await client.post(f"/api/radios/{BOX_ID}/confirm-address", json={})
-        assert r.status == 200, await r.text()
         assert manager.radios.store.radios[BOX_ID].port == box.port
+        assert (await (await client.get("/api/radios")).json())["boxes"][0]["address_change"] is None
     finally:
         await client.close()

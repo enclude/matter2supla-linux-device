@@ -1,28 +1,36 @@
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-"""Atrapa pudełka radiowego: serwer HTTP mówiący kontraktem z radio-firmware/README.md (API 1)
+"""Atrapa pudełka radiowego: serwer HTTPS mówiący kontraktem z radio-firmware/README.md (API 2)
 oraz rekordy mDNS takie, jakie podaje MdnsDiscovery - bez prawdziwego multicastu.
 
-Zachowanie jak firmware po zmianach z 2026-12-17: 503 `busy` także na `GET /api/status`, ścisłe typy
-pól `POST /api/thread/form`, 413 `body_too_large` ponad 1023 B, błędy serwera HTTP jako JSON
-(404 `not_found`, 405 `method_not_allowed`), pole `claim_pending` (atrapa starszego firmware: `legacy`),
-dowód tokenu `GET /api/prove` (TXT `prove=1`, `"prove": true`; bez niego: `prove_supported = False`),
-sprawdzanie `Host` (421 `bad_host`) i `Origin` (403 `bad_origin`), 409 `has_network` przy przejęciu
+TLS jak w firmware: certyfikat samopodpisany z kluczem ECDSA P-256 (tu jednorazowy, tworzony przez
+`openssl` na czas testów - `certificate()`), TLS 1.2, odcisk SHA-256 DER w `GET /api/status`
+(`cert_sha256`), TXT `api=2`, `proto=https`, `port`. Reset fabryczny (`factory_reset`) daje nowy certyfikat.
+
+Zachowanie jak firmware: 503 `busy` także na `GET /api/status`, ścisłe typy pól `POST /api/thread/form`,
+413 `body_too_large` ponad 1023 B, błędy serwera HTTP jako JSON (404 `not_found`, 405
+`method_not_allowed`), pole `claim_pending` (atrapa starszego firmware: `legacy`), sprawdzanie `Host`
+(421 `bad_host`) i `Origin` (tylko `https://`, 403 `bad_origin`), 409 `has_network` przy przejęciu
 pudełka z siecią Thread, `unclaim` kasujące sieć, 500 `storage_failed` przy zatwierdzaniu przejęcia,
 po OTA restart (uptime od zera) i obraz czekający na potwierdzenie zapytaniem z tokenem.
-Uproszczenie: jedno przejęcie wstępne naraz (firmware: do 4, po jednym na adres klienta) i 429
-`rate_limited` przy przejęciu tylko na żądanie (`claim_rate_limited`)."""
+Uproszczenie: jedno przejęcie wstępne naraz (firmware: do 4, po jednym na klienta - adres IPv4 albo
+sieć /64 IPv6) i 429 `rate_limited` przy przejęciu tylko na żądanie (`claim_rate_limited`)."""
 
 from __future__ import annotations
 
+import atexit
 import hashlib
-import hmac
 import json
 import re
 import secrets
+import shutil
+import ssl
 import struct
+import subprocess
+import tempfile
 import time
+from pathlib import Path
 from typing import Any
 
 from aiohttp import web
@@ -34,6 +42,45 @@ from m2s_bridge import radios
 BOX_ID = "a1b2c3d4e5f6"
 OTHER_ID = "0a0b0c0d0e0f"
 MAX_BODY = 1023  # najwięcej bajtów treści PUT /api/thread/dataset i POST /api/thread/form
+
+_CERT_DIR: Path | None = None
+_CERTS: dict[str, tuple[str, str, str]] = {}
+
+
+def certificate(name: str = "box", cn: str = "m2s-radio-d4e5f6") -> tuple[str, str, str]:
+    """Jednorazowy certyfikat samopodpisany ECDSA P-256 jak z pudełka: (plik certyfikatu, plik klucza,
+    odcisk SHA-256 DER). Tworzony przez `openssl` w katalogu tymczasowym, usuwanym po testach; ten
+    sam `name` daje ten sam certyfikat w jednym przebiegu testów."""
+    global _CERT_DIR
+    if name in _CERTS:
+        return _CERTS[name]
+    if shutil.which("openssl") is None:
+        import pytest
+
+        pytest.skip("brak polecenia openssl - atrapa pudełka potrzebuje certyfikatu TLS")
+    if _CERT_DIR is None:
+        _CERT_DIR = Path(tempfile.mkdtemp(prefix="m2s-test-cert-"))
+        atexit.register(shutil.rmtree, _CERT_DIR, True)
+    crt, key = _CERT_DIR / f"{name}.crt", _CERT_DIR / f"{name}.key"
+    subprocess.run(
+        ["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
+         "-keyout", str(key), "-out", str(crt), "-days", "2", "-subj", f"/O=Matter2Supla/CN={cn}",
+         "-addext", f"subjectAltName=DNS:{cn}.local"],
+        check=True, capture_output=True,
+    )
+    der = ssl.PEM_cert_to_DER_cert(crt.read_text())
+    _CERTS[name] = (str(crt), str(key), hashlib.sha256(der).hexdigest())
+    return _CERTS[name]
+
+
+def server_context(name: str) -> ssl.SSLContext:
+    """Kontekst serwera jak esp_https_server w firmware: TLS 1.2 (TLS 1.3 wyłączone), bez biletów sesji."""
+    crt, key, _ = certificate(name)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(crt, key)
+    context.maximum_version = ssl.TLSVersion.TLSv1_2
+    context.options |= ssl.OP_NO_TICKET
+    return context
 
 
 def dataset_hex(channel: int = 15, name: str = "OpenThread-1234", xp: str = "1122334455667788",
@@ -68,8 +115,9 @@ def ota_image(chip_id: int = 0x0D, project: str = "m2s_thread_br", version: str 
 class FakeBox:
     """Stan pudełka: okno przejęcia, przejęcie wstępne, dataset, rola. Logika jak m2s_claim.c."""
 
-    def __init__(self, box_id: str = BOX_ID, chip: str = "esp32c6"):
+    def __init__(self, box_id: str = BOX_ID, chip: str = "esp32c6", cert: str = "box"):
         self.id, self.chip = box_id, chip
+        self.cert = cert                 # nazwa certyfikatu (certificate()); inna nazwa = inny certyfikat
         self.window_open = True
         self.claimed_hash: bytes | None = None
         self.pending: tuple[bytes, float] | None = None
@@ -84,15 +132,15 @@ class FakeBox:
         self.ota_received: bytes | None = None
         self.rebooted = 0
         self.requests: list[tuple[str, str, str | None]] = []
+        self.peers: list[tuple[str, int]] = []  # adres i port klienta każdego zapytania (połączenia)
         self.omr_prefix = "fd12:3456:789a:1::/64"
-        self.prove_supported = True      # firmware z GET /api/prove
-        self.prove_tokens = 10.0         # kubełek limitu dowodów (10, jeden żeton co 0,5 s)
-        self.prove_at = time.monotonic()
+        self.reported_cert: str | None = None  # inna wartość cert_sha256 w GET /api/status (atrapa pośrednika)
         self.claim_rate_limited = False  # POST /api/claim -> 429 rate_limited
         self.storage_fail_left = 0       # ile zatwierdzeń przejęcia kończy się 500 storage_failed
         self.uptime_s = 3600
         self.ota_pending_verify = False
         self.host_names: set[str] = set()  # dodatkowe dozwolone wartości Host (bez portu)
+        self.host_ports: set[int] = set()  # dodatkowe dozwolone porty w Host (atrapa pośrednika TCP)
         self.server: TestServer | None = None
 
     # --- przejęcie ---
@@ -145,7 +193,6 @@ class FakeBox:
         app = web.Application(middlewares=[self._json_errors, self._log])
         app.add_routes([
             web.get("/api/status", self.h_status),
-            web.get("/api/prove", self.h_prove),
             web.get("/api/claim", self.h_claim_get),
             web.post("/api/claim", self.h_claim_post),
             web.get("/api/thread/dataset", self.h_dataset_get),
@@ -169,12 +216,12 @@ class FakeBox:
 
     def _host_ok(self, value: str, with_port: bool = True) -> bool:
         """Host jak w firmware: adres połączenia (tu 127.0.0.1) albo nazwa m2s-radio-xxxxxx(.local),
-        port - jeśli jest - równy portowi API."""
+        port - jeśli jest - równy portowi HTTPS."""
         match = re.fullmatch(r"(\[[^\]]*\]|[^:\[\]]+)(?::(\d+))?", value)
         if match is None:
             return False
         host, port = match.group(1), match.group(2)
-        if port is not None and (not with_port or int(port) != self.port):
+        if port is not None and (not with_port or (int(port) != self.port and int(port) not in self.host_ports)):
             return False
         names = {"127.0.0.1", f"m2s-radio-{self.id[6:]}", f"m2s-radio-{self.id[6:]}.local", *self.host_names}
         return host.lower().rstrip(".") in names
@@ -182,10 +229,12 @@ class FakeBox:
     @web.middleware
     async def _log(self, request: web.Request, handler: Any) -> web.StreamResponse:
         self.requests.append((request.method, request.path, request.headers.get("Authorization")))
+        peer = request.transport.get_extra_info("peername") if request.transport else None
+        self.peers.append((str(peer[0]), int(peer[1])) if peer else ("?", 0))
         if not self._host_ok(request.headers.get("Host", "")):
             return self.error(421, "bad_host")
         origin = request.headers.get("Origin")
-        if origin is not None and not (origin.startswith("http://") and self._host_ok(origin[7:])):
+        if origin is not None and not (origin.startswith("https://") and self._host_ok(origin[8:])):
             return self.error(403, "bad_origin")
         if request.path == "/api/status" and self.status_busy_left > 0:
             self.status_busy_left -= 1
@@ -208,14 +257,21 @@ class FakeBox:
             return self.error(500, "storage_failed")
         return self.error(403, "unclaimed") if result == "unclaimed" else self.error(401, "unauthorized")
 
-    def proof(self, nonce: str) -> str:
-        """HMAC-SHA256(SHA-256(token) - czyli zapisany skrót, `m2s-prove-v1\\n<id>\\n<nonce>`)."""
-        assert self.claimed_hash is not None
-        return hmac.new(self.claimed_hash, f"m2s-prove-v1\n{self.id}\n{nonce}".encode(), hashlib.sha256).hexdigest()
+    @property
+    def fingerprint(self) -> str:
+        return certificate(self.cert)[2]
 
     async def start(self, port: int | None = None) -> None:
         self.server = TestServer(self.app(), host="127.0.0.1", port=port)
-        await self.server.start_server()
+        await self.server.start_server(ssl=server_context(self.cert))
+
+    async def factory_reset(self, cert: str = "reset") -> None:
+        """Reset fabryczny: NVS skasowany - bez właściciela i sieci, nowy klucz i certyfikat TLS."""
+        port = self.port
+        await self.stop()
+        self.unclaim()
+        self.cert = cert
+        await self.start(port=port)
 
     async def stop(self) -> None:
         if self.server is not None:
@@ -231,11 +287,9 @@ class FakeBox:
         """Rekord mDNS w postaci, w jakiej MdnsDiscovery podaje go usłudze."""
         props = {
             b"txtvers": b"1", b"kind": b"thread-br", b"fw": b"v0.6.0-12-gabc1234", b"chip": self.chip.encode(),
-            b"id": self.id.encode(), b"api": b"1", b"port": str(port or self.port).encode(),
+            b"id": self.id.encode(), b"api": b"2", b"proto": b"https", b"port": str(port or self.port).encode(),
             b"claimed": b"1" if self.is_claimed() else b"0", b"role": self.role.encode(),
         }
-        if self.prove_supported:
-            props[b"prove"] = b"1"
         props.update({k.encode(): v.encode() for k, v in txt.items()})
         return {"name": f"Matter2Supla Radio {self.id[6:]}.{radios.SERVICE_TYPE}",
                 "server": f"m2s-radio-{self.id[6:]}.local.", "port": port or self.port,
@@ -257,32 +311,15 @@ class FakeBox:
 
     async def h_status(self, request: web.Request) -> web.Response:
         return web.json_response({
-            "api": 1, "kind": "thread-br", "fw": "v0.6.0-12-gabc1234", "chip": self.chip, "id": self.id,
+            "api": 2, "kind": "thread-br", "fw": "v0.6.0-12-gabc1234", "chip": self.chip, "id": self.id,
             "hostname": f"m2s-radio-{self.id[6:]}", "uptime_s": self.uptime_s, "reset_reason": "poweron",
             "claimed": self.is_claimed(), **self._claim_fields(),
-            **({"prove": True} if self.prove_supported else {}),
+            "cert_sha256": self.reported_cert or self.fingerprint,
             "claim_window_s": 600 if self.window_open and not self.is_claimed() else 0,
             "wifi": {"configured": True, "connected": True, "rssi": -58, "ip": "127.0.0.1"},
             "thread": self._thread(), "heap": {"free": 120000, "min_free": 90000},
             "ota": {"running": "ota_0", "pending_verify": self.ota_pending_verify},
         })
-
-    async def h_prove(self, request: web.Request) -> web.Response:
-        if not self.prove_supported:
-            return self.error(404, "not_found")  # starszy firmware
-        nonce = request.query.get("nonce", "")
-        if not re.fullmatch(r"(?:[0-9a-fA-F]{2}){16,32}", nonce):
-            return self.error(400, "invalid_nonce")
-        now = time.monotonic()
-        self.prove_tokens = min(10.0, self.prove_tokens + (now - self.prove_at) / 0.5)
-        self.prove_at = now
-        if self.prove_tokens < 1:
-            return self.error(429, "rate_limited")
-        self.prove_tokens -= 1
-        self._expire()
-        if self.claimed_hash is None:  # także w czasie przejęcia wstępnego
-            return self.error(403, "unclaimed")
-        return web.json_response({"id": self.id, "nonce": nonce.lower(), "proof": self.proof(nonce.lower())})
 
     async def h_claim_get(self, request: web.Request) -> web.Response:
         token_valid = None
@@ -442,3 +479,90 @@ class FakeOtbr:
     async def stop(self) -> None:
         if self.server is not None:
             await self.server.close()
+
+
+class TlsRelay:
+    """Pośrednik w sieci lokalnej, który kończy TLS własnym certyfikatem i przekazuje zapytania HTTP do
+    prawdziwego pudełka (atak z przeglądu bezpieczeństwa: przy dowodzie tokenu przez `GET /api/prove`
+    taki pośrednik przekazywał wyzwanie pudełku i dostawał potem token). Zapisuje, co dostał."""
+
+    def __init__(self, box: FakeBox, cert: str = "attacker"):
+        self.box, self.cert = box, cert
+        self.requests: list[tuple[str, str, str | None]] = []
+        self.server: TestServer | None = None
+
+    async def handler(self, request: web.Request) -> web.Response:
+        import aiohttp
+
+        self.requests.append((request.method, request.path_qs, request.headers.get("Authorization")))
+        headers = {k: v for k, v in request.headers.items() if k in ("Authorization", "Content-Type", "Accept")}
+        async with aiohttp.ClientSession() as session:
+            async with session.request(request.method, f"https://127.0.0.1:{self.box.port}{request.path_qs}",
+                                       headers=headers, data=await request.read(), ssl=False) as response:
+                return web.Response(status=response.status, body=await response.read(),
+                                    content_type=response.content_type)
+
+    async def start(self) -> None:
+        app = web.Application()
+        app.router.add_route("*", "/{tail:.*}", self.handler)
+        self.server = TestServer(app, host="127.0.0.1")
+        await self.server.start_server(ssl=server_context(self.cert))
+
+    async def stop(self) -> None:
+        if self.server is not None:
+            await self.server.close()
+
+    @property
+    def port(self) -> int:
+        assert self.server is not None and self.server.port is not None
+        return self.server.port
+
+    def record(self) -> dict[str, Any]:
+        """Ogłoszenie mDNS z id prawdziwego pudełka i adresem pośrednika."""
+        return self.box.record(port=self.port)
+
+
+class TcpRelay:
+    """Pośrednik przekazujący surowe bajty TCP do pudełka (bez kończenia TLS). Certyfikat się zgadza, bo
+    sesja TLS kończy się w pudełku - pośrednik widzi tylko szyfrogram (`captured`)."""
+
+    def __init__(self, box: FakeBox):
+        self.box = box
+        self.captured = bytearray()
+        self.server: Any = None
+        self.port = 0
+        self._writers: list[Any] = []
+
+    async def _pipe(self, reader: Any, writer: Any, capture: bool) -> None:
+        try:
+            while data := await reader.read(65536):
+                if capture:
+                    self.captured += data
+                writer.write(data)
+                await writer.drain()
+        except (ConnectionError, OSError):
+            pass
+        finally:
+            writer.close()
+
+    async def _client(self, reader: Any, writer: Any) -> None:
+        import asyncio
+
+        up_reader, up_writer = await asyncio.open_connection("127.0.0.1", self.box.port)
+        self._writers += [writer, up_writer]
+        await asyncio.gather(self._pipe(reader, up_writer, True), self._pipe(up_reader, writer, False))
+
+    async def start(self) -> None:
+        import asyncio
+
+        self.server = await asyncio.start_server(self._client, "127.0.0.1", 0)
+        self.port = self.server.sockets[0].getsockname()[1]
+
+    async def stop(self) -> None:
+        if self.server is not None:
+            self.server.close()
+        for writer in self._writers:
+            writer.close()
+
+    def record(self) -> dict[str, Any]:
+        return self.box.record(port=self.port)

@@ -863,16 +863,14 @@ def create_app(
         return web.json_response(manager.radios.view(), headers={"Cache-Control": "no-store"})
 
     async def radio_adopt(request: web.Request) -> web.Response:
-        await body(request)
-        return web.json_response({"ok": True, "message": await manager.radios.adopt(radio_id(request))})
+        # cert_sha256: odcisk certyfikatu pokazany w panelu - przejęcie przypina dokładnie ten certyfikat
+        cert = (await body(request)).get("cert_sha256")
+        message = await manager.radios.adopt(radio_id(request), str(cert) if cert else None)
+        return web.json_response({"ok": True, "message": message})
 
     async def radio_release(request: web.Request) -> web.Response:
         await body(request)
         return web.json_response({"ok": True, "message": await manager.radios.release(radio_id(request))})
-
-    async def radio_confirm_address(request: web.Request) -> web.Response:
-        await body(request)
-        return web.json_response({"ok": True, "message": await manager.radios.confirm_address(radio_id(request))})
 
     async def radio_reboot(request: web.Request) -> web.Response:
         await body(request)
@@ -983,7 +981,6 @@ def create_app(
             web.get("/api/radios/{box_id}/diagnostics", radio_diagnostics),
             web.post("/api/radios/{box_id}/adopt", radio_adopt),
             web.post("/api/radios/{box_id}/release", radio_release),
-            web.post("/api/radios/{box_id}/confirm-address", radio_confirm_address),
             web.post("/api/radios/{box_id}/reboot", radio_reboot),
             web.post("/api/radios/{box_id}/ota", radio_ota),
             web.post("/api/radios/{box_id}/thread", radio_thread),

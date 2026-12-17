@@ -3,43 +3,52 @@
 
 """Pudełka radiowe w sieci: router graniczny Thread na ESP32 z Wi-Fi (`radio-firmware/`).
 
-Kontrakt (API w wersji 1) opisuje `radio-firmware/README.md`:
+Kontrakt (API w wersji 2) opisuje `radio-firmware/README.md`:
 - mDNS: usługa `_m2s-radio._tcp` z rekordami TXT (`id` z adresu MAC, `kind`, `fw`, `chip`, `api`,
-  `claimed`, `role`, `net`, `xp`, `ch`); pudełko w sieci Thread ogłasza też standardowe `_meshcop._udp`,
-- HTTP: `GET /api/status` bez tokenu; przejęcie `POST /api/claim` + potwierdzenie dowolnym zapytaniem
-  z tokenem w 60 s (tu: `GET /api/claim`); dataset, nowa sieć, diagnostyka, OTA i restart z tokenem.
+  `proto=https`, `port`, `claimed`, `role`, `net`, `xp`, `ch`); pudełko w sieci Thread ogłasza też
+  standardowe `_meshcop._udp`,
+- HTTPS (port 443) z certyfikatem, który pudełko wygenerowało przy pierwszym starcie (ECDSA P-256,
+  w NVS, przeżywa OTA, nowy dopiero po resecie fabrycznym): `GET /api/status` bez tokenu; przejęcie
+  `POST /api/claim` + potwierdzenie dowolnym zapytaniem z tokenem w 60 s (tu: `GET /api/claim`);
+  dataset, nowa sieć, diagnostyka, OTA i restart z tokenem.
 
-Łącznik zapamiętuje pudełko po `id` w `config/radios.json` (0600, zapis atomowy, poza repozytorium,
-w kopii zapasowej razem z `config/`). Token nie trafia do odpowiedzi API ani do dziennika: jest tylko
-w pliku, a `logs.add_secret` wycina go z dziennika pokazywanego w panelu.
+Certyfikat jest przypięty: przy przejęciu (w oknie przejęcia) łącznik odczytuje certyfikat z uzgadniania
+TLS i zapisuje odcisk SHA-256 jego postaci DER razem z tokenem w `config/radios.json` (0600, zapis
+atomowy, w kopii zapasowej razem z `config/`). Od tej pory każde połączenie z tym pudełkiem - pod
+dowolnym adresem - musi przedstawić ten sam certyfikat (`aiohttp.Fingerprint`, sprawdzane zaraz po
+uzgodnieniu TLS, zanim cokolwiek zostanie wysłane), więc token wychodzi wyłącznie w sesji TLS z tym
+pudełkiem. Nazwa hosta i urzędy certyfikacji nie mają znaczenia. Nowy adres z mDNS (ogłoszenie może
+nadać każdy w sieci lokalnej) łącznik przyjmuje sam, gdy pod nim odpowiada ten sam certyfikat. Inny
+certyfikat pod znanym adresem to pudełko po resecie fabrycznym (albo cudze urządzenie) - problem
+`cert_changed`, trzeba je przejąć ponownie. Pudełek ze starszym firmware (HTTP, API 1) łącznik nie
+przejmuje i nie wysyła im tokenu.
 
-Adres pudełka jest przypięty: zapytania (także bez tokenu) idą pod adres z przejęcia, a nie pod adres
-z ostatniego ogłoszenia mDNS - ogłoszenie z cudzym `id` może nadać każdy w sieci lokalnej. Nowy adres
-z mDNS łącznik przyjmuje dopiero wtedy, gdy pudełko pod nim udowodni znajomość tokenu (`GET /api/prove`,
-HMAC z losowym nonce, bez wysyłania tokenu). Pudełko ze starszym firmware (bez `prove`) zmienia adres
-tylko po potwierdzeniu w panelu. Pudełko z `prove` przed pierwszym zapytaniem z tokenem pod danym
-adresem też musi dać poprawny dowód (wynik ważny `PROOF_TTL_SEC`, kasowany po błędzie połączenia
-albo odrzuceniu tokenu).
+Zaufanie przy pierwszym kontakcie zostaje: kto w chwili przejęcia podszyje się w sieci lokalnej pod
+pudełko w oknie przejęcia, dostanie token. Panel pokazuje odcisk certyfikatu przed przejęciem, a pudełko
+wypisuje go w konsoli szeregowej (`status`) - ostrożny użytkownik może je porównać.
+
+Token nie trafia do odpowiedzi API ani do dziennika: jest tylko w pliku, a `logs.add_secret` wycina go
+z dziennika pokazywanego w panelu.
 
 Moduł widzi też inne routery graniczne Thread w sieci lokalnej (`_meshcop._udp`: Apple, Google,
 DIRIGERA, `otbr`) - tylko do informacji w panelu.
 
 Zakres tej wersji: pudełka rodzaju `thread-br`. Inne rodzaje (np. przyszły koordynator Zigbee) są
 pokazywane jako „nieobsługiwane w tej wersji” - miejscem na ich obsługę jest `SUPPORTED_KINDS`.
-Nic z tego modułu nie było uruchomione z prawdziwym pudełkiem (stan: testy z atrapą HTTP i mDNS).
+Nic z tego modułu nie było uruchomione z prawdziwym pudełkiem (stan: testy z atrapą HTTPS i mDNS).
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import hashlib
-import hmac
 import json
 import logging
 import os
 import re
-import secrets
+import ssl
 import struct
 import time
 from pathlib import Path
@@ -53,15 +62,17 @@ SERVICE_TYPE = "_m2s-radio._tcp.local."
 MESHCOP_TYPE = "_meshcop._udp.local."
 KIND_THREAD = "thread-br"
 SUPPORTED_KINDS = (KIND_THREAD,)
-API_VERSION = 1      # wersja kontraktu, którą zna ten łącznik
-MIN_API_VERSION = 1  # pudełko ze starszym API trzeba zaktualizować
+API_VERSION = 2      # wersja kontraktu, którą zna ten łącznik
+MIN_API_VERSION = 2  # API 1 = HTTP bez certyfikatu: pudełko trzeba zaktualizować
+DEFAULT_PORT = 443
 FILE_NAME = "radios.json"
 FIRMWARE_PROJECT = "m2s_thread_br"
 ATTACHED_ROLES = ("child", "router", "leader")
 
-STATUS_POLL_SEC = 30.0
+STATUS_POLL_SEC = 60.0      # pudełko ma 1-2 sesje TLS: odczyt stanu raz na minutę w jednym połączeniu
 DIAG_POLL_SEC = 120.0
-MISSING_AFTER_SEC = 120.0
+MISSING_AFTER_SEC = 150.0
+KEEPALIVE_SEC = 90.0        # połączenie z pudełkiem utrzymywane między odczytami (dłużej niż STATUS_POLL_SEC)
 HTTP_TIMEOUT_SEC = 8.0
 OTA_TIMEOUT_SEC = 300.0
 BUSY_RETRIES = 3
@@ -70,8 +81,7 @@ ATTACH_TIMEOUT_SEC = 120.0
 ATTACH_POLL_SEC = 3.0
 DISCOVERY_RETRY_SEC = (5.0, 300.0)
 MAX_OTA_BYTES = 4 * 1024 * 1024
-PROOF_TTL_SEC = 600.0       # jak długo dowód tokenu pod danym adresem jest ważny bez ponownego sprawdzenia
-MOVE_RETRY_SEC = 300.0      # co ile ponawiać dowód pod adresem, który go nie dał
+MOVE_RETRY_SEC = 300.0      # co ile ponawiać sprawdzenie adresu z mDNS, pod którym był inny certyfikat
 CLAIM_CONFIRM_RETRIES = 3   # 500 storage_failed przy potwierdzeniu przejęcia: ponowienia (w 60 s przejęcia wstępnego)
 OTA_CONFIRM_SEC = 300.0     # jak długo po OTA czekać na powrót pudełka (zapytanie z tokenem potwierdza obraz)
 MAX_BOXES = 64              # najwięcej pudełek z ogłoszeń mDNS w pamięci (przejęte zawsze zostają)
@@ -79,10 +89,10 @@ MAX_BORDER_ROUTERS = 64     # najwięcej routerów granicznych `_meshcop._udp`
 ADVERT_TTL_SEC = 3600.0     # ogłoszenie nieodnawiane tak długo znika z pamięci (przejęte pudełka zostają)
 MAX_TEXT = 64               # najdłuższy tekst z TXT/nazwy usługi trzymany w pamięci
 MAX_ADDRESSES = 8
-PROVE_CONTEXT = "m2s-prove-v1"
 
 ID_RE = re.compile(r"[0-9a-f]{12}")
 TOKEN_RE = re.compile(r"[0-9a-f]{64}")
+FP_RE = re.compile(r"[0-9a-f]{64}")  # odcisk SHA-256 certyfikatu, małe litery bez dwukropków
 HEX_RE = re.compile(r"(?:[0-9a-fA-F]{2})+")
 
 # Układy w nagłówku obrazu ESP-IDF (esp_app_format.h, esp_chip_id_t) - do kontroli pliku OTA przed wysłaniem.
@@ -123,8 +133,15 @@ ERRORS = {
     "bad_host": "pudełko odrzuciło adres, pod którym łącznik się łączy (nagłówek Host) - połącz się adresem "
                 "IP z mDNS albo nazwą .local",
     "bad_origin": "pudełko odrzuciło zapytanie (nagłówek Origin)",
-    "invalid_nonce": "pudełko odrzuciło zapytanie o dowód tokenu (niepoprawny nonce)",
 }
+
+FIRMWARE_HELP = ("pudełko ma starszy firmware (bez HTTPS) - zaktualizuj firmware pudełka przez stronę wgrywania, "
+                 "potem przejmij je w panelu")
+LEGACY_HELP = ("pudełko przejęto jeszcze bez HTTPS (starszy firmware) - zaktualizuj firmware pudełka przez stronę "
+               "wgrywania z kasowaniem pamięci i przejmij je ponownie")
+CERT_CHANGED_HELP = ("pudełko przedstawia inny certyfikat niż przy przejęciu - zostało zresetowane do ustawień "
+                     "fabrycznych (albo pod jego adresem odpowiada inne urządzenie). Bramka nie wysyła mu tokenu. "
+                     "Pudełko zresetowane - przejmij ponownie")
 
 RESET_HELP = (
     "Żeby je odzyskać, potrzebny jest fizyczny dostęp: podłącz pudełko kablem USB do komputera, otwórz "
@@ -156,15 +173,69 @@ class BoxUnreachable(RadioError):
     pass
 
 
-class ProofFailed(RadioError):
-    """Pod adresem odpowiada urządzenie, które nie udowodniło znajomości tokenu pudełka."""
+class CertificateMismatch(RadioError):
+    """Urządzenie pod adresem przedstawiło inny certyfikat niż przypięty - nic nie zostało wysłane."""
 
 
-def prove_digest(token: str, box_id: str, nonce: str) -> str:
-    """Dowód tokenu jak w firmware (`radio-firmware/README.md`, „Dowód tokenu”): HMAC-SHA256 z kluczem
-    SHA-256(token jako 64 małe cyfry hex) i treścią `m2s-prove-v1\\n<id>\\n<nonce małymi literami>`."""
-    key = hashlib.sha256(token.encode()).digest()
-    return hmac.new(key, f"{PROVE_CONTEXT}\n{box_id}\n{nonce.lower()}".encode(), hashlib.sha256).hexdigest()
+def normalize_fingerprint(text: str | None) -> str | None:
+    """Odcisk SHA-256 w dowolnej popularnej postaci (`AB:CD:…`, ze spacjami, małe/wielkie litery) ->
+    64 małe cyfry szesnastkowe; None, gdy to nie jest odcisk SHA-256."""
+    if not isinstance(text, str):
+        return None
+    value = re.sub(r"[\s:]", "", text).lower()
+    return value if FP_RE.fullmatch(value) else None
+
+
+def fingerprint_pretty(value: str) -> str:
+    """Odcisk jak w konsoli pudełka i w `openssl x509 -fingerprint -sha256`: wielkie litery z dwukropkami."""
+    return ":".join(value[i:i + 2] for i in range(0, len(value), 2)).upper()
+
+
+def _tls_probe_context() -> ssl.SSLContext:
+    """Kontekst wyłącznie do odczytu certyfikatu przy przejęciu (`probe_certificate`): bez weryfikacji,
+    bo certyfikat pudełka jest samopodpisany - o zaufaniu decyduje odcisk, nie urząd certyfikacji."""
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    return context
+
+
+async def probe_certificate(address: str, port: int, timeout: float = HTTP_TIMEOUT_SEC) -> str:
+    """Odcisk SHA-256 (DER) certyfikatu, który przedstawia urządzenie pod adresem. Samo uzgodnienie TLS:
+    żadne dane aplikacji (zapytanie, token) nie są wysyłane, połączenie jest od razu zamykane."""
+    writer: asyncio.StreamWriter | None = None
+    der: bytes | None = None
+    try:
+        _reader, writer = await asyncio.wait_for(
+            asyncio.open_connection(address, port, ssl=_tls_probe_context(), server_hostname=""), timeout
+        )
+        sslobj = writer.get_extra_info("ssl_object")
+        der = sslobj.getpeercert(binary_form=True) if sslobj is not None else None
+    except (OSError, asyncio.TimeoutError) as err:  # ssl.SSLError jest podklasą OSError
+        raise BoxUnreachable(f"brak połączenia TLS z pudełkiem ({type(err).__name__})") from None
+    finally:
+        if writer is not None:
+            writer.close()
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(writer.wait_closed(), 2)
+    if not der:
+        raise BoxUnreachable("pudełko nie przedstawiło certyfikatu TLS")
+    return hashlib.sha256(der).hexdigest()
+
+
+_FINGERPRINTS: dict[str, Any] = {}
+
+
+def _fingerprint(pin: str) -> Any:
+    """Jeden obiekt `aiohttp.Fingerprint` na odcisk: klucz puli połączeń aiohttp zawiera ten obiekt, więc
+    połączenie sprawdzone jednym odciskiem nigdy nie trafi do zapytania z innym."""
+    import aiohttp
+
+    fp = _FINGERPRINTS.get(pin)
+    if fp is None:
+        fp = _FINGERPRINTS[pin] = aiohttp.Fingerprint(bytes.fromhex(pin))
+    return fp
 
 
 # --- dataset Thread (TLV) -------------------------------------------------------------------------
@@ -281,7 +352,7 @@ class BoxAdvert:
     addresses: list[str]
     hostname: str
     seen_at: float
-    prove: bool = False  # TXT `prove=1`: firmware zna `GET /api/prove`
+    https: bool = False  # TXT `proto=https`: API przez HTTPS z certyfikatem pudełka (API 2)
 
 
 def parse_box_record(record: dict[str, Any], now: float | None = None) -> BoxAdvert | None:
@@ -290,9 +361,9 @@ def parse_box_record(record: dict[str, Any], now: float | None = None) -> BoxAdv
     box_id = _text(props.get("id")).lower()
     if not ID_RE.fullmatch(box_id):
         return None
-    port = _int_or_none(props.get("port")) or int(record.get("port") or 80)
+    port = _int_or_none(props.get("port")) or int(record.get("port") or DEFAULT_PORT)
     if not 0 < port < 65536:
-        port = 80
+        port = DEFAULT_PORT
     ext = _text(props.get("xp")).lower() or None
     return BoxAdvert(
         instance=instance_of(str(record.get("name") or ""), SERVICE_TYPE)[:MAX_TEXT],
@@ -310,7 +381,7 @@ def parse_box_record(record: dict[str, Any], now: float | None = None) -> BoxAdv
         addresses=_sorted_addresses(record.get("addresses") or []),
         hostname=_short(record.get("server")).rstrip("."),
         seen_at=time.time() if now is None else now,
-        prove=_text(props.get("prove")) == "1",
+        https=_text(props.get("proto")) == "https",
     )
 
 
@@ -359,12 +430,12 @@ class StoredRadio:
     token: str = dataclasses.field(repr=False)
     name: str = ""
     address: str = ""
-    port: int = 80
+    port: int = DEFAULT_PORT
     chip: str = ""
     kind: str = KIND_THREAD
     confirmed: bool = True  # False: token wydany, potwierdzenie przejęcia jeszcze trwa
     adopted_at: float = 0.0
-    prove: bool = False     # pudełko dało już poprawny dowód tokenu - od tej pory zawsze go wymagamy
+    cert_sha256: str = ""   # przypięty odcisk certyfikatu pudełka; pusty = przejęte bez HTTPS (nie wysyłamy tokenu)
 
 
 class RadioStore:
@@ -389,10 +460,10 @@ class RadioStore:
             for item in data.get("radios", []):
                 radio = StoredRadio(
                     id=str(item["id"]), token=str(item["token"]), name=str(item.get("name", "")),
-                    address=str(item.get("address", "")), port=int(item.get("port", 80)),
+                    address=str(item.get("address", "")), port=int(item.get("port", DEFAULT_PORT)),
                     chip=str(item.get("chip", "")), kind=str(item.get("kind", KIND_THREAD)),
                     confirmed=bool(item.get("confirmed", True)), adopted_at=float(item.get("adopted_at", 0)),
-                    prove=item.get("prove") is True,
+                    cert_sha256=normalize_fingerprint(item.get("cert_sha256")) or "",
                 )
                 if not ID_RE.fullmatch(radio.id) or not TOKEN_RE.fullmatch(radio.token):
                     raise ValueError("niepoprawny wpis")
@@ -447,25 +518,32 @@ class RadioStore:
 # --- klient API pudełka ---------------------------------------------------------------------------
 
 class BoxClient:
-    """Zapytania do API pudełka. Każde w osobnym połączeniu (bez utrzymywania): pudełko ma tylko
-    4 gniazda HTTP. Odpowiedź 503 `busy` jest ponawiana, zapytania GET także po błędzie połączenia.
+    """Zapytania do API pudełka przez HTTPS z przypiętym certyfikatem (`pin`: odcisk SHA-256 DER).
+    Bez odcisku klienta nie da się utworzyć - nie ma trybu bez sprawdzania certyfikatu. aiohttp sprawdza
+    odcisk zaraz po uzgodnieniu TLS (`aiohttp.Fingerprint`), przed wysłaniem zapytania; niezgodność to
+    `CertificateMismatch` i nic (ani token) nie wychodzi. Przekierowania nie są śledzone.
+
+    `session`: wspólna sesja aiohttp RadioService z utrzymywanym połączeniem (pudełko ma 1-2 sesje TLS,
+    a uzgodnienie ECDSA kosztuje je ok. kilkuset ms). Bez niej (polecenia CLI) i dla operacji bez ponowień
+    (przejęcie, OTA, restart, nowa sieć) - osobne połączenie na zapytanie, żeby zerwane w międzyczasie
+    utrzymywane połączenie nie zgubiło takiej operacji. Odpowiedź 503 `busy` jest ponawiana, zapytania
+    GET także po błędzie połączenia.
 
     aiohttp wysyła `Host` z adresu w URL (IPv4, IPv6 w nawiasach, także ze strefą `%eth0`; port tylko
-    gdy inny niż 80) i nie wysyła `Origin` - dokładnie to, czego wymaga firmware.
+    gdy inny niż 443) i nie wysyła `Origin` - dokładnie to, czego wymaga firmware."""
 
-    `verify` (ustawia RadioService): wywoływane przed pierwszym zapytaniem z tokenem - dowód, że pod
-    tym adresem jest nasze pudełko. `on_auth_error`: po błędzie zapytania z tokenem (brak połączenia,
-    401/403), żeby następne zapytanie znów wymagało dowodu."""
-
-    def __init__(self, address: str, port: int = 80, token: str | None = None, timeout: float = HTTP_TIMEOUT_SEC):
+    def __init__(self, address: str, port: int = DEFAULT_PORT, token: str | None = None, *, pin: str,
+                 timeout: float = HTTP_TIMEOUT_SEC, session: Any = None):
+        normalized = normalize_fingerprint(pin)
+        if normalized is None:
+            raise RadioError("brak odcisku certyfikatu pudełka - przejmij je w panelu")
         host = f"[{address}]" if ":" in address else address
         self.address, self.port = address, port
-        self.base = f"http://{host}:{port}"
+        self.base = f"https://{host}:{port}"
         self.token = token
+        self.pin = normalized
         self.timeout = timeout
-        self.verify: Callable[[BoxClient], Awaitable[None]] | None = None
-        self.on_auth_error: Callable[[], None] | None = None
-        self._verified = False
+        self.session = session
 
     async def request(
         self, method: str, path: str, *, auth: bool = False, payload: Any = None, data: bytes | None = None,
@@ -475,25 +553,8 @@ class BoxClient:
         if auth:
             if not self.token:
                 raise RadioError("brak tokenu pudełka - najpierw je przejmij")
-            if self.verify is not None and not self._verified:
-                await self.verify(self)  # wyjątek = token nie wychodzi pod ten adres
-                self._verified = True
             headers["Authorization"] = f"Bearer {self.token}"
-            try:
-                return await self._send(method, path, headers, payload, data, timeout, retries)
-            except BoxUnreachable:
-                self._auth_failed()
-                raise
-            except BoxApiError as err:
-                if err.code in ("unauthorized", "unclaimed", "bad_host", "storage_failed"):
-                    self._auth_failed()
-                raise
         return await self._send(method, path, headers, payload, data, timeout, retries)
-
-    def _auth_failed(self) -> None:
-        self._verified = False
-        if self.on_auth_error is not None:
-            self.on_auth_error()
 
     async def _send(
         self, method: str, path: str, headers: dict[str, str], payload: Any, data: bytes | None,
@@ -504,29 +565,24 @@ class BoxClient:
         if data is not None:
             headers["Content-Type"] = "application/octet-stream"
         attempts = (BUSY_RETRIES if retries is None else retries) + 1
+        pooled = self.session is not None and not self.session.closed and retries != 0
         last: RadioError | None = None
         for attempt in range(attempts):
             try:
-                connector = aiohttp.TCPConnector(force_close=True)
-                client_timeout = aiohttp.ClientTimeout(total=timeout or self.timeout)
-                async with aiohttp.ClientSession(connector=connector, timeout=client_timeout) as session:
-                    async with session.request(
-                        method, self.base + path, headers=headers, json=payload, data=data
-                    ) as response:
-                        try:
-                            body = await response.json(content_type=None)
-                        except ValueError:
-                            body = None
-                        if response.status >= 400:
-                            code = body.get("error") if isinstance(body, dict) else None
-                            raise BoxApiError(str(code or f"http_{response.status}"), response.status)
-                        if not isinstance(body, dict):
-                            raise RadioError("pudełko odpowiedziało w nieznanym formacie")
-                        return body
+                if pooled:
+                    return await self._exchange(self.session, method, path, headers, payload, data, timeout)
+                async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(force_close=True)) as session:
+                    return await self._exchange(session, method, path, headers, payload, data, timeout)
             except BoxApiError as err:
                 if err.code != "busy" or attempt + 1 >= attempts:
                     raise
                 last = err
+            except aiohttp.ServerFingerprintMismatch as err:
+                got = err.got.hex() if isinstance(err.got, bytes) else "?"
+                raise CertificateMismatch(
+                    f"urządzenie pod adresem {self.address} przedstawiło inny certyfikat (odcisk {got[:16]}…) "
+                    "niż przypięty przy przejęciu - nic nie zostało wysłane"
+                ) from None
             except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as err:
                 last = BoxUnreachable(f"brak połączenia z pudełkiem ({type(err).__name__})")
                 if method != "GET" or attempt >= 1 or attempt + 1 >= attempts:
@@ -534,21 +590,30 @@ class BoxClient:
             await asyncio.sleep(BUSY_DELAY_SEC)
         raise last or RadioError("pudełko nie odpowiada")
 
+    async def _exchange(self, session: Any, method: str, path: str, headers: dict[str, str], payload: Any,
+                        data: bytes | None, timeout: float | None) -> dict[str, Any]:
+        import aiohttp
+
+        async with session.request(
+            method, self.base + path, headers=headers, json=payload, data=data, ssl=_fingerprint(self.pin),
+            allow_redirects=False, timeout=aiohttp.ClientTimeout(total=timeout or self.timeout),
+        ) as response:
+            try:
+                body = await response.json(content_type=None)
+            except ValueError:
+                body = None
+            if response.status >= 400:
+                code = body.get("error") if isinstance(body, dict) else None
+                raise BoxApiError(str(code or f"http_{response.status}"), response.status)
+            if not isinstance(body, dict):
+                raise RadioError("pudełko odpowiedziało w nieznanym formacie")
+            return body
+
     async def status(self) -> dict[str, Any]:
         return await self.request("GET", "/api/status")
 
     async def claim_state(self) -> dict[str, Any]:
         return await self.request("GET", "/api/claim", auth=bool(self.token))
-
-    async def prove(self, box_id: str, token: str) -> None:
-        """`GET /api/prove` z nowym losowym nonce; ProofFailed, gdy odpowiedź nie zgadza się z tokenem.
-        Sam token nie jest wysyłany. 404/405 = firmware bez tej funkcji (BoxApiError not_found/...)."""
-        nonce = secrets.token_hex(16)
-        body = await self.request("GET", f"/api/prove?nonce={nonce}", retries=1)
-        proof = body.get("proof")
-        if (body.get("id") != box_id or body.get("nonce") != nonce or not isinstance(proof, str)
-                or not hmac.compare_digest(proof.encode(), prove_digest(token, box_id, nonce).encode())):
-            raise ProofFailed(f"urządzenie pod adresem {self.address} nie potwierdziło tokenu pudełka {box_id}")
 
     async def claim(self) -> str:
         body = await self.request("POST", "/api/claim", retries=0)
@@ -689,8 +754,10 @@ EVENT_TEXT = {
     "back": "znów odpowiada",
     "token_rejected": "odrzuca token bramki",
     "reset": "nie ma właściciela (zresetowane)",
+    "cert_changed": "pudełko zresetowane - przejmij ponownie (inny certyfikat niż przy przejęciu)",
+    "legacy": "przejęte bez HTTPS - zaktualizuj firmware i przejmij ponownie",
 }
-TOKEN_PROBLEMS = ("token_rejected", "reset")
+TOKEN_PROBLEMS = ("token_rejected", "reset", "cert_changed")
 OTA_POLL_SEC = 5.0
 
 
@@ -731,8 +798,9 @@ class RadioService:
         self._discovery: Any = None
         self._started_at = time.time()
         self.otbr_info: DatasetInfo | None = None        # sieć z dongla USB (otbr), bez klucza - do porównań
-        self._proven: dict[str, tuple[str, int, float]] = {}  # id -> adres i port z poprawnym dowodem tokenu, kiedy
+        self.seen_certs: dict[str, tuple[str, int, str]] = {}  # nieprzejęte: id -> adres, port, odcisk z uzgodnienia TLS
         self.moved: dict[str, dict[str, Any]] = {}        # id -> nowy adres z mDNS, jeszcze nieprzyjęty
+        self._session: Any = None                         # wspólna sesja HTTPS z utrzymywaniem połączeń (run)
         self._tasks: set[asyncio.Task[None]] = set()
         # Do przełączania radia Thread - ustawia manager.py.
         self.set_controller_dataset: Callable[[str], Awaitable[None]] | None = None
@@ -814,7 +882,7 @@ class RadioService:
         self.boxes.pop(box_id, None)
         for names in [n for n, i in self._box_names.items() if i == box_id]:
             self._box_names.pop(names, None)
-        for table in (self.status, self.status_at, self.status_error, self.problems):
+        for table in (self.status, self.status_at, self.status_error, self.problems, self.seen_certs):
             table.pop(box_id, None)
 
     def expire_adverts(self, now: float | None = None) -> None:
@@ -830,8 +898,8 @@ class RadioService:
                 self.border_routers.pop(instance, None)
 
     def _note_address(self, stored: StoredRadio, advert: BoxAdvert) -> None:
-        """Ogłoszenie przejętego pudełka pod innym adresem niż przypięty: tylko zapis kandydata. Przyjęcie
-        nowego adresu wymaga dowodu tokenu (`_check_moved`) albo potwierdzenia w panelu."""
+        """Ogłoszenie przejętego pudełka pod innym adresem niż znany: tylko zapis kandydata. Nowy adres
+        jest przyjmowany (`_check_moved`), gdy odpowiada pod nim przypięty certyfikat."""
         if not advert.addresses:
             return
         if stored.address in advert.addresses and stored.port == advert.port:
@@ -840,10 +908,9 @@ class RadioService:
         candidate = (advert.addresses[0], advert.port)
         info = self.moved.get(stored.id)
         if info is not None and (info["address"], info["port"]) == candidate:
-            info["prove"] = advert.prove
             return
-        self.moved[stored.id] = {"address": candidate[0], "port": candidate[1], "prove": advert.prove,
-                                 "state": "pending", "checked_at": 0.0, "error": None}
+        self.moved[stored.id] = {"address": candidate[0], "port": candidate[1], "state": "pending",
+                                 "checked_at": 0.0, "error": None}
 
     async def start_discovery(self) -> None:
         if self.discovery_factory is None:
@@ -855,10 +922,27 @@ class RadioService:
         self.discovery_state, self.discovery_error = "running", None
         log.info("pudełka radiowe: nasłuch mDNS (%s, %s)", SERVICE_TYPE, MESHCOP_TYPE)
 
+    async def start_http(self) -> None:
+        """Wspólna sesja HTTPS dla działającego łącznika: najwyżej jedno połączenie na pudełko, utrzymywane
+        między odczytami stanu. Domyślny kontekst TLS złącza sprawdza certyfikat urzędem certyfikacji, więc
+        zapytanie bez przypiętego odcisku (którego BoxClient i tak nie wyśle) nie przeszłoby z certyfikatem
+        pudełka. Bez tej sesji (polecenia CLI) każde zapytanie ma własne połączenie."""
+        import aiohttp
+
+        if self._session is None or self._session.closed:
+            connector = aiohttp.TCPConnector(limit_per_host=1, keepalive_timeout=KEEPALIVE_SEC)
+            self._session = aiohttp.ClientSession(connector=connector)
+
+    async def close(self) -> None:
+        if self._session is not None:
+            await self._session.close()
+            self._session = None
+
     async def run(self) -> None:
         """Nasłuch mDNS (z ponawianiem) i okresowy odczyt stanu pudełek. Błędy nie zatrzymują łącznika."""
         delay = DISCOVERY_RETRY_SEC[0]
         next_discovery = 0.0
+        await self.start_http()
         try:
             while True:
                 if self.discovery_factory is not None and self._discovery is None and time.monotonic() >= next_discovery:
@@ -884,6 +968,7 @@ class RadioService:
                 except Exception as err:
                     log.debug("mDNS: zatrzymanie: %s", err)
                 self._discovery = None
+            await self.close()
 
     # --- stan pudełek ---
 
@@ -893,8 +978,8 @@ class RadioService:
         return (advert.instance if advert else "") or (stored.name if stored else "") or f"pudełko {box_id}"
 
     def address_of(self, box_id: str) -> tuple[str, int] | None:
-        """Przejęte pudełko: wyłącznie adres przypięty (z przejęcia, dowodu tokenu albo potwierdzenia
-        w panelu). Nieprzejęte: adres z ostatniego ogłoszenia mDNS."""
+        """Przejęte pudełko: adres zapisany (z przejęcia albo przyjęty po sprawdzeniu certyfikatu).
+        Nieprzejęte: adres z ostatniego ogłoszenia mDNS."""
         stored = self.store.radios.get(box_id)
         if stored is not None:
             return (stored.address, stored.port) if stored.address else None
@@ -903,133 +988,116 @@ class RadioService:
             return advert.addresses[0], advert.port
         return None
 
+    def _make(self, address: str, port: int, token: str | None, pin: str) -> BoxClient:
+        return self.client_factory(address, port, token, pin=pin, session=self._session)
+
     def client(self, box_id: str, with_token: bool = True) -> BoxClient:
-        target = self.address_of(box_id)
-        if target is None:
+        """Klient przejętego pudełka: zapisany adres i przypięty certyfikat."""
+        stored = self.store.radios.get(box_id)
+        if stored is None:
+            raise RadioError("najpierw przejmij to pudełko")
+        if not stored.cert_sha256:
+            raise RadioError(LEGACY_HELP)
+        if not stored.address:
             raise RadioError(f"nie znam adresu {self.name_of(box_id)} - pudełko nie jest widoczne w sieci")
-        stored = self.store.radios.get(box_id)
-        token = stored.token if with_token and stored is not None else None
-        client = self.client_factory(target[0], target[1], token)
-        if token is not None:
-            client.verify = lambda c, b=box_id: self._verify(b, c)
-            client.on_auth_error = lambda b=box_id: self._proven.pop(b, None)
-        return client
+        return self._make(stored.address, stored.port, stored.token if with_token else None, stored.cert_sha256)
 
-    def _prove_capable(self, box_id: str, stored: StoredRadio) -> bool:
-        """Czy wymagać dowodu: pudełko już go kiedyś dało albo stan z przypiętego adresu mówi `prove`."""
-        return stored.prove or (self.status.get(box_id) or {}).get("prove") is True
+    @staticmethod
+    def _modern(advert: BoxAdvert) -> bool:
+        return advert.https and isinstance(advert.api, int) and advert.api >= MIN_API_VERSION
 
-    def _mark_proven(self, stored: StoredRadio, address: str, port: int) -> None:
-        self._proven[stored.id] = (address, port, time.monotonic())
-        if not stored.prove:
-            stored.prove = True
+    async def _seen_status(self, box_id: str) -> dict[str, Any]:
+        """Stan pudełka bez przypiętego certyfikatu (nieprzejęte albo przejęte bez HTTPS): adres z mDNS,
+        certyfikat odczytany z uzgodnienia TLS (do pokazania w panelu przed przejęciem); bez tokenu."""
+        advert = self.boxes.get(box_id)
+        if advert is None or not advert.addresses:
+            raise RadioError(f"nie znam adresu {self.name_of(box_id)} - pudełko nie jest widoczne w sieci")
+        if not self._modern(advert):
+            raise RadioError(FIRMWARE_HELP)
+        address, port = advert.addresses[0], advert.port
+        for attempt in range(2):
+            seen = self.seen_certs.get(box_id)
+            if seen is None or seen[:2] != (address, port):
+                seen = self.seen_certs[box_id] = (address, port, await probe_certificate(address, port))
             try:
-                self.store.save()
-            except (OSError, RadioError) as err:
-                log.warning("pudełka radiowe: nie można zapisać pliku: %s", err)
+                return await self._make(address, port, None, seen[2]).status()
+            except CertificateMismatch:
+                self.seen_certs.pop(box_id, None)  # pudełko zmieniło certyfikat (reset) - odczyt od nowa
+                if attempt:
+                    raise
+        raise RadioError("pudełko nie odpowiada")  # nieosiągalne
 
-    async def _verify(self, box_id: str, client: BoxClient) -> None:
-        """Przed pierwszym zapytaniem z tokenem: dowód, że pod przypiętym adresem jest nasze pudełko."""
-        stored = self.store.radios.get(box_id)
-        if stored is None or (client.address, client.port) != (stored.address, stored.port):
-            raise RadioError("adres pudełka zmienił się w trakcie operacji - spróbuj ponownie")
-        cached = self._proven.get(box_id)
-        if cached and cached[:2] == (client.address, client.port) and time.monotonic() - cached[2] < PROOF_TTL_SEC:
-            return
-        if not self._prove_capable(box_id, stored):
-            return  # starszy firmware: adres przypięty przy przejęciu albo potwierdzony w panelu
+    async def _pinned_status(self, box_id: str, now: float) -> dict[str, Any]:
+        """Stan przejętego pudełka spod zapisanego adresu; gdy tam nie odpowiada albo odpowiada inny
+        certyfikat - próba adresu z mDNS (z tym samym przypiętym certyfikatem)."""
+        if box_id in self.moved:
+            await self._check_moved(box_id, now)
         try:
-            await self.client_factory(client.address, client.port, None).prove(box_id, stored.token)
-        except BoxApiError as err:
-            if err.code in ("not_found", "method_not_allowed") and not stored.prove:
-                return  # stan mówił `prove`, ale funkcji nie ma - jak starszy firmware
+            return await self.client(box_id, with_token=False).status()
+        except (CertificateMismatch, BoxUnreachable):
+            if box_id in self.moved and await self._check_moved(box_id, now, force=True):
+                return await self.client(box_id, with_token=False).status()
             raise
-        self._mark_proven(stored, client.address, client.port)
 
-    async def _check_moved(self, box_id: str, now: float) -> None:
-        """Nowy adres z mDNS: przyjęty po poprawnym dowodzie tokenu; bez `prove` czeka na potwierdzenie."""
+    async def _check_moved(self, box_id: str, now: float, force: bool = False) -> bool:
+        """Nowy adres z mDNS: przyjęty, gdy pod nim przypięty certyfikat daje poprawny stan pudełka. Inny
+        certyfikat - zostajemy przy dotychczasowym. Błąd HTTP też nie przenosi adresu: pośrednik
+        przekazujący surowe TCP do pudełka ma ten sam certyfikat, ale pudełko odrzuca go 421 `bad_host`
+        (nagłówek Host z adresem pośrednika), więc łącznik nie zatrzyma się na takim adresie."""
         info, stored = self.moved.get(box_id), self.store.radios.get(box_id)
-        if info is None or stored is None or not stored.confirmed:
-            return
-        if info["state"] != "pending" and now - info["checked_at"] < MOVE_RETRY_SEC:
-            return
+        if info is None or stored is None or not stored.confirmed or not stored.cert_sha256:
+            return False
+        if not force and info["state"] != "pending" and now - info["checked_at"] < MOVE_RETRY_SEC:
+            return False
         info["checked_at"] = now
-        if not (stored.prove or info["prove"]):
-            info["state"] = "confirm"
-            return
         try:
-            await self.client_factory(info["address"], info["port"], None).prove(box_id, stored.token)
-        except BoxApiError as err:
-            if err.code in ("not_found", "method_not_allowed") and not stored.prove:
-                info["state"] = "confirm"
-                return
+            status = await self._make(info["address"], info["port"], None, stored.cert_sha256).status()
+        except RadioError as err:  # CertificateMismatch, BoxUnreachable, BoxApiError
             self._move_unverified(box_id, info, str(err))
-            return
-        except RadioError as err:  # ProofFailed, BoxUnreachable
-            self._move_unverified(box_id, info, str(err))
-            return
-        self._move_to(stored, info["address"], info["port"], proven=True)
+            return False
+        if status.get("id") != box_id:
+            self._move_unverified(box_id, info, "pudełko pod tym adresem podaje inny identyfikator")
+            return False
+        self._move_to(stored, info["address"], info["port"])
+        return True
 
     def _move_unverified(self, box_id: str, info: dict[str, Any], error: str) -> None:
         if info["state"] != "unverified":
-            log.warning("pudełko radiowe %s: ogłoszenie pod adresem %s bez poprawnego dowodu tokenu (%s) - "
+            log.warning("pudełko radiowe %s: ogłoszenie pod adresem %s bez certyfikatu tego pudełka (%s) - "
                         "bramka zostaje przy adresie %s", self.name_of(box_id), info["address"], error,
                         (self.address_of(box_id) or ("?",))[0])
         info["state"], info["error"] = "unverified", error
 
-    def _move_to(self, stored: StoredRadio, address: str, port: int, proven: bool) -> None:
+    def _move_to(self, stored: StoredRadio, address: str, port: int) -> None:
         old = stored.address
         stored.address, stored.port = address, port
         self.moved.pop(stored.id, None)
-        self._proven.pop(stored.id, None)
-        if proven:
-            self._mark_proven(stored, address, port)
         try:
             self.store.save()
         except (OSError, RadioError) as err:
             log.warning("pudełka radiowe: nie można zapisać nowego adresu: %s", err)
-        log.info("pudełko radiowe %s: nowy adres %s (był %s, %s)", self.name_of(stored.id), address, old or "-",
-                 "dowód tokenu" if proven else "potwierdzone w panelu")
-
-    async def confirm_address(self, box_id: str) -> str:
-        """Przyjęcie nowego adresu z mDNS na prośbę użytkownika. Pudełko z dowodem tokenu musi go dać
-        także tutaj; starszy firmware - tylko to samo `id` w `GET /api/status`."""
-        stored = self._stored(box_id)
-        info = self.moved.get(box_id)
-        if info is None:
-            raise RadioError("pudełko nie zgłosiło nowego adresu")
-        address, port = info["address"], info["port"]
-        probe = self.client_factory(address, port, None)
-        if stored.prove or info["prove"]:
-            try:
-                await probe.prove(box_id, stored.token)
-            except BoxApiError as err:
-                if err.code not in ("not_found", "method_not_allowed") or stored.prove:
-                    raise RadioError(f"urządzenie pod adresem {address} nie potwierdziło tokenu ({err}) - adres bez zmian") from None
-            except RadioError as err:
-                raise RadioError(f"{err} - adres bez zmian") from None
-            else:
-                self._move_to(stored, address, port, proven=True)
-                return f"{self.name_of(box_id)}: nowy adres {address} potwierdzony dowodem tokenu."
-        status = await probe.status()
-        if status.get("id") != box_id:
-            raise RadioError(f"pod adresem {address} odpowiada pudełko o innym identyfikatorze - adres bez zmian")
-        self._move_to(stored, address, port, proven=False)
-        return (f"{self.name_of(box_id)}: adres zmieniony na {address}. Zaktualizuj firmware pudełka - nowsze "
-                "wersje potwierdzają swoją tożsamość same i nie trzeba tego robić ręcznie.")
+        log.info("pudełko radiowe %s: nowy adres %s (był %s, ten sam certyfikat)", self.name_of(stored.id), address,
+                 old or "-")
 
     async def refresh_status(self, box_id: str, now: float | None = None) -> dict[str, Any] | None:
         now = time.time() if now is None else now
-        if box_id in self.moved:
-            await self._check_moved(box_id, now)
+        stored = self.store.radios.get(box_id)
         try:
-            status = await self.client(box_id, with_token=False).status()
+            if stored is not None and stored.cert_sha256:
+                status = await self._pinned_status(box_id, now)
+            else:
+                status = await self._seen_status(box_id)
         except BoxApiError as err:
             # 503 busy (stos Thread chwilowo zajęty) i inne odpowiedzi HTTP: pudełko jest w sieci - to nie
             # jest zniknięcie, a ostatni stan zostaje (firmware nie zgłasza wtedy has_dataset: false).
             self.status_error[box_id] = str(err)
             if self.problems.get(box_id) == "missing":
                 await self._set_problem(box_id, None)
+            return None
+        except CertificateMismatch as err:
+            self.status_error[box_id] = str(err)
+            if stored is not None and stored.cert_sha256:
+                await self._set_problem(box_id, "cert_changed")
             return None
         except RadioError as err:
             self.status_error[box_id] = str(err)
@@ -1039,7 +1107,7 @@ class RadioService:
             return None
         self.status[box_id], self.status_at[box_id] = status, now
         self.status_error.pop(box_id, None)
-        if self.problems.get(box_id) == "missing":
+        if self.problems.get(box_id) in ("missing", "cert_changed"):
             await self._set_problem(box_id, None)
         return status
 
@@ -1056,13 +1124,11 @@ class RadioService:
         """True/False = token ważny/odrzucony; None = nie wiadomo (brak połączenia)."""
         try:
             state = await self.client(box_id).claim_state()
-        except ProofFailed:
-            # Pod przypiętym adresem nikt nie zna naszego tokenu: pudełko przejęte przez kogoś innego
-            # (albo pod tym adresem jest inne urządzenie) - dla użytkownika to samo co odrzucenie tokenu.
-            await self._token_problem(box_id, "unauthorized")
+        except CertificateMismatch:
+            await self._set_problem(box_id, "cert_changed")  # token nie wyszedł
             return False
         except BoxApiError as err:
-            if err.code == "unclaimed":  # dowód tokenu: pudełko bez zatwierdzonego właściciela
+            if err.code == "unclaimed":
                 await self._set_problem(box_id, "reset")
                 return False
             return None
@@ -1094,8 +1160,8 @@ class RadioService:
             if err.code in ("unauthorized", "unclaimed"):
                 await self._token_problem(box_id, err.code)
             return None
-        except ProofFailed:
-            await self._token_problem(box_id, "unauthorized")
+        except CertificateMismatch:
+            await self._set_problem(box_id, "cert_changed")
             return None
         except RadioError:
             return None
@@ -1119,9 +1185,11 @@ class RadioService:
         for box_id in sorted(set(self.boxes) | set(self.store.radios)):
             if box_id in self.busy:
                 continue
-            status = await self.refresh_status(box_id, now)
             stored = self.store.radios.get(box_id)
-            if status is None or stored is None or not stored.confirmed:
+            if stored is not None and stored.confirmed and not stored.cert_sha256:
+                await self._set_problem(box_id, "legacy")  # token tylko w sesji z przypiętym certyfikatem
+            status = await self.refresh_status(box_id, now)
+            if status is None or stored is None or not stored.confirmed or not stored.cert_sha256:
                 continue
             if box_id == self.store.thread_radio:
                 if now - self.diagnostics_at.get(box_id, 0) >= DIAG_POLL_SEC:
@@ -1138,32 +1206,52 @@ class RadioService:
         return advert
 
     @staticmethod
-    def _check_supported(kind: str, api: int | None) -> None:
-        if kind not in SUPPORTED_KINDS:
-            raise RadioError(f"pudełka rodzaju „{kind}” są nieobsługiwane w tej wersji łącznika")
-        if api is not None and api > API_VERSION:
-            raise RadioError(f"pudełko ma nowsze API (wersja {api}) niż ten łącznik ({API_VERSION}) - zaktualizuj bramkę")
-        if api is not None and api < MIN_API_VERSION:
-            raise RadioError(f"pudełko ma za stare API (wersja {api}) - zaktualizuj jego firmware")
+    def _check_supported(advert: BoxAdvert) -> None:
+        if advert.kind not in SUPPORTED_KINDS:
+            raise RadioError(f"pudełka rodzaju „{advert.kind}” są nieobsługiwane w tej wersji łącznika")
+        if advert.api is not None and advert.api > API_VERSION:
+            raise RadioError(f"pudełko ma nowsze API (wersja {advert.api}) niż ten łącznik ({API_VERSION}) - zaktualizuj bramkę")
+        if not RadioService._modern(advert):
+            raise RadioError(f"{advert.instance}: {FIRMWARE_HELP}.")
 
-    async def adopt(self, box_id: str) -> str:
-        """Przejęcie: POST /api/claim, zapis tokenu, potwierdzenie GET /api/claim z tokenem."""
+    async def adopt(self, box_id: str, cert_sha256: str | None = None) -> str:
+        """Przejęcie: odczyt certyfikatu z uzgodnienia TLS (zaufanie przy pierwszym kontakcie, w oknie
+        przejęcia), `POST /api/claim` w sesji z tym certyfikatem, zapis tokenu i odcisku, potwierdzenie
+        `GET /api/claim` z tokenem. `cert_sha256`: odcisk pokazany użytkownikowi w panelu - przejęcie
+        przypina dokładnie ten certyfikat, który mógł porównać z konsolą pudełka."""
         advert = self._advert(box_id)
-        self._check_supported(advert.kind, advert.api)
+        self._check_supported(advert)
+        expected = None
+        if cert_sha256:
+            expected = normalize_fingerprint(cert_sha256)
+            if expected is None:
+                raise RadioError("niepoprawny odcisk certyfikatu (oczekiwano SHA-256)")
         if box_id in self.busy:
             raise RadioError(f"trwa już operacja: {self.busy[box_id]}")
         stored = self.store.radios.get(box_id)
         self.busy[box_id] = "przejmowanie"
         try:
-            if stored is not None and stored.confirmed and await self.check_token(box_id):
+            if stored is not None and stored.confirmed and stored.cert_sha256 and await self.check_token(box_id):
                 return f"{advert.instance} jest już przejęte przez tę bramkę."
             if not advert.addresses:
                 raise RadioError("pudełko nie podało adresu w ogłoszeniu mDNS")
-            # Adres z ogłoszenia, pod które poszło przejęcie, zostaje przypięty (zaufanie przy pierwszym
-            # kontakcie); token wraca tylko pod adres, który go wydał.
             address, port = advert.addresses[0], advert.port
+            seen = await probe_certificate(address, port)
+            if expected is not None and seen != expected:
+                raise RadioError("pudełko przedstawia inny certyfikat niż ten pokazany w panelu - odśwież stronę "
+                                 "i porównaj odcisk ponownie")
+            probe = self._make(address, port, None, seen)
+            status = await probe.status()
+            if status.get("id") != box_id:
+                raise RadioError(f"pod adresem {address} odpowiada pudełko o innym identyfikatorze")
+            reported = status.get("cert_sha256")
+            if reported is not None and normalize_fingerprint(str(reported)) != seen:
+                # Pośrednik, który zakończył TLS własnym certyfikatem i przekazał odpowiedź pudełka bez zmian.
+                # Zręczny pośrednik poprawi i to pole - wtedy pomaga tylko porównanie odcisku z konsolą.
+                raise RadioError("certyfikat połączenia nie zgadza się z tym, który zgłasza pudełko - w sieci może "
+                                 "być pośrednik; przejęcie przerwane")
             try:
-                token = await self.client_factory(address, port, None).claim()
+                token = await probe.claim()
             except BoxApiError as err:
                 if err.code == "already_claimed":
                     raise RadioError(f"{advert.instance} ma innego właściciela. {RESET_HELP}") from None
@@ -1176,13 +1264,13 @@ class RadioService:
             # miałoby właściciela, którego tokenu nikt nie zna.
             radio = StoredRadio(
                 id=box_id, token=token, name=advert.instance, address=address, port=port, chip=advert.chip,
-                kind=advert.kind, confirmed=False, adopted_at=time.time(),
+                kind=advert.kind, confirmed=False, adopted_at=time.time(), cert_sha256=seen,
             )
             self.store.put(radio)
             self.moved.pop(box_id, None)
-            self._proven.pop(box_id, None)
+            self.seen_certs.pop(box_id, None)
             try:
-                state = await self._confirm_claim(self.client_factory(address, port, token))
+                state = await self._confirm_claim(self._make(address, port, token, seen))
             except RadioError as err:
                 self.store.remove(box_id)
                 raise RadioError(f"przejęcie niepotwierdzone ({err}) - pudełko wycofa je samo po 60 s, spróbuj ponownie") from None
@@ -1191,21 +1279,15 @@ class RadioService:
                 raise RadioError("pudełko nie potwierdziło przejęcia - spróbuj ponownie za minutę")
             radio.confirmed = True
             self.store.save()
-            if advert.prove:
-                try:
-                    await self.client_factory(address, port, None).prove(box_id, token)
-                    self._mark_proven(radio, address, port)
-                except RadioError as err:
-                    log.warning("pudełko radiowe %s: dowód tokenu po przejęciu nie powiódł się: %s", advert.instance, err)
             self.problems.pop(box_id, None)
-            log.info("pudełko radiowe %s (%s) przejęte", advert.instance, box_id)
-            text = f"{advert.instance} przejęte. Token jest zapisany w bramce (config/{FILE_NAME}, w kopii zapasowej)."
+            log.info("pudełko radiowe %s (%s) przejęte, certyfikat %s", advert.instance, box_id, fingerprint_pretty(seen))
+            text = (f"{advert.instance} przejęte. Certyfikat pudełka (odcisk SHA-256 {fingerprint_pretty(seen)}) "
+                    "jest przypięty: bramka nie wyśle tokenu urządzeniu z innym certyfikatem. Token jest zapisany "
+                    f"w bramce (config/{FILE_NAME}, w kopii zapasowej).")
             if self.store.thread_dataset and advert.ext_panid is None:
                 text += (" Bramka ma kopię sieci Thread, którą wcześniej wgrała na pudełko "
                          f"({describe_dataset(parse_dataset(self.store.thread_dataset))}) - możesz ją wgrać ponownie "
                          "(„Wgraj sieć z kopii bramki”), bez parowania urządzeń od nowa.")
-            if not advert.prove:
-                text += " Firmware pudełka nie potwierdza swojej tożsamości (brak dowodu tokenu) - zaktualizuj je."
             return text
         finally:
             self.busy.pop(box_id, None)
@@ -1233,7 +1315,6 @@ class RadioService:
         self.problems.pop(box_id, None)
         self.diagnostics.pop(box_id, None)
         self.moved.pop(box_id, None)
-        self._proven.pop(box_id, None)
         log.info("pudełko radiowe %s zwolnione w łączniku", name)
         text = (f"{name}: bramka zapomniała token. Pudełko nadal uznaje stary token - żeby przejęła je inna "
                 "bramka, wpisz unclaim yes w jego konsoli szeregowej albo przytrzymaj jego przycisk przez 5 s. "
@@ -1287,7 +1368,6 @@ class RadioService:
                 uptime = (status or {}).get("uptime_s")
                 if not isinstance(uptime, int) or uptime > time.monotonic() - started + OTA_POLL_SEC:
                     continue  # jeszcze stary obraz przed restartem albo brak odpowiedzi
-                self._proven.pop(box_id, None)  # po restarcie nowy dowód tokenu
                 if await self.check_token(box_id):
                     log.info("pudełko radiowe %s: nowy firmware odpowiada na zapytanie z tokenem", self.name_of(box_id))
                 return
@@ -1513,15 +1593,13 @@ class RadioService:
         notes = []
         if kind and kind not in SUPPORTED_KINDS:
             notes.append(f"Rodzaj „{kind}” jest nieobsługiwany w tej wersji.")
-        if isinstance(api, int) and api < MIN_API_VERSION:
-            notes.append("Firmware pudełka jest starszy niż wymaga bramka - zaktualizuj go.")
         if isinstance(api, int) and api > API_VERSION:
             notes.append("Firmware pudełka jest nowszy niż ta bramka - zaktualizuj bramkę.")
-        prove = bool((stored and stored.prove) or status.get("prove") is True
-                     or (advert and advert.prove and stored is None))
-        if stored is not None and stored.confirmed and not prove:
-            notes.append("Firmware pudełka nie potwierdza swojej tożsamości (brak dowodu tokenu) - zaktualizuj je. "
-                         "Do tego czasu nowy adres pudełka trzeba potwierdzać w panelu.")
+        elif advert is not None and not self._modern(advert):
+            notes.append("Pudełko ma starszy firmware (bez HTTPS) - zaktualizuj firmware pudełka przez stronę "
+                         "wgrywania. Do tego czasu bramka nie przejmie go i nie wyśle mu tokenu.")
+        pinned = stored.cert_sha256 if stored is not None and stored.cert_sha256 else None
+        cert = pinned or (self.seen_certs.get(box_id) or ("", 0, None))[2]
         moved = self.moved.get(box_id)
         return {
             "id": box_id,
@@ -1558,7 +1636,8 @@ class RadioService:
             "ota_pending_verify": (status.get("ota") or {}).get("pending_verify"),
             "notes": notes,
             "counters": self._counters(box_id),
-            "prove": prove,
+            "cert_sha256": fingerprint_pretty(cert) if cert else None,
+            "cert_pinned": pinned is not None,
             "address_change": None if moved is None or stored is None else {
                 "address": moved["address"], "state": moved["state"], "error": moved.get("error"),
             },

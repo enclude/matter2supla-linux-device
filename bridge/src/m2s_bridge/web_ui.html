@@ -1663,8 +1663,10 @@ function render(state) {
 const RADIO_ROLE = { disabled: "wyłączone", detached: "poza siecią", child: "urządzenie końcowe", router: "router", leader: "lider", unknown: "nieznana" };
 const RADIO_PROBLEM = {
   missing: "Pudełko zniknęło z sieci (brak odpowiedzi od ponad 2 minut).",
-  token_rejected: "Pudełko odrzuca token tej bramki (albo pod jego adresem odpowiada inne urządzenie) - zostało przejęte przez kogoś innego. Odzyskanie wymaga fizycznego dostępu (konsola: unclaim yes, przytrzymanie przycisku przez 5 s albo wgranie firmware z kasowaniem pamięci) - to kasuje też sieć Thread pudełka.",
+  token_rejected: "Pudełko odrzuca token tej bramki - zostało przejęte przez kogoś innego. Odzyskanie wymaga fizycznego dostępu (konsola: unclaim yes, przytrzymanie przycisku przez 5 s albo wgranie firmware z kasowaniem pamięci) - to kasuje też sieć Thread pudełka.",
   reset: "Pudełko nie ma właściciela - było zresetowane. Przejmij je ponownie.",
+  cert_changed: "Pudełko zresetowane - przejmij ponownie. Przedstawia inny certyfikat niż przy przejęciu (reset fabryczny pudełka albo pod jego adresem odpowiada inne urządzenie), więc bramka nie wysyła mu tokenu.",
+  legacy: "Pudełko przejęto jeszcze bez HTTPS. Zaktualizuj firmware pudełka przez stronę wgrywania (z kasowaniem pamięci) i przejmij je ponownie - do tego czasu bramka nie wysyła mu tokenu.",
 };
 const RADIO_MODES = [
   ["new", "Nowa sieć Thread na pudełku", "Dla nowej instalacji. Sparowane już urządzenia Thread zostałyby w starej sieci i trzeba by je sparować od nowa."],
@@ -1707,6 +1709,7 @@ function radioAct(statusBox, fn) {
 function radioFacts(b) {
   const facts = [["Układ", b.chip || "?"], ["Firmware", `${b.fw || "?"}${b.api != null ? " · API " + b.api : ""}`]];
   if (b.address) facts.push(["Adres", b.address]);
+  if (b.cert_sha256) facts.push([b.cert_pinned ? "Certyfikat (przypięty)" : "Certyfikat", b.cert_sha256]);
   facts.push(["Właściciel", b.ours ? "ta bramka" : b.claimed === true ? "inna bramka (albo przejęcie w toku)" : b.claimed === false ? `brak${b.claim_window_s ? " - okno przejęcia jeszcze " + Math.ceil(b.claim_window_s / 60) + " min" : " - okno przejęcia zamknięte"}` : "nieznany"]);
   if (b.supported) {
     facts.push(["Rola w sieci Thread", RADIO_ROLE[b.role] || b.role || "?"]);
@@ -1789,17 +1792,7 @@ function radioCard(b, data) {
   if (b.problem) card.append(el("div", "notice bad", RADIO_PROBLEM[b.problem] || b.problem));
   const moved = b.address_change;
   if (moved && moved.state === "unverified") {
-    card.append(el("div", "notice bad", `Pod adresem ${moved.address} ogłasza się urządzenie z identyfikatorem tego pudełka, ale nie potwierdziło tokenu bramki. Bramka go nie używa i zostaje przy adresie ${b.address || "?"}.${moved.error ? " (" + moved.error + ")" : ""}`));
-  } else if (moved && moved.state === "confirm") {
-    const box = el("div", "notice warn", `Pudełko zgłasza się pod nowym adresem ${moved.address}. Jego firmware nie potrafi udowodnić, że to ono, więc bramka nadal używa adresu ${b.address || "?"}. Potwierdź tylko wtedy, gdy wiesz, że pudełko zmieniło adres (np. nowy adres z routera) - a potem zaktualizuj jego firmware. `);
-    const ok = el("button", null, "Pudełko zmieniło adres - potwierdź");
-    ok.type = "button";
-    ok.onclick = () => {
-      if (!confirm(`Używać dla „${b.name}” adresu ${moved.address}? Bramka wyśle tam swój token.`)) return;
-      radioAct(statusBox, async () => (await radioPost(`/api/radios/${b.id}/confirm-address`, {})).message);
-    };
-    box.append(ok);
-    card.append(box);
+    card.append(el("div", "notice bad", `Pod adresem ${moved.address} ogłasza się urządzenie z identyfikatorem tego pudełka, ale bez jego certyfikatu. Bramka nic mu nie wysyła i zostaje przy adresie ${b.address || "?"}.${moved.error ? " (" + moved.error + ")" : ""}`));
   }
   if (b.error && !b.problem) card.append(el("div", "meta", "Ostatni odczyt: " + b.error));
   card.append(radioFacts(b));
@@ -1808,7 +1801,13 @@ function radioCard(b, data) {
     const adopt = el("button", "primary", b.ours ? "Przejmij ponownie" : "Przejmij");
     adopt.type = "button";
     adopt.disabled = !!b.busy;
-    adopt.onclick = () => radioAct(statusBox, async () => (await radioPost(`/api/radios/${b.id}/adopt`, {})).message);
+    adopt.onclick = () => {
+      // Zaufanie przy pierwszym kontakcie: bramka przypnie certyfikat, który pokazujemy tutaj. Porównanie
+      // z konsolą szeregową pudełka (polecenie status) jest opcjonalne - wyklucza podszycie w sieci lokalnej.
+      if (!b.cert_sha256) { notice(statusBox, "bad", "Bramka nie odczytała jeszcze certyfikatu pudełka - poczekaj chwilę (stan odświeża się co minutę)."); return; }
+      if (!confirm(`Przejąć „${b.name}”?\n\nOdcisk certyfikatu pudełka (SHA-256):\n${b.cert_sha256}\n\nBramka przypnie ten certyfikat i nie wyśle tokenu urządzeniu z innym. Dla pewności możesz porównać odcisk z konsolą szeregową pudełka (polecenie status, wiersz „Certyfikat TLS”) - powinien być identyczny.`)) return;
+      radioAct(statusBox, async () => (await radioPost(`/api/radios/${b.id}/adopt`, { cert_sha256: b.cert_sha256 })).message);
+    };
     actions.append(adopt);
   }
   if (b.ours) {
