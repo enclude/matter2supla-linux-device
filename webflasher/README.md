@@ -1,124 +1,149 @@
 # Webflasher - wgrywanie firmware radia z przeglądarki
 
-Statyczna strona, z której przeglądarka (Chrome, Edge albo Opera na komputerze) wgrywa firmware na płytkę ESP32 przez Web Serial. Publiczna instancja: <https://matter2supla.zjawa.tech>.
+Strona, z której przeglądarka (Chrome albo Edge na komputerze) wgrywa firmware radia na płytkę ESP32 przez Web Serial, z konsolą płytki, zgłoszeniami diagnostycznymi i podglądem konsoli na żywo. Publiczna instancja: <https://matter2supla.zjawa.tech>. Wzorem jest strona wgrywania wersji ESP (`matter2supla-esp/webflasher`, ten sam autor i licencja); część kodu (konsola, usługa zgłoszeń, podgląd) jest stamtąd przeniesiona i dopasowana.
 
 ## Co jest na stronie
 
-Zakładka **Instalacja** (`site/index.html`, `site/flasher.js`) - jeden z trzech rodzajów firmware do wyboru (wybór zapamiętany w adresie: `#thread`, `#zigbee`, `#pudelko`, więc dokumentacja może linkować wprost do sekcji):
+**Instalacja** (`site/index.html`, `site/flasher.js`, `site/fw.js`) - najpierw rodzaj radia, potem sposób podłączenia; wybór jest w adresie (`#thread`, `#pudelko`, `#zigbee`, `#pudelko-zigbee`), więc dokumentacja linkuje wprost do sekcji:
 
-| Wybór | Firmware | Manifest | Układy |
+| Wybór | Firmware | Manifest (w `firmware/current/`) | Układy |
 | --- | --- | --- | --- |
-| Radio Thread po USB | `ot_rcp` z ESP-IDF, bez zmian w kodzie | `firmware/ot-rcp/manifest.json` | ESP32-C5, C6, H2; każdy w wariancie dla mostka USB-UART (UART0, 460800 bodów) i dla wbudowanego portu USB (USB Serial/JTAG) |
-| Radio Zigbee po USB | ten sam `ot_rcp` (stos Zigbee to Ziggurat na serwerze) | `firmware/ot-rcp/manifest-zigbee.json` - te same obrazy, inna nazwa w okienku wgrywania | jak wyżej; w opisie C5 i C6 |
-| Pudełko radiowe Thread w sieci Wi-Fi | `radio-firmware/thread-br` z tego repozytorium | `firmware/thread-br/manifest.json` (Improv: po wgraniu okienko pyta o Wi-Fi, pytanie o kasowanie pamięci) | ESP32-C6, ESP32-C5 |
+| Radio Thread - dongle USB | `ot_rcp` z ESP-IDF bez zmian | `manifest-ot-rcp.json` | ESP32-C5, C6, H2; wariant UART (mostek USB-UART, 460800 bodów) i USB (USB Serial/JTAG), wybierany przez ESP Web Tools według gniazda (`serialType`) |
+| Radio Thread - pudełko radiowe Wi-Fi | `radio-firmware/thread-br`, rodzaj `thread-br` | `manifest-thread-br.json` (Improv, pytanie o kasowanie) | ESP32-C6, C5 |
+| Radio Zigbee - dongle USB | ten sam `ot_rcp` (stos Zigbee to Ziggurat na serwerze) | `manifest-ot-rcp-zigbee.json` - te same obrazy, inna nazwa w okienku | jak dongle Thread |
+| Radio Zigbee - pudełko Wi-Fi (eksperymentalne) | `radio-firmware/thread-br`, rodzaj `zigbee-rcp` | `manifest-zigbee-rcp.json` | ESP32-C5, C6 |
 
-Przy każdym przycisku jest wersja z manifestu (dla `ot_rcp` wersja ESP-IDF, dla pudełka `git describe` i wersja ESP-IDF), a pod nim rozwijana lista plików z sumami SHA-256 (z `SHA256SUMS`) do ręcznego wgrania esptoolem. Wariant UART albo USB wybiera ESP Web Tools sam, według rozpoznanego gniazda (pole `serialType` w manifeście). Gdy obraz strony nie zawiera któregoś firmware, przycisk znika i zostaje napis „nie jest jeszcze opublikowany”. Przeglądarka bez Web Serial i bez WebUSB albo strona bez HTTPS dostaje u góry wyraźną informację. ESP Web Tools 10.5 bez Web Serial próbuje WebUSB z własnymi sterownikami mostków (np. Chrome na Androidzie z kablem OTG) - strona wtedy uprzedza, że ta droga nie była sprawdzana, a konsola strony jej nie obsługuje.
+Przy każdym przycisku jest wersja i kanał (wydanie albo wersja rozwojowa), a pod nim lista plików z rozmiarem, sumą SHA-256 i - dla obrazów `-ota` - numerem bezpieczeństwa (anti-rollback). Sekcja „Co dalej” mówi, co zrobić w panelu bramki: zakładka „Radia”, „Przejmij” i porównanie odcisku certyfikatu z konsolą, a przy ponownym przejęciu po resecie - przepisanie odcisku z konsoli (bramka tego wymaga). Gdy kanał nie ma któregoś firmware, przycisk znika.
 
-Zakładka **Konsola** (`site/konsola.html`, `site/console.js`) - konsola szeregowa na żywo przez Web Serial: wybór portu i prędkości (115200 albo 460800 bodów), reset płytki liniami RTS/DTR, wysyłanie poleceń (pole tekstowe z historią strzałkami i przyciski `help`, `status`, `ot state`, `ot neighbor table` dla pudełka radiowego), zapis do pliku z opcją ukrycia klucza sieci Thread, tokenu, datasetu, identyfikatora pudełka i adresów, ściąga z częstymi wierszami. Okienko ESP Web Tools ma też własną, prostszą konsolę („Logs & Console”).
+**Konsola** (`site/konsola.html`, `site/console.js`) - konsola szeregowa przez Web Serial (115200 albo 460800 bodów; otwarcie portu zwalnia DTR i RTS, żeby płytka nie została w resecie ani w trybie wgrywania; reset impulsem RTS), polecenia pudełka z historią, zapis do pliku, **„Wyślij do nas”** (zgłoszenie) i **„Udostępnij podgląd na żywo”** (link do `podglad.html#<id>`, tylko do odczytu). Ukrywanie danych prywatnych domyślnie włączone; zasady w [Dane diagnostyczne](https://enclude.github.io/matter2supla-linux-device/informacje/dane-diagnostyczne/).
 
-Wygląd jak dokumentacja (`docs/css/m2s.css`): zielony nagłówek w stylu płytki drukowanej, miedziane akcenty, kroje Chakra Petch i IBM Plex, tryb jasny i ciemny według ustawień systemu. Kroje i ikona nie są kopiowane do `site/`: obraz bierze je z `docs/wspolne/` (adres `wspolne/` na stronie). HTML działa bez kroku budowy; otwarty z dysku pokaże się tylko bez krojów i firmware.
+**`/dev`** (`site/dev.html`, `site/dev.js`, adres bez rozszerzenia, `noindex`) - dla rozwijających i testujących:
 
-Strona nie ładuje niczego z innych serwerów i nie ma statystyk ani analityki. ESP Web Tools (przypięta wersja 10.5.2, najnowsza w chwili zmiany) pochodzi z rejestru npm ze sprawdzeniem sumy kontrolnej i leży w obrazie (`ewt/`). Nagłówki nginx (`nginx.conf`): CSP `default-src 'self'` bez skryptów w treści strony, `object-src`, `base-uri`, `form-action` zablokowane, `frame-ancestors 'none'`, `nosniff`, `no-referrer`.
+- porównanie kanałów: wersja, commit (odnośnik do GitHuba), data budowy, ESP-IDF, numery bezpieczeństwa, podpis,
+- wgranie z wybranego kanału (`dev-manifest-*.json`, zawsze z pytaniem o kasowanie),
+- wszystkie pliki kanału z sumami, `firmware.json` i `SHA256SUMS`,
+- konsola z dodatkowym przyciskiem „Tryb wgrywania” (sekwencja DTR/RTS jak w esptool) i prędkością 921600,
+- **zestaw diagnostyczny pudełka**: strona wysyła po kolei polecenia tylko do odczytu (`status`, w pudełku Thread także `ot state`, liczniki MAC, tabele, `netdata`, adresy), składa odpowiedzi w raport z ukrytymi danymi, pokazuje podgląd i pozwala go pobrać albo wysłać.
 
-Czego tu celowo nie ma w porównaniu ze stroną wgrywania wersji ESP: przeglądarki i edytora kopii `.m2s` (decyzja użytkownika), wysyłania zapisu konsoli autorom i podglądu na żywo (wymagają usługi po stronie serwera; strona jest czysto statyczna), licznika działających bramek (bramka Linux się nie zgłasza), automatycznej aktualizacji z wydań GitHub (firmware jest budowany z repozytorium) oraz wszystkiego, co dotyczy firmware bramki ESP32-S3 (schematy połączeń, kod parowania modułu aktualizacji).
+Strona wersji ESP ma pod `/dev` panel bramki (dane diagnostyczne bramki). Odpowiednik w panelu bramki na Linuksie nie jest częścią tej strony; usługa zgłoszeń przyjmuje już zgłoszenia z innego pochodzenia (CORS) ze znacznikiem `=== Matter2Supla Linux: dane diagnostyczne ===`.
 
-## Stan sprawdzenia
+Wygląd jak dokumentacja (`docs/css/m2s.css`); kroje i ikona z `docs/wspolne/` (adres `wspolne/`). Strona nie ładuje niczego z innych serwerów i nie ma statystyk. ESP Web Tools (przypięta 10.5.2) pochodzi z npm ze sprawdzeniem sumy i leży w obrazie (`ewt/`). Nagłówki nginx: CSP `default-src 'self'` bez skryptów w treści, `frame-ancestors 'none'`, `nosniff`, `no-referrer`.
 
-- `ot_rcp`, ESP32-C5, wariant UART: wgranie przez stronę udane na płytce; w bramce pracuje ten sam firmware wgrany esptoolem.
-- `ot_rcp`, ESP32-C6, wariant UART: płytka z firmware ze strony pracuje z border routerem w bramce (2026-12-16).
-- `ot_rcp` jako radio Zigbee: droga radiowa (Ziggurat) sprawdzona próbą na ESP32-C5 (2026-12-16); z łącznikiem niesprawdzone.
-- `ot_rcp` dla ESP32-H2 i warianty USB Serial/JTAG: tylko zbudowane.
-- Pudełko radiowe: tylko zbudowane i sprawdzone testami na komputerze ([radio-firmware/README.md](../radio-firmware/README.md)); nieuruchomione na płytce, więc wgranie z tej strony i Improv też niesprawdzone.
-- Strona: obraz zbudowany lokalnie poleceniem `docker compose build` (oba rodzaje firmware), wszystkie manifesty i obrazy pobrane z uruchomionego kontenera (kody 200, obrazy zaczynają się od nagłówka ESP pod właściwym adresem), strona wyrenderowana w Chromium bez okna w trybie jasnym, ciemnym i na szerokości telefonu. Samego wgrywania przez Web Serial nie da się sprawdzić bez płytki i prawdziwej przeglądarki - po zmianie strony nie było sprawdzane.
+Celowo nie ma: przeglądarki i edytora kopii `.m2s`, licznika bramek (bramka Linux się nie zgłasza) i wszystkiego, co dotyczy firmware bramki ESP32-S3.
 
-## Budowa
+## Skąd strona bierze firmware
 
-Kontekst budowy to **katalog główny repozytorium** (`context: ..` w `docker-compose.yml`), bo strona buduje też firmware z `radio-firmware/` i bierze kroje z `docs/wspolne/`. Co trafia do kontekstu, ustala `Dockerfile.dockerignore` (tylko `webflasher/`, `radio-firmware/`, `docs/wspolne/` i `.git`). Potrzebny BuildKit: `docker compose` w wersji 2 ma go wbudowanego; samo `docker build` wymaga wtyczki `buildx` (`docker build -f webflasher/Dockerfile .` z katalogu głównego).
+Firmware nie jest częścią obrazu strony. Leży w katalogu `FIRMWARE_DIR` (domyślnie `webflasher/firmware/`), podłączonym do nginx tylko do odczytu:
 
-```bash
-cd webflasher
-docker compose up -d --build     # pierwsza budowa pobiera obraz ESP-IDF (kilka GB) i trwa kilkanaście minut
+```text
+firmware/
+  releases/stable-v0.6.0-20261218.../   zestaw: obrazy, partitions-*.csv, firmware.json, SHA256SUMS, manifesty
+  releases/edge-v0.5.1-240-g.../
+  stable -> releases/stable-...         wydanie (najnowsze wydanie na GitHubie, które ma firmware)
+  edge   -> releases/edge-...           wersja rozwojowa (gałąź main)
+  current -> stable                     strona główna; dopóki żadne wydanie nie ma firmware: current -> edge
 ```
 
-Etapy `Dockerfile`:
+Dowiązania są podmieniane atomowo (`firmware_tool.py install`), na kanał zostają dwa ostatnie zestawy. Stare adresy (`firmware/manifest.json`, `firmware/ot_rcp-*.bin`, `firmware/ot-rcp/...`, `firmware/thread-br/...`) nginx kieruje wewnętrznie do `current/`.
 
-1. `ot-rcp` - `build-firmware.sh` buduje niezmieniony `ot_rcp` dla trzech układów w dwóch wariantach (sześć budów), scala obrazy (`esptool merge_bin`, wgrywane od adresu 0) i zapisuje `manifest.json`, `manifest-zigbee.json`, `idf-version.txt`, `SHA256SUMS`.
-2. `fw-version` - `fw-version.sh` ustala wersję firmware pudełka (niżej).
-3. `thread-br` - firmware pudełka tym samym skryptem co budowa ręczna: `radio-firmware/build-docker.sh` w trybie `--inside` (testy czystego C, oba układy, kontrola wolnej RAM, scalone obrazy, obrazy OTA, `manifest.json`, `version.txt`, `idf-version.txt`, `SHA256SUMS`).
-4. `webtools` - ESP Web Tools z npm.
-5. nginx: `site/`, `docs/wspolne/` jako `wspolne/`, ESP Web Tools jako `ewt/`, firmware w `firmware/ot-rcp/` i `firmware/thread-br/`.
+**Spis `firmware.json`** (`firmware_tool.py assemble`): wersja, commit, kanał, czas budowy, ESP-IDF, podpis, a dla każdego pliku rodzaj, układ, wariant, typ (`full`, `ota`, `partitions`), rozmiar, SHA-256 oraz dla obrazów pudełka wersja aplikacji, nazwa projektu i numer bezpieczeństwa odczytane z samego obrazu. `verify` sprawdza każdy plik: nazwę (tylko znane wzorce), rozmiar, sumę, nagłówek obrazu ESP i identyfikator układu (scalony obraz pod adresem bootloadera danego układu), opis aplikacji (`esp_app_desc_t`: projekt `m2s_thread_br`/`m2s_zigbee_rcp`, wersja równa wersji zestawu) i rekord `M2SV` z numerem bezpieczeństwa w obrazie OTA.
 
-Obie rodziny firmware powstają w **tym samym obrazie ESP-IDF**, przypiętym skrótem w argumencie `IDF_IMAGE` (`espressif/idf:release-v5.5@sha256:...`). Zmiana ESP-IDF to świadoma zmiana tego wiersza. Etapy firmware są w cache Dockera: zmiana samej strony przebudowuje tylko ostatni etap (sekundy), zmiana `radio-firmware/` tylko pudełko (ok. 2 min), zmiana `build-firmware.sh` albo `IDF_IMAGE` także `ot_rcp` (kilka minut).
+### Wydanie (kanał stable)
 
-### Wersje
+1. Tag `vX.Y.Z` uruchamia `.github/workflows/firmware.yml`: `build-all.sh` w obrazie ESP-IDF przypiętym skrótem (`idf-image.txt`) buduje `ot_rcp` (sześć obrazów) i oba rodzaje pudełka dla C6 i C5 z wersją równą tagowi, `firmware_tool.py verify` sprawdza zestaw, a zadanie `release` dołącza pliki do wydania (tworzy je `docker.yml`; `firmware.yml` czeka na nie do 100 minut) i sprawdza, że `firmware.json` ma wersję tagu.
+2. `auto-update.sh` na serwerze strony co 10 minut pobiera `releases/latest/download/firmware.json`; przy nowej wersji `fetch-release.sh` pobiera pliki ze spisu, sprawdza `SHA256SUMS` i cały zestaw (`verify`) wdrożoną kopią `firmware_tool.py` i podmienia kanał `stable`.
 
-- **`ot_rcp`**: wersja ESP-IDF z obrazu (`git describe` w `$IDF_PATH`), np. `ESP-IDF v5.5.6-436-ga45de8ccca1`; pole `version` obu manifestów i `idf-version.txt`.
-- **Pudełko radiowe**: `git describe --tags --always` **ostatniego commitu, który zmienił `radio-firmware/`**, z końcówką `-dirty`, gdy `radio-firmware/` ma niezatwierdzone zmiany. Liczona od ostatniej zmiany firmware, a nie od HEAD, żeby zmiana samej strony nie zmieniała wersji firmware (i nie przebudowywała go). Ta sama wartość trafia do firmware (rekord mDNS `fw`, `GET /api/status`) i na stronę. Uwaga: `radio-firmware/build-docker.sh` uruchomione ręcznie bierze `git describe` całego repozytorium (HEAD), więc dla tego samego kodu może podać inną nazwę wersji.
+Wydania sprzed tego workflow nie mają plików firmware (`firmware.json` zwraca 404) - wtedy kanał `stable` jest pusty, a strona główna pokazuje wersję rozwojową.
 
-Skąd `fw-version.sh` bierze wersję (pierwsze, co jest dostępne):
+### Wersja rozwojowa (kanał edge)
 
-1. argument budowy `M2S_FW_VERSION` (`M2S_FW_VERSION=v1.2.3 docker compose build` albo wpis w `webflasher/.env`),
-2. katalog `.git` w kontekście budowy - przy budowie z klonu repozytorium wersja liczy się sama; etap montuje kontekst tylko na czas tego kroku (`RUN --mount=type=bind`), więc `.git` nie trafia do żadnej warstwy obrazu,
-3. plik `webflasher/fw-version.txt` - zapisuje go `pack.sh` w paczce do wdrożenia bez `.git`,
-4. inaczej budowa kończy się błędem: obraz z nieznaną wersją firmware nie powinien trafić na stronę.
+`update-edge.sh` (z `auto-update.sh`) trzyma na serwerze strony klon publicznego repozytorium bez plików (`git clone --bare --filter=blob:none`, tylko HTTPS, bez kluczy i tokenów, z kontrolą adresu repozytorium) i co 10 minut sprawdza ostatni commit gałęzi `main`, który zmienił firmware (`radio-firmware/` i skrypty budowy - lista `FW_PATHS`, ta sama w `fw-version.sh` i w filtrze `paths` workflow). Gdy jest nowy, wypakowuje go (`git archive`) i buduje `build-all.sh` w kontenerze: bez uprawnień poza `CHOWN` i `DAC_OVERRIDE`, z `no-new-privileges`, limitem procesów, 4 procesorów i 3 GB pamięci, z kodem tylko do odczytu. Wynik sprawdza i instaluje wdrożona kopia `firmware_tool.py`, a nie kod z budowanego commitu. Dziennik: `webflasher/logs/edge-<commit>.log` (5 ostatnich). Nieudana budowa nie jest ponawiana dla tego samego commitu (`state/edge-failed`; ręcznie `./update-edge.sh --force`). Wersja to `git describe --tags --always` tego commitu, np. `v0.5.1-238-gdf0b002`.
+
+Dlaczego nie wydanie wstępne „edge” na GitHubie: strona wersji ESP takiego nie robi, artefakty Actions wymagają tokenu do pobrania, osobna gałąź z obrazami powiększałaby każdy klon, a pakiety w GHCR są domyślnie prywatne (zmiana widoczności to decyzja właściciela). Budowa `ot_rcp` na serwerze strony to też praktyka strony ESP. Push do `main` uruchamia `firmware.yml` tylko jako sprawdzenie budowy (artefakt w Actions), bez publikacji.
+
+### Podpis
+
+Obrazy są **niepodpisane**: klucza podpisu obrazów OTA pudełka jeszcze nie ma (decyzja właściciela). Pudełko przyjmuje przez sieć tylko obraz swojego rodzaju i układu, z numerem bezpieczeństwa nie niższym niż obecny. Po wprowadzeniu podpisu `version.txt` pudełka ma końcówkę ` signed`, a `firmware.json` pole `signed: true`.
+
+## Automatyczne wdrażanie strony
+
+Zmiana w `main` dochodzi na stronę bez ręcznych kroków. Serwer strony jest w sieci prywatnej, więc wszystko działa na zasadzie pobierania przez serwer (bez dostępu z zewnątrz i bez sekretów na GitHubie); `auto-update.sh` z crona co 10 minut robi po kolei:
+
+| Krok | Co sprawdza | Co robi | Ile trwa |
+| --- | --- | --- | --- |
+| `update-page.sh` | ostatni commit `main` zmieniający `webflasher/site/`, `nginx.conf`, `Dockerfile`, `Dockerfile.dockerignore`, `diag/`, `docs/wspolne/` | wypakowuje ten commit, buduje obrazy strony i `diag` (`docker compose build` z wdrożonym `docker-compose.yml`, kontekst = wypakowany commit), restartuje kontenery, sprawdza odpowiedź strony i `/api/diag`; przy błędzie wraca do obrazów `:poprzednia` | ok. 1 min |
+| wydanie | `releases/latest/download/firmware.json` | `fetch-release.sh` | ok. 1 min |
+| `update-edge.sh` | ostatni commit `main` zmieniający firmware | budowa firmware w kontenerze ESP-IDF | ok. 25 min |
+
+Zmiana strony jest więc publicznie widoczna najpóźniej ok. 11 minut po wypchnięciu do `main`, zmiana firmware - ok. 35 minut. Dziennik: `/var/log/matter2supla-webflasher.log` (wpisy tylko przy zmianach i błędach), szczegóły budów w `webflasher/logs/`, stan (wdrożone commity, nieudane próby) w `webflasher/state/`.
+
+**Granica zaufania.** Z repozytorium pochodzi wyłącznie treść obrazów i firmware; budowy idą w kontenerach (BuildKit, kontener ESP-IDF bez uprawnień). Polecenia wykonywane na serwerze jako root - `docker-compose.yml` (porty, wolumeny, ograniczenia kontenerów: tylko do odczytu, `cap_drop: ALL` z minimum dla nginx, `no-new-privileges`) i skrypty automatu - są brane z wdrożonej kopii, nie z repozytorium. Nadpisanie gałęzi `main` (np. przejęte konto) daje więc najwyżej inną treść strony i firmware, a nie wykonanie poleceń na serwerze. Zmiany tych plików w repozytorium `update-page.sh` tylko zgłasza raz w dzienniku; wdraża się je ręcznie (niżej).
+
+**Wstrzymanie:** `touch <katalog>/webflasher/state/pause` (wznowienie: `rm` tego pliku). **Powrót strony do poprzedniej wersji:** `touch state/pause`, potem `docker tag matter2supla-webflasher:poprzednia matter2supla-webflasher:local`, to samo dla `matter2supla-webflasher-diag`, i `docker compose up -d --no-build`. **Powrót firmware:** dowiązanie kanału (`firmware/edge`, `firmware/stable`) na poprzedni katalog w `firmware/releases/`. Ponowienie nieudanej budowy: `./update-page.sh --force` albo `./update-edge.sh --force`. Dane usługi `diag` (wolumen `diag-data`) i katalog firmware przeżywają każdą aktualizację.
+
+Dlaczego nie obraz budowany w GitHub Actions i pobierany z GHCR: nowe pakiety w GHCR na koncie użytkownika są domyślnie prywatne (zmiana widoczności to krok właściciela), a granica zaufania jest ta sama - obraz z CI też zawiera dowolny kod z `main`, a o tym, co wolno kontenerowi, decyduje wdrożony `docker-compose.yml`. Jeśli właściciel zechce, `update-page.sh` można zastąpić pobieraniem obrazu `ghcr.io/...` po skrócie - reszta automatu się nie zmienia.
+
+## Zgłoszenia diagnostyczne i podgląd na żywo
+
+Usługa `diag` (`diag/diag_server.py`, sama biblioteka standardowa Pythona, kontener tylko do odczytu, bez uprawnień, użytkownik 65534) za nginx:
+
+| Adres | Limit nginx | Usługa |
+| --- | --- | --- |
+| `POST /api/diag` | 6 na minutę (seria 5), 600 KB, bez dziennika dostępu, CORS `*` | zwykły tekst ze znacznikiem w pierwszych 4 KB, najwyżej 512 KB, 30 na godzinę, nazwa pliku nadawana przez usługę, plik 0600; 1000 plików i 200 MB łącznie, usuwanie po 90 dniach |
+| `POST /api/live/send`, `/api/live/end`, `GET /api/live/view/<id>` | 600 na minutę (seria 60), 100 KB, bez dziennika dostępu | sesje tylko w pamięci: najwyżej 5 naraz, 20 nowych na godzinę, 512 KB tekstu, 2 h, znika 10 min po ostatnim fragmencie; identyfikator podglądu to skrót klucza nadawcy (klucz zostaje w przeglądarce) |
+
+Przeglądarka zgłoszeń: osobny serwer nginx w tym samym kontenerze, port `DIAG_VIEW_PORT` (domyślnie 3005), dostęp tylko z adresów prywatnych (`allow` 10/8, 172.16/12, 192.168/16, pętla zwrotna, fc00::/7), lista katalogu i pliki jako `text/plain`, CSP `default-src 'none'`. Nie podpinać go pod serwer pośredniczący. Dziennik usługi nie zawiera adresów klientów ani identyfikatorów podglądu.
+
+## Pliki
+
+| Plik | Rola |
+| --- | --- |
+| `site/` | strona (HTML, CSS, JS bez kroku budowy) |
+| `nginx.conf`, `Dockerfile`, `Dockerfile.dockerignore`, `docker-compose.yml` | obraz strony (nginx + ESP Web Tools), usługa `diag` |
+| `diag/` | usługa zgłoszeń i podglądu |
+| `idf-image.txt` | obraz ESP-IDF przypięty skrótem - jedno miejsce dla CI i serwera |
+| `build-firmware.sh` | budowa `ot_rcp` (trzy układy, dwa warianty) |
+| `build-inside.sh`, `build-all.sh` | cały zestaw w kontenerze ESP-IDF (CI i serwer) |
+| `firmware_tool.py` | `assemble`, `verify`, `install`, odczyt pól spisu |
+| `fw-version.sh` | wersja do budów ręcznych: `git describe` ostatniego commitu z firmware |
+| `auto-update.sh`, `update-page.sh`, `fetch-release.sh`, `update-edge.sh`, `lib-repo.sh` | automat na serwerze strony |
+| `pack.sh` | paczka do wdrożenia (`webflasher/` i `docs/wspolne/`) |
 
 ## Uruchomienie u siebie
 
 ```bash
 cd webflasher
-docker compose up -d --build
+docker compose up -d --build                  # strona na :3001, przeglądarka zgłoszeń na :3005
+./auto-update.sh                              # wydanie (jeśli ma firmware) i pierwsza budowa edge (ok. 20-30 min, obraz ESP-IDF ok. 12 GB)
 ```
 
-Strona nasłuchuje na porcie 3001 (zmiana: `WEBFLASHER_PORT=8080 docker compose up -d`, albo wpis w `webflasher/.env`). Web Serial działa tylko w bezpiecznym kontekście, więc przed kontenerem musi stać serwer pośredniczący z certyfikatem HTTPS; bez niego strona zadziała wyłącznie pod `http://localhost:3001`. Kontener działa z systemem plików tylko do odczytu.
-
-Sprawdzenie po starcie:
-
-```bash
-curl -s http://localhost:3001/firmware/ot-rcp/manifest.json
-curl -s http://localhost:3001/firmware/thread-br/manifest.json
-```
+Web Serial działa tylko przez HTTPS (wyjątek: `http://localhost`). Bez sieci i budowy można wgrać własny zestaw: `build-all.sh <repozytorium> <pusty-katalog> <wersja>` i `firmware_tool.py install --src <katalog> --root firmware --channel edge`.
 
 ## Wdrożenie na serwerze strony
 
-Serwer strony nie potrzebuje klonu repozytorium: dostaje paczkę z `pack.sh`. Poprzednie wersje strony miały w katalogu wdrożenia same pliki `webflasher/`; od tej wersji paczka ma układ repozytorium (`webflasher/`, `radio-firmware/`, `docs/wspolne/`), a `docker compose` uruchamia się z podkatalogu `webflasher/`. Stała nazwa projektu w `docker-compose.yml` (`matter2supla-webflasher`, taka sama jak dotychczasowa domyślna nazwa wynikająca z katalogu wdrożenia) sprawia, że nowy kontener zastępuje stary na tym samym porcie. Jeśli dotychczasowy katalog wdrożenia nazywał się inaczej niż `matter2supla-webflasher`, przed startem nowej wersji zatrzymaj starą: `docker compose down` w starym katalogu.
-
-Na komputerze z repozytorium (zmiany zatwierdzone; paczka zawiera zatwierdzone pliki z HEAD):
+Układ na serwerze: `<katalog>/webflasher/` (ten katalog), `<katalog>/docs/wspolne/`, `<katalog>/edge-src/` (klon do budów), firmware w `<katalog>/webflasher/firmware/`, stan automatu w `<katalog>/webflasher/state/`. Ręcznie wdraża się tylko pierwsza instalacja i zmiany skryptów automatu lub `docker-compose.yml`; zmiany strony i firmware przychodzą same. Potrzebne: Docker z compose v2, `git`, `curl`, `flock`, `python3`.
 
 ```bash
-./webflasher/pack.sh > /tmp/m2s-webflasher.tar        # wypisuje commit i wersję firmware pudełka
-scp /tmp/m2s-webflasher.tar <użytkownik>@<serwer-strony>:/tmp/
+# na komputerze z repozytorium (zatwierdzone zmiany)
+./webflasher/pack.sh > /tmp/m2s-webflasher.tar
+scp /tmp/m2s-webflasher.tar root@<host-strony>:/tmp/
+
+# na serwerze strony
+tar -czf /root/m2s-webflasher-przed-$(date +%Y%m%d%H%M).tgz -C /opt <katalog>   # kopia
+docker tag matter2supla-webflasher:local matter2supla-webflasher:poprzednia
+tar -xf /tmp/m2s-webflasher.tar -C <katalog>
+cd <katalog>/webflasher && docker compose up -d --build
+./auto-update.sh                                                    # pierwsze wypełnienie firmware
+echo '*/10 * * * * root <katalog>/webflasher/auto-update.sh >> /var/log/matter2supla-webflasher.log 2>&1' > /etc/cron.d/matter2supla-webflasher
 ```
 
-Na serwerze strony (`<katalog>` to dotychczasowy katalog wdrożenia, np. `/opt/<nazwa>`):
+Sprawdzenie: `curl -s http://localhost:3001/firmware/current/firmware.json`, `curl -sI http://localhost:3001/dev`, `curl -s -X POST --data-binary 'x' http://localhost:3001/api/diag` (oczekiwane 400 „to nie są dane diagnostyczne”), `curl -sI http://localhost:3005/` z sieci lokalnej. Zmiana skryptów automatu albo `docker-compose.yml`: nowa paczka z `pack.sh` rozpakowana na miejscu (`firmware/`, `state/`, `logs/` i `.env` nie są w paczce, więc zostają), a przy zmianie `docker-compose.yml` także `docker compose up -d`.
 
-```bash
-docker tag matter2supla-webflasher:local matter2supla-webflasher:poprzednia   # obraz do ewentualnego powrotu
-mv <katalog> <katalog>.poprzednia                                              # stare pliki zostają obok
-mkdir <katalog> && tar -xf /tmp/m2s-webflasher.tar -C <katalog>
-cp <katalog>.poprzednia/.env <katalog>/webflasher/.env 2>/dev/null || true     # np. WEBFLASHER_PORT, jeśli był ustawiony
-cd <katalog>/webflasher
-docker compose up -d --build        # pierwsza budowa ok. 10-20 min (sześć obrazów ot_rcp i dwa obrazy pudełka)
-docker compose ps
-curl -sI http://localhost:3001/ | head -1
-curl -s http://localhost:3001/firmware/ot-rcp/manifest.json | head -5
-curl -s http://localhost:3001/firmware/thread-br/manifest.json | head -5
-```
+Powrót do poprzedniej wersji: `docker compose down` w `<katalog>/webflasher`, przywrócenie kopii z `/root/`, `docker tag matter2supla-webflasher:poprzednia matter2supla-webflasher:local` i `docker compose up -d --no-build` w przywróconym katalogu; usunąć `/etc/cron.d/matter2supla-webflasher`, jeśli stara wersja go nie miała. Firmware można cofnąć bez tego: dowiązanie kanału na poprzedni katalog w `firmware/releases/`.
 
-Potem otworzyć publiczny adres strony w Chrome, sprawdzić wersje przy przyciskach i - najlepiej - wgrać `ot_rcp` na płytkę ESP32-C5 albo C6, która ma pracować jako radio. Serwer pośredniczący z HTTPS nie wymaga zmian (port i ścieżki główne się nie zmieniają; dawny adres `firmware/manifest.json` przekierowuje na `firmware/ot-rcp/manifest.json`).
+## Stan sprawdzenia
 
-Powrót do poprzedniej wersji:
-
-```bash
-cd <katalog>/webflasher && docker compose down
-docker tag matter2supla-webflasher:poprzednia matter2supla-webflasher:local
-rm -rf <katalog> && mv <katalog>.poprzednia <katalog>
-cd <katalog> && docker compose -p matter2supla-webflasher up -d --no-build
-```
-
-Po udanym wdrożeniu `<katalog>.poprzednia` i obraz `matter2supla-webflasher:poprzednia` można usunąć.
-
-## Aktualizacja firmware na stronie
-
-- Nowa wersja pudełka: zatwierdzić zmiany w `radio-firmware/` i wdrożyć jak wyżej (przebuduje się tylko pudełko).
-- Nowe ESP-IDF: zmienić skrót w `IDF_IMAGE` (`Dockerfile`) i wdrożyć - przebudują się oba rodzaje firmware.
-- Nowe ESP Web Tools: `EWT_VERSION` i `EWT_SHA256` w `Dockerfile` (suma pliku `.tgz` z rejestru npm), potem sprawdzić wgrywanie na płytce.
+- Wgrywanie z tej strony: `ot_rcp` na ESP32-C5 (UART) i C6 (UART) - płytki pracują jako radio (C6 z border routerem 2026-12-16). Pudełko Thread na ESP32-C6 i pudełko Zigbee na ESP32-C5 uruchomione na sprzęcie (2026-12-17), ale wgrane esptoolem; wgranie pudełka z tej strony z Improv - niesprawdzone. H2 i warianty USB - tylko zbudowane.
+- Nowa strona, zgłoszenia, podgląd na żywo, `/dev` i zestaw diagnostyczny: sprawdzone w Chromium bez okna (wygląd, brak błędów JavaScriptu) i z prawdziwą usługą `diag`; z płytką przez Web Serial niesprawdzone.
+- Budowa zestawu (`build-all.sh`) i `firmware_tool.py` (`assemble`, `verify`, `install`): sprawdzone lokalnie na pełnej budowie.
+- Automat (`auto-update.sh` z krokami) - sprawdzenie na serwerze strony opisuje raport wdrożenia; flashowanie płytki tą drogą wymaga prawdziwej płytki.

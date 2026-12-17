@@ -23,7 +23,7 @@ Parowanie nowych urządzeń Matter odbywa się przez Bluetooth - **adapter Bluet
 
 ## 1. Wgranie firmware i Wi-Fi
 
-1. Na stronie **<https://matter2supla.zjawa.tech>** wybierz „Pudełko radiowe Thread w sieci Wi-Fi” i wgraj firmware (Chrome, Edge albo Opera na komputerze; płytka podłączona kablem do portu UART).
+1. Na stronie **<https://matter2supla.zjawa.tech/#pudelko>** wybierz w sekcji „Radio Thread” opcję „Pudełko radiowe Wi-Fi” i wgraj firmware (Chrome albo Edge na komputerze; płytka podłączona kablem do portu UART). Strona pokazuje wersję firmware i numer bezpieczeństwa obrazu aktualizacji; obrazy nie są podpisane.
 2. Zaraz po wgraniu strona zapyta o sieć Wi-Fi (lista sieci, hasło). Pudełko zapisuje dane dopiero po udanym połączeniu. Wi-Fi można też ustawić w zakładce „Konsola” poleceniem `wifi "nazwa sieci" "hasło"`.
 3. Po połączeniu pudełko potrzebuje już tylko zasilania (np. ładowarka USB).
 
@@ -123,7 +123,7 @@ Sekcja „Inne routery graniczne Thread w sieci” pokazuje urządzenia ogłasza
 
 ## Aktualizacja firmware pudełka
 
-Przycisk **Aktualizuj firmware…** wysyła plik `*-ota.bin` (z wydania albo z własnej budowy) do pudełka. Bramka najpierw sprawdza, czy plik jest firmware pudełka dla tego układu. Pudełko uruchamia się ponownie (sieć Thread znika na ok. minutę); jeśli nowa wersja nie połączy się z Wi-Fi w 10 minut, wraca samo do poprzedniej. Gdy pudełko wróci, bramka wysyła do niego jedno zapytanie z tokenem - to potwierdza nowy obraz od razu, bez czekania na kilkuminutowy okres próbny. Przy wersji firmware panel pokazuje numer API; firmware starszy albo nowszy niż oczekuje bramka jest oznaczony komunikatem. Pudełka z firmware sprzed HTTPS (API 1) bramka nie zaktualizuje - wgraj nowy firmware przez stronę wgrywania. Certyfikat pudełka przeżywa aktualizację, więc ponowne przejęcie nie jest potrzebne.
+Przycisk **Aktualizuj firmware…** wysyła plik `*-ota.bin` (z wydania, ze [strony wgrywania](https://matter2supla.zjawa.tech/#pudelko) - lista plików pod przyciskiem, z numerem bezpieczeństwa i sumą SHA-256 - albo z własnej budowy) do pudełka. Obrazy na stronie wgrywania i w wydaniach są dziś niepodpisane. Bramka najpierw sprawdza, czy plik jest firmware pudełka dla tego układu. Pudełko uruchamia się ponownie (sieć Thread znika na ok. minutę); jeśli nowa wersja nie połączy się z Wi-Fi w 10 minut, wraca samo do poprzedniej. Gdy pudełko wróci, bramka wysyła do niego jedno zapytanie z tokenem - to potwierdza nowy obraz od razu, bez czekania na kilkuminutowy okres próbny. Przy wersji firmware panel pokazuje numer API; firmware starszy albo nowszy niż oczekuje bramka jest oznaczony komunikatem. Pudełka z firmware sprzed HTTPS (API 1) bramka nie zaktualizuje - wgraj nowy firmware przez stronę wgrywania. Certyfikat pudełka przeżywa aktualizację, więc ponowne przejęcie nie jest potrzebne.
 
 Firmware może być zbudowany z **podpisem obrazów**: wtedy pudełko przyjmuje przez sieć tylko obrazy podpisane kluczem właściciela projektu. Obraz bez podpisu odrzuca kodem `signature_mode_mismatch` („obraz jest podpisany, a firmware pudełka nie (albo odwrotnie)…”), a obraz podpisany innym kluczem - jako uszkodzony albo ze złym podpisem. Bez podpisu pudełko sprawdza tylko, czy plik jest firmware pudełka dla tego układu - kto ma token, może wgrać dowolny niepodpisany obraz. Opis dla budujących: [podpisane obrazy OTA](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#podpisane-obrazy-ota-opcja-budowy).
 

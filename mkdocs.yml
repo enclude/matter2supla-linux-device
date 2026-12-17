@@ -102,6 +102,7 @@ nav:
       - Jak działa bramka: informacje/jak-to-dziala.md
       - Polecenia CLI: informacje/cli.md
       - Bezpieczeństwo: informacje/bezpieczenstwo.md
+      - Dane diagnostyczne: informacje/dane-diagnostyczne.md
   - Dla rozwijających:
       - Architektura: dla-rozwijajacych/architektura.md
       - Tematy MQTT: dla-rozwijajacych/tematy-mqtt.md
