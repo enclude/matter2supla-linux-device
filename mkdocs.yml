@@ -89,6 +89,8 @@ nav:
       - Kanały i grupy świateł: instrukcja/kanaly.md
       - Wykresy energii: instrukcja/energia.md
       - Mapa sieci: instrukcja/mapa-sieci.md
+      - "Akcje lokalne: piloty i reguły": instrukcja/akcje-lokalne.md
+      - Powiadomienia: instrukcja/powiadomienia.md
       - Zigbee: instrukcja/zigbee.md
       - Kopia zapasowa: instrukcja/kopia-zapasowa.md
       - Aktualizacje: instrukcja/aktualizacje.md

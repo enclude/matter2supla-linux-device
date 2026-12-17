@@ -19,6 +19,7 @@ import copy
 import math
 import os
 import random
+import shutil
 import sys
 import tempfile
 import time
@@ -289,11 +290,88 @@ def map_nodes() -> dict[int, dict]:
     }
 
 
+class DemoMqtt:
+    async def publish(self, *args, **kwargs):
+        return None
+
+
+class DemoClient:
+    """Kontroler na niby dla prawdziwego managera z zakładki „Akcje” (polecenia tylko zapisywane)."""
+
+    async def device_command(self, *args, **kwargs):
+        return None
+
+    async def command(self, name, timeout=None, **args):
+        return None
+
+
+ACTION_DEVICES = [
+    {"name": "zalanie", "caption": "Zalanie - łazienka", "node_id": 21, "endpoint": 1, "type": "leak", "supla_channel": 0},
+    {"name": "ruch", "caption": "Ruch - korytarz", "node_id": 22, "endpoint": 1, "type": "motion", "supla_channel": 1},
+    {"name": "korytarz", "caption": "Światło - korytarz", "node_id": 23, "endpoint": 1, "type": "light_cct", "supla_channel": 2},
+    {"name": "pralka", "caption": "Pralka", "node_id": 24, "endpoint": 1, "type": "onoff", "supla_channel": 3},
+    {"name": "pralka_licznik", "caption": "Pralka - licznik", "node_id": 24, "endpoint": 2, "type": "meter", "supla_channel": 4,
+     "measurements": ["power", "voltage", "current", "energy"]},
+    {"name": "tryb_nocny", "caption": "Tryb nocny", "type": "virtual_switch", "supla_channel": 5},
+    {"name": "salon", "caption": "Salon", "node_id": 25, "endpoint": 1, "type": "light_cct", "supla_channel": 6},
+]
+
+
+async def actions_demo() -> tuple[object, Path]:
+    """Prawdziwy manager z przykładowymi pilotami, regułami i powiadomieniami (katalog tymczasowy, bez sieci)."""
+    from m2s_bridge.config import parse_config
+    from m2s_bridge.manager import Manager
+
+    folder = Path(tempfile.mkdtemp())
+    demo = Manager(parse_config({"devices": ACTION_DEVICES}), folder / "devices.yaml", folder / "supla" / "s.yaml", "s", "m")
+    demo.matter_client = DemoClient()
+    demo.mqtt = DemoMqtt()
+    bilresa = {"0/40/3": "BILRESA", "0/47/12": 134}
+    for ep in (1, 2):
+        bilresa[f"{ep}/29/1"] = [3, 29, 59]
+        bilresa[f"{ep}/59/0"] = 2
+    await demo.core.matter_connected(demo.matter_client, [
+        {"node_id": 21, "available": True, "attributes": {"1/69/0": False, "1/29/0": [{"0": 67, "1": 1}]}},
+        {"node_id": 22, "available": True, "attributes": {"1/1030/0": 0}},
+        {"node_id": 23, "available": True, "attributes": {"1/6/0": False, "1/8/0": 120, "1/768/7": 300}},
+        {"node_id": 24, "available": True, "attributes": {"1/6/0": True, "2/144/8": 3_200}},
+        {"node_id": 25, "available": True, "attributes": {"1/6/0": True, "1/8/0": 200, "1/768/7": 370}},
+        {"node_id": 26, "available": True, "attributes": bilresa},
+    ])
+    demo.remotes.sync(demo.core.nodes)
+    demo.remote_call("rename", 26, "Pilot - salon")
+    demo.remote_call("set_bindings", 26, {
+        "I:short": {"target": 6, "action": "on"}, "O:short": {"target": 6, "action": "off"},
+        "I:hold": {"target": 6, "action": "brighter"}, "O:hold": {"target": 6, "action": "dimmer"},
+        "O:double": {"target": 5, "action": "toggle"},
+    })
+    demo.rule_call("save_rule", {"source": 1, "event": "on", "target": 2, "action": "level", "value": 15, "auto_off": 120,
+                                 "condition": {"channel": 5, "state": 1}, "window": {"from": "22:00", "to": "6:30"}})
+    demo.rule_call("save_rule", {"source": 0, "event": "on", "target": 3, "action": "off"})
+    demo.rule_call("save_level_rule", {"source": 4, "measure": "power", "direction": "below", "level": 5, "minutes": 3,
+                                       "target": 5, "action": "off"})
+    demo.notify_call("set_account", "a" * 26 + "Q7xP", "u" * 26 + "k2Lm", "telefon")
+    demo.notify_call("update_settings", {"quiet": {"from": "22:00", "to": "7:00", "days": 127}})
+    demo.notify_call("save_rule", {"type": "level", "source": 4, "measure": "power", "direction": "below", "level": 5, "minutes": 3,
+                                   "text": "Pralka skończyła pranie"})
+    demo.notify_call("save_rule", {"type": "remote", "node_id": 26, "gesture": "I:double", "priority": 1, "text": "Dzwonek do salonu"})
+    demo.notify.status.update(sent=12, last_http=200, last_time=NOW - 3600)
+    for kind, text in (("pilot", "Pilot - salon, I krótko -> kanał 6 (Salon): włącz"),
+                       ("reguła", "Ruch - korytarz: wykryto ruch -> kanał 2 (Światło - korytarz): ustaw jasność 15%"),
+                       ("reguła", "Pralka - licznik: moc czynna poniżej 5,0 W przez 3 min -> kanał 5 (Tryb nocny): wyłącz")):
+        demo.action_log.add(kind, text, True)
+    return demo, folder
+
+
 class FakeManager:
     def __init__(self) -> None:
         self.state = copy.deepcopy(STATE)
         self.config_path = None  # atrapa nie ma katalogu konfiguracji
         self.energy = energy_store()
+        self.demo = None  # prawdziwy manager zakładki „Akcje” (actions_demo)
+
+    def actions_view(self) -> dict:
+        return self.demo.actions_view()
 
     def snapshot(self) -> dict:
         return copy.deepcopy(self.state)
@@ -366,6 +444,7 @@ async def main() -> None:
     log_file.write_text(MATTER_LOG, encoding="utf-8")
     os.environ["M2S_MATTER_LOG"] = str(log_file)
     manager = FakeManager()
+    manager.demo, demo_folder = await actions_demo()
     app = create_app(manager, PASSWORD, None)  # type: ignore[arg-type]
 
     runner = web.AppRunner(app, access_log=None)
@@ -481,6 +560,14 @@ async def main() -> None:
             await page.locator("#radios-list .radio-card >> nth=0").locator("details summary", has_text="Liczniki").click()
             await shot("radia", "#tab-radia", "panel-radia")
 
+        if wanted("akcje") or wanted("powiadomienia"):
+            await page.click('.tabs button[data-tab="akcje"]')
+            await page.wait_for_timeout(600)
+            await page.locator("#remotes-list details summary >> nth=0").click()  # rozwinięte przypisania pilota
+            await shot("akcje", "#tab-akcje section >> nth=0", "panel-akcje")
+            await shot("akcje", "#tab-akcje section >> nth=1", "panel-reguly")
+            await shot("akcje", "#tab-akcje section >> nth=3", "panel-powiadomienia")
+
         if wanted("logi"):
             await page.add_style_tag(content="#log-view { height: auto !important; }")
         await shot("logi", "#tab-logi section", "panel-logi")
@@ -500,6 +587,7 @@ async def main() -> None:
             await shot("energia", "#tab-energia section", "panel-energia-telefon", phone)
         await browser.close()
     await runner.cleanup()
+    shutil.rmtree(demo_folder, ignore_errors=True)
 
 
 asyncio.run(main())

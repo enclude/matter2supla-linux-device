@@ -16,6 +16,7 @@ Zrzuty ekranu pokazują panel na przykładowych danych (skrypt [`docs/img/make_s
 | **Grupy świateł** | tworzenie grup i zmiana ich składu: [Grupy świateł](kanaly.md#grupy-świateł) |
 | **Energia** | moc i zużycie energii liczników na wykresach (24 h, dzień, miesiąc, rok): [Wykresy energii](energia.md) |
 | **Mapa sieci** | urządzenia Thread albo Zigbee, ich role i jakość łączy między nimi: [Mapa sieci](mapa-sieci.md) |
+| **Akcje** | piloty (gesty przycisków → akcje na kanałach), reguły czujników i reguły progowe z oknami godzinowymi, powiadomienia Pushover i ostatnie zdarzenia: [Akcje lokalne](akcje-lokalne.md), [Powiadomienia](powiadomienia.md). Napisane i sprawdzone testami, bez prawdziwych pilotów |
 | **Parowanie** | formularz parowania (kod albo zdjęcie kodu QR, nazwa, cel parowania), sieć Wi-Fi dla urządzeń Matter na Wi-Fi, dataset sieci Thread, sieć Zigbee (gdy włączona: stan, kreator, parowanie, kanał radiowy - [Zigbee](zigbee.md)): [niżej](#parowanie-urządzenia) |
 | **Radia** | pudełka radiowe Thread w sieci: przejęcie, wybór radia Thread (nowa sieć, przeniesienie z dongla, kopia), trasa do sieci Thread na serwerze, aktualizacja firmware, inne routery graniczne Thread w domu: [Pudełko radiowe w sieci](../pierwsze-kroki/pudelko-radiowe.md). Wykrzyknik przy zakładce oznacza problem z przejętym pudełkiem (zniknęło z sieci, odrzuca token). Napisane i sprawdzone testami, bez prawdziwego pudełka |
 | **System** | konto SUPLA ([Pierwsze uruchomienie](../pierwsze-kroki/pierwsze-uruchomienie.md#3-wpisz-konto-supla)) i kopie zapasowe ([niżej](#kopie-zapasowe)) |
@@ -147,7 +148,7 @@ Niżej lista kopii (ręcznych i z harmonogramu) z przyciskiem „Pobierz”. Kop
 
 ## Zrzuty ekranu
 
-Dane na zrzutach są przykładowe. Zrzuty poszczególnych części panelu są przy ich opisach: [kanały](kanaly.md#lista-kanałów), [grupy świateł](kanaly.md#grupy-świateł), [urządzenia bez kanału](kanaly.md#urządzenia-bez-kanału), [parowanie](#parowanie-urządzenia), [logi](#logi), [kopie zapasowe](#kopie-zapasowe), [logowanie](../pierwsze-kroki/pierwsze-uruchomienie.md#2-otwórz-panel) i [konto SUPLA](../pierwsze-kroki/pierwsze-uruchomienie.md#3-wpisz-konto-supla).
+Dane na zrzutach są przykładowe. Zrzuty poszczególnych części panelu są przy ich opisach: [kanały](kanaly.md#lista-kanałów), [grupy świateł](kanaly.md#grupy-świateł), [urządzenia bez kanału](kanaly.md#urządzenia-bez-kanału), [parowanie](#parowanie-urządzenia), [piloty i reguły](akcje-lokalne.md), [powiadomienia](powiadomienia.md), [logi](#logi), [kopie zapasowe](#kopie-zapasowe), [logowanie](../pierwsze-kroki/pierwsze-uruchomienie.md#2-otwórz-panel) i [konto SUPLA](../pierwsze-kroki/pierwsze-uruchomienie.md#3-wpisz-konto-supla).
 
 Panel na telefonie (zakładka „Parowanie”):
 
