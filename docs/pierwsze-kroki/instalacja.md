@@ -15,7 +15,7 @@ sudo ./host/install.sh --lan [interfejs]
 - `--lan`: panel WWW dostępny z sieci lokalnej, z wylosowanym hasłem (zapisanym w `.env`); bez tej opcji panel działa tylko na samym urządzeniu;
 - `interfejs`: interfejs LAN; domyślnie ten, przez który wychodzi trasa domyślna.
 
-Skrypt wykonuje punkty 2 oraz 4-10 tej instrukcji i włącza codzienną kopię zapasową. Jest bezpieczny do ponownego uruchomienia: istniejących plików `.env` i `config/devices.yaml` nie zmienia, a sieci Thread, która już istnieje, nie tworzy od nowa. Wymaga, żeby w chwili uruchomienia podłączony był dokładnie jeden adapter szeregowy USB (dongle).
+Skrypt wykonuje punkty 2 oraz 4-10 tej instrukcji i włącza codzienną kopię zapasową. Jest bezpieczny do ponownego uruchomienia: `config/devices.yaml` nie zmienia, w istniejącym `.env` dopisuje najwyżej brakujące ustawienia (`M2S_VERSION`, `COMPOSE_PROFILES`, hasło panelu przy `--lan`), a sieci Thread, która już istnieje, nie tworzy od nowa. Radio wybiera sam: dongle, gdy podłączony jest dokładnie jeden adapter szeregowy USB (albo istnieje `/dev/thread-rcp`), w przeciwnym razie pudełko radiowe w sieci ([Pudełko radiowe](pudelko-radiowe.md)); wybór wymusza `--thread=usb` albo `--thread=box`.
 
 Katalog projektu musi należeć do roota i nie może być zapisywalny dla innych - łącznie z katalogami nadrzędnymi. Skrypt sprawdza to na początku i odmawia pracy np. w katalogu domowym zwykłego użytkownika, podając polecenia przeniesienia danych do nowego klonu w `/opt/matter2supla`. Powód: [Bezpieczeństwo](../informacje/bezpieczenstwo.md#katalog-projektu-należy-do-roota).
 
@@ -23,7 +23,7 @@ Odtwarzanie i stan początkowy z panelu są po instalacji wyłączone (kopie dzi
 
 Na końcu skrypt wypisuje adres panelu i miejsce hasła: z `--lan` „Gotowe. Panel: https://...:8099” (panel działa po HTTPS, przeglądarka ostrzeże o certyfikacie, dopóki nie zainstalujesz urzędu bramki - [HTTPS](../instrukcja/panel.md#https)), bez `--lan` `http://127.0.0.1:8099` i polecenie tunelu SSH. Przy `--lan` skrypt losuje hasło panelu, jeśli w `.env` go nie ma (także w istniejącym pliku) - panel w LAN bez hasła w `.env` nie wystartuje.
 
-**Stan sprawdzenia:** ponowne uruchomienie na działającej instalacji było sprawdzone (Raspberry Pi 4B: konfiguracja, tożsamość urządzenia i sieć Thread bez zmian). Pełna instalacja tym skryptem na czystym systemie **nie była jeszcze sprawdzona**. Poniższe punkty opisują te same kroki wykonywane ręcznie i służą też do zrozumienia, co skrypt robi.
+**Stan sprawdzenia:** ponowne uruchomienie na działającej instalacji było sprawdzone (Raspberry Pi 4B: konfiguracja, tożsamość urządzenia i sieć Thread bez zmian). Pełna instalacja na czystym systemie sprawdzona 2026-12-17 w kontenerze testowym z systemd (Debian 13 amd64, bez Dockera i Pythona na starcie - skrypt doinstalował `docker.io`, `docker-compose`, `docker-buildx` i `python3`): bez dongla i bez `--lan` (tryb pudełka radiowego, panel na `127.0.0.1`, pierwsze hasło z banera) oraz z atrapą dongla i border routera i z `--lan` (panel po HTTPS z hasłem z `.env`, przekierowanie z HTTP). Sprawdzone też: jednostki systemd kopii (codzienna, ręczna z panelu, sprzątanie), kopia i odtworzenie. Ten sprawdzian znalazł błąd (brak `config/` w świeżym klonie przerywał `install.sh` bez komunikatu), poprawiony. Na Raspberry Pi z prawdziwym donglem czysta instalacja nie była wykonywana. Poniższe punkty opisują te same kroki wykonywane ręcznie i służą też do zrozumienia, co skrypt robi.
 
 Sam krok tworzenia sieci Thread i startu usług można powtórzyć osobno: `sudo ./host/init-thread.sh`.
 
@@ -59,7 +59,10 @@ Dalsze polecenia mają postać `docker compose …` (wtyczka Compose). Uruchamia
 ```bash
 sudo git clone https://github.com/enclude/matter2supla-linux-device.git /opt/matter2supla
 cd /opt/matter2supla
+sudo git checkout "$(sudo git tag -l 'v*' --sort=-v:refname | head -1)"   # najnowsze wydanie
 ```
+
+Ostatnie polecenie przełącza pliki na najnowsze wydanie (tag `vX.Y.Z`); `install.sh` wpisuje wtedy jego numer do `.env` (`M2S_VERSION`), więc obrazy `bridge` i `supla` są w tej samej wersji co skrypty i pliki compose. Bez tego zostaje gałąź `main` (wersja rozwojowa): skrypt ostrzeże i użyje obrazów `edge`, a na wydanie przejdziesz później przez `sudo ./host/update.sh`.
 
 Projekt pobiera root do `/opt/matter2supla`: skrypty hosta działają jako root i wymagają, żeby nikt inny nie mógł zmieniać ich plików ([Bezpieczeństwo](../informacje/bezpieczenstwo.md)). Wszystkie dalsze polecenia wykonuj w tym katalogu. Skrypty potrzebują też `python3` (`host/install.sh` doinstaluje go, jeśli go nie ma).
 
@@ -117,13 +120,13 @@ Po co: `/dev/ttyUSB0` może zmienić numer po restarcie lub wpięciu innego urz�
 ## 7. Plik `.env` i katalogi
 
 ```bash
-cp .env.example .env
-cp devices.example.yaml config/devices.yaml
-mkdir -p data/otbr data/matter data/supla config/supla
-sudo chown -R 1000:1000 data/matter data/supla config
+sudo install -m 600 .env.example .env
+sudo mkdir -p config/supla data/otbr data/matter data/supla data/bridge data/zigbee
+sudo cp devices.example.yaml config/devices.yaml
+sudo chown -R 1000:1000 data/matter data/supla data/bridge data/zigbee config
 ```
 
-Kontenery `matter-server`, `bridge` i `supla` pracują jako użytkownik o uid 1000; bez `chown` nie zapiszą swoich danych.
+Katalogu `config/` nie ma w repozytorium - należy do łącznika i zakłada się go przy instalacji. Kontenery `matter-server`, `bridge` i `supla` pracują jako użytkownik o uid 1000; bez `chown` nie zapiszą swoich danych. `data/` i `data/otbr` zostają własnością roota, a `.env` ma prawa `root 0600` - inaczej skrypty hosta odmówią pracy.
 
 Uzupełnij `.env`:
 
@@ -209,6 +212,8 @@ sudo ./host/update.sh
 ```
 
 Szczegóły, cofanie i lista rzeczy, których skrypt nie zmienia: [Aktualizacje](../instrukcja/aktualizacje.md) (tam też stan sprawdzenia: aktualizacje 0.2.0 i 0.2.1 przeszły na Raspberry Pi 4B).
+
+Instalacja z wersji 0.5.x lub starszej przechodzi na nowe wydanie raz, przeniesieniem danych do nowego klonu w `/opt/matter2supla`: [Aktualizacja z wersji 0.5.x i starszych](../instrukcja/aktualizacje.md#aktualizacja-z-wersji-05x-i-starszych).
 
 Wersja rozwojowa z repozytorium, budowana na miejscu: `git pull`, potem `docker compose up -d --build`. Dane w `data/` i `config/` zostają; przed taką aktualizacją zrób kopię: `sudo ./host/backup.sh`.
 

@@ -33,6 +33,7 @@ Skrót dla Raspberry Pi; wersja krok po kroku, z wyjaśnieniami: [docs/pierwsze-
    ```bash
    sudo git clone https://github.com/enclude/matter2supla-linux-device.git /opt/matter2supla
    cd /opt/matter2supla
+   sudo git checkout "$(sudo git tag -l 'v*' --sort=-v:refname | head -1)"   # najnowsze wydanie
    sudo ./host/install.sh --lan              # bez --lan panel działa tylko lokalnie (127.0.0.1)
    ```
 
@@ -48,7 +49,7 @@ Skrót dla Raspberry Pi; wersja krok po kroku, z wyjaśnieniami: [docs/pierwsze-
 
 4. **Kopia zapasowa** powstaje codziennie o 03:30; pobierz jedną od razu po pierwszym parowaniu i trzymaj poza urządzeniem: [docs/instrukcja/kopia-zapasowa.md](docs/instrukcja/kopia-zapasowa.md).
 
-5. **Aktualizacja** - panel informuje o nowym wydaniu; aktualizuje się ręcznie: `sudo ./host/update.sh` ([docs/instrukcja/aktualizacje.md](docs/instrukcja/aktualizacje.md)).
+5. **Aktualizacja** - panel informuje o nowym wydaniu; aktualizuje się ręcznie: `sudo ./host/update.sh` ([docs/instrukcja/aktualizacje.md](docs/instrukcja/aktualizacje.md)). Z wersji 0.5.x i starszych - raz przez przeniesienie danych do nowego klonu ([opis](docs/instrukcja/aktualizacje.md#aktualizacja-z-wersji-05x-i-starszych)).
 
 ## Najważniejsze ostrzeżenia
 

@@ -2,7 +2,7 @@
 
 Nowe wersje bramki to obrazy kontenerów `bridge` i `supla-device` w GitHub Container Registry. Panel informuje o nowym wydaniu, a aktualizację uruchamiasz ręcznie jednym poleceniem na hoście; ustawienia, parowania i tożsamość SUPLA zostają.
 
-**Stan sprawdzenia:** sprawdzone na Raspberry Pi 4B: pipeline wydał `v0.2.0` (obrazy `0.2.0` i `latest`, wydanie w GitHubie), a `sudo ./host/update.sh --yes` zaktualizował działającą instalację z obrazów zbudowanych lokalnie (katalog bez repozytorium git) w ok. 1,5 minuty - kopia trafiła do `backups-update/`, `.env` zmienił się tylko o linię `M2S_VERSION`, `config/`, tożsamość urządzenia SUPLA i sieć Thread zostały bez zmian, kanały wróciły same, panel pokazuje wersję. Po wydaniu `v0.2.1` panel na wersji 0.2.0 zgłosił dostępną aktualizację, a drugie uruchomienie skryptu przeniosło instalację z 0.2.0 na 0.2.1 z tym samym wynikiem. Wycofanie po nieudanej aktualizacji i katalog będący repozytorium git sprawdzone tylko w kontenerze testowym z atrapami poleceń `docker` i `curl`.
+**Stan sprawdzenia:** sprawdzone na Raspberry Pi 4B: pipeline wydał `v0.2.0` (obrazy `0.2.0` i `latest`, wydanie w GitHubie), a `sudo ./host/update.sh --yes` zaktualizował działającą instalację z obrazów zbudowanych lokalnie (katalog bez repozytorium git) w ok. 1,5 minuty - kopia trafiła do `backups-update/`, `.env` zmienił się tylko o linię `M2S_VERSION`, `config/`, tożsamość urządzenia SUPLA i sieć Thread zostały bez zmian, kanały wróciły same, panel pokazuje wersję. Po wydaniu `v0.2.1` panel na wersji 0.2.0 zgłosił dostępną aktualizację, a drugie uruchomienie skryptu przeniosło instalację z 0.2.0 na 0.2.1 z tym samym wynikiem. Bieżący skrypt (2026-12-17) sprawdzony w kontenerze testowym z systemd i prawdziwym Dockerem, z lokalnym rejestrem obrazów i lokalnym repozytorium w miejsce GitHuba: aktualizacja repozytorium git należącego do roota 0.6.0 -> 0.7.0 z uruchomieniem `host/post-update.sh` oraz wycofanie, gdy łącznik nowej wersji restartuje się w kółko (pliki, `.env` i obrazy wróciły, usługi działają w poprzedniej wersji). Przejście z wersji 0.5.x: [niżej](#aktualizacja-z-wersji-05x-i-starszych).
 
 Zasada: **nic nie aktualizuje się samo.** Panel WWW tylko informuje, że jest nowsze wydanie; aktualizację uruchamia ręcznie użytkownik, jednym poleceniem na hoście.
 
@@ -48,6 +48,9 @@ Po `docker compose up -d bridge` łącznik nie wysyła już żadnych zapytań o 
 
 ## Aktualizacja: `host/update.sh`
 
+!!! warning "Instalacje z wersji 0.5.x i starszych: najpierw jednorazowe przeniesienie"
+    Z wersji 0.5.1 i starszych nie aktualizuj samym `host/update.sh` - wykonaj jednorazowe przeniesienie z [Aktualizacja z wersji 0.5.x i starszych](#aktualizacja-z-wersji-05x-i-starszych). Kolejne wydania instaluje już zwykłe `sudo ./host/update.sh`.
+
 ```bash
 cd /opt/matter2supla
 sudo ./host/update.sh --check     # tylko pokaż wersję zainstalowaną i najnowsze wydanie
@@ -58,9 +61,6 @@ sudo ./host/update.sh --without-backup   # tylko gdy kopia stanu się nie udaje,
 ```
 
 Gdy kopia stanu przed aktualizacją się nie uda, skrypt kończy pracę, niczego nie zmieniając. `--without-backup` pozwala mimo to zaktualizować (głośne ostrzeżenie; kopia plików projektu i tak powstaje, więc kod i obrazy da się wycofać). Aktualizacja nie zmienia `data/` ani `config/`: w repozytorium nie ma plików w `config/`, a na czas zmiany wersji `git` dostaje odsunięty `config/` i ustawienia wyłączające wszystko, co mogłoby uruchomić polecenie.
-
-```bash
-```
 
 Skrypt uruchamia wyłącznie użytkownik - nie ma timera ani wywołania z panelu.
 
@@ -76,7 +76,7 @@ Skrypt uruchamia wyłącznie użytkownik - nie ma timera ani wywołania z panelu
 !!! warning "Katalog projektu musi należeć do roota (grudzień 2026)"
     Skrypty hosta działają jako `root` i odmawiają pracy, gdy katalog projektu, jego katalogi nadrzędne albo pliki wykonywane przez roota (`host/`, pliki Compose, `bridge/`, `supla-device/`, `.git`) może zmienić ktoś inny niż root, a `.env` nie ma praw `root:root 0600` (pełna lista: [Bezpieczeństwo](../informacje/bezpieczenstwo.md#katalog-projektu-należy-do-roota)).
 
-    Naprawa to **nowy klon repozytorium w `/opt/matter2supla` i przeniesienie samych danych** (`config/`, `data/`, `.env`) przez `host/restore.sh` - komunikat skryptu podaje gotowe polecenia. Zmiana właściciela starego katalogu (dawne `--fix-owner`, usunięte) nie wystarcza: nie wiadomo, co w nim zmieniono, póki nie należał do roota. Skrypty potrzebują też `python3` (instaluje go `host/install.sh`). Repozytorium git w katalogu roota jest aktualizowane jako root (`safe.directory`); dawna ścieżka z repozytorium należącym do zwykłego użytkownika została usunięta. Kopie wysłane wcześniej z panelu (`backups/m2s-upload-…`) `host/post-update.sh` przenosi do `backups-upload/`.
+    Naprawa to **nowy klon repozytorium w `/opt/matter2supla` i przeniesienie samych danych** (`config/`, `data/`, `.env`) przez `host/restore.sh` - komunikat skryptu podaje gotowe polecenia, a pełny opis jest w [Aktualizacja z wersji 0.5.x i starszych](#aktualizacja-z-wersji-05x-i-starszych). Zmiana właściciela starego katalogu (dawne `--fix-owner`, usunięte) nie wystarcza: nie wiadomo, co w nim zmieniono, póki nie należał do roota. Skrypty potrzebują też `python3` (instaluje go `host/install.sh`). Repozytorium git w katalogu roota jest aktualizowane jako root (`safe.directory`); dawna ścieżka z repozytorium należącym do zwykłego użytkownika została usunięta. Kopie wysłane wcześniej z panelu (`backups/m2s-upload-…`) `host/post-update.sh` przenosi do `backups-upload/`.
 
 !!! warning "Odtwarzanie z panelu domyślnie wyłączone (grudzień 2026)"
     Zlecenia odtworzenia i stanu początkowego z panelu do hosta (`m2s-maintenance.path`) są teraz włączane jawnie: `M2S_HOST_MAINTENANCE=1` w `.env`. Przy aktualizacji `host/post-update.sh` wyłącza tę jednostkę, jeśli zmiennej nie ma albo ma inną wartość niż `1`, i wypisuje o tym komunikat. Włączenie: [Bezpieczeństwo](../informacje/bezpieczenstwo.md#zlecenia-z-panelu-do-hosta-domyślnie-wyłączone). Kopie (codzienne i „Zrób kopię teraz”) działają bez zmian.
@@ -104,7 +104,7 @@ Skrypt uruchamia wyłącznie użytkownik - nie ma timera ani wywołania z panelu
 
 ### Czego skrypt nie rusza
 
-- `.env` poza linią `M2S_VERSION`, `data/` (poza założeniem brakującego `data/bridge`), `config/devices.yaml`, `config/supla/`, katalogów `backups/` i `backups-update/`;
+- `.env` poza linią `M2S_VERSION` (i dopisaniem brakującej `COMPOSE_PROFILES` w instalacjach sprzed pudełek radiowych), `data/` (poza założeniem brakującego `data/bridge`), `config/devices.yaml`, `config/supla/`, katalogów `backups/` i `backups-update/`;
 - **obrazów obcych usług** - `otbr` (`openthread/border-router`), `matter-server` (`ghcr.io/matter-js/matterjs-server`) i `mqtt` (`eclipse-mosquitto`) zostają w wersjach już pobranych. Ich aktualizacja to osobna, świadoma decyzja: [niżej](#obrazy-obcych-usług).
 
 !!! note "Aktualizacja do wersji z wykresami energii"
@@ -141,6 +141,80 @@ Powrót: `docker tag ghcr.io/matter-js/matterjs-server:przed-aktualizacja ghcr.i
 | `M2S_UPDATE_WAIT` | `45` | ile sekund obserwować usługi po starcie (po 10 s rozruchu) |
 
 Kopie w `backups-update/` zawierają te same sekrety co kopie codzienne ([Kopia zapasowa](kopia-zapasowa.md)). Panel pokazuje je na liście kopii („sprzed aktualizacji”) i pozwala je pobrać albo odtworzyć.
+
+## Aktualizacja z wersji 0.5.x i starszych
+
+Wydanie 0.6.0 zmienia sposób instalacji, więc z wersji 0.5.1 i starszych przechodzi się **raz, przeniesieniem danych do nowego klonu repozytorium**. Potem kolejne wydania instaluje zwykłe `sudo ./host/update.sh`.
+
+Dlaczego nie samo `host/update.sh`: w 0.5.x skrypt aktualizacji jest jeszcze w starej wersji i nie zna nowych zasad - katalog projektu należący do roota, konfiguracja brokera w `mosquitto/`, profil `usb-thread` dla dongla, nowe jednostki systemd. Sprawdzone: stary skrypt kończy się „Aktualizacja zakończona”, usługi działają, a parowania, sieć Thread i urządzenie SUPLA zostają, ale instalacja zostaje w stanie przejściowym:
+
+- panel działa tylko po HTTP, a historia energii nie jest zapisywana na dysku (Docker zakłada `data/bridge` jako root);
+- **codzienna kopia zapasowa przestaje się wykonywać**, bo nowe skrypty hosta odmawiają pracy w katalogu, który należy do zwykłego użytkownika albo ma pliki z prawem zapisu dla grupy (tak rozpakowuje się archiwum z GitHuba);
+- `sudo ./host/post-update.sh` i każde następne `sudo ./host/update.sh` kończą się komunikatem z poleceniami przeniesienia.
+
+Jeśli stary skrypt już to zrobił, wykonaj przeniesienie tak samo - działa z obu stanów.
+
+### Przeniesienie krok po kroku
+
+Potrzebne: dostęp do konsoli hosta (SSH), ok. 10 minut przerwy w działaniu bramki, dongle podłączony jak dotąd. Zamiast `0.6.0` wpisz numer wydania, do którego przechodzisz (strona wydań na GitHubie albo komunikat „Dostępna wersja” w panelu).
+
+```bash
+STARY=~/matter2supla        # katalog dotychczasowej instalacji, np. /home/pi/matter2supla albo /opt/matter2supla
+cd "$STARY" && sudo docker compose --profile usb-thread down
+sudo tar -C "$STARY" -czf /root/m2s-migracja.tar.gz --exclude=data/matter/logs data config .env
+```
+
+Tylko gdy dotychczasowy katalog to `/opt/matter2supla` (np. projekt skopiowany archiwum), odsuń go:
+
+```bash
+sudo mv /opt/matter2supla /opt/matter2supla-stary && STARY=/opt/matter2supla-stary
+```
+
+Dalej, w każdym przypadku:
+
+```bash
+sudo git clone --branch v0.6.0 https://github.com/enclude/matter2supla-linux-device.git /opt/matter2supla
+cd /opt/matter2supla
+sudo ./host/restore.sh /root/m2s-migracja.tar.gz --with-env    # pokaże ustawienia z .env - odpowiedz: tak
+sudo ./host/install.sh --lan                                   # bez --lan, jeśli panel był tylko na tym urządzeniu
+```
+
+Co robią te polecenia:
+
+1. `docker compose --profile usb-thread down` zatrzymuje wszystkie usługi, także `otbr`, jeśli stary skrypt zdążył już podmienić pliki compose (wtedy `otbr` jest w profilu).
+2. `tar` pakuje tylko dane: `data/` (kontroler Matter, sieć Thread, tożsamość SUPLA), `config/` (kanały, konto SUPLA, ustawienia panelu) i `.env`. Kod nie jest przenoszony.
+3. `restore.sh` sprawdza archiwum jak każdą kopię zapasową (tylko zwykłe pliki w `data/`, `config/` i `.env`), rozkłada dane z właściwymi właścicielami i przenosi z `.env` tylko znane ustawienia ze sprawdzonymi wartościami: interfejs, port dongla, konto SUPLA, hasło panelu, `COMPOSE_FILE` (np. dodatek Bluetooth), strefę czasową. Wersji obrazów (`M2S_VERSION`) nie przenosi.
+4. `install.sh` widzi istniejący `.env` i dane: dopisuje `M2S_VERSION` zgodne z pobranym wydaniem i `COMPOSE_PROFILES=usb-thread` (dongle), **nie tworzy nowej sieci Thread** („Sieć Thread już istnieje - zostaje bez zmian”), uruchamia usługi i przenosi jednostki systemd kopii zapasowej na `/opt/matter2supla`.
+
+Sprawdzenie po przeniesieniu:
+
+```bash
+cd /opt/matter2supla
+sudo docker compose ps                        # pięć usług: otbr, matter-server, mqtt, bridge, supla
+sudo docker exec bridge m2s-bridge --version  # numer nowego wydania
+sudo ./host/backup.sh                         # kopia w nowym katalogu działa
+```
+
+Panel jest teraz pod `https://<adres>:8099` (przeglądarka ostrzeże o certyfikacie, dopóki nie zainstalujesz urzędu bramki - [HTTPS](panel.md#https)), z tym samym hasłem co dotąd. W SUPLA Cloud bramka jest tym samym urządzeniem z tymi samymi kanałami.
+
+Na koniec:
+
+- **Usuń stary katalog** (zawiera sekrety, a `docker compose` uruchomione w nim działałoby na kontenerach nowej instalacji, bo mają te same nazwy): `sudo rm -rf "$STARY"`. Wcześniejsze kopie z `"$STARY"/backups` możesz najpierw przenieść: `sudo cp "$STARY"/backups/m2s-backup-*.tar.gz /opt/matter2supla/backups/`.
+- Archiwum `/root/m2s-migracja.tar.gz` to dodatkowa kopia stanu sprzed przeniesienia; usuń je, gdy wszystko działa.
+- Własne zmiany w konfiguracji brokera (dawniej `config/mosquitto/mosquitto.conf`) przenieś do `mosquitto/mosquitto.conf`.
+- Odtwarzanie i stan początkowy z panelu są wyłączone, dopóki nie ustawisz `M2S_HOST_MAINTENANCE=1` ([Bezpieczeństwo](../informacje/bezpieczenstwo.md#zlecenia-z-panelu-do-hosta-domyślnie-wyłączone)).
+
+!!! note "Usuwanie kanałów w SUPLA Cloud zostaje wyłączone"
+    Nowe wydanie umie zgłaszać serwerowi SUPLA flagi, dzięki którym każdy kanał bramki da się usunąć w SUPLA Cloud ([Usuwanie kanałów](../informacje/jak-to-dziala.md#usuwanie-kanałów)). **Serwer pamięta raz przyjęte flagi na zawsze**, więc w instalacjach z wersji 0.5.x (i po imporcie z bramki ESP) łącznik ich domyślnie nie wysyła - urządzenie jest już zarejestrowane bez nich. Kanał nadal usuniesz z panelu („Usuń z SUPLA…”), a potem w Cloud. Włączenie flag to świadoma, nieodwracalna decyzja: `M2S_CHANNEL_DELETION=on` w `.env`, potem `sudo docker compose up -d bridge`.
+
+Wycofanie przed usunięciem starego katalogu: zatrzymaj nową instalację i uruchom starą z jej danymi (nie były zmieniane):
+
+```bash
+cd /opt/matter2supla && sudo docker compose --profile usb-thread down
+cd "$STARY" && sudo docker compose up -d && sudo ./host/install-backup-timer.sh daily 14
+```
+
+**Stan sprawdzenia:** przeniesienie, stary skrypt aktualizacji i wycofanie po nieudanej aktualizacji sprawdzone w kontenerze testowym (Debian 13 z systemd, Docker 26.1.5, Compose 2.26.1) na instalacjach założonych ich własnym `install.sh`: 0.5.1 i 0.2.1 sklonowane przez zwykłego użytkownika do katalogu domowego oraz 0.5.1 skopiowana przez roota do `/opt/matter2supla` bez `.git`. Tożsamość SUPLA (GUID), kanały i sieć Thread zostały bez zmian, blokada kanałów przeszła na nowy format z wyłączonymi flagami usuwania. Atrapy: dongle i border router (sieć Thread bez radia), lokalny rejestr obrazów w miejsce ghcr.io, lokalne repozytorium i wydanie zamiast GitHuba, nieistniejący serwer SUPLA. Na Raspberry Pi z prawdziwym radiem i kontem SUPLA ta droga nie była wykonywana (właściciel przeniósł swoją bramkę ręcznie).
 
 ## Cofanie
 
