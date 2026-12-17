@@ -26,7 +26,7 @@ from urllib.parse import unquote, urlsplit
 
 from aiohttp import web
 
-from . import logs
+from . import dev_report, logs
 from .ble_phone import HEARTBEAT_SEC, BlePhoneRelay, PairingCodeError, ble_url, parse_pairing_code
 from . import maintenance as mt
 from .config import ConfigError, WebConfig, ieee_of, is_zigbee
@@ -218,13 +218,14 @@ SECURITY_HEADERS = {
 DEFAULT_CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
 
-def html_with_csp(html: str, host: str) -> tuple[str, str]:
+def html_with_csp(html: str, host: str, connect_extra: str = "") -> tuple[str, str]:
     """Strona panelu z nonce dla wbudowanych <script> i <style> oraz nagłówek Content-Security-Policy.
 
     Skrypty: tylko z tym nonce (bez zewnętrznych, bez `onclick=` i `javascript:`). Atrybuty `style="..."`
     w HTML: skróty SHA-256 z 'unsafe-hashes' (liczone z wysyłanej strony). Obrazy także `data:` i `blob:`
     (ikona strony, klatki aparatu), połączenia tylko do tej samej strony, także WebSocket (parowanie przez
-    Bluetooth telefonu). Aparat (getUserMedia) i Web Bluetooth nie mają dyrektyw CSP."""
+    Bluetooth telefonu). Aparat (getUserMedia) i Web Bluetooth nie mają dyrektyw CSP. `connect_extra` - jeden
+    dodatkowy adres dla `connect-src` (strona /dev: usługa zgłoszeń strony wgrywania)."""
     nonce = secrets.token_urlsafe(18)
     html = html.replace("<script>", f'<script nonce="{nonce}">').replace("<style>", f'<style nonce="{nonce}">')
     hashes = sorted({"'sha256-" + base64.b64encode(hashlib.sha256(v.encode()).digest()).decode() + "'"
@@ -233,6 +234,8 @@ def html_with_csp(html: str, host: str) -> tuple[str, str]:
     connect = "'self'"
     if _CSP_HOST_RE.fullmatch(host or ""):
         connect += f" wss://{host} ws://{host}"   # starsze przeglądarki nie liczą ws:// do 'self'
+    if connect_extra:
+        connect += f" {connect_extra}"
     csp = (f"default-src 'self'; script-src 'nonce-{nonce}'; style-src {style}; img-src 'self' data: blob:; "
            f"media-src 'self' blob:; connect-src {connect}; object-src 'none'; base-uri 'none'; "
            "form-action 'self'; frame-ancestors 'none'")
@@ -519,6 +522,8 @@ def create_app(
     frame_slots = asyncio.Semaphore(QR_FRAME_SLOTS)
     frame_last: dict[str, float] = {}
     ble_relay = BlePhoneRelay(ble_url(manager.config.matter.url))
+    dev_live = dev_report.LiveSessions()
+    dev_debug: dict[str, Any] = {"until": None, "handle": None}
 
     def backup_folder(source: str) -> Path | None:
         return {"backups": backup_dir, "update": update_dir}.get(source)
@@ -1471,6 +1476,106 @@ def create_app(
         manager.device_update_forget()
         return web.json_response({"ok": True, **manager.device_updates_view()})
 
+    # --- strona /dev (dev_report.py, redact.py) -----------------------------------------------------
+    # Tylko odczyt: przegląd, dane diagnostyczne i dzienniki po ukryciu sekretów (zawsze) i danych prywatnych
+    # (domyślnie). Łącznik niczego nie wysyła - zgłoszenie i podgląd na żywo wysyła przeglądarka do usługi
+    # strony wgrywania (jedyny dodatkowy adres w CSP tej strony). Jedyna zmiana stanu: poziom dziennika.
+
+    def dev_panel_info(request: web.Request) -> dict[str, Any]:
+        mode = tls.info().get("mode") if tls is not None else None
+        return {"password": auth.configured, "tls": mode if mode and mode != "off" else None,
+                "debug_until": dev_debug["until"]}
+
+    def dev_anonymize(request: web.Request) -> bool:
+        return request.query.get("anon", "1") != "0"
+
+    async def dev_page(request: web.Request) -> web.Response:
+        html, csp = html_with_csp(resources.files("m2s_bridge").joinpath("web_dev.html").read_text(encoding="utf-8"),
+                                  request.host, dev_report.DIAG_SITE)
+        return web.Response(text=html, content_type="text/html", headers={
+            "Cache-Control": "no-store", "Content-Security-Policy": csp, "X-Robots-Tag": "noindex"})
+
+    async def dev_overview(request: web.Request) -> web.Response:
+        nodes = []
+        for node_id, node in sorted(manager.core.nodes.items()):
+            s = dev_report.node_summary(node_id, node)
+            in_use = any(d.node_id == node_id for d in manager.config.devices)
+            nodes.append({"node_id": str(node_id), "zigbee": is_zigbee(node_id),
+                          "label": " ".join(str(v) for v in (s["vendor"], s["product"]) if v) or "?",
+                          "title": manager._node_title(node_id), "channel": in_use, "available": s["available"]})
+        level = logging.getLevelName(logging.getLogger("m2s_bridge").getEffectiveLevel())
+        return web.json_response({
+            "sections": dev_report.overview(manager, dev_panel_info(request)),
+            "nodes": nodes,
+            "log_level": level, "debug_until": dev_debug["until"], "debug_max_sec": dev_report.DEBUG_MAX_SEC,
+            "auth": auth.configured,
+            "service": {"site": dev_report.DIAG_SITE, "upload": dev_report.DIAG_UPLOAD, "live_send": dev_report.LIVE_SEND,
+                        "live_end": dev_report.LIVE_END, "live_view": dev_report.LIVE_VIEW,
+                        "max_bytes": dev_report.REPORT_MAX_BYTES},
+        }, headers={"Cache-Control": "no-store"})
+
+    async def dev_report_get(request: web.Request) -> web.Response:
+        anonymize = dev_anonymize(request)
+        node_raw = request.query.get("node", "")
+        if node_raw and (not node_raw.isdigit() or len(node_raw) > 20):
+            raise ManagerError("błędny numer węzła")
+        node_id = int(node_raw) if node_raw else None
+        only = request.query.get("only") == "node"
+        if only and node_id is None:
+            raise ManagerError("wybierz urządzenie")
+        redactor = dev_report.redactor_for(manager, anonymize, password)
+        text = await dev_report.build_report(manager, dev_panel_info(request), redactor, node_id, only)
+        headers = {"Cache-Control": "no-store"}
+        if request.query.get("download") == "1":
+            name = ("matter2supla-zrzut-" + node_raw if only else "matter2supla-diag") + ("-anon" if anonymize else "")
+            headers["Content-Disposition"] = f'attachment; filename="{name}.txt"'
+        log.info("panel: dane diagnostyczne /dev (%s%s) dla %s", "anonimizowane" if anonymize else "pełne",
+                 f", węzeł {node_id}" if node_id is not None else "", request.remote)
+        return web.Response(text=text, content_type="text/plain", charset="utf-8", headers=headers)
+
+    async def dev_mqtt(request: web.Request) -> web.Response:
+        published = dict(getattr(manager.core, "_published", {}))
+        return web.json_response({"connected": manager.mqtt is not None, "prefix": manager.config.mqtt.topic_prefix,
+                                  "topics": dict(sorted(published.items()))}, headers={"Cache-Control": "no-store"})
+
+    async def dev_live_get(request: web.Request) -> web.Response:
+        session = request.query.get("s", "")
+        if not dev_report.LIVE_ID.fullmatch(session):
+            raise ManagerError("brak identyfikatora podglądu")
+
+        def position(name: str) -> int | None:
+            raw = request.query.get(name, "")
+            return int(raw) if raw.lstrip("-").isdigit() and len(raw) < 20 else None
+
+        anonymize = dev_anonymize(request)
+        redactor = dev_report.redactor_for(manager, anonymize, password, dev_live.redactor(session, anonymize))
+        data = await asyncio.to_thread(dev_report.live_chunk, redactor, position("b"), position("m"),
+                                       request.query.get("matter", "1") != "0")
+        return web.json_response(data, headers={"Cache-Control": "no-store"})
+
+    def dev_restore_level() -> None:
+        logging.getLogger("m2s_bridge").setLevel(logging.NOTSET)
+        dev_debug.update(until=None, handle=None)
+        log.info("panel: szczegółowy dziennik łącznika wyłączony")
+
+    async def dev_log_level(request: web.Request) -> web.Response:
+        """Szczegółowy dziennik łącznika (DEBUG) na czas diagnozy - sam wraca po DEBUG_MAX_SEC; bez zapisu."""
+        level = (await body(request)).get("level")
+        if level not in ("debug", "default"):
+            raise ValueError("level: debug albo default")
+        if dev_debug["handle"] is not None:
+            dev_debug["handle"].cancel()
+        if level == "debug":
+            logging.getLogger("m2s_bridge").setLevel(logging.DEBUG)
+            dev_debug["until"] = time.time() + dev_report.DEBUG_MAX_SEC
+            dev_debug["handle"] = asyncio.get_running_loop().call_later(dev_report.DEBUG_MAX_SEC, dev_restore_level)
+            log.info("panel: szczegółowy dziennik łącznika włączony na %d min (%s)", dev_report.DEBUG_MAX_SEC // 60,
+                     request.remote)
+        else:
+            dev_restore_level()
+        return web.json_response({"ok": True, "log_level": logging.getLevelName(
+            logging.getLogger("m2s_bridge").getEffectiveLevel()), "debug_until": dev_debug["until"]})
+
     async def diagnostics(request: web.Request) -> web.Response:
         node_id = int(request.match_info["node_id"])
         dump = manager.diagnostics(node_id, full=request.query.get("full") == "1")
@@ -1511,6 +1616,12 @@ def create_app(
             web.post("/api/zigbee/energy-scan", zigbee_energy_scan),
             web.post("/api/zigbee/channel", zigbee_channel),
             web.get("/api/nodes/{node_id}/diagnostics", diagnostics),
+            web.get("/dev", dev_page),
+            web.get("/api/dev/overview", dev_overview),
+            web.get("/api/dev/report", dev_report_get),
+            web.get("/api/dev/mqtt", dev_mqtt),
+            web.get("/api/dev/live", dev_live_get),
+            web.post("/api/dev/log-level", dev_log_level),
             web.get("/api/device-updates", device_updates_get),
             web.post("/api/device-updates/check", device_updates_check),
             web.post("/api/device-updates/forget", device_update_forget),

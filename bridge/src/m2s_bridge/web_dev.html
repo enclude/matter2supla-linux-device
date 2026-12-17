@@ -1,0 +1,595 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it> -->
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Matter2Supla - diagnostyka</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3.5' fill='%230a7a2f'/%3E%3Cpath d='M4 12V4.6l4 4.6 4-4.6V12' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+  /* Wygląd jak w panelu (web_ui.html): te same kolory, karty i przyciski, jasny i ciemny. */
+  :root {
+    --page: #00d151; --page-ink: #00341a; --nav: rgba(0, 0, 0, 0.4); --nav-hover: rgba(0, 0, 0, 0.58); --nav-ink: #ffffff;
+    --card: #ffffff; --ink: #111111; --muted: #636363; --line: #e6e6e6; --soft: #f7f7f7;
+    --field: #ffffff; --field-line: #949494; --btn: #000000; --btn-ink: #ffffff; --accent: #0a7a2f; --brand: #00571f;
+    --warn: #8f5400; --warn-bg: #fff4dc; --ok-bg: #e6f6eb; --ok-ink: #00571f; --bad: #a30000; --bad-bg: #fdecea;
+    --focus: #0b57d0; --shadow: 0 5px 6px rgba(0, 0, 0, 0.3); --live: #b3261e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #0b3a1f; --page-ink: #d9f5e3; --nav: rgba(0, 0, 0, 0.35); --nav-hover: rgba(0, 0, 0, 0.55); --nav-ink: #e8f5ec;
+      --card: #1b211e; --ink: #e8ece9; --muted: #a3ada8; --line: #2f3833; --soft: #212824;
+      --field: #232a26; --field-line: #5f6a64; --btn: #e8ece9; --btn-ink: #111111; --accent: #3cc07a; --brand: #8fe0b0;
+      --warn: #f0b860; --warn-bg: #33290f; --ok-bg: #163524; --ok-ink: #9be3b7; --bad: #ff8f85; --bad-bg: #3a1a17;
+      --focus: #8ab4f8; --shadow: 0 5px 8px rgba(0, 0, 0, 0.45); --live: #ff7b70;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.45 Helvetica, Arial, sans-serif; }
+  main { max-width: 1140px; margin: 0 auto; padding: 18px 12px 40px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 12px; }
+  h1 { font-size: 26px; font-weight: 300; margin: 0; color: var(--page-ink); }
+  h2 { font-size: 19px; margin: 4px 0 12px; font-weight: 700; }
+  h3 { font-size: 15px; margin: 14px 0 6px; }
+  header a.back { margin-left: auto; background: var(--nav); color: var(--nav-ink); border-radius: 10px; padding: 7px 14px; text-decoration: none; }
+  header a.back:hover { background: var(--nav-hover); }
+  section { background: var(--card); border-radius: 10px; padding: 14px 16px; margin: 12px 0; box-shadow: var(--shadow); }
+  .lead { font-size: 13px; color: var(--muted); margin: -6px 0 12px; }
+  .hint { font-size: 12px; color: var(--muted); margin: 6px 0 0; }
+  .notice { border-radius: 8px; padding: 8px 12px; margin: 8px 0; white-space: pre-wrap; font-size: 14px; }
+  .notice.warn { background: var(--warn-bg); color: var(--warn); }
+  .notice.bad { background: var(--bad-bg); color: var(--bad); }
+  .notice.ok { background: var(--ok-bg); color: var(--ok-ink); }
+  .notice:empty { display: none; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+  button, a.button { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--ink); background: var(--card); color: var(--ink); cursor: pointer; text-decoration: none; display: inline-block; }
+  button:hover:not(:disabled), a.button:hover { background: var(--soft); }
+  button.primary { background: var(--btn); border-color: var(--btn); color: var(--btn-ink); font-weight: 600; border-radius: 10px; padding: 8px 18px; font-size: 14px; }
+  button.primary:hover:not(:disabled) { background: var(--btn); opacity: 0.82; }
+  button.danger { color: var(--bad); border-color: currentColor; }
+  button:disabled { opacity: 0.45; cursor: default; }
+  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  a { color: var(--brand); }
+  label.field { display: block; font-size: 14px; font-weight: 600; margin: 10px 0 4px; }
+  .check { display: inline-flex; gap: 8px; align-items: flex-start; font-size: 13px; }
+  .check input { margin-top: 3px; accent-color: var(--accent); }
+  input[type=text], select, textarea { font: inherit; padding: 7px 9px; border-radius: 6px; border: 1px solid var(--field-line); background: var(--field); color: var(--ink); }
+  select { max-width: 100%; }
+  textarea { width: 100%; }
+  textarea.out, pre.out { width: 100%; height: 46vh; margin: 8px 0 0; padding: 10px 12px; border-radius: 8px; background: #111; color: #ddd; border: 0;
+    font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; overflow: auto; resize: vertical; }
+  pre.out.small { height: 22vh; }
+  .overview { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 0 24px; }
+  table.data { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 10px; }
+  table.data caption { text-align: left; font-weight: 700; padding: 8px 0 4px; }
+  table.data th, table.data td { text-align: left; padding: 4px 8px 4px 0; border-top: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+  table.data th { color: var(--muted); font-weight: 400; width: 38%; }
+  table.data td code { font-size: 12px; }
+  #mqtt-table td:first-child { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
+  /* Stan udostępniania: pasek przyklejony do góry, widoczny przez cały czas */
+  #live-banner { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center;
+    background: var(--live); color: #fff; padding: 8px 14px; border-radius: 0 0 10px 10px; box-shadow: var(--shadow); font-weight: 600; }
+  #live-banner button { background: #fff; color: #000; border-color: #fff; }
+  #live-banner .dot { width: 10px; height: 10px; border-radius: 50%; background: #fff; animation: blink 1.2s infinite; }
+  @keyframes blink { 50% { opacity: 0.25; } }
+  @media (prefers-reduced-motion: reduce) { #live-banner .dot { animation: none; } }
+  #live-link { width: min(100%, 640px); }
+  dialog.confirm { max-width: 760px; width: calc(100% - 32px); border: 0; border-radius: 10px; background: var(--card); color: var(--ink); padding: 20px; box-shadow: var(--shadow); }
+  dialog.confirm::backdrop { background: rgba(0, 0, 0, 0.45); }
+  dialog.confirm h3 { margin: 0 0 10px; font-size: 17px; }
+  dialog.confirm ul { margin: 6px 0 10px; padding-left: 20px; font-size: 14px; }
+  footer { font-size: 12px; color: var(--page-ink); text-align: center; margin-top: 16px; }
+  [hidden] { display: none !important; }
+  @media (max-width: 760px) { input[type=text], select, textarea { font-size: 16px; } }
+</style>
+</head>
+<body>
+<div id="live-banner" role="status" hidden>
+  <span class="dot" aria-hidden="true"></span>
+  <span id="live-banner-text">Udostępniasz podgląd dzienników na żywo</span>
+  <button type="button" id="live-banner-stop">Zakończ udostępnianie</button>
+</div>
+<main>
+  <header>
+    <h1>Diagnostyka</h1>
+    <a class="back" href="/">Panel</a>
+  </header>
+  <div class="notice warn" id="readonly-note" hidden>Panel nie ma hasła - działa tylko do podglądu. Dane diagnostyczne i podgląd na żywo działają, zmiana poziomu dziennika wymaga hasła.</div>
+
+  <section>
+    <h2>Stan bramki</h2>
+    <p class="lead">Wersje, połączenia, radia i ustawienia ważne przy szukaniu błędów. Bez haseł i kluczy.</p>
+    <div class="overview" id="overview"><p class="hint">Wczytywanie…</p></div>
+    <div class="actions"><button type="button" id="overview-refresh">Odśwież</button></div>
+  </section>
+
+  <section>
+    <h2>Dane diagnostyczne</h2>
+    <p class="lead">Stan bramki, kanały, urządzenia (marka, model, klastry), blokada kanałów SUPLA, radia, Zigbee, mapa sieci Thread i końcówki dzienników łącznika i kontrolera Matter - jeden plik tekstowy.</p>
+    <p class="hint">Hasła, tokeny, klucze (sieci Thread, SUPLA, Pushover, pudełek), dataset Thread i kody parowania łącznik usuwa zawsze. Przy zaznaczonym „Ukryj dane prywatne” zastępuje też nazwy sieci Wi-Fi i Thread, serwer i e-mail SUPLA, nazwy kanałów i urządzeń, numery seryjne, nazwę hosta, adresy IP, MAC i IEEE oraz identyfikatory sieci. Wszystko dzieje się w bramce - przeglądarka dostaje już gotowy tekst, a przed wysłaniem widać dokładnie, co wyjdzie.</p>
+    <div class="actions">
+      <label class="check"><input type="checkbox" id="anon" checked> <span>Ukryj dane prywatne</span></label>
+      <label class="check" for="report-node">Dołącz zrzut urządzenia:</label>
+      <select id="report-node"><option value="">(bez zrzutu)</option></select>
+    </div>
+    <div class="actions">
+      <button type="button" class="primary" id="report-prepare">Przygotuj</button>
+      <button type="button" id="report-download" disabled>Pobierz plik</button>
+    </div>
+    <div class="notice" id="report-msg"></div>
+    <textarea class="out" id="report-preview" readonly hidden aria-label="Podgląd danych diagnostycznych"></textarea>
+    <label class="field" for="report-desc">Opis problemu (opcjonalnie)</label>
+    <textarea id="report-desc" rows="3" maxlength="2000" placeholder="Co się dzieje, od kiedy, co już sprawdzone"></textarea>
+    <p class="hint">Opis trafia na początek zgłoszenia bez ukrywania - nie wpisuj w nim haseł ani danych, których nie chcesz przekazać.</p>
+    <div class="actions"><button type="button" id="report-send" disabled>Wyślij do nas…</button></div>
+    <p class="hint">Wysłane zgłoszenie trafia do autora projektu na serwer strony wgrywania (<span class="site"></span>), służy tylko do diagnozy i jest usuwane po 90 dniach. Bramka sama niczego nie wysyła.</p>
+  </section>
+
+  <section>
+    <h2>Zrzut urządzenia</h2>
+    <p class="lead">Wszystkie atrybuty jednego urządzenia (endpointy, typy, klastry, wartości) - materiał do dopisania obsługi nowego typu. Numer seryjny, unikalny identyfikator, nazwa i miejsce nadane w innych aplikacjach oraz klastry z danymi sieci i poświadczeniami są pomijane.</p>
+    <div class="actions">
+      <select id="dump-node" aria-label="Urządzenie"></select>
+      <button type="button" id="dump-read">Pokaż</button>
+      <a class="button" id="dump-json" href="#" download hidden>Pobierz JSON (do testów)</a>
+      <button type="button" id="dump-send" disabled>Wyślij sam zrzut…</button>
+    </div>
+    <div class="notice" id="dump-msg"></div>
+    <pre class="out" id="dump-preview" hidden></pre>
+  </section>
+
+  <section>
+    <h2>Podgląd na żywo</h2>
+    <p class="lead">Dziennik łącznika (i kontrolera Matter) na bieżąco pod linkiem tylko do odczytu - dla osoby, która pomaga w diagnozie.</p>
+    <p class="hint">Bramka ukrywa dane w każdym wierszu (tak samo jak wyżej, według pola „Ukryj dane prywatne”), a przeglądarka co ok. 1,5 s wysyła nowe wiersze do usługi podglądu na <span class="site"></span>. Tekst jest tylko w pamięci usługi: najwyżej 2 godziny, znika 10 minut po zakończeniu. Udostępnianie trwa, dopóki ta karta jest otwarta.</p>
+    <div class="actions">
+      <label class="check"><input type="checkbox" id="live-matter" checked> <span>Także dziennik kontrolera Matter</span></label>
+    </div>
+    <div class="actions">
+      <button type="button" class="primary" id="live-start">Udostępnij podgląd na żywo…</button>
+      <button type="button" class="danger" id="live-stop" hidden>Zakończ udostępnianie</button>
+    </div>
+    <div class="notice" id="live-msg"></div>
+    <div class="actions" id="live-link-row" hidden>
+      <input type="text" id="live-link" readonly aria-label="Link do podglądu">
+      <button type="button" id="live-copy">Kopiuj link</button>
+    </div>
+    <pre class="out small" id="live-preview" hidden aria-label="Ostatnio wysłane wiersze"></pre>
+  </section>
+
+  <section>
+    <h2>Tematy MQTT</h2>
+    <p class="lead">Ostatnie stany opublikowane przez łącznik dla supla-device (tylko odczyt).</p>
+    <div class="actions">
+      <button type="button" id="mqtt-read">Pokaż</button>
+      <input type="text" id="mqtt-filter" placeholder="Filtr tematów" aria-label="Filtr tematów" hidden>
+    </div>
+    <div class="notice" id="mqtt-msg"></div>
+    <table class="data" id="mqtt-table" hidden><thead><tr><th>Temat</th><th>Treść</th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <section>
+    <h2>Dziennik łącznika</h2>
+    <p class="lead">Szczegółowy dziennik (DEBUG) pomaga przy błędach łącznika; sam wraca do zwykłego po 30 minutach i po restarcie.</p>
+    <p>Poziom: <b id="level"></b></p>
+    <div class="actions">
+      <button type="button" id="level-debug">Szczegółowy na 30 min</button>
+      <button type="button" id="level-default">Zwykły</button>
+    </div>
+    <div class="notice" id="level-msg"></div>
+    <p class="hint">Bieżący dziennik: zakładka <a href="/#logi">Logi</a> panelu.</p>
+  </section>
+
+  <footer>Strona dla rozwijających i zgłaszających problemy. Opis: dokumentacja, „Dane diagnostyczne”.</footer>
+</main>
+
+<dialog class="confirm" id="send-dialog" aria-labelledby="send-title">
+  <form method="dialog">
+    <h3 id="send-title">Wysłać dane diagnostyczne?</h3>
+    <ul id="send-facts"></ul>
+    <p class="hint">Poniżej dokładnie to, co zostanie wysłane:</p>
+    <pre class="out small" id="send-text"></pre>
+    <div class="actions">
+      <button value="cancel" type="submit">Anuluj</button>
+      <button value="ok" type="submit" class="primary" id="send-ok">Wyślij</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const LIVE_PERIOD_MS = 1500;
+const LIVE_MAX_CHUNK = 48 * 1024;        // bajty jednego fragmentu (usługa przyjmuje do 64 KB)
+const LIVE_MAX_BUFFER = 400 * 1024;      // niewysłane wiersze przy chwilowym braku połączenia
+const LIVE_MAX_MS = 2 * 3600 * 1000;     // jak limit usługi (LIVE_MAX_AGE)
+let service = null;
+let canChange = false;
+let reportText = "";
+let reportAnon = true;
+let dumpNode = null;
+
+function msg(id, text, kind) {
+  const el = $(id);
+  el.className = "notice" + (kind ? " " + kind : "");
+  el.textContent = text || "";
+}
+
+async function getJson(url) {
+  const r = await fetch(url, { cache: "no-store", credentials: "same-origin" });
+  if (r.status === 401) { location.href = "/login"; throw new Error("wymagane logowanie"); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || "błąd " + r.status);
+  return data;
+}
+
+async function getText(url) {
+  const r = await fetch(url, { cache: "no-store", credentials: "same-origin" });
+  if (r.status === 401) { location.href = "/login"; throw new Error("wymagane logowanie"); }
+  const text = await r.text();
+  if (!r.ok) {
+    let error = "błąd " + r.status;
+    try { error = JSON.parse(text).error || error; } catch (e) { /* zwykły tekst */ }
+    throw new Error(error);
+  }
+  return text;
+}
+
+function kb(text) {
+  return Math.max(1, Math.round(new TextEncoder().encode(text).length / 1024)) + " KB";
+}
+
+// --- przegląd ---------------------------------------------------------------------------------------
+function renderOverview(data) {
+  const box = $("overview");
+  box.replaceChildren();
+  for (const section of data.sections) {
+    const table = document.createElement("table");
+    table.className = "data";
+    table.createCaption().textContent = section.title;
+    const body = table.createTBody();
+    for (const [name, value] of section.rows) {
+      const row = body.insertRow();
+      const th = document.createElement("th");
+      th.textContent = name;
+      row.append(th);
+      row.insertCell().textContent = value;
+    }
+    box.append(table);
+  }
+  $("level").textContent = data.log_level + (data.debug_until ? " (do " + new Date(data.debug_until * 1000).toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" }) + ")" : "");
+  canChange = data.auth;
+  $("readonly-note").hidden = data.auth;
+  $("level-debug").disabled = $("level-default").disabled = !data.auth;
+}
+
+function fillNodes(nodes) {
+  for (const id of ["report-node", "dump-node"]) {
+    const sel = $(id);
+    const keep = sel.value;
+    const first = id === "report-node" ? sel.options[0] : null;
+    sel.replaceChildren(...(first ? [first] : []));
+    // najpierw urządzenia bez kanału (zwykle nieobsługiwane), potem pozostałe
+    const sorted = nodes.slice().sort((a, b) => (a.channel - b.channel));
+    for (const n of sorted) {
+      const opt = document.createElement("option");
+      opt.value = n.node_id;
+      opt.textContent = (n.zigbee ? "Zigbee: " : "węzeł " + n.node_id + ": ") + n.label
+        + (n.title && n.title !== n.label ? " - " + n.title : "") + (n.channel ? "" : " (bez kanału)")
+        + (n.available ? "" : " - niedostępny");
+      sel.append(opt);
+    }
+    if ([...sel.options].some((o) => o.value === keep)) sel.value = keep;
+  }
+  $("dump-read").disabled = !nodes.length;
+}
+
+async function loadOverview() {
+  try {
+    const data = await getJson("/api/dev/overview");
+    service = data.service;
+    for (const el of document.querySelectorAll(".site")) el.textContent = new URL(service.site).host;
+    renderOverview(data);
+    fillNodes(data.nodes);
+  } catch (e) {
+    $("overview").textContent = "Nie udało się odczytać stanu: " + e.message;
+  }
+}
+
+// --- wysyłka zgłoszenia ---------------------------------------------------------------------------------
+function confirmSend(text, facts) {
+  const dialog = $("send-dialog");
+  $("send-facts").replaceChildren(...facts.map((f) => { const li = document.createElement("li"); li.textContent = f; return li; }));
+  $("send-text").textContent = text;
+  return new Promise((resolve) => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "ok"), { once: true });
+    dialog.returnValue = "cancel";
+    dialog.showModal();
+  });
+}
+
+function withDescription(text) {
+  const desc = $("report-desc").value.trim();
+  if (!desc) return text;
+  // Znacznik musi zostać w pierwszych 4 KB (usługa sprawdza początek), więc opis idzie po nagłówku.
+  const lines = text.split("\n");
+  const head = lines.findIndex((l) => l === "") > 0 ? lines.findIndex((l) => l === "") : 1;
+  return lines.slice(0, head).join("\n") + "\n\n=== Opis problemu ===\n" + desc.slice(0, 2000) + "\n" + lines.slice(head).join("\n");
+}
+
+async function upload(text, what, anon, messageId) {
+  if (!service) return;
+  const body = withDescription(text);
+  const facts = [
+    "Dokąd: " + service.upload,
+    "Co: " + what + ", " + kb(body) + (body !== text ? ", z opisem problemu" : ""),
+    anon ? "Dane prywatne ukryte; hasła, klucze i kody parowania usunięte." : "BEZ ukrywania danych prywatnych (nazwy, adresy, konto SUPLA są jawne); hasła, klucze i kody parowania usunięte.",
+    "Zgłoszenie widzi tylko autor projektu; jest usuwane po 90 dniach.",
+  ];
+  if (new TextEncoder().encode(body).length > 500 * 1024) {
+    msg(messageId, "Za duże do wysłania (limit usługi 512 KB) - skróć opis albo pobierz plik i prześlij go inaczej.", "bad");
+    return;
+  }
+  if (!await confirmSend(body, facts)) return;
+  msg(messageId, "Wysyłanie…");
+  try {
+    const r = await fetch(service.upload, { method: "POST", headers: { "Content-Type": "text/plain; charset=utf-8" }, body: body, credentials: "omit", referrerPolicy: "no-referrer" });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || "błąd " + r.status);
+    msg(messageId, "Wysłano. Numer zgłoszenia: " + data.id + " - podaj go, opisując problem.", "ok");
+  } catch (e) {
+    msg(messageId, "Nie wysłano: " + e.message + ". Możesz pobrać plik i przesłać go inaczej.", "bad");
+  }
+}
+
+function download(text, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// --- dane diagnostyczne -------------------------------------------------------------------------------
+$("report-prepare").addEventListener("click", async () => {
+  const button = $("report-prepare");
+  button.disabled = true;
+  $("report-download").disabled = $("report-send").disabled = true;
+  msg("report-msg", "Przygotowywanie…");
+  try {
+    reportAnon = $("anon").checked;
+    const node = $("report-node").value;
+    reportText = await getText("/api/dev/report?anon=" + (reportAnon ? "1" : "0") + (node ? "&node=" + encodeURIComponent(node) : ""));
+    const preview = $("report-preview");
+    preview.value = reportText;
+    preview.hidden = false;
+    $("report-download").disabled = $("report-send").disabled = false;
+    msg("report-msg", "Gotowe (" + kb(reportText) + "). Przejrzyj podgląd" + (reportAnon ? ": nazwy, adresy, sieci i konto SUPLA powinny być zastąpione znacznikami w nawiasach." : " - to pełne dane, zostaw je u siebie."), reportAnon ? "ok" : "warn");
+  } catch (e) {
+    msg("report-msg", "Błąd: " + e.message, "bad");
+  } finally {
+    button.disabled = false;
+  }
+});
+$("anon").addEventListener("change", () => {
+  // Podgląd odpowiada zawsze zaznaczonemu ustawieniu - po zmianie trzeba go przygotować od nowa.
+  if (reportText) {
+    reportText = "";
+    $("report-preview").hidden = true;
+    $("report-download").disabled = $("report-send").disabled = true;
+    msg("report-msg", "Zmieniono ukrywanie danych - przygotuj dane ponownie.", "warn");
+  }
+});
+$("report-node").addEventListener("change", () => $("anon").dispatchEvent(new Event("change")));
+$("report-download").addEventListener("click", () => download(reportText, reportAnon ? "matter2supla-diag-anon.txt" : "matter2supla-diag.txt"));
+$("report-send").addEventListener("click", () => upload(reportText, "dane diagnostyczne bramki", reportAnon, "report-msg"));
+
+// --- zrzut urządzenia ------------------------------------------------------------------------------------
+$("dump-read").addEventListener("click", async () => {
+  const node = $("dump-node").value;
+  if (!node) return;
+  $("dump-send").disabled = true;
+  msg("dump-msg", "Odczyt…");
+  try {
+    const anon = $("anon").checked;
+    const text = await getText("/api/dev/report?only=node&node=" + encodeURIComponent(node) + "&anon=" + (anon ? "1" : "0"));
+    dumpNode = { node: node, text: text, anon: anon };
+    $("dump-preview").textContent = text;
+    $("dump-preview").hidden = false;
+    const link = $("dump-json");
+    link.href = "/api/nodes/" + encodeURIComponent(node) + "/diagnostics";
+    link.hidden = false;
+    $("dump-send").disabled = false;
+    msg("dump-msg", "Zrzut węzła " + node + " (" + kb(text) + ")" + (anon ? ", dane prywatne ukryte." : ", bez ukrywania danych prywatnych."), "ok");
+  } catch (e) {
+    msg("dump-msg", "Błąd: " + e.message, "bad");
+  }
+});
+$("dump-send").addEventListener("click", () => {
+  if (dumpNode) upload(dumpNode.text, "zrzut urządzenia (węzeł " + dumpNode.node + ")", dumpNode.anon, "dump-msg");
+});
+
+// --- podgląd na żywo ------------------------------------------------------------------------------------
+const live = { key: null, session: null, bridge: null, matter: null, pending: "", timer: null, busy: false, started: 0, id: null, sent: [] };
+
+function hex(bytes) {
+  return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function liveUi() {
+  const on = live.key !== null;
+  $("live-start").hidden = on;
+  $("live-stop").hidden = !on;
+  $("live-banner").hidden = !on;
+  $("anon").disabled = on;
+  $("live-matter").disabled = on;
+  document.title = (on ? "● " : "") + "Matter2Supla - diagnostyka";
+  if (!on) $("live-link-row").hidden = true;
+}
+
+function livePost(url, body, keepalive) {
+  return fetch(url, { method: "POST", headers: { "Content-Type": "text/plain; charset=utf-8", "X-Live-Key": live.key }, body: body, keepalive: Boolean(keepalive), credentials: "omit", referrerPolicy: "no-referrer" });
+}
+
+async function liveTick() {
+  if (!live.key || live.busy) return;
+  live.busy = true;
+  try {
+    if (Date.now() - live.started > LIVE_MAX_MS) {
+      liveStop("Podgląd zakończony po 2 godzinach (limit usługi).");
+      return;
+    }
+    // 1. nowe wiersze z bramki (już po ukryciu danych)
+    const q = new URLSearchParams({ s: live.session, anon: live.anon ? "1" : "0", matter: live.withMatter ? "1" : "0" });
+    if (live.bridge !== null) q.set("b", live.bridge);
+    if (live.matter !== null) q.set("m", live.matter);
+    const data = await getJson("/api/dev/live?" + q);
+    live.bridge = data.bridge;
+    live.matter = data.matter;
+    if (data.skipped) live.pending += "[... część wierszy pominięta ...]\n";
+    if (data.lines.length) live.pending += data.lines.join("\n") + "\n";
+    if (live.pending.length > LIVE_MAX_BUFFER) {
+      const cut = live.pending.indexOf("\n", live.pending.length - LIVE_MAX_BUFFER);
+      live.pending = "[... starsze wiersze pominięte - brak połączenia z usługą ...]\n" + live.pending.slice(cut + 1);
+    }
+    // 2. wysyłka do usługi podglądu, fragmentami
+    let first = !live.id;
+    while (live.key && (live.pending || first)) {
+      first = false;
+      let chunk = live.pending;
+      const enc = new TextEncoder();
+      if (enc.encode(chunk).length > LIVE_MAX_CHUNK) {
+        chunk = chunk.slice(0, LIVE_MAX_CHUNK / 3);
+        const nl = chunk.lastIndexOf("\n");
+        if (nl > 0) chunk = chunk.slice(0, nl + 1);
+      }
+      const r = await livePost(service.live_send, chunk);
+      const j = await r.json().catch(() => ({}));
+      if (!live.key) return;
+      if (!r.ok) {
+        liveStop("Podgląd przerwany: " + (j.error || "błąd " + r.status) + ".", true);
+        return;
+      }
+      live.pending = live.pending.slice(chunk.length);
+      live.sent.push(...chunk.split("\n").filter((l) => l));
+      live.sent = live.sent.slice(-60);
+      $("live-preview").textContent = live.sent.join("\n");
+      $("live-preview").hidden = false;
+      if (!live.id && j.id) {
+        live.id = j.id;
+        $("live-link").value = service.live_view + j.id;
+        $("live-link-row").hidden = false;
+        msg("live-msg", "Podgląd działa. Wyślij link osobie, która ma zobaczyć dziennik - kto ma link, ten widzi zapis (tylko do odczytu).", "ok");
+      }
+    }
+  } catch (e) {
+    if (!live.key) return;
+    if (!live.id) {
+      // Pierwsza wysyłka się nie udała: zwykle usługa nie przyjmuje połączeń z innej strony (CORS) albo brak Internetu.
+      liveStop("Usługa podglądu na " + new URL(service.site).host + " nie przyjęła połączenia z panelu (" + e.message + "). Pobierz dane diagnostyczne i prześlij plik.", true);
+      return;
+    }
+    msg("live-msg", "Brak połączenia (" + e.message + ") - ponawiam, wiersze czekają w przeglądarce.", "warn");
+  } finally {
+    live.busy = false;
+  }
+}
+
+async function liveStart() {
+  if (live.key || !service) return;
+  const anon = $("anon").checked;
+  const facts = [
+    "Dokąd: " + service.live_send + " (podgląd pod linkiem " + service.live_view + "…)",
+    "Co: nowe wiersze dziennika łącznika" + ($("live-matter").checked ? " i kontrolera Matter" : "") + ", co ok. 1,5 s, także ostatnie ok. 100 wierszy na start",
+    anon ? "Dane prywatne ukryte; hasła, klucze i kody parowania usunięte." : "BEZ ukrywania danych prywatnych; hasła, klucze i kody parowania usunięte.",
+    "Kto ma link, widzi zapis. Udostępnianie kończy przycisk, zamknięcie karty albo limit 2 godzin.",
+  ];
+  // Ta sama sesja bramki co później (te same pseudonimy), ale bez zapamiętywania pozycji - podgląd pierwszego fragmentu.
+  const session = hex(16);
+  const withMatter = $("live-matter").checked;
+  let sample = "";
+  try {
+    const first = await getJson("/api/dev/live?" + new URLSearchParams({ s: session, anon: anon ? "1" : "0", matter: withMatter ? "1" : "0" }));
+    sample = first.lines.slice(-30).join("\n");
+  } catch (e) {
+    msg("live-msg", "Błąd: " + e.message, "bad");
+    return;
+  }
+  if (!await confirmSend("(pierwszy fragment - ostatnie wiersze w tej postaci)\n" + sample, facts)) return;
+  Object.assign(live, { key: hex(32), session: session, bridge: null, matter: null, pending: "", started: Date.now(), id: null, sent: [], anon: anon, withMatter: withMatter });
+  liveUi();
+  msg("live-msg", "Uruchamianie podglądu…");
+  live.timer = setInterval(liveTick, LIVE_PERIOD_MS);
+  liveTick();
+}
+
+function liveStop(reason, bad) {
+  if (!live.key) return;
+  clearInterval(live.timer);
+  const key = live.key;
+  livePost(service.live_end, "", true).catch(() => {});
+  live.key = null;
+  live.id = null;
+  liveUi();
+  msg("live-msg", reason || "Udostępnianie zakończone. Link przestaje działać po 10 minutach.", bad ? "bad" : "");
+  return key;
+}
+
+$("live-start").addEventListener("click", liveStart);
+$("live-stop").addEventListener("click", () => liveStop());
+$("live-banner-stop").addEventListener("click", () => liveStop());
+$("live-copy").addEventListener("click", () => {
+  $("live-link").select();
+  navigator.clipboard?.writeText($("live-link").value).catch(() => {});
+});
+window.addEventListener("pagehide", () => { if (live.key) liveStop(); });
+
+// --- MQTT ---------------------------------------------------------------------------------------------------
+let mqttData = null;
+function renderMqtt() {
+  const filter = $("mqtt-filter").value.trim().toLowerCase();
+  const body = $("mqtt-table").tBodies[0];
+  body.replaceChildren();
+  for (const [topic, payload] of Object.entries(mqttData.topics)) {
+    if (filter && !topic.toLowerCase().includes(filter)) continue;
+    const row = body.insertRow();
+    row.insertCell().textContent = topic;
+    row.insertCell().textContent = payload;
+  }
+}
+$("mqtt-read").addEventListener("click", async () => {
+  try {
+    mqttData = await getJson("/api/dev/mqtt");
+    $("mqtt-table").hidden = $("mqtt-filter").hidden = false;
+    renderMqtt();
+    msg("mqtt-msg", (mqttData.connected ? "Połączony z brokerem" : "Brak połączenia z brokerem") + ", tematów: " + Object.keys(mqttData.topics).length + ".");
+  } catch (e) {
+    msg("mqtt-msg", "Błąd: " + e.message, "bad");
+  }
+});
+$("mqtt-filter").addEventListener("input", () => mqttData && renderMqtt());
+
+// --- poziom dziennika ------------------------------------------------------------------------------------------
+async function setLevel(level) {
+  try {
+    const r = await fetch("/api/dev/log-level", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ level: level }), credentials: "same-origin" });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || "błąd " + r.status);
+    msg("level-msg", level === "debug" ? "Szczegółowy dziennik włączony na 30 minut." : "Zwykły dziennik.", "ok");
+    loadOverview();
+  } catch (e) {
+    msg("level-msg", "Błąd: " + e.message, "bad");
+  }
+}
+$("level-debug").addEventListener("click", () => setLevel("debug"));
+$("level-default").addEventListener("click", () => setLevel("default"));
+
+$("overview-refresh").addEventListener("click", loadOverview);
+loadOverview();
+</script>
+</body>
+</html>
