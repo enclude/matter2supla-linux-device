@@ -31,7 +31,7 @@ from .ble_phone import HEARTBEAT_SEC, BlePhoneRelay, PairingCodeError, ble_url, 
 from . import maintenance as mt
 from .config import ConfigError, WebConfig, ieee_of, is_zigbee
 from .manager import Manager, ManagerError
-from .panel_listener import PanelListener
+from .panel_listener import KEEPALIVE_TIMEOUT, PanelListener, address_key
 from . import qr as qr_codes
 from .qr import QrError, decode_matter_qr
 from .radios import ConfirmRequired, RadioError
@@ -201,19 +201,6 @@ def _authorized(request: web.Request, verify: Callable[[str], bool]) -> bool:
         return False
     _, _, given = decoded.partition(":")
     return verify(given)
-
-
-def address_key(address: str | None) -> str:
-    """Klucz limitu prób: adres IPv4, a dla IPv6 cała sieć /64 (jeden host ma ich zwykle tysiące)."""
-    try:
-        ip = ipaddress.ip_address((address or "").split("%")[0])
-    except ValueError:
-        return address or "?"
-    if isinstance(ip, ipaddress.IPv6Address):
-        if ip.ipv4_mapped is not None:
-            return str(ip.ipv4_mapped)
-        return str(ipaddress.IPv6Network((ip, 64), strict=False))
-    return str(ip)
 
 
 class LoginLimiter:
@@ -1474,7 +1461,8 @@ async def start_web(manager: Manager, password: str | None) -> PanelServer:
     if tls is not None:
         await asyncio.to_thread(tls.refresh)
     runner = web.AppRunner(
-        create_app(manager, password, backup_dir, session_file, update_dir, upload_limit, tls), access_log=None
+        create_app(manager, password, backup_dir, session_file, update_dir, upload_limit, tls), access_log=None,
+        keepalive_timeout=KEEPALIVE_TIMEOUT,
     )
     await runner.setup()
     names = web_host_names(config.host)

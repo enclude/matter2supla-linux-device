@@ -8,12 +8,21 @@ Zwykły HTTP z pętli zwrotnej (tunel SSH, skrypty na hoście, pośrednik na tym
 obsługiwany jak dawniej, a z sieci dostaje przekierowanie 307 na https:// pod tym samym adresem -
 zakładki i stare odnośniki `http://<bramka>:8099` dalej działają, a hasło nie idzie otwartym tekstem.
 Bez gotowego certyfikatu (HTTPS wyłączone albo błąd) wszystko idzie po HTTP.
+
+Limity połączeń (bez logowania każdy w sieci może otworzyć połączenie, więc muszą działać przed nim):
+na jeden adres IPv4 (dla IPv6 na sieć /64) najwyżej MAX_PENDING_PER_ADDRESS połączeń czekających na
+pierwszy bajt i MAX_PER_ADDRESS w ogóle; wszystkie adresy z sieci razem - MAX_PENDING i MAX_ACTIVE.
+Pętla zwrotna ma osobną pulę, więc klienci z sieci nie zablokują panelu na samym hoście. Połączenie,
+które w HEAD_TIMEOUT od przyjęcia (z uzgadnianiem TLS) nie dostarczyło pełnego nagłówka pierwszego
+żądania, jest zamykane; dalsze żądania i bezczynność między nimi pilnuje aiohttp (keepalive_timeout).
+Długie żądania (WebSocket, wysyłanie kopii) nie są ograniczane - liczy się tylko pierwszy nagłówek.
 """
 
 from __future__ import annotations
 
 import asyncio
 import errno
+import ipaddress
 import logging
 import re
 import socket
@@ -23,16 +32,35 @@ from .tls import PanelTls
 
 log = logging.getLogger(__name__)
 
-SNIFF_TIMEOUT = 15.0        # czas na pierwszy bajt (przeglądarki otwierają połączenia na zapas)
+SNIFF_TIMEOUT = 5.0         # czas na pierwszy bajt (przeglądarki otwierają połączenia na zapas)
 REDIRECT_TIMEOUT = 10.0
-HANDSHAKE_TIMEOUT = 15.0
-MAX_PENDING = 64            # połączenia czekające na pierwszy bajt albo na przekierowanie
+HANDSHAKE_TIMEOUT = 10.0
+HEAD_TIMEOUT = 20.0         # od przyjęcia do pełnego nagłówka pierwszego żądania (z uzgadnianiem TLS)
+KEEPALIVE_TIMEOUT = 75.0    # bezczynność między żądaniami (dla AppRunner; domyślne aiohttp to ok. godziny)
+MAX_PENDING = 64            # z sieci razem: czekające na pierwszy bajt albo na przekierowanie
+MAX_ACTIVE = 256            # z sieci razem: wszystkie połączenia (czekające i przekazane do aiohttp)
+MAX_PENDING_PER_ADDRESS = 8
+MAX_PER_ADDRESS = 32
+MAX_PENDING_LOCAL = 64      # pętla zwrotna (osobna pula)
+MAX_ACTIVE_LOCAL = 256
 MAX_HEAD = 8192
 _HOST_RE = re.compile(r"[A-Za-z0-9.\-:\[\]%]{1,262}")
 
 
+def address_key(address: str | None) -> str:
+    """Klucz limitów: adres IPv4, a dla IPv6 cała sieć /64 (jeden host ma ich zwykle tysiące)."""
+    try:
+        ip = ipaddress.ip_address((address or "").split("%")[0])
+    except ValueError:
+        return address or "?"
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None:
+            return str(ip.ipv4_mapped)
+        return str(ipaddress.IPv6Network((ip, 64), strict=False))
+    return str(ip)
+
+
 def _is_loopback(address: str) -> bool:
-    import ipaddress
     try:
         ip = ipaddress.ip_address(address.split("%")[0])
     except ValueError:
@@ -66,6 +94,83 @@ def redirect_response(head: bytes, host_ok: Callable[[str], bool]) -> bytes:
             f"Content-Type: text/html\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n").encode() + body
 
 
+class _Slot:
+    """Jedno połączenie w limitach: zwalniane dokładnie raz (zamknięcie albo odmowa)."""
+
+    __slots__ = ("listener", "key", "local", "pending", "released")
+
+    def __init__(self, listener: "PanelListener", key: str, local: bool) -> None:
+        self.listener, self.key, self.local = listener, key, local
+        self.pending = True
+        self.released = False
+
+    def handed_off(self) -> None:
+        if self.pending and not self.released:
+            self.pending = False
+            self.listener._count(self, pending=-1)
+
+    def release(self) -> None:
+        if self.released:
+            return
+        self.released = True
+        if self.pending:
+            self.listener._count(self, pending=-1)
+        self.listener._count(self, active=-1)
+
+
+class _HeadWatch(asyncio.Protocol):
+    """Pośrednik przed protokołem aiohttp: zamyka połączenie bez pełnego nagłówka pierwszego żądania
+    w terminie i zwalnia miejsce w limitach po zamknięciu. Wszystko inne przekazuje bez zmian."""
+
+    def __init__(self, inner: asyncio.Protocol, slot: _Slot, deadline: float) -> None:
+        self.inner, self.slot, self.deadline = inner, slot, deadline
+        self.head_done = False
+        self._tail = b""
+        self._timer: asyncio.TimerHandle | None = None
+        self.transport: asyncio.BaseTransport | None = None
+
+    def connection_made(self, transport: asyncio.BaseTransport) -> None:
+        self.transport = transport
+        loop = asyncio.get_running_loop()
+        self._timer = loop.call_at(max(self.deadline, loop.time()), self._expire)
+        self.inner.connection_made(transport)
+
+    def _expire(self) -> None:
+        self._timer = None
+        if not self.head_done and self.transport is not None:
+            log.debug("panel: połączenie bez nagłówka żądania w %.0f s - zamknięte", HEAD_TIMEOUT)
+            self.transport.abort()
+
+    def data_received(self, data: bytes) -> None:
+        if not self.head_done:
+            window = self._tail + data
+            if b"\r\n\r\n" in window:
+                self.head_done = True
+                self._tail = b""
+                if self._timer is not None:
+                    self._timer.cancel()
+                    self._timer = None
+            else:
+                self._tail = window[-3:]
+        self.inner.data_received(data)
+
+    def eof_received(self) -> bool | None:
+        return self.inner.eof_received()
+
+    def pause_writing(self) -> None:
+        self.inner.pause_writing()
+
+    def resume_writing(self) -> None:
+        self.inner.resume_writing()
+
+    def connection_lost(self, exc: Exception | None) -> None:
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+        self.slot.release()
+        self.inner.connection_lost(exc)
+
+
 class PanelListener:
     """Własna pętla accept zamiast `web.TCPSite`: połączenie trafia do serwera aiohttp z TLS albo bez."""
 
@@ -75,13 +180,51 @@ class PanelListener:
         self.tls = tls
         self.host_ok = host_ok
         self.plain_allowed: Callable[[str], bool] = _is_loopback   # zwykły HTTP bez przekierowania
+        self.is_local: Callable[[str], bool] = _is_loopback        # osobna pula limitów
         self._sockets: list[socket.socket] = []
         self._tasks: set[asyncio.Task[Any]] = set()
         self._pending = 0
+        # [czekające, wszystkie] - razem dla sieci, razem dla pętli zwrotnej i na każdy adres z sieci
+        self._totals = {False: [0, 0], True: [0, 0]}
+        self._by_key: dict[str, list[int]] = {}
 
     @property
     def ports(self) -> list[int]:
         return [s.getsockname()[1] for s in self._sockets]
+
+    def _admit(self, remote: str) -> _Slot | None:
+        local = self.is_local(remote)
+        key = "local" if local else address_key(remote)
+        pending, active = self._totals[local]
+        if local:
+            if pending >= MAX_PENDING_LOCAL or active >= MAX_ACTIVE_LOCAL:
+                return None
+        else:
+            per = self._by_key.get(key, (0, 0))
+            if (pending >= MAX_PENDING or active >= MAX_ACTIVE
+                    or per[0] >= MAX_PENDING_PER_ADDRESS or per[1] >= MAX_PER_ADDRESS):
+                return None
+        slot = _Slot(self, key, local)
+        self._count(slot, pending=1, active=1)
+        return slot
+
+    def _count(self, slot: _Slot, *, pending: int = 0, active: int = 0) -> None:
+        totals = self._totals[slot.local]
+        totals[0] += pending
+        totals[1] += active
+        self._pending = self._totals[False][0] + self._totals[True][0]
+        if slot.local:
+            return
+        per = self._by_key.setdefault(slot.key, [0, 0])
+        per[0] += pending
+        per[1] += active
+        if per[1] <= 0:
+            del self._by_key[slot.key]
+
+    def stats(self) -> dict[str, Any]:
+        """Liczniki (dla testów i diagnostyki)."""
+        return {"lan": tuple(self._totals[False]), "local": tuple(self._totals[True]),
+                "addresses": {k: tuple(v) for k, v in self._by_key.items()}}
 
     async def start(self, host: str, port: int) -> None:
         loop = asyncio.get_running_loop()
@@ -139,10 +282,12 @@ class PanelListener:
                 log.warning("panel: błąd przyjęcia połączenia: %s", err)
                 await asyncio.sleep(0.5)
                 continue
-            if self._pending >= MAX_PENDING:
+            remote = address[0] if isinstance(address, tuple) else ""
+            slot = self._admit(remote)
+            if slot is None:
                 conn.close()
                 continue
-            self._spawn(self._dispatch(conn, address))
+            self._spawn(self._dispatch(conn, remote, slot))
 
     async def _peek(self, conn: socket.socket) -> bytes:
         loop = asyncio.get_running_loop()
@@ -159,19 +304,17 @@ class PanelListener:
             finally:
                 loop.remove_reader(fd)
 
-    async def _dispatch(self, conn: socket.socket, address: Any) -> None:
+    async def _dispatch(self, conn: socket.socket, remote: str, slot: _Slot) -> None:
         loop = asyncio.get_running_loop()
-        conn.setblocking(False)
-        remote = address[0] if isinstance(address, tuple) else ""
-        self._pending += 1
+        deadline = loop.time() + HEAD_TIMEOUT
+        handed = False
         try:
+            conn.setblocking(False)
             try:
                 first = await asyncio.wait_for(self._peek(conn), SNIFF_TIMEOUT)
             except (asyncio.TimeoutError, OSError):
-                conn.close()
                 return
             if not first:
-                conn.close()
                 return
             context = self.tls.context if self.tls is not None else None
             if context is not None and first == b"\x16":
@@ -181,18 +324,22 @@ class PanelListener:
             else:
                 await self._redirect(conn)
                 return
+            slot.handed_off()
+            factory = lambda: _HeadWatch(self.factory(), slot, deadline)   # noqa: E731
+            try:
+                if mode == "tls":
+                    await loop.connect_accepted_socket(factory, conn, ssl=context,
+                                                       ssl_handshake_timeout=HANDSHAKE_TIMEOUT)
+                else:
+                    await loop.connect_accepted_socket(factory, conn)
+                handed = True   # od teraz miejsce zwalnia _HeadWatch.connection_lost
+            except (OSError, asyncio.TimeoutError, ConnectionError) as err:
+                # Najczęściej przeglądarka bez zaufania do certyfikatu przerywa uzgadnianie - to nie błąd bramki.
+                log.debug("panel: połączenie %s z %s przerwane: %s", mode, remote, err)
         finally:
-            self._pending -= 1
-        try:
-            if mode == "tls":
-                await loop.connect_accepted_socket(self.factory, conn, ssl=context,
-                                                   ssl_handshake_timeout=HANDSHAKE_TIMEOUT)
-            else:
-                await loop.connect_accepted_socket(self.factory, conn)
-        except (OSError, asyncio.TimeoutError, ConnectionError) as err:
-            # Najczęściej przeglądarka bez zaufania do certyfikatu przerywa uzgadnianie - to nie błąd bramki.
-            log.debug("panel: połączenie %s z %s przerwane: %s", mode, remote, err)
-            conn.close()
+            if not handed:
+                conn.close()
+                slot.release()
 
     async def _redirect(self, conn: socket.socket) -> None:
         loop = asyncio.get_running_loop()
