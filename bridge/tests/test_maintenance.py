@@ -235,3 +235,128 @@ def test_factory_channels_command(tmp_path):
     save_config(parse_config(DEVICES), path)
     assert cli.main(["--config", str(path), "factory-channels"]) == 0
     assert all(d.detached or d.type == "light_group" for d in load_config(path).devices)
+
+
+# --- panel: trasy odtworzenia i stanu początkowego ------------------------------------------------------
+
+
+async def panel(tmp_path, password=None, limit=mt.MAX_UPLOAD_BYTES, units=True):
+    from aiohttp.test_utils import TestClient, TestServer
+
+    from m2s_bridge.manager import Manager
+    from m2s_bridge.web import create_app
+
+    config_dir = tmp_path / "config"
+    config_dir.mkdir(exist_ok=True)
+    if units:
+        (config_dir / mt.HOST_UNITS_NAME).write_text("backup=1\nmaintenance=1\n")
+    manager = Manager(parse_config({}), config_dir / "devices.yaml", config_dir / "supla" / "supla-device.yaml", "s", "m")
+    backups, update = tmp_path / "backups", tmp_path / "backups-update"
+    backups.mkdir(exist_ok=True)
+    update.mkdir(exist_ok=True)
+    client = TestClient(TestServer(create_app(manager, password, backups, None, update, limit)))
+    await client.start_server()
+    return client, config_dir, backups, update
+
+
+async def test_panel_upload_restore(tmp_path):
+    client, config_dir, _, _ = await panel(tmp_path)
+    good = make_tar(tmp_path / "k.tar.gz", GOOD).read_bytes()
+    octet = {"Content-Type": "application/octet-stream"}
+    try:
+        r = await client.post("/api/maintenance/upload?scope=full", data=good, headers=octet)
+        assert r.status == 400 and "ODTWÓRZ" in (await r.json())["error"]
+        assert not (config_dir / mt.REQUEST_NAME).exists()
+        r = await client.post("/api/maintenance/upload?scope=full&confirm=odtwórz", data=good, headers=octet)
+        assert r.status == 200, await r.text()
+        assert (await r.json())["summary"]["has_identity"] is True
+        assert (config_dir / mt.UPLOAD_NAME).read_bytes() == good and not (config_dir / mt.UPLOAD_PART).exists()
+        assert read_request(config_dir)["source"] == "upload"
+        state = (await (await client.get("/api/state")).json())["maintenance"]
+        assert state["supported"] and state["pending"] and state["upload_waiting"]
+        # drugie zlecenie, dopóki host nie podjął pierwszego - odmowa, wysłany plik zostaje
+        r = await client.post("/api/maintenance/upload?scope=identity", data=good, headers=octet)
+        assert r.status == 400 and (config_dir / mt.UPLOAD_NAME).exists()
+    finally:
+        await client.close()
+
+
+async def test_panel_upload_rejects_bad_files(tmp_path):
+    client, config_dir, _, _ = await panel(tmp_path, limit=4096)
+    octet = {"Content-Type": "application/octet-stream"}
+    evil = make_tar(tmp_path / "zly.tar.gz", [("config", "dir"), ("data", "dir"), ("data/x", "symlink", "/etc")]).read_bytes()
+    big = make_tar(tmp_path / "duzy.tar.gz", GOOD + [("data/big", "file", os.urandom(20000))]).read_bytes()
+    no_identity = make_tar(tmp_path / "bez.tar.gz", [("config", "dir"), ("data", "dir")]).read_bytes()
+    try:
+        for data, query, message in (
+            (evil, "scope=full&confirm=ODTWÓRZ", "rodzaj elementu"),
+            (big, "scope=full&confirm=ODTWÓRZ", "za duży"),
+            (no_identity, "scope=identity", "tożsamości"),
+            (b"", "scope=identity", "pusty"),
+            (b"x", "scope=wszystko", "zakres"),
+        ):
+            r = await client.post(f"/api/maintenance/upload?{query}", data=data, headers=octet)
+            assert r.status == 400 and message in (await r.json())["error"], (message, await r.text())
+            assert not (config_dir / mt.UPLOAD_PART).exists() and not (config_dir / mt.UPLOAD_NAME).exists()
+            assert not (config_dir / mt.REQUEST_NAME).exists()
+        r = await client.post("/api/maintenance/upload?scope=identity", data=b"x", headers={"Content-Type": "text/plain"})
+        assert r.status == 415
+    finally:
+        await client.close()
+
+
+async def test_panel_without_host_units_shows_command(tmp_path):
+    client, config_dir, _, _ = await panel(tmp_path, units=False)
+    try:
+        state = (await (await client.get("/api/state")).json())["maintenance"]
+        assert state["supported"] is False
+        r = await client.post("/api/maintenance/factory", json={"confirm": "RESET"})
+        assert r.status == 400 and "install-backup-timer" in (await r.json())["error"]
+        r = await client.post("/api/maintenance/upload?scope=identity", data=b"x", headers={"Content-Type": "application/octet-stream"})
+        assert r.status == 400 and not (config_dir / mt.UPLOAD_PART).exists()
+    finally:
+        await client.close()
+
+
+async def test_panel_restore_from_list_and_factory(tmp_path):
+    client, config_dir, backups, update = await panel(tmp_path)
+    make_tar(update / "m2s-reset-20261217-120000.tar.gz", GOOD)
+    make_tar(backups / "m2s-backup-20261217-033000.tar.gz", GOOD)
+    try:
+        state = await (await client.get("/api/state")).json()
+        names = {(b["source"], b["name"], b.get("kind")) for b in state["backups"]}
+        assert ("update", "m2s-reset-20261217-120000.tar.gz", "reset") in names
+        assert ("backups", "m2s-backup-20261217-033000.tar.gz", None) in names
+        r = await client.get("/api/backups/m2s-reset-20261217-120000.tar.gz?source=update")
+        assert r.status == 200
+        assert (await client.get("/api/backups/m2s-reset-20261217-120000.tar.gz")).status == 404
+        r = await client.post("/api/maintenance/restore", json={"source": "update", "name": "m2s-reset-20261217-120000.tar.gz"})
+        assert r.status == 400
+        for bad in ({"source": "/etc", "name": "m2s-backup-20261217-033000.tar.gz"},
+                    {"source": "backups", "name": "../config/devices.yaml"},
+                    {"source": "backups", "name": "m2s-backup-20990101-000000.tar.gz"}):
+            r = await client.post("/api/maintenance/restore", json={**bad, "confirm": "ODTWÓRZ"})
+            assert r.status == 400
+        r = await client.post("/api/maintenance/restore",
+                              json={"source": "update", "name": "m2s-reset-20261217-120000.tar.gz", "confirm": "ODTWÓRZ"})
+        assert r.status == 200, await r.text()
+        assert read_request(config_dir)["archive"] == "m2s-reset-20261217-120000.tar.gz"
+        (config_dir / mt.REQUEST_NAME).unlink()
+        assert (await client.post("/api/maintenance/factory", json={"confirm": "reset?"})).status == 400
+        r = await client.post("/api/maintenance/factory", json={"confirm": "reset", "keep_identity": False})
+        assert r.status == 200
+        req = read_request(config_dir)
+        assert req["keep_identity"] == "0" and req["keep_thread"] == "1"
+    finally:
+        await client.close()
+
+
+async def test_panel_maintenance_requires_login(tmp_path):
+    client, config_dir, _, _ = await panel(tmp_path, password="tajne")
+    try:
+        for path in ("/api/maintenance/factory", "/api/maintenance/restore"):
+            assert (await client.post(path, json={"confirm": "RESET"})).status == 401
+        r = await client.post("/api/maintenance/upload?scope=identity", data=b"x", headers={"Content-Type": "application/octet-stream"})
+        assert r.status == 401 and not (config_dir / mt.UPLOAD_PART).exists()
+    finally:
+        await client.close()

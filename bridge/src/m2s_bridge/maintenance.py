@@ -208,7 +208,8 @@ def request_state(config_dir: Path | None, now: float | None = None) -> dict[str
     return state
 
 
-def _busy(config_dir: Path) -> None:
+def check_ready(config_dir: Path) -> None:
+    """Czy host przyjmie teraz zlecenie (jednostki zainstalowane, nic nie czeka ani nie trwa)."""
     state = request_state(config_dir)
     if not state["supported"]:
         raise MaintenanceError("host nie obsługuje jeszcze zleceń z panelu - na hoście, w katalogu projektu: sudo ./host/install-backup-timer.sh")
@@ -251,14 +252,14 @@ def request_restore(config_dir: Path | None, source: str, archive: str, scope: s
             raise MaintenanceError("niepoprawna nazwa kopii")
     else:
         raise MaintenanceError("nieznane źródło kopii")
-    _busy(config_dir)
+    check_ready(config_dir)
     _write_request(config_dir, {"action": "restore", "source": source, "archive": archive, "scope": scope})
 
 
 def request_factory(config_dir: Path | None, keep_identity: bool, keep_thread: bool) -> None:
     if config_dir is None:
         raise MaintenanceError("stan początkowy wymaga katalogu konfiguracji na dysku")
-    _busy(config_dir)
+    check_ready(config_dir)
     _write_request(config_dir, {
         "action": "factory",
         "keep_identity": "1" if keep_identity else "0",

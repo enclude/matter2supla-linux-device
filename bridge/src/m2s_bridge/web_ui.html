@@ -651,7 +651,30 @@
     <div id="backup-status"></div>
     <div id="backups"><p class="empty">Wczytywanie…</p></div>
     <p class="hint">Kopie ręczne są tymczasowe: zostają najwyżej trzy (czwarta zastępuje najstarszą) i każda usuwa się sama po 3 dniach. Kopie z harmonogramu mają własną rotację.</p>
-    <p class="hint">Kopia zawiera wszystko, czego nie da się odtworzyć: tożsamość kontrolera Matter (parowania), klucze sieci Thread, identyfikator urządzenia SUPLA i konfigurację kanałów. Zawiera sekrety - trzymaj ją w bezpiecznym miejscu. Odtwarzanie: <code>sudo ./host/restore.sh plik.tar.gz</code>.</p>
+    <p class="hint">Kopia zawiera wszystko, czego nie da się odtworzyć: tożsamość kontrolera Matter (parowania), klucze sieci Thread, identyfikator urządzenia SUPLA i konfigurację kanałów. Zawiera sekrety - trzymaj ją w bezpiecznym miejscu. Odtwarzanie: przycisk „Odtwórz…” przy kopii, sekcja niżej albo na hoście <code>sudo ./host/restore.sh plik.tar.gz</code>.</p>
+  </section>
+
+  <section id="identity-section" hidden>
+    <h2>Tożsamość SUPLA</h2>
+    <div id="identity-status"></div>
+    <div id="identity-actions" class="actions" style="justify-content:flex-start; flex-wrap:wrap">
+      <button type="button" id="identity-upload-pick">Odtwórz tożsamość z pliku kopii…</button>
+      <button type="button" id="identity-new" class="danger">Utwórz nową tożsamość…</button>
+    </div>
+    <p class="hint" id="identity-hint">Tożsamość można też odtworzyć z kopii na liście wyżej: przycisk „Tylko tożsamość”. Na hoście: <code>sudo ./host/restore.sh plik.tar.gz --identity-only</code>.</p>
+  </section>
+
+  <section>
+    <h2>Odtworzenie i stan początkowy</h2>
+    <div id="maint-status"></div>
+    <div id="maint-actions">
+      <div class="actions" style="justify-content:flex-start; flex-wrap:wrap">
+        <button type="button" id="restore-upload-pick">Odtwórz z pliku kopii…</button>
+        <button type="button" id="factory-reset" class="danger">Stan początkowy…</button>
+      </div>
+      <input type="file" id="restore-file" accept=".gz,.tgz,application/gzip,application/x-gzip" hidden>
+      <p class="hint">Odtworzyć można kopię z listy wyżej albo plik <code>m2s-…tar.gz</code> z komputera (z tej albo innej bramki). Przed odtworzeniem i przed stanem początkowym host zawsze robi kopię obecnego stanu - pojawi się na liście jako „sprzed resetu lub odtworzenia”. Na czas pracy usługi stoją, a panel jest niedostępny przez kilka minut.</p>
+    </div>
   </section>
   </div>
 
@@ -709,22 +732,210 @@ function renderBackups(state) {
     box.replaceChildren(el("p", "empty", "Brak kopii. Pierwsza powstanie zgodnie z harmonogramem (domyślnie codziennie o 03:30)."));
     return;
   }
+  const maint = state.maintenance || {};
+  const canRestore = maint.supported && !maintBusy(maint);
+  const identityBlocked = !!(state.supla_identity || {}).blocked;
+  const shortDate = (t) => new Date(t * 1000).toLocaleString("pl-PL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
   box.replaceChildren(...state.backups.map((b) => {
     const row = el("div", "row");
     row.style.gridTemplateColumns = "1fr auto";
     const info = el("div");
     info.append(el("div", "title", new Date(b.time * 1000).toLocaleString("pl-PL")));
-    const kind = b.manual ? `ręczna, usunie się ${new Date(b.expires * 1000).toLocaleString("pl-PL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })}` : "z harmonogramu";
+    let kind = "z harmonogramu";
+    if (b.kind === "manual") kind = `ręczna, usunie się ${shortDate(b.expires)}`;
+    else if (b.kind === "upload") kind = `wysłana z przeglądarki, usunie się ${shortDate(b.expires)}`;
+    else if (b.kind === "reset") kind = "sprzed resetu lub odtworzenia";
+    else if (b.source === "update") kind = "sprzed aktualizacji";
     info.append(el("div", "meta", `${kind} · ${b.name} · ${(b.size / 1024).toFixed(0)} kB`));
     const link = el("a", "button", "Pobierz");
-    link.href = `/api/backups/${encodeURIComponent(b.name)}`;
+    link.href = `/api/backups/${encodeURIComponent(b.name)}?source=${encodeURIComponent(b.source || "backups")}`;
     link.setAttribute("download", "");
     const actions = el("div", "actions");
     actions.append(link);
+    if (canRestore) {
+      if (identityBlocked) {
+        const idBtn = el("button", null, "Tylko tożsamość");
+        idBtn.type = "button";
+        idBtn.title = "Odtwórz z tej kopii wyłącznie tożsamość SUPLA (guid_auth.yaml); reszta bramki bez zmian";
+        idBtn.onclick = () => restoreIdentityFromList(b);
+        actions.append(idBtn);
+      }
+      const restoreBtn = el("button", null, "Odtwórz…");
+      restoreBtn.type = "button";
+      restoreBtn.onclick = () => restoreFromList(b);
+      actions.append(restoreBtn);
+    }
     row.append(info, actions);
     return row;
   }));
 }
+
+// --- Odtworzenie, stan początkowy, tożsamość SUPLA (maintenance.py, host/maintenance.sh) ---------
+const MAINT_ACTIONS = { restore: "Odtworzenie kopii", factory: "Stan początkowy" };
+let maintUpload = null;   // { scope, loaded, total } w trakcie wysyłania pliku
+
+function maintBusy(maint) {
+  return (maint.pending && !maint.stale) || (maint.result && maint.result.state === "running") || !!maintUpload;
+}
+
+function renderMaintenance(state) {
+  const maint = state.maintenance || {};
+  const status = $("maint-status");
+  $("maint-actions").hidden = !maint.supported;
+  if (!maint.supported) {
+    const box = el("div", "notice warn");
+    box.append("Odtwarzanie i stan początkowy z panelu wymagają jednostek systemd na hoście. Zainstaluj je raz, na hoście w katalogu projektu: ",
+      el("code", null, "sudo ./host/install-backup-timer.sh"), " (instalacje z harmonogramem kopii: ", el("code", null, "sudo ./host/post-update.sh"),
+      "). Bez nich: ", el("code", null, "sudo ./host/restore.sh"), " i ", el("code", null, "sudo ./host/factory-reset.sh"), ".");
+    status.replaceChildren(box);
+    return;
+  }
+  const busyNow = maintBusy(maint);
+  for (const id of ["restore-upload-pick", "factory-reset", "identity-upload-pick"]) $(id).disabled = busyNow;
+  const result = maint.result;
+  if (maintUpload) {
+    const pct = maintUpload.total ? Math.round(100 * maintUpload.loaded / maintUpload.total) : 0;
+    notice(status, "ok", `Wysyłanie kopii: ${pct}% (${(maintUpload.loaded / 1048576).toFixed(1)} MB). Nie zamykaj strony.`);
+  } else if (maint.pending && maint.stale) {
+    notice(status, "warn", "Host nie podjął zlecenia. Sprawdź na hoście: systemctl status m2s-maintenance.path (instalacja: sudo ./host/install-backup-timer.sh).");
+  } else if (maint.pending) {
+    notice(status, "ok", "Zlecenie przekazane hostowi - za chwilę usługi zatrzymają się, a panel będzie niedostępny przez kilka minut.");
+  } else if (result && result.state === "running") {
+    notice(status, "ok", `${MAINT_ACTIONS[result.action] || "Zlecenie"} w toku: ${result.message || ""}. Panel wróci po uruchomieniu usług.`);
+  } else if (result) {
+    const when = result.finished ? new Date(result.finished * 1000).toLocaleString("pl-PL") : "";
+    const text = `${MAINT_ACTIONS[result.action] || "Zlecenie"} (${when}): ${result.message || ""}`;
+    notice(status, result.state === "ok" ? "ok" : "bad", result.state === "ok" ? text : text + ". Dziennik na hoście: config/maintenance.log.");
+  } else {
+    notice(status, "ok", null);
+  }
+}
+
+function renderIdentity(state) {
+  const info = state.supla_identity || {};
+  const section = $("identity-section");
+  section.hidden = !info.blocked && !info.changed;
+  if (section.hidden) return;
+  const maint = state.maintenance || {};
+  $("identity-actions").hidden = !info.blocked;
+  $("identity-hint").hidden = !info.blocked;
+  $("identity-upload-pick").hidden = !maint.supported;
+  $("identity-new").disabled = !!info.request_pending;
+  if (info.blocked) {
+    const box = el("div", "notice bad");
+    box.append(el("strong", null, "Połączenie z SUPLA wstrzymane. "),
+      `Ta bramka ma zapamiętaną tożsamość SUPLA (odcisk ${info.expected || "?"}), a ` +
+      (info.state === "damaged" ? "plik z identyfikatorem (guid_auth.yaml) jest uszkodzony. " : "pliku z identyfikatorem (guid_auth.yaml) brak. ") +
+      "Gdyby supla-device wystartował, powstałoby nowe urządzenie w SUPLA Cloud, bez historii, scen i powiadomień. Wybierz: odtwórz tożsamość z kopii zapasowej albo świadomie utwórz nową.");
+    if (info.request_pending) box.append(el("div", "hint", "Nowa tożsamość zlecona - supla-device uruchomi się w ciągu kilku sekund."));
+    $("identity-status").replaceChildren(box);
+  } else {
+    notice($("identity-status"), "warn", `Tożsamość SUPLA zmieniła się (z ${info.expected || "?"} na ${info.fingerprint || "?"}) - plik guid_auth.yaml pochodzi z odtworzonej albo zaimportowanej kopii. W SUPLA Cloud bramka jest teraz urządzeniem z tamtej kopii.`);
+  }
+}
+
+function restoreBody(intro) {
+  return [
+    textBlock(intro),
+    textBlock(el("strong", null, "Zastąpione zostanie wszystko, co jest teraz w bramce:")),
+    listBlock(["sieć Matter i parowania urządzeń", "sieć Thread", "tożsamość i konto SUPLA", "kanały i grupy",
+      "sieć Zigbee", "reguły, piloty i powiadomienia", "historia energii", "dane Wi-Fi i pudełek radiowych"]),
+    textBlock("Zostają: ustawienia tego hosta (.env - interfejs sieci, hasło panelu), zalogowane sesje i kopie zapasowe. Przed odtworzeniem host zrobi kopię obecnego stanu."),
+    textBlock("Usługi zatrzymają się na kilka minut, panel będzie w tym czasie niedostępny. Nie uruchamiaj jednocześnie drugiej bramki z tej samej kopii - miałyby tę samą tożsamość w Matter, Thread i SUPLA."),
+  ];
+}
+
+async function restoreFromList(b) {
+  const answer = await confirmDialog({
+    title: "Odtworzyć kopię?", word: "ODTWÓRZ", okLabel: "Odtwórz", danger: true,
+    body: restoreBody(`Kopia z ${new Date(b.time * 1000).toLocaleString("pl-PL")} (${b.name}).`),
+  });
+  if (answer) act(() => post("/api/maintenance/restore", { source: b.source || "backups", name: b.name, scope: "full", confirm: "ODTWÓRZ" }), $("maint-status"));
+}
+
+async function restoreIdentityFromList(b) {
+  const answer = await confirmDialog({
+    title: "Odtworzyć tożsamość SUPLA?", okLabel: "Odtwórz tożsamość",
+    body: [textBlock(`Z kopii ${b.name} zostanie odtworzony tylko plik z identyfikatorem urządzenia SUPLA (GUID i AuthKey). Kanały, parowania i reszta bramki zostają bez zmian. Po chwili supla-device połączy się jako to samo urządzenie co w chwili robienia kopii.`)],
+  });
+  if (answer) act(() => post("/api/maintenance/restore", { source: b.source || "backups", name: b.name, scope: "identity" }), $("identity-status"));
+}
+
+function uploadBackup(file, scope) {
+  // Wysyłanie przez XMLHttpRequest: fetch nie pokazuje postępu wysyłania.
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    const query = scope === "full" ? "scope=full&confirm=" + encodeURIComponent("ODTWÓRZ") : "scope=identity";
+    xhr.open("POST", "/api/maintenance/upload?" + query);
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    maintUpload = { scope, loaded: 0, total: file.size };
+    xhr.upload.onprogress = (e) => { maintUpload = { scope, loaded: e.loaded, total: e.total || file.size }; if (lastState) renderMaintenance(lastState); };
+    xhr.onload = () => {
+      maintUpload = null;
+      let data = {};
+      try { data = JSON.parse(xhr.responseText); } catch (err) { /* odpowiedź bez JSON */ }
+      if (xhr.status === 401) { location.href = "/login"; reject(new Error("wymagane logowanie")); return; }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(data); else reject(new Error(data.error || "błąd " + xhr.status));
+    };
+    xhr.onerror = () => { maintUpload = null; reject(new Error("przerwane połączenie")); };
+    xhr.send(file);
+  });
+}
+
+function pickBackupFile(scope) {
+  const input = $("restore-file");
+  input.value = "";
+  input.onchange = async () => {
+    const file = input.files[0];
+    if (!file) return;
+    if (!/^m2s-.*\.(tar\.gz|tgz)$/i.test(file.name) && !confirm(`Plik ${file.name} nie ma nazwy kopii bramki (m2s-…tar.gz). Wysłać mimo to? Zawartość i tak zostanie sprawdzona.`)) return;
+    const limit = (lastState && lastState.maintenance && lastState.maintenance.upload_limit) || 0;
+    if (limit && file.size > limit) { notice($("maint-status"), "bad", `Plik jest za duży (najwyżej ${Math.round(limit / 1048576)} MB).`); return; }
+    const answer = scope === "full"
+      ? await confirmDialog({ title: "Odtworzyć kopię z pliku?", word: "ODTWÓRZ", okLabel: "Wyślij i odtwórz", danger: true,
+          body: restoreBody(`Plik ${file.name} (${(file.size / 1048576).toFixed(1)} MB) zostanie wysłany do bramki i sprawdzony przed odtworzeniem.`) })
+      : await confirmDialog({ title: "Odtworzyć tożsamość SUPLA z pliku?", okLabel: "Wyślij i odtwórz tożsamość",
+          body: [textBlock(`Z pliku ${file.name} zostanie odtworzony tylko identyfikator urządzenia SUPLA (GUID i AuthKey). Reszta bramki zostaje bez zmian.`)] });
+    if (!answer) return;
+    act(() => uploadBackup(file, scope), scope === "full" ? $("maint-status") : $("identity-status"));
+  };
+  input.click();
+}
+
+$("restore-upload-pick").onclick = () => pickBackupFile("full");
+$("identity-upload-pick").onclick = () => pickBackupFile("identity");
+$("identity-new").onclick = async () => {
+  const answer = await confirmDialog({
+    title: "Utworzyć nową tożsamość SUPLA?", word: "NOWA", okLabel: "Utwórz nową tożsamość", danger: true,
+    body: [
+      textBlock("supla-device wygeneruje nowy identyfikator i połączy się z SUPLA Cloud jako NOWE urządzenie:"),
+      listBlock(["stare urządzenie w SUPLA Cloud zostanie offline - jego historię, sceny i powiadomienia trzeba przenieść albo usunąć ręcznie",
+        "nowe urządzenie trzeba dodać w SUPLA Cloud (włącz rejestrację urządzeń)",
+        "tej zmiany nie da się cofnąć bez kopii zapasowej z dawnym plikiem guid_auth.yaml"]),
+      textBlock("Jeśli masz kopię zapasową, odtwórz z niej tożsamość zamiast tworzyć nową."),
+    ],
+  });
+  if (answer) act(() => post("/api/supla/new-identity", { confirm: "NOWA" }), $("identity-status"));
+};
+$("factory-reset").onclick = async () => {
+  const answer = await confirmDialog({
+    title: "Przywrócić stan początkowy?", word: "RESET", okLabel: "Przywróć stan początkowy", danger: true,
+    body: [
+      textBlock(el("strong", null, "Usunięte zostaną:")),
+      listBlock(["sieć Matter (kontroler i wszystkie parowania)", "urządzenia, grupy i kanały wirtualne", "sieć Zigbee",
+        "reguły, piloty i powiadomienia", "historia energii", "dane Wi-Fi i pudełek radiowych"]),
+      textBlock("Przed resetem host zrobi kopię zapasową (na liście jako „sprzed resetu lub odtworzenia”) - z niej można wszystko przywrócić."),
+      textBlock(el("strong", null, "Urządzenia zostaną sparowane po swojej stronie: "), "pamiętają starą sieć. Przed ponownym parowaniem każde trzeba zresetować fabrycznie według instrukcji producenta."),
+    ],
+    choices: [
+      { key: "keep_identity", checked: true, label: "Zachowaj tożsamość SUPLA (zalecane)",
+        hint: "W SUPLA Cloud to nadal to samo urządzenie, z historią. Kanały zostaną jako wolne - nowe urządzenia podłączysz do nich przy parowaniu. Bez tej opcji powstanie nowe urządzenie w SUPLA Cloud, a stare trzeba będzie usunąć ręcznie; konto SUPLA trzeba wpisać od nowa." },
+      { key: "keep_thread", checked: true, label: "Zachowaj sieć Thread",
+        hint: "Ta sama sieć i klucze. Bez tej opcji powstanie nowa sieć Thread (przy pudełku radiowym - w zakładce „Radia”)." },
+    ],
+  });
+  if (answer) act(() => post("/api/maintenance/factory", { confirm: "RESET", keep_identity: answer.keep_identity, keep_thread: answer.keep_thread }), $("maint-status"));
+};
 
 const GROUP_KINDS = { light_group: "light_cct", light_rgb_group: "light_rgb" };  // rodzaj grupy -> rodzaj jej świateł
 const isGroup = (dev) => dev.type in GROUP_KINDS;
@@ -1452,6 +1663,8 @@ function render(state) {
   renderCounts(state);
   renderVirtual(state);
   renderBackups(state);
+  renderMaintenance(state);
+  renderIdentity(state);
   renderVersion(state);
   const account = Boolean(state.supla.server && state.supla.mail);
   $("pairing-account-notice").hidden = account;

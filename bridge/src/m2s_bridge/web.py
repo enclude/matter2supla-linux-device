@@ -15,6 +15,7 @@ import logging
 import os
 import re
 import secrets
+import shutil
 import time
 from importlib import resources
 from pathlib import Path
@@ -24,6 +25,7 @@ from urllib.parse import urlsplit
 from aiohttp import web
 
 from . import logs
+from . import maintenance as mt
 from .config import ConfigError, WebConfig, ieee_of, is_zigbee
 from .manager import Manager, ManagerError
 from .qr import QrError, decode_matter_qr
@@ -37,7 +39,7 @@ SESSION_TTL_SEC = 180 * 24 * 3600
 SESSION_RENEW_SEC = 24 * 3600  # ważność przedłużana przy wejściu do panelu, nie częściej niż raz na dobę
 SESSION_FILE_NAME = "web-sessions.json"
 MAX_SESSIONS = 200
-BACKUP_NAME = re.compile(r"m2s-(backup|manual)-\d{8}-\d{6}\.tar\.gz")
+BACKUP_NAME = mt.BACKUP_NAME   # m2s-backup, m2s-manual, m2s-reset (przed resetem), m2s-upload (wysłane z przeglądarki)
 # Kopia ręczna: panel zostawia zlecenie w pliku, a wykonuje je host (jednostka systemd .path z
 # host/install-backup-timer.sh). Łącznik nie ma dostępu do Dockera ani do katalogu data/.
 BACKUP_REQUEST_NAME = "backup-request"
@@ -47,6 +49,9 @@ BACKUP_MIN_GAP_SEC = 60     # odstęp między kopiami ręcznymi (kopia zatrzymuj
 MANUAL_BACKUP_DAYS = 3
 MAX_UPLOAD_BYTES = 12 * 1024 * 1024  # zdjęcie kodu QR z telefonu, plik firmware pudełka radiowego
 RADIO_OTA_PATH = re.compile(r"/api/radios/[0-9a-f]{12}/ota")
+RESTORE_UPLOAD_PATH = "/api/maintenance/upload"
+UPLOAD_CHUNK = 256 * 1024
+UPLOAD_FREE_MARGIN = 200 * 1024 * 1024   # tyle miejsca musi zostać na dysku po zapisaniu kopii
 LOOPBACK_HOSTS = ("127.0.0.1", "::1", "localhost")
 NEW_IDENTITY_WORD = "NOWA"   # słowo potwierdzenia nowej tożsamości SUPLA (nowe urządzenie w SUPLA Cloud)
 
@@ -140,16 +145,23 @@ class SessionStore:
             self._save()
 
 
-def list_backups(directory: Path | None) -> list[dict[str, Any]]:
-    if directory is None or not directory.is_dir():
-        return []
+def list_backups(directory: Path | None, update_dir: Path | None = None) -> list[dict[str, Any]]:
+    """Kopie z backups/ i (osobno oznaczone, `source: update`) z backups-update/ - sprzed aktualizacji,
+    stanu początkowego i odtworzenia."""
     items = []
-    for path in directory.iterdir():
-        if BACKUP_NAME.fullmatch(path.name) and path.is_file():
+    for source, folder in (("backups", directory), ("update", update_dir)):
+        if folder is None or not folder.is_dir():
+            continue
+        for path in folder.iterdir():
+            if not (BACKUP_NAME.fullmatch(path.name) and path.is_file() and not path.is_symlink()):
+                continue
             stat = path.stat()
-            item: dict[str, Any] = {"name": path.name, "size": stat.st_size, "time": int(stat.st_mtime)}
-            if path.name.startswith("m2s-manual-"):
-                item["manual"] = True
+            item: dict[str, Any] = {"name": path.name, "size": stat.st_size, "time": int(stat.st_mtime), "source": source}
+            kind = path.name.split("-")[1]
+            if kind != "backup":
+                item["kind"] = kind
+            if kind in ("manual", "upload") and source == "backups":
+                item["manual"] = kind == "manual"
                 item["expires"] = int(stat.st_mtime) + MANUAL_BACKUP_DAYS * 86400
             items.append(item)
     # Najnowsze na górze według znacznika czasu z nazwy (ręczne i z harmonogramu razem). Nie według
@@ -194,9 +206,15 @@ def create_app(
     password: str | None = None,
     backup_dir: Path | None = None,
     session_file: Path | None = None,
+    update_dir: Path | None = None,
+    upload_limit: int = mt.MAX_UPLOAD_BYTES,
 ) -> web.Application:
     sessions = SessionStore(password or "", session_file)
     config_dir = manager.config_path.parent if manager.config_path else None
+    upload_lock = asyncio.Lock()
+
+    def backup_folder(source: str) -> Path | None:
+        return {"backups": backup_dir, "update": update_dir}.get(source)
 
     def set_session_cookie(response: web.StreamResponse, token: str) -> None:
         response.set_cookie(SESSION_COOKIE, token, max_age=SESSION_TTL_SEC, httponly=True, samesite="Strict")
@@ -234,14 +252,15 @@ def create_app(
         if request.method != "GET":
             is_photo = request.path == "/api/qr" and request.content_type.startswith("image/")
             is_firmware = bool(RADIO_OTA_PATH.fullmatch(request.path)) and request.content_type == "application/octet-stream"
-            if request.content_type != "application/json" and not is_photo and not is_firmware:
+            is_backup = request.path == RESTORE_UPLOAD_PATH and request.content_type == "application/octet-stream"
+            if request.content_type != "application/json" and not is_photo and not is_firmware and not is_backup:
                 return web.json_response({"error": "wymagany JSON"}, status=415)
         try:
             return await handler(request)
         except ConfirmRequired as err:
             # Zmiana sieci Thread wymaga potwierdzenia: panel pyta i ponawia z `force`.
             return web.json_response({"error": str(err), "confirm": True}, status=409)
-        except (ManagerError, QrError, RadioError) as err:
+        except (ManagerError, QrError, RadioError, mt.MaintenanceError) as err:
             return web.json_response({"error": str(err)}, status=400)
         except (ConfigError, ValueError, KeyError, TypeError) as err:
             return web.json_response({"error": f"błędne dane: {err}"}, status=400)
@@ -288,8 +307,9 @@ def create_app(
     async def state(request: web.Request) -> web.Response:
         data = manager.snapshot()
         data["auth"] = bool(password)
-        data["backups"] = list_backups(backup_dir)
+        data["backups"] = list_backups(backup_dir, update_dir)
         data["backup_request"] = backup_request_state(config_dir)
+        data["maintenance"] = {**mt.request_state(config_dir), "upload_limit": upload_limit}
         return web.json_response(data, headers={"Cache-Control": "no-store"})
 
     async def body(request: web.Request) -> dict[str, Any]:
@@ -567,13 +587,92 @@ def create_app(
 
     async def backup_download(request: web.Request) -> web.StreamResponse:
         name = request.match_info["name"]
+        folder = backup_folder(request.query.get("source", "backups"))
         # Tylko nazwy w formacie skryptu kopii - żadnych ścieżek z zewnątrz.
-        if backup_dir is None or not BACKUP_NAME.fullmatch(name) or not (backup_dir / name).is_file():
+        if folder is None or not BACKUP_NAME.fullmatch(name) or not (folder / name).is_file():
             raise web.HTTPNotFound()
         return web.FileResponse(
-            backup_dir / name,
+            folder / name,
             headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"},
         )
+
+    # --- odtworzenie i stan początkowy (maintenance.py, host/maintenance.sh) --------------------------
+
+    def confirmed(value: Any, word: str) -> bool:
+        return str(value or "").strip().upper() == word
+
+    async def maintenance_restore(request: web.Request) -> web.Response:
+        data = await body(request)
+        scope = str(data.get("scope") or "full")
+        if scope == "full" and not confirmed(data.get("confirm"), mt.RESTORE_WORD):
+            raise ManagerError(f"odtworzenie wymaga potwierdzenia słowem {mt.RESTORE_WORD}")
+        source, name = str(data.get("source") or ""), str(data.get("name") or "")
+        folder = backup_folder(source)
+        if folder is None or not BACKUP_NAME.fullmatch(name) or not (folder / name).is_file():
+            raise ManagerError("nie ma takiej kopii")
+        summary = await asyncio.to_thread(mt.check_archive, folder / name)
+        if scope == "identity" and not summary.has_identity:
+            raise ManagerError("w tej kopii nie ma tożsamości SUPLA")
+        mt.request_restore(config_dir, source, name, scope)
+        log.warning("panel: zlecono odtworzenie kopii %s (%s)", name, scope)
+        return web.json_response({"ok": True, "summary": summary.as_dict()})
+
+    async def maintenance_upload(request: web.Request) -> web.Response:
+        """Kopia z przeglądarki: zapis strumieniowy z limitem, kontrola zawartości, zlecenie dla hosta."""
+        scope = request.query.get("scope", "full")
+        if scope not in ("full", "identity"):
+            raise ManagerError("zakres: full albo identity")
+        if scope == "full" and not confirmed(request.query.get("confirm"), mt.RESTORE_WORD):
+            raise ManagerError(f"odtworzenie wymaga potwierdzenia słowem {mt.RESTORE_WORD}")
+        if config_dir is None:
+            raise ManagerError("odtworzenie wymaga katalogu konfiguracji na dysku")
+        mt.check_ready(config_dir)   # przed zapisem: nie nadpisujemy kopii czekającej na hosta
+        length = request.content_length
+        if length is not None and length > upload_limit:
+            raise ManagerError(f"plik jest za duży (najwyżej {upload_limit // (1024 * 1024)} MB)")
+        if upload_lock.locked():
+            raise ManagerError("inna kopia jest właśnie wysyłana")
+        async with upload_lock:
+            free = (await asyncio.to_thread(shutil.disk_usage, config_dir)).free
+            if free < (length or upload_limit) + UPLOAD_FREE_MARGIN:
+                raise ManagerError("za mało miejsca na dysku na wysłaną kopię")
+            part = config_dir / mt.UPLOAD_PART
+            size = 0
+            try:
+                with part.open("wb") as out:
+                    os.chmod(part, 0o600)
+                    async for chunk in request.content.iter_chunked(UPLOAD_CHUNK):
+                        size += len(chunk)
+                        if size > upload_limit:
+                            raise ManagerError(f"plik jest za duży (najwyżej {upload_limit // (1024 * 1024)} MB)")
+                        await asyncio.to_thread(out.write, chunk)
+                if size == 0:
+                    raise ManagerError("pusty plik")
+                summary = await asyncio.to_thread(mt.check_archive, part)
+                if scope == "identity" and not summary.has_identity:
+                    raise ManagerError("w tej kopii nie ma tożsamości SUPLA")
+                part.replace(config_dir / mt.UPLOAD_NAME)
+            except BaseException:
+                part.unlink(missing_ok=True)
+                raise
+            try:
+                mt.request_restore(config_dir, "upload", "upload", scope)
+            except mt.MaintenanceError:
+                mt.clear_upload(config_dir)
+                raise
+        log.warning("panel: wysłano kopię do odtworzenia (%d B, %s)", size, scope)
+        return web.json_response({"ok": True, "summary": summary.as_dict()})
+
+    async def maintenance_factory(request: web.Request) -> web.Response:
+        data = await body(request)
+        if not confirmed(data.get("confirm"), mt.FACTORY_WORD):
+            raise ManagerError(f"stan początkowy wymaga potwierdzenia słowem {mt.FACTORY_WORD}")
+        keep_identity = data.get("keep_identity", True) is not False
+        keep_thread = data.get("keep_thread", True) is not False
+        mt.request_factory(config_dir, keep_identity, keep_thread)
+        log.warning("panel: zlecono stan początkowy (tożsamość SUPLA: %s, sieć Thread: %s)",
+                    "zostaje" if keep_identity else "usuwana", "zostaje" if keep_thread else "usuwana")
+        return web.json_response({"ok": True})
 
     async def log_view(request: web.Request) -> web.Response:
         source = request.query.get("source", "bridge")
@@ -816,6 +915,9 @@ def create_app(
             web.post("/api/notify/rules/{rule_id}/enable", notify_rule_enable),
             web.post("/api/commission", commission),
             web.post("/api/backups", backup_create),
+            web.post("/api/maintenance/restore", maintenance_restore),
+            web.post(RESTORE_UPLOAD_PATH, maintenance_upload),
+            web.post("/api/maintenance/factory", maintenance_factory),
             web.post("/api/qr", qr),
             web.post("/api/supla", supla_account),
             web.post("/api/supla/new-identity", supla_new_identity),
@@ -847,9 +949,16 @@ async def start_web(manager: Manager, password: str | None) -> web.AppRunner:
     config = manager.config.web
     check_web_security(config, password)
     backup_dir = Path(os.environ.get("M2S_BACKUP_DIR", "/backups"))
+    update_dir = Path(os.environ.get("M2S_UPDATE_BACKUP_DIR", "/backups-update"))
+    try:
+        upload_limit = int(os.environ.get("M2S_RESTORE_MAX_MB", "")) * 1024 * 1024 or mt.MAX_UPLOAD_BYTES
+    except ValueError:
+        upload_limit = mt.MAX_UPLOAD_BYTES
     # Obok devices.yaml: katalog konfiguracji jest trwały i zapisywalny dla łącznika.
     session_file = manager.config_path.parent / SESSION_FILE_NAME if manager.config_path else None
-    runner = web.AppRunner(create_app(manager, password, backup_dir, session_file), access_log=None)
+    runner = web.AppRunner(
+        create_app(manager, password, backup_dir, session_file, update_dir, upload_limit), access_log=None
+    )
     await runner.setup()
     await web.TCPSite(runner, config.host, config.port).start()
     log.info("panel WWW: http://%s:%d", config.host, config.port)

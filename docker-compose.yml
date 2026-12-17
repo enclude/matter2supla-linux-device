@@ -82,6 +82,7 @@ services:
       - "./config:/config"                    # łącznik zapisuje tu devices.yaml i supla/ (uid 1000)
       - "./data/bridge:/data"                 # historia liczników energii energy.db (uid 1000, zapis paczkami)
       - "./backups:/backups:ro"               # kopie zapasowe do pobrania z panelu (host/backup.sh)
+      - "./backups-update:/backups-update:ro" # kopie sprzed aktualizacji, stanu początkowego i odtworzenia
       # Tylko do odczytu, dla zakładki „Logi” (plik logs/matter-server.log). Cały katalog, a nie sam
       # podkatalog logs/, bo ten tworzy dopiero kontroler - Docker założyłby go wcześniej jako root.
       - "./data/matter:/matter-data:ro"
