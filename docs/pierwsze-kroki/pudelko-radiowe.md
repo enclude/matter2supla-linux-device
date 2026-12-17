@@ -3,7 +3,7 @@
 Zamiast dongla USB przy serwerze radiem Thread może być **pudełko radiowe**: płytka ESP32-C6 albo ESP32-C5 z własnym firmware routera granicznego Thread, podłączona do domowej sieci Wi-Fi. Pudełko można postawić tam, gdzie radio ma najlepszy zasięg, a serwer nie potrzebuje wtedy żadnego urządzenia USB. Kontener `otbr` nie jest w tym trybie uruchamiany.
 
 !!! warning "Napisane i sprawdzone testami, nieuruchomione z prawdziwym pudełkiem"
-    Obsługa pudełka w łączniku (wykrywanie, przejęcie, przenoszenie sieci, trasa, panel) jest napisana i sprawdzona testami z atrapą pudełka i z prawdziwym mDNS na komputerze. **Z prawdziwym pudełkiem nie była uruchamiana**, a sam firmware pudełka nie był jeszcze uruchomiony na płytce ([stan firmware](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#stan-co-uruchomiono-a-co-tylko-napisano)). Dongle USB pozostaje drogą sprawdzoną na sprzęcie.
+    Obsługa pudełka w łączniku (wykrywanie, przejęcie, przypięty certyfikat HTTPS, przenoszenie sieci, trasa, panel) jest napisana i sprawdzona testami z atrapą pudełka (prawdziwy serwer HTTPS) i z prawdziwym mDNS na komputerze. **Z prawdziwym pudełkiem nie była uruchamiana**, a sam firmware pudełka nie był jeszcze uruchomiony na płytce ([stan firmware](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#stan-co-uruchomiono-a-co-tylko-napisano)). Dongle USB pozostaje drogą sprawdzoną na sprzęcie.
 
 ```mermaid
 flowchart LR
@@ -35,12 +35,14 @@ Zakładka **Radia** pokazuje pudełka znalezione w sieci (nazwa, układ, wersja 
 
 ![Zakładka Radia](../img/panel-radia.png)
 
-Kliknij **Przejmij**. Pudełko bez właściciela przyjmuje nowego właściciela przez **15 minut od włączenia zasilania**; potem odpowiada już tylko bramce, która je przejęła. Bramka zapisuje token pudełka w `config/radios.json` (uprawnienia 0600, w kopii zapasowej, nigdy w odpowiedziach panelu ani w dzienniku) i rozpoznaje pudełko po identyfikatorze.
+Kliknij **Przejmij**. Pudełko bez właściciela przyjmuje nowego właściciela przez **15 minut od włączenia zasilania** (płytka z włączonym przyciskiem: dopiero po krótkim naciśnięciu przycisku); potem odpowiada już tylko bramce, która je przejęła. Bramka zapisuje token pudełka w `config/radios.json` (uprawnienia 0600, w kopii zapasowej, nigdy w odpowiedziach panelu ani w dzienniku) i rozpoznaje pudełko po identyfikatorze.
 
-**Adres pudełka jest przypięty.** Bramka łączy się z pudełkiem pod adresem z chwili przejęcia, a nie pod adresem z ostatniego ogłoszenia w sieci - takie ogłoszenie z cudzym identyfikatorem może nadać każdy w sieci lokalnej. Gdy pudełko zgłosi się pod nowym adresem (np. inny adres z routera):
+Pudełko rozmawia z bramką wyłącznie przez **HTTPS**. Przy pierwszym starcie tworzy własny klucz i certyfikat (zostają po restarcie i aktualizacji, nowe są dopiero po resecie fabrycznym). Okienko przejęcia pokazuje **odcisk certyfikatu** (SHA-256, np. `AB:CD:…`). Bramka zapamiętuje dokładnie ten certyfikat i od tej pory nie wyśle tokenu żadnemu urządzeniu z innym - pod żadnym adresem.
 
-- firmware z **dowodem tokenu** (`prove` - wersje z grudnia 2026 i nowsze): bramka prosi pudełko pod nowym adresem o dowód, że zna token (bez wysyłania samego tokenu), i dopiero po poprawnym dowodzie przechodzi na nowy adres - sama, bez Twojego udziału. Urządzenie, które dowodu nie da, panel pokazuje jako ostrzeżenie, a bramka zostaje przy starym adresie. Taki dowód bramka sprawdza też co jakiś czas pod przypiętym adresem, zanim wyśle tam token;
-- **starszy firmware** (bez dowodu tokenu): panel pokazuje „Pudełko zgłasza się pod nowym adresem” z przyciskiem **Pudełko zmieniło adres - potwierdź**. Potwierdź tylko wtedy, gdy wiesz, że pudełko zmieniło adres, i zaktualizuj jego firmware. Stały adres pudełka (rezerwacja DHCP w routerze) oszczędza tego kroku.
+!!! tip "Porównanie odcisku (opcjonalne)"
+    Dla pewności, że przejmujesz właśnie swoje pudełko, a nie urządzenie podszywające się pod nie w sieci lokalnej: podłącz pudełko kablem do komputera, otwórz konsolę (115200 bodów, np. zakładka „Konsola” na stronie wgrywania) i wpisz `status`. Wiersz `Certyfikat TLS (SHA-256): …` musi być identyczny z odciskiem w okienku przejęcia. Ten sam odcisk pudełko wypisuje przy każdym starcie. Gdy się różni - nie przejmuj, sprawdź sieć.
+
+**Adres pudełka nie ma znaczenia dla bezpieczeństwa.** Bramka łączy się pod adresem z chwili przejęcia. Gdy pudełko zgłosi się pod nowym adresem (np. inny adres z routera), bramka sprawdza, czy pod nim odpowiada ten sam certyfikat - jeśli tak, przechodzi na nowy adres sama, bez Twojego udziału. Urządzenie z innym certyfikatem, które ogłasza się identyfikatorem Twojego pudełka, panel pokazuje jako ostrzeżenie; bramka nic mu nie wysyła i zostaje przy dotychczasowym adresie.
 
 Sytuacje, które panel opisuje:
 
@@ -49,11 +51,14 @@ Sytuacje, które panel opisuje:
 | okno przejęcia jest zamknięte | odłącz i podłącz zasilanie pudełka (albo `claim-window` w konsoli) i przejmij je w ciągu 15 minut |
 | pudełko ma innego właściciela | odzyskanie wymaga fizycznego dostępu: podłącz pudełko do komputera, w konsoli wpisz `unclaim yes` (albo przytrzymaj przycisk przez 5 s, jeśli płytka go ma, albo wgraj firmware z kasowaniem pamięci) i przejmij je ponownie. Uwaga: to kasuje sieć Thread pudełka (patrz niżej) |
 | pudełko ma sieć Thread, więc nie da się go przejąć | pudełko z siecią Thread nigdy nie przyjmuje nowego właściciela przez sieć (inaczej ktoś w sieci lokalnej dostałby jej klucz). Wpisz `unclaim yes` w konsoli i przejmij je ponownie |
-| pudełko odrzuca token tej bramki | ktoś je zresetował i przejął (albo pod jego adresem odpowiada inne urządzenie) - jak wyżej |
+| pudełko odrzuca token tej bramki | ktoś je zresetował i przejął - jak wyżej |
+| pudełko zresetowane - przejmij ponownie | pudełko przedstawia inny certyfikat niż przy przejęciu: było zresetowane do ustawień fabrycznych (albo pod jego adresem odpowiada inne urządzenie). Bramka nic mu nie wysyła. **Przejmij ponownie** (jeśli pudełko ma okno przejęcia - porównaj nowy odcisk z konsolą) |
+| pudełko ma starszy firmware (bez HTTPS) | zaktualizuj firmware pudełka przez stronę wgrywania; bramka nie przejmuje pudełek bez HTTPS i nie wysyła im tokenu |
+| pudełko przejęto jeszcze bez HTTPS | wpis z wcześniejszej wersji bramki: zaktualizuj firmware pudełka przez stronę wgrywania z kasowaniem pamięci i przejmij je ponownie |
 | pudełko odrzuca zbyt częste zapytania | odczekaj kilka sekund i spróbuj ponownie |
 | pudełko nie zapisało właściciela w pamięci | przejęcie się nie udało, pudełko zostało bez właściciela - spróbuj ponownie za chwilę (bramka sama ponawia kilka razy) |
 | pudełko nie ma właściciela (zresetowane) | **Przejmij ponownie**. Ten sam komunikat jest wtedy, gdy po resecie ktoś właśnie przejmuje pudełko (przejęcie czeka na potwierdzenie najwyżej minutę) - jeśli to przejęcie się potwierdzi, komunikat zmieni się na „odrzuca token” |
-| pudełko zniknęło z sieci | brak odpowiedzi od ponad 2 minut: zasilanie, Wi-Fi, zmiana sieci; bramka próbuje dalej pod ostatnim adresem. Odpowiedź „zajęte” (stos Thread chwilowo nie odpowiedział) nie jest zniknięciem - panel zostawia ostatni stan |
+| pudełko zniknęło z sieci | brak odpowiedzi od ponad 2,5 minuty (bramka odczytuje stan raz na minutę): zasilanie, Wi-Fi, zmiana sieci; bramka próbuje dalej pod ostatnim adresem i pod adresem z nowego ogłoszenia. Odpowiedź „zajęte” (stos Thread chwilowo nie odpowiedział) nie jest zniknięciem - panel zostawia ostatni stan |
 
 **Zwolnij** zapomina token w bramce; samo pudełko zachowuje właściciela, dopóki nie wpiszesz `unclaim yes` w jego konsoli albo nie przytrzymasz jego przycisku przez 5 s.
 
@@ -118,23 +123,26 @@ Sekcja „Inne routery graniczne Thread w sieci” pokazuje urządzenia ogłasza
 
 ## Aktualizacja firmware pudełka
 
-Przycisk **Aktualizuj firmware…** wysyła plik `*-ota.bin` (z wydania albo z własnej budowy) do pudełka. Bramka najpierw sprawdza, czy plik jest firmware pudełka dla tego układu. Pudełko uruchamia się ponownie (sieć Thread znika na ok. minutę); jeśli nowa wersja nie połączy się z Wi-Fi w 10 minut, wraca samo do poprzedniej. Gdy pudełko wróci, bramka wysyła do niego jedno zapytanie z tokenem - to potwierdza nowy obraz od razu, bez czekania na kilkuminutowy okres próbny. Przy wersji firmware panel pokazuje numer API; firmware starszy albo nowszy niż oczekuje bramka jest oznaczony komunikatem.
+Przycisk **Aktualizuj firmware…** wysyła plik `*-ota.bin` (z wydania albo z własnej budowy) do pudełka. Bramka najpierw sprawdza, czy plik jest firmware pudełka dla tego układu. Pudełko uruchamia się ponownie (sieć Thread znika na ok. minutę); jeśli nowa wersja nie połączy się z Wi-Fi w 10 minut, wraca samo do poprzedniej. Gdy pudełko wróci, bramka wysyła do niego jedno zapytanie z tokenem - to potwierdza nowy obraz od razu, bez czekania na kilkuminutowy okres próbny. Przy wersji firmware panel pokazuje numer API; firmware starszy albo nowszy niż oczekuje bramka jest oznaczony komunikatem. Pudełka z firmware sprzed HTTPS (API 1) bramka nie zaktualizuje - wgraj nowy firmware przez stronę wgrywania. Certyfikat pudełka przeżywa aktualizację, więc ponowne przejęcie nie jest potrzebne.
+
+Firmware może być zbudowany z **podpisem obrazów**: wtedy pudełko przyjmuje przez sieć tylko obrazy podpisane kluczem właściciela projektu, a obraz bez podpisu odrzuca („obraz firmware jest uszkodzony”). Bez podpisu pudełko sprawdza tylko, czy plik jest firmware pudełka dla tego układu - kto ma token, może wgrać dowolny obraz. Opis dla budujących: [podpisane obrazy OTA](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#podpisane-obrazy-ota-opcja-budowy).
 
 ## Bezpieczeństwo
 
-- API pudełka działa po zwykłym HTTP w sieci lokalnej. Token chroni zmiany (dataset, nowa sieć, OTA, restart) i odczyt datasetu, ale nie jest szyfrowany w drodze - pudełko jest tak bezpieczne jak sieć lokalna, w której stoi.
-- Przez 15 minut po starcie pudełka bez właściciela każdy w sieci lokalnej może je przejąć jako pierwszy. Skutek jest widoczny (bramka dostaje „pudełko ma innego właściciela”), a pudełko w oknie przejęcia nigdy nie ma sieci Thread (nowe, albo zwolnione - zwolnienie kasuje sieć).
-- Ogłoszenie w sieci lokalnej z identyfikatorem Twojego pudełka nie przekieruje bramki: adres jest przypięty, a nowy adres bramka przyjmuje dopiero po dowodzie tokenu (albo po Twoim potwierdzeniu przy starszym firmware). Przy samym przejęciu bramka ufa adresowi z ogłoszenia - przejmuj pudełko, które właśnie podłączyłeś.
-- Fizyczny dostęp do pudełka to pełny dostęp: konsola szeregowa pozwala odczytać klucz sieci Thread i hasło Wi-Fi.
-- Token jest w `config/radios.json` i w kopii zapasowej - chroń kopię jak dotąd.
+- API pudełka działa wyłącznie po **HTTPS** z certyfikatem pudełka, który bramka przypina przy przejęciu. Kto podsłuchuje sieć lokalną (zna hasło Wi-Fi), widzi tylko szyfrogram - tokenu ani klucza sieci Thread nie odczyta. Kto podszywa się pod pudełko (ogłoszenie z jego identyfikatorem, przejęty adres IP, pośrednik z własnym certyfikatem), nie dostaje od bramki żadnego zapytania.
+- **Zaufanie przy pierwszym kontakcie:** w chwili przejęcia bramka przyjmuje certyfikat urządzenia, które odpowiada pod adresem z ogłoszenia. Kto w tym momencie podszyje się w sieci lokalnej pod pudełko, dostanie token zamiast niego. Dlatego przejmuj pudełko, które właśnie podłączyłeś, a dla pewności porównaj odcisk z konsolą pudełka (wyżej). Prostego pośrednika, który przekazuje odpowiedzi pudełka pod własnym certyfikatem, bramka wykrywa sama i przerywa przejęcie.
+- Przez 15 minut po starcie pudełka bez właściciela (z przyciskiem: po jego naciśnięciu) każdy w sieci lokalnej może je przejąć jako pierwszy. Skutek jest widoczny (bramka dostaje „pudełko ma innego właściciela”), a pudełko w oknie przejęcia nigdy nie ma sieci Thread (nowe, albo zwolnione - zwolnienie kasuje sieć).
+- Ktoś w sieci lokalnej może zobaczyć, że pudełko istnieje (ogłoszenie, stan bez tokenu: nazwa sieci Thread, kanał, odcisk certyfikatu) i utrudniać jego pracę (zalewanie połączeniami, zakłócanie Wi-Fi). Nie może zmienić sieci Thread, wgrać firmware ani przekierować bramki.
+- Fizyczny dostęp do pudełka to pełny dostęp: konsola szeregowa pozwala odczytać klucz sieci Thread i hasło Wi-Fi, a z pamięci flash da się odczytać klucz certyfikatu.
+- Token jest w `config/radios.json` i w kopii zapasowej - chroń kopię jak dotąd. Bez podpisu obrazów (wyżej) token pozwala też wgrać dowolny firmware.
 
 ## Lista kontrolna pierwszego testu na sprzęcie
 
 Do wykonania przy pierwszym uruchomieniu z prawdziwym pudełkiem (poza krokami z [listy firmware](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#pierwszy-test-na-płytce)):
 
 1. Panel, zakładka Radia: pudełko widoczne w ciągu ok. 30 s od podłączenia do Wi-Fi; układ, wersja, rola, Wi-Fi zgodne z konsolą pudełka (`status`).
-2. Przejęcie: „przejęte”, plik `config/radios.json` z uprawnieniami 0600; token nie występuje w `/api/state`, `/api/radios` ani w zakładce Logi.
-3. Restart łącznika (`docker compose restart bridge`): pudełko nadal „przejęte”. Zmiana adresu IP pudełka (np. rezerwacja DHCP): bramka przechodzi na nowy adres po dowodzie tokenu (w dzienniku „nowy adres … dowód tokenu”); przy starszym firmware panel prosi o potwierdzenie.
+2. Przejęcie: odcisk w okienku przejęcia = odcisk z konsoli pudełka (`status`); „przejęte”, plik `config/radios.json` z uprawnieniami 0600 i polem `cert_sha256`; token nie występuje w `/api/state`, `/api/radios` ani w zakładce Logi. Czas przejęcia (uzgodnienie TLS na pudełku) do zanotowania.
+3. Restart łącznika (`docker compose restart bridge`): pudełko nadal „przejęte”. Zmiana adresu IP pudełka (np. rezerwacja DHCP): bramka przechodzi na nowy adres sama (w dzienniku „nowy adres … ten sam certyfikat”). `factory-reset yes` w konsoli pudełka: panel pokazuje „pudełko zresetowane - przejmij ponownie”, ponowne przejęcie działa z nowym odciskiem.
 4. Przejęcie drugą bramką albo po `unclaim yes` w konsoli: komunikaty z tabeli wyżej; po ponownym przejęciu „Wgraj sieć z kopii bramki” przywraca tę samą sieć.
 5. Nowa sieć na pudełku (instalacja testowa): rola `leader`, dataset w kontrolerze (`server_info`), sparowanie gniazdka przez Bluetooth serwera, sterowanie z SUPLA.
 6. Trasa: `m2s-bridge radio-status` i sekcja w panelu; na Raspberry Pi OS z NetworkManagerem przed poprawką i po niej (`ip -6 route` pokazuje prefiks OMR przez adres `fe80::` pudełka).
