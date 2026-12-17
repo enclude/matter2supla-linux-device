@@ -27,7 +27,7 @@ from pathlib import Path
 from aiohttp import web
 from playwright.async_api import async_playwright
 
-from m2s_bridge import thread_map
+from m2s_bridge import host_net, thread_map
 from m2s_bridge import zigbee_model
 from m2s_bridge.energy import EnergyStore
 from m2s_bridge.web import create_app
@@ -170,6 +170,48 @@ STATE = {
             180, 160, 150, 120, 40, 90, 140, 170, 120, 35, 60, 150, 140, 80, 45, 70))}, "best": [20, 15, 25, 22]},
         "tx_failures": [{"at": NOW - 900, "what": "00:01:24:b0:00:00:0a:01 on",
                          "error": "MAC_CHANNEL_ACCESS_FAILURE - kanał radiowy zakłócony (nadajnik nie dostał wolnego kanału); rozważ zmianę kanału Zigbee"}],
+    },
+    "radios": {
+        "discovery": {"state": "running", "error": None},
+        "thread_radio": "a1b2c3d4e5f6",
+        "store_error": None,
+        "job": None,
+        "api_version": 1,
+        "otbr_network": None,
+        "boxes": [
+            {"id": "a1b2c3d4e5f6", "name": "Matter2Supla Radio d4e5f6", "kind": "thread-br", "supported": True,
+             "chip": "esp32c6", "fw": "v0.6.0", "api": 1, "address": "192.0.2.40", "seen_mdns": True,
+             "seen_at": NOW - 20, "reachable": True, "error": None, "claimed": True, "claim_window_s": 0, "ours": True,
+             "thread_radio": True, "problem": None, "busy": None, "role": "leader", "network_name": "OpenThread-4a1f",
+             "ext_panid": "dead00beef00cafe", "channel": 15, "has_dataset": True, "omr_prefix": "fd5e:1a2b:3c4d:1::/64",
+             "neighbors": 4, "children": 2, "routers": 3, "wifi_rssi": -57, "uptime_s": 4 * 86400 + 3 * 3600,
+             "reset_reason": "poweron", "heap_min_free": 81200, "ota_pending_verify": False, "notes": [],
+             "counters": {"tx_total": 18342, "tx_retry": 611, "tx_direct_max_retry_expiry": 3, "tx_err_cca": 12,
+                          "rx_total": 40211, "rx_err_fcs": 88, "rx_err_other": 0, "detached_role": 0,
+                          "partition_id_changes": 0, "parent_changes": 0, "at": NOW - 60}},
+            {"id": "0a0b0c112233", "name": "Matter2Supla Radio 112233", "kind": "thread-br", "supported": True,
+             "chip": "esp32c5", "fw": "v0.6.0", "api": 1, "address": "192.0.2.41", "seen_mdns": True,
+             "seen_at": NOW - 5, "reachable": True, "error": None, "claimed": False, "claim_window_s": 720, "ours": False,
+             "thread_radio": False, "problem": None, "busy": None, "role": "disabled", "network_name": None,
+             "ext_panid": None, "channel": None, "has_dataset": False, "omr_prefix": None, "neighbors": 0,
+             "children": 0, "routers": 0, "wifi_rssi": -66, "uptime_s": 180, "reset_reason": "poweron",
+             "heap_min_free": 90100, "ota_pending_verify": False, "notes": [], "counters": None},
+        ],
+        "border_routers": [
+            {"name": "Matter2Supla Radio d4e5f6", "network_name": "OpenThread-4a1f", "ext_panid": "dead00beef00cafe",
+             "vendor": "Matter2Supla", "model": "m2s-radio", "thread_version": "1.4.0", "box": True, "same_network": True},
+            {"name": "Salon", "network_name": "MyHome1234", "ext_panid": "1122334455667788", "vendor": "Apple Inc.",
+             "model": "AppleTV", "thread_version": "1.3.0", "box": False, "same_network": False},
+        ],
+        "route": {
+            "level": "bad", "omr_prefix": "fd5e:1a2b:3c4d:1::/64", "interface": "eth0",
+            "route": {"network": "::/0", "gateway": "fe80::1", "device": "eth0", "metric": 1024},
+            "sysctl": {"accept_ra": "0", "accept_ra_rt_info_max_plen": "0", "forwarding": "0"},
+            "message": "Host nie ma trasy do sieci Thread fd5e:1a2b:3c4d:1::/64 za pudełkiem. Pakiety do sieci Thread "
+                       "pójdą bramą domyślną (fe80::1), która najpewniej jej nie zna. Kontroler Matter nie dotrze do "
+                       "urządzeń Thread. Host musi przyjmować z komunikatów Router Advertisement opcję trasy (RIO).",
+            "fix": [host_net.FIX_NM, host_net.FIX_NETWORKD, host_net.FIX_KERNEL],
+        },
     },
 }
 
@@ -433,6 +475,11 @@ async def main() -> None:
             await page.wait_for_timeout(2500)
             await shot("parowanie", "#zigbee-section", "panel-zigbee-kreator")
             manager.state["zigbee"] = STATE["zigbee"]
+
+        if wanted("radia"):
+            await page.click('.tabs button[data-tab="radia"]')
+            await page.locator("#radios-list .radio-card >> nth=0").locator("details summary", has_text="Liczniki").click()
+            await shot("radia", "#tab-radia", "panel-radia")
 
         if wanted("logi"):
             await page.add_style_tag(content="#log-view { height: auto !important; }")

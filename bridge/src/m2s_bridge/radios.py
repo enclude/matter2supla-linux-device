@@ -793,7 +793,9 @@ class RadioService:
     async def poll_once(self, now: float | None = None) -> None:
         """Stan wszystkich pudełek (bez tokenu); przejętych - ważność tokenu albo diagnostyka radia Thread."""
         now = time.time() if now is None else now
-        if self.otbr_url and self.store.thread_radio is None:
+        if self.otbr_url:
+            # Sieć z dongla USB: do oznaczenia „ta sama sieć” na liście routerów granicznych, a po
+            # przełączeniu na pudełko - do przypomnienia, że otbr jeszcze działa (host/use-radio-box.sh).
             try:
                 self.otbr_info = parse_dataset(await self.otbr_dataset())
             except RadioError:
