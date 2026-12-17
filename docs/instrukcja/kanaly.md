@@ -15,14 +15,36 @@ Na komputerze lista ma układ kolumn (kanał, nazwa i stan, informacje, przycisk
 - **Znajdź** - urządzenie daje o sobie znać przez 15 s (żarówka pulsuje, gniazdko miga diodą); dla grupy robią to wszystkie jej światła. Przydaje się, gdy trzeba ustalić, która żarówka jest którym węzłem. Liczniki energii i czujniki tylko raportują stan, więc nie mają przełącznika ani przycisku „Znajdź”.
 - **Roleta** - zamiast przełącznika ma przyciski **Otwórz**, **Stop** i **Zamknij**, a stan w wierszu pokazuje położenie i ruch: „otwarta”, „zamknięta”, „37%” (stopień zamknięcia), „otwiera się”, „zamyka się”, „kalibracja w toku” albo „pozycja nieznana”. W szczegółach jest suwak „Zamknięcie” 0-100% (0 = otwarta, 100 = zamknięta, jak w SUPLA); roleta, która nie zna swojej pozycji (bez funkcji Matter PA_LF), suwaka nie ma - tylko informację, że działa otwórz, zamknij i stop. Kalibruje się w samym urządzeniu, nie z panelu ani z SUPLA. Sprawdzone tylko testami - bez prawdziwej rolety.
 - **Roleta (2 przekaźniki)** - te same przyciski **Otwórz**, **Stop**, **Zamknij** i suwak „Zamknięcie”, ale polecenia idą do silnika czasowego w `supla-device`, a nie prosto do przekaźników, więc pozycja liczy się tak samo jak przy poleceniach z SUPLA. Stan w wierszu pochodzi z raportu `supla-device`; bez niego („brak raportu z supla-device”, np. bez konta SUPLA albo przy zatrzymanym kontenerze `supla`) panel nie wysyła poleceń. Suwak pozycji działa dopiero po ustawieniu czasów otwierania i zamykania w SUPLA Cloud (do tego czasu stan ma dopisek „ustaw czasy w SUPLA Cloud”). W szczegółach są endpointy obu przekaźników i ich bieżący stan. Sprawdzone testami i na atrapie panelu - bez prawdziwego urządzenia.
-- **Po powrocie zasilania** (w szczegółach urządzenia) - co robi gniazdko lub żarówka po zaniku i powrocie prądu: „ostatni stan” (domyślnie w gniazdku IKEA), „zawsze włączone” (domyślnie w żarówkach KAJPLATS) albo „zawsze wyłączone”. Ustawienie zapisuje się w samym urządzeniu (atrybut Matter `StartUpOnOff`), nie w SUPLA; dla grupy dotyczy wszystkich jej świateł. Nie sprawdzone na sprzęcie.
-- **Szczegóły** - rozwija wiersz: suwaki jasności i bieli, rodzaj urządzenia, producent, model, wersja firmware, węzeł i endpoint Matter, kanał SUPLA, grupy, do których światło należy, oraz przyciski „Zmień nazwę” ([niżej](#nazwy-kanałów)) i „Diagnostyka” ([Panel WWW](panel.md#zrzut-diagnostyczny)).
+- **Po powrocie zasilania** i inne ustawienia zapisywane w samym urządzeniu - w szczegółach, [niżej](#ustawienia-w-urządzeniu).
+- **Szczegóły** - rozwija wiersz: suwaki jasności i bieli, rodzaj urządzenia, producent, model, wersja firmware, węzeł i endpoint Matter (dla Zigbee adres IEEE i dane sieci - [Zigbee](zigbee.md#szczegóły-urządzenia-zigbee)), kanał SUPLA, grupy, do których światło należy, ustawienia w urządzeniu, endpointy i klastry, oraz przyciski „Zmień nazwę” ([niżej](#nazwy-kanałów)) i „Diagnostyka” ([Panel WWW](panel.md#zrzut-diagnostyczny)).
 
 Pod urządzeniem, z wcięciem, stoją kanały i urządzenia od niego zależne: licznik energii pod swoim gniazdkiem, a pod grupą wszystkie jej światła (także te bez własnego kanału - można nimi sterować pojedynczo, a w szczegółach dodać im osobny kanał).
 
 Gdy kanałów jest więcej, nad listą pojawia się pole „Szukaj”: zawęża ją po nazwie, modelu, numerze węzła lub kanału i stanie (np. `niedostępne`, `wirtualny`, `wolny`, `odłączony`).
 
 Nowo sparowane urządzenie obsługiwanego typu pojawia się tu **samo** jako kolejny kanał, a `supla-device` restartuje się z nową konfiguracją. Automat można wyłączyć (`auto_add: false` w `config/devices.yaml`) - wtedy kanał dodaje się przyciskiem „Dodaj kanał” na liście urządzeń bez kanału.
+
+## Ustawienia w urządzeniu
+
+W szczegółach kanału, w bloku **Ustawienia w urządzeniu**, są ustawienia zapisywane w samym urządzeniu (nie w SUPLA ani w bramce) - tak samo dla Matter i Zigbee. Panel pokazuje tylko te, które urządzenie ma (Matter - z listy atrybutów klastra, Zigbee - z odczytu), z bieżącą wartością:
+
+| Ustawienie | Wybór | Atrybut | Dla |
+| --- | --- | --- | --- |
+| **Po powrocie zasilania** | wyłączona / włączona / stan poprzedni / przełącz | OnOff `StartUpOnOff` | gniazdka, przekaźniki, światła |
+| **Jasność po powrocie zasilania** | poprzednia / minimalna / wartość % | LevelControl `StartUpCurrentLevel` | światła |
+| **Barwa po powrocie zasilania** | poprzednia / wartość 0-100 (0 = najcieplejsza; obok przybliżenie w kelwinach) | ColorControl `StartUpColorTemperatureMireds` | światła z regulacją bieli |
+| **Jasność po włączeniu** | poprzednia / wartość % | LevelControl `OnLevel` | światła |
+| **Czas włączania i wyłączania** | sekundy (0-60, co 0,1 s) | LevelControl `OnOffTransitionTime` | światła |
+
+- Wybór z listy zapisuje się od razu; wartość liczbową zatwierdza „Zapisz” albo Enter. Po zapisie łącznik **odczytuje atrybut z urządzenia** i pokazuje wynik, np. „Po powrocie zasilania: wyłączona - potwierdzone odczytem z urządzenia”. Gdy urządzenie odrzuci zapis (np. wartość spoza zakresu), nie odpowie w ciągu 15 s albo po zapisie zgłasza inną wartość, panel mówi to wprost.
+- **Grupa świateł** - zapis idzie do każdego jej światła, które ma to ustawienie, a wynik jest podany dla każdego z osobna („zapisano w 3 z 4 świateł grupy. Nie udało się: ...”). Gdy światła mają różne wartości, lista pokazuje „różne w światłach”.
+- **Odczytaj z urządzenia** - odczyt wszystkich ustawień wprost z urządzenia, np. po zmianie w innej aplikacji.
+- Urządzenie niedostępne albo uśpione (na baterii) nie przyjmie zapisu - panel pokazuje błąd zamiast czekać.
+- Panel bez hasła pokazuje ustawienia, ale ich nie zmienia.
+
+**Czas przejścia poleceń bramki** (tylko kanały świateł i grup) to ustawienie bramki, nie urządzenia: jak długo trwa płynna zmiana jasności i barwy po poleceniu z SUPLA albo panelu. Domyślnie 0,3 s; „Domyślny” wraca do tej wartości. Zapisuje się w `config/devices.yaml` (pole `transition`, w dziesiątych częściach sekundy) i nie restartuje `supla-device`. Samo włączenie i wyłączenie nie ma czasu przejścia w poleceniu - jego płynność ustawia „Czas włączania i wyłączania” w urządzeniu.
+
+**Stan sprawdzenia:** napisane i sprawdzone testami (atrapa kontrolera Matter na zrzutach prawdziwych żarówek KAJPLATS i gniazdka GRILLPLATS, atrapa sieci Zigbee: brak atrybutu, wartość „poprzednia”, odmowa zapisu, inna wartość po zapisie, brak odpowiedzi, grupa) oraz w prawdziwym Chromium na atrapie łącznika. Na prawdziwych urządzeniach niesprawdzone.
 
 ## Nazwy kanałów
 

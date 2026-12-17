@@ -2,8 +2,8 @@
 
 Bramka może obsługiwać także urządzenia Zigbee: gniazdka, żarówki, czujniki. Kontrolerem sieci Zigbee jest sam łącznik (`bridge`) - parowanie, sterowanie, grupy i mapa sieci są w tym samym panelu co urządzenia Matter, bez Zigbee2MQTT ani innego programu. Urządzenie Zigbee dostaje w SUPLA kanał tego samego typu co odpowiadające mu urządzenie Matter (gniazdko - przekaźnik, żarówka z regulacją bieli - ściemniacz CCT itd.).
 
-!!! warning "Stan sprawdzenia: sieć na sprzęcie, bez urządzeń"
-    Obsługa Zigbee jest napisana i sprawdzona testami jednostkowymi (atrapa sieci i urządzeń), testami z prawdziwymi bibliotekami `zha` i `zigpy` bez radia, budową obrazu łącznika oraz wyrenderowaniem panelu na przykładowych danych. Na sprzęcie (2026-12-17, Raspberry Pi, płytka ESP32-C5 z `ot_rcp`, dodatek `docker-compose.zigbee-esp.yml`) sprawdzone: nowa sieć z kreatora w panelu, skan zakłóceń, otwarcie sieci na 60 s, kopia w `host/backup.sh`, powrót tej samej sieci po restarcie łącznika i usług radia, praca obok Thread i urządzeń Matter. **Żadne urządzenie Zigbee nie było jeszcze sparowane**, dongle Sonoff (`znp`) i przejęcie sieci z Zigbee2MQTT nie były próbowane.
+!!! warning "Stan sprawdzenia: żarówka na sprzęcie, reszta testami"
+    Moduł Zigbee sprawdzony od początku do końca na sprzęcie 2026-12-17 z płytką ESP32-C5 (`ot_rcp` po USB, Ziggurat): sieć utworzona z panelu na kanale 12, przetrwała restarty, żarówka Adeo ZBEK-5 (biel regulowana) sparowana w ok. 4 s, kanał SUPLA utworzony, sterowanie z panelu, SUPLA Cloud i aplikacji działa, stan zwrotny po ok. 50-100 ms. Niesprawdzone: grupy, przejęcie sieci z Zigbee2MQTT, dongle Sonoff po USB, urządzenia na baterii (uśpione). Wcześniej na tym samym sprzęcie (Raspberry Pi, dodatek `docker-compose.zigbee-esp.yml`): skan zakłóceń, otwarcie sieci na 60 s, kopia w `host/backup.sh`, praca obok Thread i urządzeń Matter. Reszta jest sprawdzona testami jednostkowymi (atrapa sieci i urządzeń), testami z prawdziwymi bibliotekami `zha` i `zigpy` bez radia oraz wyrenderowaniem panelu na przykładowych danych. Ustawienia w urządzeniu ([niżej](#ustawienia-w-urządzeniu)) są sprawdzone tylko testami.
 
 Zigbee jest dodatkiem: bez niego bramka działa jak dotąd, a gdy radio Zigbee nie odpowiada, część Matter pracuje normalnie (łącznik ponawia start radia w tle).
 
@@ -15,7 +15,7 @@ Do wyboru są dwa rodzaje radia. Oba podłącza się do hosta przez USB; radio Z
 | --- | --- | --- |
 | dongle **Sonoff ZBDongle-P** (CC2652P, Z-Stack), radio `znp` | `docker-compose.zigbee-usb.yml` | wybór dla przechodzących z Zigbee2MQTT (ten sam dongle, przejęcie sieci); niesprawdzone z łącznikiem |
 | dongle z układem Silicon Labs (np. ZBDongle-E), radio `ezsp` | `docker-compose.zigbee-usb.yml` z `M2S_ZIGBEE_RADIO=ezsp` | biblioteka jest w obrazie; niesprawdzone |
-| druga płytka **ESP32-C5 albo ESP32-C6** z tym samym firmware `ot_rcp` co radio Thread, stos radiowy [Ziggurat](https://github.com/zigpy/ziggurat) | `docker-compose.zigbee-esp.yml` | z łącznikiem sprawdzone na ESP32-C5 (2026-12-17): sieć, skan, otwarcie sieci, restart; parowanie urządzenia niesprawdzone |
+| druga płytka **ESP32-C5 albo ESP32-C6** z tym samym firmware `ot_rcp` co radio Thread, stos radiowy [Ziggurat](https://github.com/zigpy/ziggurat) | `docker-compose.zigbee-esp.yml` | z łącznikiem sprawdzone na ESP32-C5 (2026-12-17): sieć, skan, otwarcie sieci, restart, parowanie i sterowanie żarówki |
 
 Wariant z płytką ESP dodaje do stosu dwie małe usługi:
 
@@ -84,7 +84,21 @@ W zakładce „Kanały” urządzenia Zigbee mają oznaczenie **Zigbee**, a w sz
 
 Wszystko inne działa jak dla urządzeń Matter: nazwy, „Znajdź” (klaster Identify), odłączenie i zamiana pod kanałem, wykresy energii. Urządzenie Zigbee po resecie i ponownym parowaniu rozpoznaje się samo - po stałym adresie IEEE - i zostaje na swoich kanałach. Kanał odłączony wcześniej w panelu podłącza się z powrotem ręcznie („Podłącz urządzenie” w szczegółach kanału).
 
-**Usuń z sieci Zigbee** (na liście urządzeń bez kanału albo przy odłączaniu) wysyła do urządzenia polecenie opuszczenia sieci i usuwa je z bazy łącznika. Żeby użyć go ponownie, trzeba je sparować od nowa.
+**Usuń z sieci Zigbee** (na liście urządzeń bez kanału albo przy odłączaniu) wysyła do urządzenia polecenie opuszczenia sieci i usuwa je z bazy łącznika. Żeby użyć go ponownie, trzeba je sparować od nowa. Kanał SUPLA odłączonego urządzenia zostaje (offline), jak przy każdym odłączeniu.
+
+## Szczegóły urządzenia Zigbee
+
+W szczegółach kanału (zakładka „Kanały”, przycisk „Szczegóły”) urządzenie Zigbee ma, podobnie jak w Zigbee2MQTT:
+
+- **Sieć Zigbee** - adres sieciowy (NWK), LQI i RSSI ostatniej ramki od urządzenia;
+- **Rola i zasilanie** - router albo urządzenie końcowe, zasilanie sieciowe albo bateryjne; kod producenta i nazwa quirka `zha-quirks`, jeśli urządzenie go ma;
+- **Ostatnio widziane** - także dla urządzenia dostępnego (czas ostatniego komunikatu);
+- **Endpointy i klastry** (rozwijane) - klastry wejściowe i wyjściowe każdego endpointu;
+- **Rozpoznaj ponownie** - odczyt opisu urządzenia, powiązania, raportowanie i atrybuty od nowa (jak „Interview” / „Reconfigure” w Zigbee2MQTT), do 2 minut. Przydaje się, gdy urządzenie po aktualizacji firmware albo nieudanym parowaniu nie raportuje stanu. Urządzenie na baterii trzeba obudzić tuż przed. Kanał SUPLA się nie zmienia. Przycisk jest też na liście urządzeń bez kanału.
+
+## Ustawienia w urządzeniu
+
+Zachowanie po powrocie zasilania, jasność po włączeniu i czas włączania ustawia się w szczegółach kanału, tak samo dla Zigbee i Matter - opis: [Ustawienia w urządzeniu](kanaly.md#ustawienia-w-urządzeniu). Dla Zigbee to standardowe atrybuty ZCL (On/Off `0x4003`, Level Control `0x0010`, `0x0011`, `0x4000`, Color Control `0x4010`), zapisywane wprost i potwierdzane odczytem. Przycisk **Odczytaj z urządzenia** pyta urządzenie o wszystkie te atrybuty - także o te, których łącznik jeszcze nie zna; których urządzenie nie ma, znikają z listy. Ustawienia producentów zapisane we własnych atrybutach (np. „power on state” w gniazdkach Tuya, opcje Aqara) nie są obsługiwane.
 
 ## Grupy świateł
 

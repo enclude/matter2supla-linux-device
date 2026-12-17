@@ -70,7 +70,7 @@ Wzór: `devices.example.yaml` w katalogu projektu. Jeśli pliku nie ma, łączni
 | `web.enabled`, `web.host`, `web.port` | `true`, `127.0.0.1`, `8099` | panel WWW ([Panel WWW](../instrukcja/panel.md#dostęp)) |
 | `devices` | `[]` | lista urządzeń; wypełnia ją łącznik |
 
-Wpis na liście `devices`: `name` (litery, cyfry, `_`, `-`), opcjonalny `caption`, `node_id`, `endpoint`, `type`, `supla_channel`. Kanał wirtualny (`virtual_switch`, `virtual_dimmer`, `virtual_cct`, `virtual_rgb`) i kanał bez źródła (`detached: true`) nie mają `node_id` ani `endpoint`; kanał odłączonego urządzenia ma zamiast nich `former_node_id` i `former_endpoint` (węzeł, który go obsługiwał - nie jest celem poleceń). Ręcznie wolno tylko dopisywać na końcu. Plik jest nadpisywany przez łącznik - komentarze dodane ręcznie nie przetrwają.
+Wpis na liście `devices`: `name` (litery, cyfry, `_`, `-`), opcjonalny `caption`, `node_id`, `endpoint`, `type`, `supla_channel`. Kanał wirtualny (`virtual_switch`, `virtual_dimmer`, `virtual_cct`, `virtual_rgb`) i kanał bez źródła (`detached: true`) nie mają `node_id` ani `endpoint`; kanał odłączonego urządzenia ma zamiast nich `former_node_id` i `former_endpoint` (węzeł, który go obsługiwał - nie jest celem poleceń). Kanał światła i grupa świateł mogą mieć `transition` - czas przejścia poleceń jasności i barwy w dziesiątych częściach sekundy (0-600; brak = 3, czyli 0,3 s; [Ustawienia w urządzeniu](../instrukcja/kanaly.md#ustawienia-w-urządzeniu)). Ręcznie wolno tylko dopisywać na końcu. Plik jest nadpisywany przez łącznik - komentarze dodane ręcznie nie przetrwają.
 
 ## Pliki instalacji
 
