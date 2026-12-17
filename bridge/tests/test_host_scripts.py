@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 """Skrypty hosta (restore.sh, factory-reset.sh, maintenance.sh, install-backup-timer.sh) w drzewie
-tymczasowym z atrapami `docker`, `id`, `chown`, `python3` i `systemctl` - bez roota, Dockera i systemd.
+tymczasowym z atrapami `docker`, `id`, `chown`, `install`, `python3` i `systemctl` - bez roota, Dockera i systemd.
 
 Atrapa `python3` zapisuje wywołanie w dzienniku i uruchamia prawdziwy interpreter: testy sprawdzają, że zapisy
 w katalogach łącznika idą przez host/lib-safe-io.py (który jako root zrzuca uprawnienia do uid 1000), a nie
@@ -54,6 +54,20 @@ fi
 exec "$FAKE_PY" "$@"
 """
 
+# `install -o 1000 -g 1000` zmienia właściciela naprawdę - bez roota działa tylko dla uid 1000 (w CI uid 1001).
+# Atrapa zapisuje wywołanie i kopiuje plik bez zmiany właściciela, tak jak atrapa `chown`.
+FAKE_INSTALL = """#!/bin/bash
+echo "install $*" >> "$FAKE_LOG"
+args=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o|-g) shift 2 ;;
+    *) args+=("$1"); shift ;;
+  esac
+done
+exec /usr/bin/install "${args[@]}"
+"""
+
 
 def _userns_available() -> bool:
     try:
@@ -86,7 +100,7 @@ class Tree:
         self.bin = root.parent / "fakebin"
         self.bin.mkdir(exist_ok=True)
         for name, body in (("docker", FAKE_DOCKER), ("id", "#!/bin/sh\necho 0\n"),
-                           ("chown", '#!/bin/sh\necho "chown $*" >> "$FAKE_LOG"\n'), ("python3", FAKE_PYTHON3), ("systemctl", '#!/bin/sh\necho "systemctl $*" >> "$FAKE_LOG"\n')):
+                           ("chown", '#!/bin/sh\necho "chown $*" >> "$FAKE_LOG"\n'), ("python3", FAKE_PYTHON3), ("install", FAKE_INSTALL), ("systemctl", '#!/bin/sh\necho "systemctl $*" >> "$FAKE_LOG"\n')):
             path = self.bin / name
             path.write_text(body)
             path.chmod(0o755)
@@ -1006,6 +1020,7 @@ def test_import_esp_writes_work_dir_before_handing_it_over(tree):
     import_tree(tree)
     r = tree.run("import-esp.sh", str(tree.root.parent / "kopia.m2s"), "--dry-run")
     assert r.returncode == 0, r.stderr + r.stdout
+    assert "install -m 0600 -o 1000 -g 1000 " in tree.calls()   # kopia z sekretami tylko dla uid 1000
     calls = tree.calls().splitlines()
     read = next(i for i, c in enumerate(calls) if "config read devices.yaml" in c)
     chowns = [i for i, c in enumerate(calls) if c.startswith("chown") and c.rstrip().endswith("/root")]
