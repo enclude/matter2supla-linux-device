@@ -715,6 +715,58 @@ def test_backup_skips_symlinks_and_sets_owner(tree):
     assert good.returncode == 0, good.stderr
 
 
+FAKE_TAR_SWAP = """#!/bin/bash
+# Atrapa tar: przy pakowaniu listy z data/bridge/x podmienia raz katalog x na dowiązanie do katalogu roota -
+# tak jak łącznik między zrobieniem listy (find) a otwarciem plików (tar).
+if [ ! -e "$FAKE_SWAP_DONE" ] && [ -d "$FAKE_ROOT/data/bridge/x" ] && [[ " $* " == *" -T - "* ]]; then
+  list="$(mktemp)"; cat > "$list"
+  if tr '\\0' '\\n' < "$list" | grep -qx data/bridge/x/sekret; then
+    rm -rf "$FAKE_ROOT/data/bridge/x"; ln -s "$FAKE_SWAP_TARGET" "$FAKE_ROOT/data/bridge/x"; : > "$FAKE_SWAP_DONE"
+  fi
+  exec "$FAKE_REAL_TAR" "$@" < "$list"
+fi
+exec "$FAKE_REAL_TAR" "$@"
+"""
+
+
+@needs_userns
+def test_backup_does_not_read_root_files_through_swapped_directory(tree, private):
+    """Kopia: katalog w data/bridge podmieniony na dowiązanie między listą plików a pakowaniem - plik roota
+    nie może trafić do archiwum (łącznik pobiera kopie z panelu)."""
+    victim(private, "sekret", "KLUCZ ROOTA\n")
+    tree.write("data/bridge/x/sekret", "plik łącznika\n")
+    fake_tar = tree.bin / "tar"
+    fake_tar.write_text(FAKE_TAR_SWAP)
+    fake_tar.chmod(0o755)
+    done = tree.root.parent / "swap-done"
+    r = tree.run("backup.sh", env={"FAKE_PRIVATE": str(private), "FAKE_REAL_TAR": shutil.which("tar"),
+                                   "FAKE_SWAP_DONE": str(done), "FAKE_SWAP_TARGET": str(private)})
+    assert done.exists(), r.stderr                                      # podmiana rzeczywiście nastąpiła
+    for out in (tree.root / "backups").glob("m2s-backup-*"):
+        with tarfile.open(out) as tar:
+            for member in tar.getmembers():
+                if member.isfile():
+                    assert b"KLUCZ ROOTA" not in tar.extractfile(member).read(), member.name
+    assert not list((tree.root / "backups").glob(".m2s-stage.*"))      # katalog roboczy sprzątnięty
+
+
+@needs_userns
+def test_backup_packs_bridge_dirs_with_bridge_rights(tree, private):
+    r = tree.run("backup.sh", env={"FAKE_PRIVATE": str(private)})
+    assert r.returncode == 0, r.stderr
+    out = next((tree.root / "backups").glob("m2s-backup-*.tar.gz"))
+    with tarfile.open(out) as tar:
+        names = tar.getnames()
+    for name in ("data", ".env", "data/otbr/dataset-active.txt", "config/devices.yaml", "data/supla/guid_auth.yaml",
+                 "data/matter/server.json", "data/bridge/energy.db", "data/zigbee/zigbee.db"):
+        assert names.count(name) == 1, (name, names)
+    calls = tree.calls()
+    assert ":: tar --null --no-recursion -T - --numeric-owner" in calls  # część łącznika z prawami uid 1000
+    assert ":: find config data/bridge data/matter data/supla data/zigbee" in calls
+    good = tree.run("restore.sh", str(out), "--force")
+    assert good.returncode == 0, good.stderr
+
+
 # --- import-esp.sh -----------------------------------------------------------------------------------
 
 

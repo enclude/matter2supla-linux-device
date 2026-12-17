@@ -119,15 +119,49 @@ SKIP=(data/matter/logs config/backup-request config/backup-result config/mainten
       "${SKIP_DB[@]}")
 PRUNE=()
 for path in "${SKIP[@]}"; do PRUNE+=(-path "$path" -o); done
-TOP=(data config)
-[ -f .env ] && [ ! -L .env ] && TOP+=(.env)
 mkdir -p data config
-SKIPPED="$(find "${TOP[@]}" \( "${PRUNE[@]}" -false \) -prune -o ! -type f ! -type d -print | wc -l)"
+
+# Dwie części archiwum. Katalogi łącznika (zapis dla uid 1000) pakuje proces z prawami uid 1000: root
+# otwierający tam ścieżki z wcześniej zrobionej listy poszedłby za katalogiem podmienionym w międzyczasie
+# na dowiązanie (np. data/bridge/x -> /root/.ssh) i włożył plik roota do kopii, którą łącznik pobiera.
+# Root pakuje tylko .env i katalogi w data/, w których nikt poza nim nie pisze (data/otbr), a na końcu
+# dokleja część łącznika jako gotowe archiwum (bez otwierania ścieżek z niej).
+BRIDGE_DIRS=" config data/matter data/supla data/bridge data/zigbee "
+BRIDGE_TOP=(config)
+ROOT_TOP=()
+[ -f .env ] && [ ! -L .env ] && ROOT_TOP+=(.env)
+shopt -s nullglob dotglob
+for entry in data/*; do
+  if [[ "$BRIDGE_DIRS" == *" $entry "* ]]; then
+    BRIDGE_TOP+=("$entry")
+  elif m2s_root_dir data && { { [ -f "$entry" ] && [ ! -L "$entry" ]; } || { m2s_root_dir "$entry" \
+        && [ -z "$(find "$entry" -type d \( ! -user "$EUID" -o -perm /022 \) -print -quit)" ]; }; }; then
+    ROOT_TOP+=("$entry")
+  else
+    BRIDGE_TOP+=("$entry")   # katalog, w którym może pisać ktoś poza rootem - tylko z prawami uid 1000
+  fi
+done
+shopt -u nullglob dotglob
+m2s_root_dir data || echo "UWAGA: katalog data/ nie należy wyłącznie do roota (sudo ./host/post-update.sh)" >&2
+STAGE="$(mktemp -d "$DEST/.m2s-stage.XXXXXX")"
+trap 'rm -rf -- "$STAGE"; restart' EXIT
+SKIPPED="$(m2s_as_bridge find "${BRIDGE_TOP[@]}" \( "${PRUNE[@]}" -false \) -prune -o ! -type f ! -type d -print | wc -l)"
+if [ "${#ROOT_TOP[@]}" -gt 0 ]; then
+  SKIPPED=$((SKIPPED + $(find "${ROOT_TOP[@]}" \( "${PRUNE[@]}" -false \) -prune -o ! -type f ! -type d -print | wc -l)))
+fi
 [ "$SKIPPED" = 0 ] || echo "UWAGA: pominięto $SKIPPED dowiązań albo plików specjalnych w data/ i config/" >&2
 ( umask 077
-  find "${TOP[@]}" \( "${PRUNE[@]}" -false \) -prune -o \( -type f -o -type d \) -print0 \
-    | tar --null --no-recursion -T - --numeric-owner "${ENERGY_TAR[@]}" -czpf "$OUT.tmp" )
-rm -f "$SNAP" "$ZIGBEE_SNAP"
+  { printf 'data\0'
+    [ "${#ROOT_TOP[@]}" = 0 ] || find "${ROOT_TOP[@]}" \( "${PRUNE[@]}" -false \) -prune -o \( -type f -o -type d \) -print0
+  } | tar --null --no-recursion -T - --numeric-owner -cf "$STAGE/root.tar"
+  m2s_as_bridge find "${BRIDGE_TOP[@]}" \( "${PRUNE[@]}" -false \) -prune -o \( -type f -o -type d \) -print0 \
+    > "$STAGE/bridge.list"
+  m2s_as_bridge tar --null --no-recursion -T - --numeric-owner "${ENERGY_TAR[@]}" -cf - \
+    < "$STAGE/bridge.list" > "$STAGE/bridge.tar"
+  tar -A -f "$STAGE/root.tar" "$STAGE/bridge.tar"
+  gzip -c "$STAGE/root.tar" > "$OUT.tmp" )
+rm -rf -- "$STAGE"
+m2s_as_bridge rm -f -- "$SNAP" "$ZIGBEE_SNAP" || true   # pliki w katalogach łącznika usuwa uid 1000
 restart; STOPPED=""; trap - EXIT
 
 tar -tzf "$OUT.tmp" >/dev/null   # kontrola, że archiwum da się odczytać

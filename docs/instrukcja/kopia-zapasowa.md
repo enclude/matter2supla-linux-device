@@ -127,7 +127,7 @@ Każde zlecenie ma też `requested=<czas uniksowy>`. `host/maintenance.sh` czyta
 
 Żadna wartość ze zlecenia nie jest wykonywana jako polecenie ani używana jako ścieżka. Zlecenie jest usuwane przed wykonaniem, więc wykonuje się raz.
 
-Skrypty hosta działają jako `root`, a `config/` może zmieniać łącznik. Dlatego wszystkie pliki w `config/` (zlecenie, wynik, dziennik `maintenance.log`, wynik kopii ręcznej `backup-result`) host czyta i zapisuje z prawami łącznika (`setpriv`, uid 1000, pakiet `util-linux`) - dowiązanie podłożone w `config/` nie pozwala nadpisać ani odczytać pliku spoza zasięgu łącznika. Przy zapisach w `data/`, `backups/` i `backups-update/` root nie zmienia właściciela ani praw ścieżek, które łącznik mógłby podmienić.
+Skrypty hosta działają jako `root`, a `config/` może zmieniać łącznik. Dlatego wszystkie pliki w `config/` (zlecenie, wynik, dziennik `maintenance.log`, wynik kopii ręcznej `backup-result`) host czyta i zapisuje z prawami łącznika (`setpriv`, uid 1000, pakiet `util-linux`) - dowiązanie podłożone w `config/` nie pozwala nadpisać ani odczytać pliku spoza zasięgu łącznika. Przy zapisach w `data/`, `backups/` i `backups-update/` root nie zmienia właściciela ani praw ścieżek, które łącznik mógłby podmienić. Przy tworzeniu kopii katalogi łącznika (`config/`, `data/matter`, `data/supla`, `data/bridge`, `data/zigbee`) pakuje proces z prawami uid 1000, a root tylko `.env` i katalogi, w których pisze wyłącznie on (`data/otbr`) - katalog podmieniony w trakcie pakowania na dowiązanie nie wnosi do kopii plików roota.
 
 ### Kontrola archiwum
 
