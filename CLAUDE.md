@@ -160,7 +160,7 @@ Stała nazwa portu: reguła udev z `SYMLINK+="thread-rcp"` (idVendor/idProduct z
 
 - Budowanie: `apt install git libssl-dev libcurl4-openssl-dev build-essential libyaml-cpp-dev cmake`, potem `cmake .. && make` w `extras/examples/linux/build`.
 - Konfiguracja w YAML: `server`, `mail`, sekcja brokera MQTT, lista `channels`.
-- **Kolejność kanałów jest trwała.** Pierwszy kanał = numer 0. Nie wolno zmieniać kolejności, typu ani usuwać kanału — kończy się „Channel conflict” i koniecznością usunięcia urządzenia z SUPLA Cloud razem z historią. Wolno tylko dopisywać na końcu.
+- **Kolejność kanałów jest trwała.** Pierwszy kanał = numer 0. Nie wolno zmieniać kolejności, typu ani usuwać kanału — kończy się „Channel conflict” i koniecznością usunięcia urządzenia z SUPLA Cloud razem z historią. Wolno tylko dopisywać na końcu. (Nieaktualne od 2026-12-17: pojedyncze kanały usuwa się w Cloud albo w panelu dzięki flagom urządzenia z rozszerzenia `m2s_device`; numery usuniętych nie wracają, typu pod numerem nadal nie wolno zmienić - `docs/informacje/jak-to-dziala.md`, „Usuwanie kanałów”.)
 - GUID/AUTHKEY i stan trzymane w plikach (`state_files_path`) — muszą być na trwałym wolumenie i w kopii zapasowej.
 - Przydatne typy kanałów: `CustomRelay`, `VirtualRelay`, `CmdRelay`, `RgbCctParsed`, `ThermHygroMeterParsed`, `ThermometerParsed`, `BinaryParsed`, `ElectricityMeterParsed`, `GeneralPurposeMeasurementParsed`, `ActionTriggerParsed`. Kanały `Parsed` mają pola baterii (`battery_level` 0–100, `multiplier_battery_level`).
 - Źródła (`source`): `File`, `Cmd`, `MQTT` (`state_topic`), `HTTP`. Wyjścia (`output`): `File`, `Cmd`, `MQTT` (`control_topic`, opcjonalnie `qos`). Parsery/payloady: `Simple`, `Json`.
