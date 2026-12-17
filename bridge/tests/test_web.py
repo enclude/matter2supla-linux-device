@@ -729,3 +729,37 @@ async def test_device_settings_need_password(tmp_path):
         assert r.status == 403 and "podglądu" in (await r.json())["error"]
     finally:
         await client.close()
+
+
+async def test_nan_and_infinity_in_json_are_bad_requests(tmp_path):
+    """R4: NaN/Infinity w JSON (moduł json je przyjmuje) dawały 500 przy światłach i roletach - teraz 400."""
+    manager, client = await make(tmp_path)
+    name = manager.config.devices[0].name
+    try:
+        for path in (f"/api/devices/{name}/light", f"/api/devices/{name}/cover", f"/api/devices/{name}/transition"):
+            for value in ("Infinity", "-Infinity", "NaN"):
+                r = await client.post(path, data='{"brightness": %s, "position": %s, "seconds": %s}' % ((value,) * 3),
+                                      headers={"Content-Type": "application/json"})
+                assert r.status == 400 and value.lstrip("-") in (await r.json())["error"], (path, value)
+    finally:
+        await client.close()
+
+
+async def test_session_renewed_when_password_was_set_in_panel(tmp_path, monkeypatch):
+    """R4: sesje przedłużały się tylko przy haśle z .env; przy haśle ustawionym w panelu wygasały po 180 dniach."""
+    from m2s_bridge import web as web_module
+
+    config = tmp_path / "config"
+    config.mkdir()
+    manager = Manager(parse_config({}), config / "devices.yaml", config / "supla.yaml", "s", "m")
+    manager.mqtt = FakeMqtt()
+    client = TestClient(TestServer(create_app(manager, None, tmp_path, config / "web-sessions.json")))
+    await client.start_server()
+    try:
+        assert (await client.post("/api/panel-password", json={"password": "dlugie-haslo-1"})).status == 200
+        real_time = web_module.time.time
+        monkeypatch.setattr(web_module.time, "time", lambda: real_time() + 2 * 24 * 3600)
+        r = await client.get("/")
+        assert r.status == 200 and "m2s_session" in r.cookies
+    finally:
+        await client.close()

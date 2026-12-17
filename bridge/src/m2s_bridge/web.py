@@ -203,6 +203,10 @@ def _authorized(request: web.Request, verify: Callable[[str], bool]) -> bool:
     return verify(given)
 
 
+def _reject_constant(name: str) -> Any:
+    raise ValueError(f"niedozwolona liczba w JSON: {name}")
+
+
 class LoginLimiter:
     """Ograniczenie prób logowania (formularz i nagłówek Basic), w pamięci.
 
@@ -585,7 +589,7 @@ def create_app(
         html = resources.files("m2s_bridge").joinpath("web_ui.html").read_text(encoding="utf-8")
         response = web.Response(text=html, content_type="text/html", headers={"Cache-Control": "no-store"})
         token = request.cookies.get(SESSION_COOKIE, "")
-        if password and sessions.renew(token):
+        if auth.configured and sessions.renew(token):   # także hasło ustawione w panelu (nie tylko z .env)
             set_session_cookie(request, response, token)
         return response
 
@@ -694,7 +698,8 @@ def create_app(
         return response
 
     async def body(request: web.Request) -> dict[str, Any]:
-        data = await request.json()
+        # Bez NaN i Infinity (moduł json Pythona przyjmuje je domyślnie - dalej np. int(inf) to błąd 500).
+        data = json.loads(await request.text(), parse_constant=_reject_constant)
         if not isinstance(data, dict):
             raise ValueError("oczekiwano obiektu JSON")
         return data
