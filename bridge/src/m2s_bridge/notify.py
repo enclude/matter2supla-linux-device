@@ -493,6 +493,8 @@ class NotifyService:
             "cert_changed": (f"Pudełko radiowe „{name}” przedstawia inny certyfikat niż przy przejęciu (reset albo inne "
                              "urządzenie pod tym adresem) - łącznik z nim nie rozmawia; sprawdź i przejmij ponownie.", 1),
             "legacy": (f"Pudełko radiowe „{name}” ma firmware bez HTTPS - zaktualizuj je i przejmij ponownie.", 0),
+            "no_https": (f"Pudełko radiowe „{name}” jest w sieci, ale nie odpowiada przez HTTPS - sprawdź status w jego "
+                         "konsoli szeregowej (np. błąd certyfikatu TLS).", 0),
         }
         if event in texts:
             self._emit(*texts[event])

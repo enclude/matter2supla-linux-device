@@ -1715,6 +1715,7 @@ function render(state) {
 const RADIO_ROLE = { disabled: "wyłączone", detached: "poza siecią", child: "urządzenie końcowe", router: "router", leader: "lider", unknown: "nieznana" };
 const RADIO_PROBLEM = {
   missing: "Pudełko zniknęło z sieci (brak odpowiedzi od ponad 2 minut).",
+  no_https: "Pudełko jest widoczne w sieci (mDNS), ale od ponad 2 minut nie odpowiada przez HTTPS. Podłącz je przez USB i wpisz status w konsoli szeregowej (115200 bodów): po błędzie zapisu lub odczytu certyfikatu TLS pudełko wyłącza API HTTPS (zamiast po cichu zmienić klucz) i pokazuje tam przyczynę. Nowy klucz powstaje dopiero po factory-reset yes, potem trzeba przejąć pudełko ponownie.",
   token_rejected: "Pudełko odrzuca token tej bramki - zostało przejęte przez kogoś innego. Odzyskanie wymaga fizycznego dostępu (konsola: unclaim yes, przytrzymanie przycisku przez 5 s albo wgranie firmware z kasowaniem pamięci) - to kasuje też sieć Thread pudełka.",
   reset: "Pudełko nie ma właściciela - było zresetowane. Przejmij je ponownie.",
   cert_changed: "Pudełko zresetowane - przejmij ponownie. Przedstawia inny certyfikat niż przy przejęciu (reset fabryczny pudełka albo pod jego adresem odpowiada inne urządzenie), więc bramka nie wysyła mu tokenu.",

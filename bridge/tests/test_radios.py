@@ -300,6 +300,7 @@ async def test_missing_box_event_and_back(tmp_path, box):
     events = []
     svc.listeners.append(lambda event, info: events.append(event))
     port = box.port
+    svc.on_record(radios.SERVICE_TYPE, box.record()["name"], None)   # wyłączone: znika też z mDNS
     await box.stop()
     await svc.refresh_status(BOX_ID, now=svc._started_at + 10)
     assert BOX_ID not in svc.problems  # krótka przerwa nie jest alarmem
@@ -314,6 +315,43 @@ async def test_missing_box_event_and_back(tmp_path, box):
     assert svc.store.radios[BOX_ID].port == box.port and BOX_ID not in svc.moved
     assert radios.RadioStore(tmp_path / "radios.json").radios[BOX_ID].port == box.port
     assert events == ["missing", "back"]
+
+
+async def test_box_in_mdns_without_https_points_at_serial_console(tmp_path, box):
+    """Pudełko po błędzie zapisu certyfikatu TLS działa dalej (mDNS), ale wyłącza API HTTPS: panel nie mówi wtedy
+    „zniknęło z sieci”, tylko wskazuje polecenie status w konsoli szeregowej."""
+    svc = await adopted(tmp_path, box)
+    events = []
+    svc.listeners.append(lambda event, info: events.append(event))
+    await box.stop()                                                  # ogłoszenie mDNS zostaje
+    await svc.refresh_status(BOX_ID, now=svc._started_at + 1000)
+    assert svc.problems[BOX_ID] == "no_https" and events == ["no_https"]
+    view = svc.view()["boxes"][0]
+    assert view["seen_mdns"] and "konsoli szeregowej" in view["error"] and "status" in view["error"]
+    await box.start()
+    svc.on_record(radios.SERVICE_TYPE, box.record()["name"], box.record())
+    await svc.refresh_status(BOX_ID)
+    assert BOX_ID not in svc.problems and events == ["no_https", "back"]
+    # nieprzejęte pudełko bez HTTPS: przejęcie mówi to samo
+    (tmp_path / "inny").mkdir()
+    other = service(tmp_path / "inny")
+    other.on_record(radios.SERVICE_TYPE, box.record()["name"], box.record())
+    await box.stop()
+    with pytest.raises(radios.BoxUnreachable, match="konsoli szeregowej"):
+        await other.adopt(BOX_ID)
+
+
+async def test_ota_rejections_have_polish_messages(tmp_path, box):
+    """Nowe kody OTA pudełka (anty-rollback, tryb podpisu) dają zrozumiały komunikat, nie ogólny błąd."""
+    svc = await adopted(tmp_path, box)
+    for code, phrase in (("version_too_old", "anty-rollback"), ("no_security_version", "numeru bezpieczeństwa"),
+                         ("signature_mode_mismatch", "przez USB"), ("image_invalid", "podpis")):
+        box.ota_reject = code
+        with pytest.raises(radios.BoxApiError) as err:
+            await svc.ota(BOX_ID, ota_image())
+        assert err.value.code == code and phrase in str(err.value), code
+        assert "pudełko zwróciło błąd" not in str(err.value)
+    assert box.ota_received is None
 
 
 async def test_mdns_removed_keeps_last_address(tmp_path, box):

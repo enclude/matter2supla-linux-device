@@ -139,6 +139,7 @@ class FakeBox:
         self.storage_fail_left = 0       # ile zatwierdzeń przejęcia kończy się 500 storage_failed
         self.uptime_s = 3600
         self.ota_pending_verify = False
+        self.ota_reject: str | None = None  # POST /api/ota -> 400 z tym kodem (np. version_too_old)
         self.host_names: set[str] = set()  # dodatkowe dozwolone wartości Host (bez portu)
         self.host_ports: set[int] = set()  # dodatkowe dozwolone porty w Host (atrapa pośrednika TCP)
         self.server: TestServer | None = None
@@ -421,6 +422,9 @@ class FakeBox:
             return denied
         if request.content_type != "application/octet-stream" or request.content_length is None:
             return self.error(400, "receive_failed")
+        if self.ota_reject:
+            await request.read()
+            return self.error(400, self.ota_reject)
         self.ota_received = await request.read()
         self.uptime_s, self.ota_pending_verify = 0, True  # restart z nowym obrazem
         return web.json_response({"version": "v0.7.0", "rebooting": True})

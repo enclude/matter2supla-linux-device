@@ -122,7 +122,21 @@ ERRORS = {
     "not_an_app_image": "plik nie jest obrazem aplikacji ESP32 (do aktualizacji służy plik *-ota.bin)",
     "image_too_large": "plik firmware jest za duży",
     "image_too_small": "plik firmware jest za mały",
-    "image_invalid": "obraz firmware jest uszkodzony",
+    "image_invalid": "obraz firmware jest uszkodzony albo ma zły podpis (pudełko z firmware podpisanym przyjmuje tylko "
+                     "obrazy podpisane kluczem właściciela)",
+    "no_security_version": "obraz nie ma numeru bezpieczeństwa (starszy firmware) - pudełko go nie przyjmie, wgraj "
+                           "nowszy plik *-ota.bin",
+    "version_too_old": "obraz ma za niski numer bezpieczeństwa - pudełko nie wraca do wersji ze znanym błędem "
+                       "bezpieczeństwa (anty-rollback); wgraj aktualne wydanie",
+    "signature_mode_mismatch": "obraz jest podpisany, a firmware pudełka nie (albo odwrotnie) - przejście między "
+                               "firmware niepodpisanym a podpisanym wymaga jednorazowego wgrania przez USB "
+                               "(strona wgrywania albo esptool)",
+    "write_failed": "pudełko nie zapisało firmware w pamięci - spróbuj ponownie",
+    "no_ota_partition": "pudełko nie ma partycji na aktualizację (wgraj firmware przez USB)",
+    "no_memory": "pudełku zabrakło pamięci - spróbuj ponownie po restarcie pudełka",
+    "ota_begin_failed": "pudełko nie rozpoczęło aktualizacji - spróbuj ponownie",
+    "ota_end_failed": "obraz firmware nie przeszedł kontroli pudełka (uszkodzony albo zły podpis)",
+    "set_boot_failed": "pudełko nie ustawiło nowego firmware do uruchomienia - spróbuj ponownie",
     "receive_failed": "przesyłanie przerwane",
     "body_too_large": "zapytanie za duże",
     "not_found": "pudełko nie zna tej operacji (starsza wersja firmware?)",
@@ -139,6 +153,11 @@ FIRMWARE_HELP = ("pudełko ma starszy firmware (bez HTTPS) - zaktualizuj firmwar
                  "potem przejmij je w panelu")
 LEGACY_HELP = ("pudełko przejęto jeszcze bez HTTPS (starszy firmware) - zaktualizuj firmware pudełka przez stronę "
                "wgrywania z kasowaniem pamięci i przejmij je ponownie")
+# Pudełko w mDNS, a HTTPS milczy: najczęściej firmware wyłączył API po błędzie zapisu albo odczytu certyfikatu TLS
+# (nigdy nie zmienia klucza po cichu) - opis stanu jest w poleceniu status konsoli szeregowej pudełka.
+HTTPS_DOWN_HELP = ("pudełko jest widoczne w sieci (mDNS), ale nie odpowiada przez HTTPS - jeśli to trwa, podłącz je "
+                   "przez USB i wpisz status w konsoli szeregowej (115200 bodów): przy błędzie zapisu certyfikatu TLS "
+                   "pudełko wyłącza API HTTPS i pokazuje tam przyczynę")
 CERT_CHANGED_HELP = ("pudełko przedstawia inny certyfikat niż przy przejęciu - zostało zresetowane do ustawień "
                      "fabrycznych (albo pod jego adresem odpowiada inne urządzenie). Bramka nie wysyła mu tokenu. "
                      "Pudełko zresetowane - przejmij ponownie")
@@ -756,6 +775,7 @@ EVENT_TEXT = {
     "reset": "nie ma właściciela (zresetowane)",
     "cert_changed": "pudełko zresetowane - przejmij ponownie (inny certyfikat niż przy przejęciu)",
     "legacy": "przejęte bez HTTPS - zaktualizuj firmware i przejmij ponownie",
+    "no_https": "widoczne w sieci, ale nie odpowiada przez HTTPS - sprawdź status w konsoli szeregowej pudełka",
 }
 TOKEN_PROBLEMS = ("token_rejected", "reset", "cert_changed")
 OTA_POLL_SEC = 5.0
@@ -825,7 +845,7 @@ class RadioService:
             return
         if problem is None:
             self.problems.pop(box_id, None)
-            if old == "missing":
+            if old in ("missing", "no_https"):
                 await self._emit("back", box_id)
             return
         self.problems[box_id] = problem
@@ -1091,7 +1111,7 @@ class RadioService:
             # 503 busy (stos Thread chwilowo zajęty) i inne odpowiedzi HTTP: pudełko jest w sieci - to nie
             # jest zniknięcie, a ostatni stan zostaje (firmware nie zgłasza wtedy has_dataset: false).
             self.status_error[box_id] = str(err)
-            if self.problems.get(box_id) == "missing":
+            if self.problems.get(box_id) in ("missing", "no_https"):
                 await self._set_problem(box_id, None)
             return None
         except CertificateMismatch as err:
@@ -1100,14 +1120,15 @@ class RadioService:
                 await self._set_problem(box_id, "cert_changed")
             return None
         except RadioError as err:
-            self.status_error[box_id] = str(err)
+            in_mdns = isinstance(err, BoxUnreachable) and box_id in self._box_names.values()
+            self.status_error[box_id] = f"{err} - {HTTPS_DOWN_HELP}" if in_mdns else str(err)
             last = self.status_at.get(box_id, self._started_at)
             if box_id in self.store.radios and now - last > MISSING_AFTER_SEC:
-                await self._set_problem(box_id, "missing")
+                await self._set_problem(box_id, "no_https" if in_mdns else "missing")
             return None
         self.status[box_id], self.status_at[box_id] = status, now
         self.status_error.pop(box_id, None)
-        if self.problems.get(box_id) in ("missing", "cert_changed"):
+        if self.problems.get(box_id) in ("missing", "no_https", "cert_changed"):
             await self._set_problem(box_id, None)
         return status
 
@@ -1236,7 +1257,10 @@ class RadioService:
             if not advert.addresses:
                 raise RadioError("pudełko nie podało adresu w ogłoszeniu mDNS")
             address, port = advert.addresses[0], advert.port
-            seen = await probe_certificate(address, port)
+            try:
+                seen = await probe_certificate(address, port)
+            except BoxUnreachable as err:
+                raise BoxUnreachable(f"{err} - {HTTPS_DOWN_HELP}") from None
             if expected is not None and seen != expected:
                 raise RadioError("pudełko przedstawia inny certyfikat niż ten pokazany w panelu - odśwież stronę "
                                  "i porównaj odcisk ponownie")
