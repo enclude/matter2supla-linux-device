@@ -1015,7 +1015,10 @@ async def test_web_no_confirm_address_route(tmp_path, box):
     manager, client = await make_web(tmp_path)
     try:
         manager.radios.on_record(radios.SERVICE_TYPE, box.record()["name"], box.record())
-        assert (await client.post(f"/api/radios/{BOX_ID}/adopt", json={})).status == 200
+        # odcisk certyfikatu jest obowiązkowy (bez niego przejęcie przypięłoby dowolny certyfikat)
+        assert (await client.post(f"/api/radios/{BOX_ID}/adopt", json={})).status == 400 and not box.is_claimed()
+        shown = radios.fingerprint_pretty(box.fingerprint)
+        assert (await client.post(f"/api/radios/{BOX_ID}/adopt", json={"cert_sha256": shown})).status == 200
         r = await client.post(f"/api/radios/{BOX_ID}/confirm-address", json={})
         assert r.status in (404, 405)
         await box.stop()
