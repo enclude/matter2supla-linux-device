@@ -132,6 +132,20 @@
   .notice a { color: inherit; font-weight: 600; }
   .notice code { font-size: 13px; }
   #update-notice .notice { font-size: 13px; padding: 6px 12px; }
+  /* zapisane kody parowania: przełącznik z „i” w kółku, wiersz w szczegółach urządzenia, lista */
+  .save-code { display: flex; gap: 6px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 12px; }
+  .save-code .check { flex: 0 1 auto; }
+  button.info { width: 22px; height: 22px; padding: 0; border-radius: 50%; font: italic 700 13px/20px Georgia, serif; flex: none; }
+  button.info[aria-expanded=true] { background: var(--btn); color: var(--btn-ink); border-color: var(--btn); }
+  .info-pop { flex-basis: 100%; max-width: 640px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; background: var(--soft); font-size: 12px; color: var(--ink); }
+  .info-pop p { margin: 0 0 6px; } .info-pop p:last-child { margin: 0; }
+  .pcode { margin-top: 10px; font-size: 13px; }
+  .pcode .actions { justify-content: flex-start; margin-top: 6px; }
+  .pcode.cand { margin: 0 0 8px 42px; }
+  .pcode-shown { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 8px; }
+  .pcode-shown img { width: 168px; height: 168px; image-rendering: pixelated; background: #fff; border-radius: 6px; border: 1px solid var(--line); }
+  .pcode-shown code { font-size: 15px; user-select: all; overflow-wrap: anywhere; }
+  #pairing-codes-list .row { grid-template-columns: 1fr auto; }
   footer { font-size: 12px; color: var(--page-ink); text-align: center; margin-top: 16px; }
   footer a { color: inherit; text-decoration: none; }
   footer a:hover, footer a:focus-visible { text-decoration: underline; }
@@ -618,12 +632,34 @@
           </div>
         </div>
       </details>
+      <div class="save-code">
+        <label class="check"><input type="checkbox" id="save-code" checked>
+          <span>Zapisz kod parowania urządzenia</span></label>
+        <button type="button" class="info" id="save-code-info" aria-label="Do czego służy zapisany kod parowania" aria-expanded="false" aria-controls="save-code-help">i</button>
+        <div class="info-pop" id="save-code-help" role="note" hidden>
+          <p>Po udanym parowaniu bramka zapamięta kod z naklejki (kod QR i kod numeryczny) przy tym urządzeniu. Przyda się, gdy naklejka się zgubi, a urządzenie po resecie fabrycznym trzeba sparować ponownie - np. z nową bramką. Kod zobaczysz w szczegółach urządzenia (także jako kod QR do zeskanowania).</p>
+          <p>Kod jest tylko na tej bramce (plik <code>config/pairing-codes.json</code>) i w jej kopiach zapasowych; panel pokazuje go tylko po zalogowaniu. Usunięcie urządzenia nie usuwa kodu.</p>
+          <p>Sam kod nie daje kontroli nad sparowanym urządzeniem - działa tylko w trybie parowania (po resecie fabrycznym albo w oknie parowania). Kto ma kod i dostęp do urządzenia, może je przejąć - tak samo jak z naklejką. Dotyczy urządzeń Matter.</p>
+        </div>
+      </div>
       <p class="hint" id="ble-mode"></p>
       <button class="primary" id="commission-button">Sparuj</button>
       <p class="hint" id="commission-hint"></p>
     </form>
     <div id="commission-status"></div>
     <div id="ble-phone-status"></div>
+
+    <details id="pairing-codes-details">
+      <summary>Zapisane kody parowania <span class="meta" id="pairing-codes-count"></span></summary>
+      <div>
+        <div id="pairing-codes-list"></div>
+        <div class="actions" style="justify-content:flex-start">
+          <button type="button" id="pairing-codes-export">Pobierz listę z kodami (JSON)</button>
+        </div>
+        <div id="pairing-codes-status"></div>
+        <p class="hint">Także kody urządzeń, których bramka już nie ma - na przyszłe parowanie. Plik z listą zawiera kody: przechowuj go jak naklejki.</p>
+      </div>
+    </details>
 
     <details id="ble-diag-details">
       <summary>Bluetooth tego telefonu - diagnostyka</summary>
@@ -1632,6 +1668,8 @@ function detailsBox(dev, options) {
   for (const [term, value] of facts) list.append(el("dt", null, term), el("dd", null, value));
   const right = el("div");
   right.append(list);
+  if (dev.transport === "matter" && !isGroup(dev) && !dev.virtual && !dev.detached && !dev.caption_linked && !options.placeholder)
+    right.append(pairingCodeBox(dev.node_id));
   if (info.endpoints && info.endpoints.length && !dev.detached) right.append(clustersBox(dev, info.endpoints));
 
   const tools = el("div", "actions");
@@ -2091,6 +2129,7 @@ function renderCandidates(state) {
   const candidates = state.candidates.filter((c) => !c.in_group);
   $("candidates-section").hidden = !candidates.length;
   $("candidates-hint-unsupported").hidden = !candidates.some((c) => !c.supported && !c.manual && !c.remote);
+  const codeShown = new Set();   // kod parowania raz na urządzenie (urządzenie może mieć kilka endpointów)
   keepFocus($("candidates"), () => $("candidates").replaceChildren(...candidates.map((c) => {
     if (c.control) return deviceItem(c.control, { key: "c/" + c.control.name, canAdd: true });
     const item = el("div", "item");
@@ -2136,6 +2175,10 @@ function renderCandidates(state) {
     }
     line.append(chan, info, sum, actions, el("div", "tg"));
     item.append(line);
+    if (c.transport === "matter" && !codeShown.has(c.node_id)) {
+      codeShown.add(c.node_id);
+      item.append(pairingCodeBox(c.node_id, "cand"));
+    }
     return item;
   })));
 }
@@ -2333,6 +2376,7 @@ function render(state) {
     "Kontroler nie ma Bluetootha - można parować tylko urządzenia, które są już w sieci.";
   if (!anyBle && !$("network-only").dataset.touched) $("network-only").checked = true;
   commissionOptionsSummary();
+  renderPairingCodes(state);
   renderBleMode(state);
   renderTls(state.tls);
   $("dataset-state").textContent = state.server.thread_dataset_set ? "Dataset jest zapisany w kontrolerze." : "Dataset nie jest jeszcze ustawiony.";
@@ -3433,6 +3477,157 @@ $("ble-probe").addEventListener("click", async () => {
   const lines = Object.entries(out).filter(([k]) => k !== "user_agent").map(([k, v]) => k + ": " + v);
   notice(box, out.result === "ok" ? "ok" : "warn", "Wynik próby:\n" + lines.join("\n"));
   post("/api/ble-phone/probe", out).catch(() => {});
+});
+
+// --- zapisane kody parowania (pairing_codes.py) ---------------------------------------------------
+// Kod nie przychodzi w /api/state: tylko na żądanie (Pokaż, Kopiuj), po zalogowaniu, i znika z ekranu sam.
+const CODE_SHOW_SEC = 120;
+const shownCodes = {};   // id wpisu -> { manual, manual_formatted, payload, img (adres blob:), until }
+const codeEntries = () => ((lastState.pairing_codes || {}).entries || []);
+const nodeCodeEntry = (nodeId) => codeEntries().find((e) => e.paired && e.node_id === String(nodeId));
+const savedDate = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleDateString("pl-PL"); };
+const CODE_ADD_PROMPT = "Kod parowania z naklejki urządzenia albo z pudełka: MT:… z kodu QR albo kod numeryczny (11 lub 21 cyfr).";
+const CODE_REMOVE_CONFIRM = "Usunąć zapisany kod parowania? Bez naklejki ponowne sparowanie tego urządzenia (np. z nową bramką) może być niemożliwe. Kopie zapasowe zrobione wcześniej nadal go zawierają.";
+
+async function postBlob(path) {
+  const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  if (response.status === 401) { location.href = "/login"; throw new Error("wymagane logowanie"); }
+  if (!response.ok) { const data = await response.json().catch(() => ({})); throw new Error(data.error || ("błąd " + response.status)); }
+  return response.blob();
+}
+function hideCode(id) {
+  const shown = shownCodes[id];
+  if (shown && shown.img) URL.revokeObjectURL(shown.img);
+  delete shownCodes[id];
+}
+function rerenderCodes() { renderDevices(lastState); renderCandidates(lastState); renderPairingCodes(lastState); }
+async function revealCode(id) {
+  const data = await post(`/api/pairing-codes/${encodeURIComponent(id)}/reveal`, {});
+  const img = data.payload ? URL.createObjectURL(await postBlob(`/api/pairing-codes/${encodeURIComponent(id)}/qr`)) : null;
+  hideCode(id);
+  const until = Date.now() + CODE_SHOW_SEC * 1000;
+  shownCodes[id] = { ...data, img, until };
+  setTimeout(() => { if (shownCodes[id] && shownCodes[id].until === until) { hideCode(id); rerenderCodes(); } }, CODE_SHOW_SEC * 1000);
+}
+async function copyCode(id) {
+  if (!shownCodes[id]) await revealCode(id);
+  try {
+    await navigator.clipboard.writeText(shownCodes[id].manual);
+    return "Skopiowano kod numeryczny.";
+  } catch (err) {
+    return "Schowek niedostępny (np. panel bez HTTPS) - kod jest pokazany, zaznacz go i skopiuj ręcznie.";
+  }
+}
+function shownCodeBlock(shown) {
+  const block = el("div", "pcode-shown");
+  if (shown.img) {
+    const img = el("img");
+    img.src = shown.img; img.alt = "Kod QR parowania - zeskanuj go telefonem albo inną bramką";
+    block.append(img);
+  }
+  const text = el("div");
+  text.append(el("div", "meta", "Kod numeryczny"), el("code", null, shown.manual_formatted));
+  if (shown.payload) text.append(el("div", "meta", "Treść kodu QR"), el("code", "meta", shown.payload));
+  text.append(el("div", "meta", "Zniknie sam po 2 minutach."));
+  block.append(text);
+  return block;
+}
+function codeButtons(entry, nodeId, noteBox) {
+  // Pokaż / Kopiuj / Zmień / Usuń dla wpisu albo Dodaj kod dla urządzenia bez zapisanego kodu.
+  const readOnly = !lastState.auth;
+  const tools = el("div", "actions");
+  const note = (kind, text) => notice(noteBox, kind, text);
+  const run = (fn) => act(async () => { try { await fn(); } catch (err) { note("bad", err.message); } });
+  const add = (label, cls, onclick, id) => {
+    const b = el("button", cls, label);
+    b.type = "button"; b.disabled = readOnly; b.onclick = onclick;
+    if (id) b.id = id;
+    tools.append(b);
+  };
+  const ask = (current) => {
+    const code = prompt(CODE_ADD_PROMPT, "");
+    if (code === null || !code.trim()) return;
+    run(async () => { await post("/api/pairing-codes", { node_id: nodeId, code: code.trim() }); if (current) hideCode(current.id); note("ok", "Kod zapisany."); });
+  };
+  if (entry) {
+    const shown = shownCodes[entry.id];
+    add(shown ? "Ukryj" : "Pokaż", null, () => {
+      if (shownCodes[entry.id]) { hideCode(entry.id); rerenderCodes(); return; }
+      run(() => revealCode(entry.id));
+    }, `pc-show-${entry.id}-${nodeId || "x"}`);
+    add("Kopiuj", null, () => run(async () => note("ok", await copyCode(entry.id))));
+    if (nodeId != null && entry.paired) add("Zmień kod", null, () => ask(entry));
+    add("Usuń zapisany kod", "danger", () => {
+      if (confirm(CODE_REMOVE_CONFIRM)) run(async () => { await post(`/api/pairing-codes/${encodeURIComponent(entry.id)}/remove`, {}); hideCode(entry.id); });
+    });
+  } else {
+    add("Dodaj kod", null, () => ask(null));
+  }
+  if (readOnly) tools.append(el("span", "hint", "Panel bez hasła - kody dostępne po ustawieniu hasła."));
+  return tools;
+}
+const codeNotes = {};   // węzeł / wpis -> pole komunikatu (lista jest przebudowywana co 2 s)
+function noteBox(key) { if (!codeNotes[key]) codeNotes[key] = el("div"); return codeNotes[key]; }
+function pairingCodeBox(nodeId, cls) {
+  // Wiersz „Kod parowania” w szczegółach urządzenia Matter i pod urządzeniem bez kanału.
+  const box = el("div", "pcode" + (cls ? " " + cls : ""));
+  const entry = nodeCodeEntry(nodeId);
+  const line = el("div");
+  line.append(el("strong", null, "Kod parowania: "),
+    entry ? `zapisany ${savedDate(entry.saved)}${entry.has_qr ? "" : " (tylko kod numeryczny)"}` : "nie zapisany");
+  box.append(line, codeButtons(entry, String(nodeId), noteBox("n" + nodeId)));
+  if (entry && shownCodes[entry.id]) box.append(shownCodeBlock(shownCodes[entry.id]));
+  box.append(noteBox("n" + nodeId));
+  return box;
+}
+function renderPairingCodes(state) {
+  const codes = state.pairing_codes || { enabled: true, entries: [] };
+  const toggle = $("save-code");
+  if (!toggle.dataset.pending) toggle.checked = codes.enabled;
+  toggle.disabled = !state.auth;
+  $("pairing-codes-count").textContent = `(${codes.entries.length})`;
+  $("pairing-codes-export").disabled = !state.auth || !codes.entries.length;
+  for (const id of Object.keys(shownCodes)) if (!codes.entries.some((e) => e.id === id)) hideCode(id);
+  const box = $("pairing-codes-list");
+  if (!$("pairing-codes-details").open) { box.replaceChildren(); return; }
+  keepFocus(box, () => box.replaceChildren(
+    ...(codes.error ? [el("div", "notice bad", "Zapisane kody: " + codes.error)] : []),
+    ...(codes.entries.length ? codes.entries.map((e) => {
+      const row = el("div", "row");
+      const info = el("div");
+      info.append(el("div", "title", e.title));
+      info.append(el("div", "meta", [[e.vendor, e.product].filter(Boolean).join(" "), "zapisany " + savedDate(e.saved),
+        e.paired ? "sparowane z tą bramką" : "nie jest sparowane z tą bramką", e.has_qr ? "" : "tylko kod numeryczny"].filter(Boolean).join(" · ")));
+      if (shownCodes[e.id]) info.append(shownCodeBlock(shownCodes[e.id]));
+      info.append(noteBox("e" + e.id));
+      row.append(info, codeButtons(e, null, noteBox("e" + e.id)));
+      return row;
+    }) : [el("p", "empty", "Brak zapisanych kodów.")])));
+}
+$("pairing-codes-details").addEventListener("toggle", () => renderPairingCodes(lastState));
+$("save-code-info").onclick = () => {
+  const help = $("save-code-help");
+  help.hidden = !help.hidden;
+  $("save-code-info").setAttribute("aria-expanded", String(!help.hidden));
+};
+$("save-code-info").addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("save-code-help").hidden) $("save-code-info").click(); });
+$("save-code").addEventListener("change", (e) => {
+  const toggle = e.target;
+  const enabled = toggle.checked;
+  toggle.dataset.pending = "1";
+  post("/api/pairing-codes/settings", { enabled })
+    .catch((err) => { toggle.checked = !enabled; alert(err.message); })
+    .finally(() => { delete toggle.dataset.pending; refresh(); });
+});
+$("pairing-codes-export").onclick = () => act(async () => {
+  try {
+    const url = URL.createObjectURL(await postBlob("/api/pairing-codes/export"));
+    const link = el("a");
+    link.href = url; link.download = "kody-parowania-matter.json";
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    notice($("pairing-codes-status"), "ok", "Pobrano plik z kodami - przechowuj go bezpiecznie.");
+  } catch (err) { notice($("pairing-codes-status"), "bad", err.message); }
 });
 
 $("network-only").addEventListener("change", (e) => { e.target.dataset.touched = "1"; });
