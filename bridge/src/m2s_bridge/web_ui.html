@@ -902,40 +902,6 @@ function pickBackupFile(scope) {
   input.click();
 }
 
-$("restore-upload-pick").onclick = () => pickBackupFile("full");
-$("identity-upload-pick").onclick = () => pickBackupFile("identity");
-$("identity-new").onclick = async () => {
-  const answer = await confirmDialog({
-    title: "Utworzyć nową tożsamość SUPLA?", word: "NOWA", okLabel: "Utwórz nową tożsamość", danger: true,
-    body: [
-      textBlock("supla-device wygeneruje nowy identyfikator i połączy się z SUPLA Cloud jako NOWE urządzenie:"),
-      listBlock(["stare urządzenie w SUPLA Cloud zostanie offline - jego historię, sceny i powiadomienia trzeba przenieść albo usunąć ręcznie",
-        "nowe urządzenie trzeba dodać w SUPLA Cloud (włącz rejestrację urządzeń)",
-        "tej zmiany nie da się cofnąć bez kopii zapasowej z dawnym plikiem guid_auth.yaml"]),
-      textBlock("Jeśli masz kopię zapasową, odtwórz z niej tożsamość zamiast tworzyć nową."),
-    ],
-  });
-  if (answer) act(() => post("/api/supla/new-identity", { confirm: "NOWA" }), $("identity-status"));
-};
-$("factory-reset").onclick = async () => {
-  const answer = await confirmDialog({
-    title: "Przywrócić stan początkowy?", word: "RESET", okLabel: "Przywróć stan początkowy", danger: true,
-    body: [
-      textBlock(el("strong", null, "Usunięte zostaną:")),
-      listBlock(["sieć Matter (kontroler i wszystkie parowania)", "urządzenia, grupy i kanały wirtualne", "sieć Zigbee",
-        "reguły, piloty i powiadomienia", "historia energii", "dane Wi-Fi i pudełek radiowych"]),
-      textBlock("Przed resetem host zrobi kopię zapasową (na liście jako „sprzed resetu lub odtworzenia”) - z niej można wszystko przywrócić."),
-      textBlock(el("strong", null, "Urządzenia zostaną sparowane po swojej stronie: "), "pamiętają starą sieć. Przed ponownym parowaniem każde trzeba zresetować fabrycznie według instrukcji producenta."),
-    ],
-    choices: [
-      { key: "keep_identity", checked: true, label: "Zachowaj tożsamość SUPLA (zalecane)",
-        hint: "W SUPLA Cloud to nadal to samo urządzenie, z historią. Kanały zostaną jako wolne - nowe urządzenia podłączysz do nich przy parowaniu. Bez tej opcji powstanie nowe urządzenie w SUPLA Cloud, a stare trzeba będzie usunąć ręcznie; konto SUPLA trzeba wpisać od nowa." },
-      { key: "keep_thread", checked: true, label: "Zachowaj sieć Thread",
-        hint: "Ta sama sieć i klucze. Bez tej opcji powstanie nowa sieć Thread (przy pudełku radiowym - w zakładce „Radia”)." },
-    ],
-  });
-  if (answer) act(() => post("/api/maintenance/factory", { confirm: "RESET", keep_identity: answer.keep_identity, keep_thread: answer.keep_thread }), $("maint-status"));
-};
 
 const GROUP_KINDS = { light_group: "light_cct", light_rgb_group: "light_rgb" };  // rodzaj grupy -> rodzaj jej świateł
 const isGroup = (dev) => dev.type in GROUP_KINDS;
@@ -2162,6 +2128,40 @@ $("commission-form").addEventListener("submit", (e) => {
 $("backup-now").onclick = () => {
   if (confirm("Zrobić kopię zapasową teraz? Kontroler Matter i połączenie z SUPLA zatrzymają się na chwilę; kanały wrócą same w ciągu ok. pół minuty."))
     act(() => post("/api/backups", {}), $("backup-status"));
+};
+$("restore-upload-pick").onclick = () => pickBackupFile("full");
+$("identity-upload-pick").onclick = () => pickBackupFile("identity");
+$("identity-new").onclick = async () => {
+  const answer = await confirmDialog({
+    title: "Utworzyć nową tożsamość SUPLA?", word: "NOWA", okLabel: "Utwórz nową tożsamość", danger: true,
+    body: [
+      textBlock("supla-device wygeneruje nowy identyfikator i połączy się z SUPLA Cloud jako NOWE urządzenie:"),
+      listBlock(["stare urządzenie w SUPLA Cloud zostanie offline - jego historię, sceny i powiadomienia trzeba przenieść albo usunąć ręcznie",
+        "nowe urządzenie trzeba dodać w SUPLA Cloud (włącz rejestrację urządzeń)",
+        "tej zmiany nie da się cofnąć bez kopii zapasowej z dawnym plikiem guid_auth.yaml"]),
+      textBlock("Jeśli masz kopię zapasową, odtwórz z niej tożsamość zamiast tworzyć nową."),
+    ],
+  });
+  if (answer) act(() => post("/api/supla/new-identity", { confirm: "NOWA" }), $("identity-status"));
+};
+$("factory-reset").onclick = async () => {
+  const answer = await confirmDialog({
+    title: "Przywrócić stan początkowy?", word: "RESET", okLabel: "Przywróć stan początkowy", danger: true,
+    body: [
+      textBlock(el("strong", null, "Usunięte zostaną:")),
+      listBlock(["sieć Matter (kontroler i wszystkie parowania)", "urządzenia, grupy i kanały wirtualne", "sieć Zigbee",
+        "reguły, piloty i powiadomienia", "historia energii", "dane Wi-Fi i pudełek radiowych"]),
+      textBlock("Przed resetem host zrobi kopię zapasową (na liście jako „sprzed resetu lub odtworzenia”) - z niej można wszystko przywrócić."),
+      textBlock(el("strong", null, "Urządzenia zostaną sparowane po swojej stronie: "), "pamiętają starą sieć. Przed ponownym parowaniem każde trzeba zresetować fabrycznie według instrukcji producenta."),
+    ],
+    choices: [
+      { key: "keep_identity", checked: true, label: "Zachowaj tożsamość SUPLA (zalecane)",
+        hint: "W SUPLA Cloud to nadal to samo urządzenie, z historią. Kanały zostaną jako wolne - nowe urządzenia podłączysz do nich przy parowaniu. Bez tej opcji powstanie nowe urządzenie w SUPLA Cloud, a stare trzeba będzie usunąć ręcznie; konto SUPLA trzeba wpisać od nowa." },
+      { key: "keep_thread", checked: true, label: "Zachowaj sieć Thread",
+        hint: "Ta sama sieć i klucze. Bez tej opcji powstanie nowa sieć Thread (przy pudełku radiowym - w zakładce „Radia”)." },
+    ],
+  });
+  if (answer) act(() => post("/api/maintenance/factory", { confirm: "RESET", keep_identity: answer.keep_identity, keep_thread: answer.keep_thread }), $("maint-status"));
 };
 $("device-filter").addEventListener("input", () => refresh());
 $("virtual-form").addEventListener("submit", (e) => {

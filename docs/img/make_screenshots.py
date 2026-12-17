@@ -218,11 +218,44 @@ STATE = {
 
 BACKUPS = [
     {"name": "m2s-manual-20261126-204500.tar.gz", "size": 48310, "time": 1795722300, "manual": True,
-     "expires": 1795722300 + 3 * 86400},
-    {"name": "m2s-backup-20261126-033000.tar.gz", "size": 48211, "time": 1795660200},
-    {"name": "m2s-backup-20261125-033000.tar.gz", "size": 47903, "time": 1795573800},
-    {"name": "m2s-backup-20261124-033000.tar.gz", "size": 47650, "time": 1795487400},
+     "kind": "manual", "expires": 1795722300 + 3 * 86400, "source": "backups"},
+    {"name": "m2s-backup-20261126-033000.tar.gz", "size": 48211, "time": 1795660200, "source": "backups"},
+    {"name": "m2s-backup-20261125-033000.tar.gz", "size": 47903, "time": 1795573800, "source": "backups"},
+    {"name": "m2s-reset-20261124-141500.tar.gz", "size": 47650, "time": 1795526100, "kind": "reset", "source": "update"},
 ]
+MAINTENANCE = {"supported": True, "pending": False, "stale": False, "upload_waiting": False,
+               "upload_limit": 512 * 1024 * 1024,
+               "result": {"action": "restore", "state": "ok", "message": "Odtworzono z m2s-backup-20261125-033000.tar.gz",
+                          "archive": "m2s-backup-20261125-033000.tar.gz", "started": 1795600000, "finished": 1795600140}}
+IDENTITY_OK = {"state": "ok", "blocked": False, "changed": False, "fingerprint": "81f7af95672a3167",
+               "expected": "81f7af95672a3167", "time": NOW - 86400, "request_pending": False}
+IDENTITY_BLOCKED = {**IDENTITY_OK, "state": "missing", "blocked": True, "fingerprint": None}
+
+DEVICE_UPDATES = {
+    "enabled": True,
+    "available_count": 1,
+    "check_all_running": False,
+    "last_check_all": NOW - 5 * 3600,
+    "error": None,
+    "job": None,
+    "devices": [
+        {"node_id": "2", "label": "Gniazdko - biurko", "vendor": "IKEA of Sweden", "product": "GRILLPLATS plug",
+         "version": "1.4.6", "version_number": 66560, "available": True, "supported": True, "battery": None,
+         "state": None, "progress": None, "checking": False, "checked": NOW - 5 * 3600, "offer": None, "check_error": None},
+        {"node_id": "3", "label": "Lampa - salon", "vendor": "IKEA of Sweden", "product": "KAJPLATS E27 WS globe 1521lm",
+         "version": "1.1.0", "version_number": 16842752, "available": True, "supported": True, "battery": None,
+         "state": None, "progress": None, "checking": False, "checked": NOW - 5 * 3600,
+         "offer": {"version": 16908288, "version_string": "1.2.0", "source": "main-net-dcl",
+                   "release_notes_url": "https://www.ikea.com/"}, "check_error": None},
+        {"node_id": "8", "label": "Czujnik - łazienka", "vendor": "IKEA of Sweden", "product": "TIMMERFLOTTE",
+         "version": "1.0.12", "version_number": 65548, "available": True, "supported": True, "battery": 64,
+         "state": None, "progress": None, "checking": False, "checked": NOW - 5 * 3600, "offer": None, "check_error": None},
+    ],
+    "history": [
+        {"node_id": "9", "label": "Lampa - korytarz", "ok": True, "message": "zaktualizowano do wersji 1.2.0",
+         "finished": NOW - 2 * 86400, "from_string": "1.1.0", "to_string": "1.2.0"},
+    ],
+}
 
 
 METER_CHANNEL, METER_CAPTION = 2, "Gniazdko - biurko - licznik"
@@ -373,6 +406,9 @@ class FakeManager:
     def actions_view(self) -> dict:
         return self.demo.actions_view()
 
+    def device_updates_view(self) -> dict:
+        return copy.deepcopy(DEVICE_UPDATES)
+
     def snapshot(self) -> dict:
         return copy.deepcopy(self.state)
 
@@ -463,7 +499,10 @@ async def main() -> None:
 
             async def fake_state(route):
                 await route.fulfill(json={**manager.snapshot(), "auth": True, "backups": BACKUPS,
-                                           "backup_request": {"supported": True, "pending": False, "stale": False, "last_result": "success"}})
+                                           "backup_request": {"supported": True, "pending": False, "stale": False, "last_result": "success"},
+                                           "maintenance": MAINTENANCE,
+                                           "device_updates": {"available_count": DEVICE_UPDATES["available_count"], "job": None},
+                                           **({} if "supla_identity" in manager.state else {"supla_identity": IDENTITY_OK})})
 
             await page.route("**/api/state", fake_state)
             return page
@@ -567,6 +606,37 @@ async def main() -> None:
             await shot("akcje", "#tab-akcje section >> nth=0", "panel-akcje")
             await shot("akcje", "#tab-akcje section >> nth=1", "panel-reguly")
             await shot("akcje", "#tab-akcje section >> nth=3", "panel-powiadomienia")
+
+        await shot("aktualizacje", "#tab-aktualizacje section >> nth=0", "panel-aktualizacje")
+        await page.set_viewport_size({"width": 1320, "height": 1400})   # okna potwierdzenia w całości
+        if wanted("aktualizacje-potwierdzenie"):
+            await page.click('.tabs button[data-tab="aktualizacje"]')
+            await page.wait_for_timeout(400)
+            await page.locator("#ota-devices button", has_text="Aktualizuj").first.click()
+            await page.wait_for_timeout(300)
+            await page.locator("#confirm-dialog").screenshot(path=OUT / "panel-aktualizacje-potwierdzenie.png")
+            await page.click("#confirm-cancel")
+
+        await shot("system", "#tab-system section:has(#maint-status)", "panel-odtworzenie")
+        for name, button in (("panel-odtworzenie-potwierdzenie", "#backups button:has-text('Odtwórz')"),
+                             ("panel-stan-poczatkowy", "#factory-reset")):
+            if wanted(name.removeprefix("panel-")):
+                await page.click('.tabs button[data-tab="system"]')
+                await page.wait_for_timeout(300)
+                await page.locator(button).first.click()
+                await page.wait_for_timeout(300)
+                await page.locator("#confirm-dialog").screenshot(path=OUT / f"{name}.png")
+                await page.click("#confirm-cancel")
+        await page.set_viewport_size({"width": 1320, "height": 640})
+        if wanted("tozsamosc"):
+            manager.state["supla_identity"] = IDENTITY_BLOCKED
+            manager.state["supla_error"] = ("Połączenie z SUPLA wstrzymane: tożsamość tej bramki w SUPLA jest zapamiętana, "
+                                            "a brak pliku guid_auth.yaml. Odtwórz tożsamość z kopii zapasowej albo świadomie "
+                                            "utwórz nową (System, Tożsamość SUPLA).")
+            await page.wait_for_timeout(2500)
+            await shot("system", "#identity-section", "panel-tozsamosc")
+            del manager.state["supla_identity"]
+            manager.state["supla_error"] = STATE.get("supla_error")
 
         if wanted("logi"):
             await page.add_style_tag(content="#log-view { height: auto !important; }")
