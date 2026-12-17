@@ -301,8 +301,12 @@ class ChannelLock:
 
     @property
     def held(self) -> set[int]:
-        """Numery pomijane w pliku supla-device do pierwszej udanej rejestracji."""
-        return {n for n in self.new if n in self.channels} if self.hold_new else set()
+        """Numery pomijane w pliku supla-device do pierwszej udanej rejestracji. Gdy wszystkie kanały są
+        nowe, nic nie czeka (supla-device nie zarejestruje się bez kanałów, a serwer i tak nie ma żadnego)."""
+        if not self.hold_new:
+            return set()
+        held = {n for n in self.new if n in self.channels}
+        return held if held != set(self.channels) else set()
 
     def used_numbers(self) -> set[int]:
         return set(self.channels) | set(self.retired)

@@ -310,8 +310,14 @@
   <div class="tab" id="tab-kanaly" role="tabpanel" hidden>
   <section>
     <h2>Kanały SUPLA</h2>
+    <div id="supla-conflict"></div>
     <input type="text" id="device-filter" placeholder="Szukaj: nazwa, model, węzeł, stan…" autocomplete="off" spellcheck="false" aria-label="Filtr listy kanałów" hidden>
     <div id="devices"><p class="empty">Wczytywanie…</p></div>
+    <details id="supla-retired" hidden>
+      <summary>Usunięte z SUPLA <span class="count" id="supla-retired-count"></span></summary>
+      <div id="supla-retired-list"></div>
+      <p class="hint">Numer usuniętego kanału nie wraca - nowy kanał dostaje kolejny numer.</p>
+    </details>
   </section>
 
   <section id="virtual-section">
@@ -333,13 +339,13 @@
       <button id="virtual-create">Utwórz kanał wirtualny</button>
     </form>
     <div id="virtual-status"></div>
-    <p class="hint">Kanał wirtualny to kanał SUPLA bez urządzenia: jego stan trzyma bramka (przetrwa restart), a zmienia się go z aplikacji SUPLA, harmonogramu, sceny albo z panelu. Działa także bez kontrolera Matter. Kanału SUPLA nie da się usunąć: usunięty kanał wirtualny zostaje w SUPLA jako wolny (offline), a następny kanał wirtualny tego samego rodzaju przejmie jego numer.</p>
+    <p class="hint">Kanał wirtualny to kanał SUPLA bez urządzenia: jego stan trzyma bramka (przetrwa restart), a zmienia się go z aplikacji SUPLA, harmonogramu, sceny albo z panelu. Działa także bez kontrolera Matter. Usunięty kanał wirtualny zostaje w SUPLA jako wolny (offline) i przejmie go następny kanał tego rodzaju; całkiem usuwa się go przyciskiem „Usuń z SUPLA…” albo w SUPLA Cloud.</p>
   </section>
 
   <section id="candidates-section" hidden>
     <h2>Urządzenia bez kanału</h2>
     <div id="candidates"></div>
-    <p class="hint" id="candidates-hint-unsupported" hidden>Urządzenie nieobsługiwane można sparować i pobrać jego diagnostykę - na jej podstawie dopisuje się obsługę. Kanał SUPLA powstanie dopiero wtedy, bo kanału nie da się później zmienić ani usunąć.</p>
+    <p class="hint" id="candidates-hint-unsupported" hidden>Urządzenie nieobsługiwane można sparować i pobrać jego diagnostykę - na jej podstawie dopisuje się obsługę. Kanał SUPLA powstanie dopiero wtedy, bo typu kanału nie da się później zmienić.</p>
   </section>
   </div>
 
@@ -689,6 +695,7 @@
       <p class="hint">Przed pierwszym połączeniem włącz w SUPLA Cloud dodawanie urządzeń. Po zapisaniu supla-device uruchomi się ponownie z nowymi danymi.</p>
     </form>
     <div id="supla-status"></div>
+    <div id="supla-registration"></div>
   </section>
 
   <section id="tls-section">
@@ -891,6 +898,37 @@ function renderMaintenance(state) {
   } else {
     notice(status, "ok", null);
   }
+}
+
+function renderSuplaChannels(state) {
+  // Stan rejestracji w SUPLA, konflikt kanałów i numery usunięte z SUPLA (supla_status.py).
+  const info = state.supla_channels || {};
+  const conflict = info.conflict;
+  const box = $("supla-conflict");
+  if (conflict && conflict.messages && conflict.messages.length) {
+    const note = el("div", "notice bad", "SUPLA odrzuca rejestrację bramki (konflikt kanałów) - bramka jest w SUPLA offline.");
+    const list = el("ul");
+    for (const message of conflict.messages) list.append(el("li", null, message));
+    note.append(list);
+    box.replaceChildren(note);
+  } else if (info.message) {
+    box.replaceChildren(el("div", "notice ok", info.message));
+  } else {
+    box.replaceChildren();
+  }
+  const retired = info.retired || [];
+  $("supla-retired").hidden = !retired.length;
+  $("supla-retired-count").textContent = retired.length ? String(retired.length) : "";
+  $("supla-retired-list").replaceChildren(...retired.map((r) => el("div", "item detached",
+    `Kanał ${r.number}: ${r.name || "?"} - usunięty ${r.reason === "panel" ? "w panelu" : "w SUPLA Cloud"}` +
+    (r.time ? `, ${new Date(r.time * 1000).toLocaleString("pl-PL")}` : "") +
+    (r.awaiting_cloud ? " - czeka na usunięcie w SUPLA Cloud (kanał oznaczony „Konflikt”, „Usuń”)" : ""))));
+  const reg = $("supla-registration");
+  if (!info.available) { reg.replaceChildren(); return; }
+  const text = `Bramka w SUPLA: ${info.status_text || "?"}` +
+    (info.held && info.held.length ? `. Nowe kanały (${info.held.join(", ")}) czekają na udaną rejestrację` : "") +
+    `. Usuwanie pojedynczych kanałów w SUPLA Cloud: ${info.flags_sent ? "włączone" : "wyłączone"}.`;
+  notice(reg, info.registered ? "ok" : "warn", text);
 }
 
 function renderIdentity(state) {
@@ -1115,10 +1153,15 @@ function diagLink(nodeId) {
 const sliderHold = {};  // nazwa urządzenia -> czas ostatniego ruchu suwakiem (nie nadpisujemy w trakcie)
 const openRows = new Set();  // rozwinięte wiersze - lista jest przebudowywana co 2 s
 const TYPE_LABEL = { onoff: "gniazdko / przekaźnik", light_cct: "światło z regulacją bieli", light_dimmer: "ściemniacz (sama jasność)", light_rgb: "światło kolorowe (RGB + biel)", meter: "licznik energii", leak: "czujnik zalania", climate: "czujnik temperatury i wilgotności", co2: "czujnik CO2", pm25: "czujnik pyłu PM2.5", thermo: "czujnik temperatury", motion: "czujnik ruchu", contact: "czujnik otwarcia", light_group: "grupa świateł", light_rgb_group: "grupa świateł kolorowych", cover: "roleta", cover_relays: "roleta (2 przekaźniki)", virtual_switch: "przełącznik wirtualny", virtual_dimmer: "ściemniacz wirtualny", virtual_cct: "żarówka wirtualna z regulacją bieli", virtual_rgb: "żarówka wirtualna RGB" };
-const VIRTUAL_REMOVE_CONFIRM = "Usunąć kanał wirtualny? Kanał zostanie w SUPLA jako wolny (offline) - nie da się go usunąć bez usunięcia całego urządzenia z SUPLA Cloud. Następny kanał wirtualny tego samego rodzaju przejmie ten numer, a SUPLA zachowa nazwę nadaną w Cloud.";
+const VIRTUAL_REMOVE_CONFIRM = "Usunąć kanał wirtualny? Kanał zostanie w SUPLA jako wolny (offline) i przejmie go następny kanał wirtualny tego rodzaju (SUPLA zachowa nazwę nadaną w Cloud). Żeby usunąć kanał z SUPLA całkiem, użyj „Usuń z SUPLA…”.";
 const RENAME_PROMPT = "Nazwa w panelu (lokalna, nie jest wysyłana do SUPLA Cloud). Kanał dostaje ją w SUPLA tylko przy pierwszej rejestracji, np. po zmianie konta lub serwera - istniejącej nazwy w Cloud nie zmienia:";
 let lastState = { devices: [] };
-const ADD_CHANNEL_CONFIRM = "Dodać kanał SUPLA? Kanału nie da się później usunąć bez usunięcia całego urządzenia z SUPLA Cloud.";
+const ADD_CHANNEL_CONFIRM = "Dodać kanał SUPLA? Typu kanału nie da się później zmienić; sam kanał można usunąć (w SUPLA Cloud albo tutaj) razem z jego historią.";
+const REMOVE_SUPLA_CONFIRM = (dev) => `Usunąć kanał ${dev.supla_channel}${dev.caption ? " „" + dev.caption + "”" : ""} z SUPLA?\n\n` +
+  `Historia, sceny i harmonogramy tego kanału w SUPLA przepadną${dev.virtual || dev.detached || isGroup(dev) ? "" : "; urządzenie zostaje sparowane, bez kanału"}. ` +
+  `Żeby tylko schować kanał, wyłącz w SUPLA Cloud „Pokaż w urządzeniach klienckich”.\n\n` +
+  `Lepiej usunąć kanał w SUPLA Cloud (kanał ${dev.supla_channel}, „Usuń”) - bramka dostosuje się sama, bez przerwy w pracy. ` +
+  `Po usunięciu tutaj bramka jest w SUPLA offline, dopóki nie usuniesz kanału ${dev.supla_channel} także w SUPLA Cloud.`;
 const DETACH_CONFIRM = (dev, others) => `Odłączyć urządzenie od kanału ${dev.supla_channel}${others.length ? " (i kanałów " + others.join(", ") + " tego samego urządzenia)" : ""}? Kanały zostaną w SUPLA z historią i nazwą, ale będą offline, dopóki nie podłączysz do nich urządzenia („Podłącz urządzenie”). Światło wyjdzie z grup.`;
 const REMOVE_ASK_ZIGBEE = "Usunąć też to urządzenie z sieci Zigbee? Tak - dostanie polecenie opuszczenia sieci (trzeba je będzie sparować od nowa). Anuluj - zostanie w sieci, na liście urządzeń bez kanału, gotowe do ponownego podłączenia.";
 const REMOVE_ASK = "Usunąć też to urządzenie z kontrolera Matter? Tak - urządzenie zostanie rozparowane (trzeba je będzie sparować od nowa). Anuluj - zostanie sparowane, na liście urządzeń bez kanału, gotowe do ponownego podłączenia.";
@@ -1439,6 +1482,15 @@ function detailsBox(dev, options) {
       act(async () => { const r = await post(`/api/devices/${encodeURIComponent(dev.name)}/detach`, { remove }); alert(r.message); });
     };
     tools.append(detach);
+  }
+  if (dev.supla_channel >= 0 && !options.placeholder) {
+    const drop = el("button", "danger", "Usuń z SUPLA…");
+    drop.title = "Usuwa kanał z SUPLA razem z historią (zalecane: usunąć go w SUPLA Cloud)";
+    drop.onclick = () => {
+      if (!confirm(REMOVE_SUPLA_CONFIRM(dev))) return;
+      act(async () => { const r = await post(`/api/devices/${encodeURIComponent(dev.name)}/remove-supla`, { confirm: true }); alert(r.message); });
+    };
+    tools.append(drop);
   }
   if (dev.type === "meter" && dev.supla_channel >= 0) {
     const chart = el("button", null, "Wykres");
@@ -1970,6 +2022,7 @@ function render(state) {
   renderBackups(state);
   renderMaintenance(state);
   renderIdentity(state);
+  renderSuplaChannels(state);
   renderVersion(state);
   const account = Boolean(state.supla.server && state.supla.mail);
   $("pairing-account-notice").hidden = account;

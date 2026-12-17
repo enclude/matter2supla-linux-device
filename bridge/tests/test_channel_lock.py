@@ -253,3 +253,12 @@ def test_channel_deletion_option_in_generated_file():
 def test_duplicate_numbers_rejected():
     with pytest.raises(Exception):
         build_supla_config(cfg(device("a", 0), device("b", 0, node=9)), "s", "m")
+
+
+def test_nothing_held_when_every_channel_is_new(tmp_path):
+    # usunięcie przed pierwszą udaną rejestracją: wstrzymanie zostawiłoby plik bez kanałów
+    out = tmp_path / "supla-device.yaml"
+    write_supla_config(cfg(device("a", 0), device("b", 1)), out, "s", "m")
+    retire_channels(out, [1], "panel")
+    write_supla_config(cfg(device("a", 0)), out, "s", "m")
+    assert [c["channel_number"] for c in yaml.safe_load(out.read_text(encoding="utf-8"))["channels"]] == [0]

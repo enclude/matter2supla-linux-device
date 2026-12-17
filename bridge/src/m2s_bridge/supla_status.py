@@ -391,7 +391,10 @@ class SuplaStatusWatcher:
             "errors": sorted(self.errors.values()),
         }
         if self.conflict_active() and self.report is not None:
-            decision = self.decision or evaluate_report(self.report, lock, 0)
+            decision = evaluate_report(self.report, lock, 0)
+            if decision.kind == "other_config":
+                # Raport sprzed zmiany konfiguracji (np. łącznik właśnie wycofał numer) - czekamy na nowy.
+                decision.messages = ["Bramka ma nową konfigurację kanałów i czeka na odpowiedź serwera SUPLA."]
             result["conflict"] = {
                 "time": self.report.time,
                 "missing_on_server": self.report.missing_on_server,
