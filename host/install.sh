@@ -227,7 +227,13 @@ fi
 # w istniejącym .env. Wpisane hasło zostaje bez zmian.
 CONFIGURED_HOST="$(m2s_bridge_read config/devices.yaml | sed -n '/^web:/,/^[a-z]/ s/^  host: *//p' | head -1 | tr -d "\"'")"
 case "${CONFIGURED_HOST:-127.0.0.1}" in
-  127.0.0.1|::1|localhost) ;;
+  127.0.0.1|::1|localhost)
+    if [ "$LAN" = 1 ]; then
+      echo "UWAGA: --lan nie zmienia istniejącego config/devices.yaml (web.host: ${CONFIGURED_HOST:-127.0.0.1}) - panel zostaje" >&2
+      echo "       tylko na tym urządzeniu. Z sieci: web.host w config/devices.yaml = adres tego hosta, hasło w .env" >&2
+      echo "       (M2S_WEB_PASSWORD), potem sudo docker compose up -d bridge (opis: dokumentacja, Panel WWW -> Dostęp)." >&2
+    fi
+    ;;
   *)
     if [ "$LAN" = 1 ] && [ -z "$(grep -E '^M2S_WEB_PASSWORD=' .env | tail -1 | cut -d= -f2- | tr -d "\"'" || true)" ]; then
       PASSWORD="$(head -c 18 /dev/urandom | base64 | tr -d '/+=' | cut -c1-20)"
