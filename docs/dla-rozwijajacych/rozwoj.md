@@ -54,8 +54,9 @@ Budowa obu obrazów była sprawdzona na x86-64 i na arm64 (Raspberry Pi 4B).
 ## Wydawanie nowej wersji
 
 1. Podnieś `version` w `bridge/pyproject.toml` (i `__version__` w `bridge/src/m2s_bridge/__init__.py`).
-2. Utwórz i wypchnij tag: `git tag v0.3.0 && git push origin v0.3.0`.
-3. Pipeline uruchamia testy, buduje oba obrazy dla amd64 i arm64, publikuje tagi `0.3.0` i `latest`, a na końcu tworzy wydanie z automatycznymi notatkami. Dopiero wtedy panel i `update.sh` widzą nową wersję - obrazy są już wtedy dostępne.
+2. Opis wydania dla użytkowników (co trzeba zrobić przy aktualizacji, zmiany zachowania) zapisz w `docs/wydania/v0.3.0.md` - pipeline wstawi go na początek notatek wydania, a panel prowadzi do nich z komunikatu „Dostępna wersja”. Bez pliku wydanie ma same notatki automatyczne. Wzór: `docs/wydania/v0.6.0.md` (przejście z 0.5.x).
+3. Utwórz i wypchnij tag: `git tag v0.3.0 && git push origin v0.3.0`.
+4. Pipeline uruchamia testy, buduje oba obrazy dla amd64 i arm64, publikuje tagi `0.3.0` i `latest`, a na końcu tworzy wydanie z notatkami. Dopiero wtedy panel i `update.sh` widzą nową wersję - obrazy są już wtedy dostępne.
 
 Tag spoza schematu `vX.Y.Z` (np. `v0.3.0-rc1`) buduje obrazy tylko z tagiem commita, bez `latest` i bez wydania.
 

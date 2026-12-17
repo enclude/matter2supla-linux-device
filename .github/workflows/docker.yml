@@ -169,6 +169,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      # Opis wydania przygotowany w repozytorium (docs/wydania/<tag>.md) trafia na początek notatek - widzi go
+      # użytkownik po kliknięciu „Dostępna wersja” w panelu (np. polecenia przejścia z poprzednich wersji).
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: docs/wydania
       - name: Utworzenie wydania z automatycznymi notatkami
         env:
           GH_TOKEN: ${{ github.token }}
@@ -181,5 +186,9 @@ jobs:
             echo "Wydanie ${GITHUB_REF_NAME} już istnieje."
             exit 0
           fi
+          NOTES=()
+          if [ -f "docs/wydania/${GITHUB_REF_NAME}.md" ]; then
+            NOTES=(--notes-file "docs/wydania/${GITHUB_REF_NAME}.md")   # gh dokleja do nich notatki automatyczne
+          fi
           gh release create "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" \
-            --title "${GITHUB_REF_NAME}" --generate-notes --verify-tag
+            --title "${GITHUB_REF_NAME}" --generate-notes "${NOTES[@]}" --verify-tag
