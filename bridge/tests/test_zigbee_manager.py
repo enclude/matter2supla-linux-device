@@ -132,6 +132,8 @@ async def test_mixed_group_and_native_zigbee_group(tmp_path):
         manager.config = manager.config.__class__(**{**manager.config.__dict__, "devices": tuple(
             d for d in manager.config.devices if (d.node_id, d.endpoint) != (node_id, endpoint)
         )})
+    # Światła bez własnych kanałów od początku: blokada kanałów z automatycznego dopisania nie dotyczy tej sytuacji.
+    (manager.supla_output.parent / "channels.lock.json").unlink(missing_ok=True)
     group = await manager.create_group("Salon", members)
     assert group.members == tuple(members)
     await service.sync_groups()
