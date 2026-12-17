@@ -1,0 +1,126 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it> -->
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Matter2Supla Linux - konsola płytki</title>
+<meta name="description" content="Konsola szeregowa płytki w przeglądarce: podgląd startu, polecenia pudełka radiowego i zapis do pliku.">
+<meta name="theme-color" content="#0d3b2e">
+<link rel="icon" href="wspolne/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script src="console.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#tresc">Przejdź do treści</a>
+<header class="board">
+  <svg class="traces" viewBox="0 0 620 420" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+    <path d="M620 60H470l-50 50H300"/><path d="M620 120H500l-70 70H250l-40 40"/><path d="M620 200H540l-60 60H360"/>
+    <path d="M620 290H450l-40-40H330l-50 50H190"/><path d="M620 360H520l-50-50H400"/>
+    <circle cx="300" cy="110" r="6"/><circle cx="210" cy="230" r="6"/><circle cx="360" cy="260" r="6"/><circle cx="190" cy="300" r="6"/><circle cx="400" cy="310" r="6"/>
+  </svg>
+  <div class="wrap">
+    <div class="topbar">
+      <a class="brand" href="index.html"><img src="wspolne/favicon.svg" alt="" width="30" height="30">Matter2Supla Linux</a>
+      <nav class="tabs" aria-label="Zakładki">
+        <a href="index.html">Instalacja</a>
+        <a href="konsola.html" aria-current="page">Konsola</a>
+        <a href="https://enclude.github.io/matter2supla-linux-device/" rel="noopener">Dokumentacja</a>
+        <a href="https://github.com/enclude/matter2supla-linux-device" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+    <div class="hero compact">
+      <p class="eyebrow">Konsola · port szeregowy płytki</p>
+      <h1>Co wypisuje płytka</h1>
+      <p class="lead">Podgląd na żywo tego, co płytka wypisuje na porcie USB: start, błędy, restarty. Pudełku radiowemu możesz tu też wysyłać polecenia, np. ustawić Wi-Fi. Podłącz płytkę kablem, kliknij „Połącz” i wybierz jej port.</p>
+    </div>
+  </div>
+</header>
+
+<main id="tresc">
+  <div class="wrap">
+    <div id="console-controls">
+      <div class="term">
+        <div class="termbar">
+          <button type="button" class="btn primary" id="console-connect">Połącz</button>
+          <button type="button" class="btn" id="console-disconnect" hidden>Rozłącz</button>
+          <select id="console-baud" aria-label="Prędkość portu">
+            <option value="115200">115200 bodów</option>
+            <option value="460800">460800 bodów</option>
+          </select>
+          <button type="button" class="btn" id="console-reset" disabled>Reset płytki</button>
+          <span class="spacer"></span>
+          <button type="button" class="btn" id="console-save" disabled>Zapisz do pliku</button>
+          <button type="button" class="btn" id="console-clear" disabled>Wyczyść</button>
+        </div>
+        <pre id="console-out" aria-label="Zapis konsoli płytki" aria-live="off" tabindex="0"></pre>
+        <div class="termin">
+          <span aria-hidden="true">&gt;</span>
+          <input type="text" id="console-input" aria-label="Polecenie dla płytki" placeholder="polecenie dla pudełka radiowego, np. status (Enter wysyła)" autocomplete="off" spellcheck="false" disabled>
+        </div>
+      </div>
+      <div class="quick" role="group" aria-label="Szybkie polecenia pudełka radiowego">
+        <span class="label">Pudełko radiowe:</span>
+        <button type="button" data-cmd="help" disabled>help</button>
+        <button type="button" data-cmd="status" disabled>status</button>
+        <button type="button" data-cmd="ot state" disabled>ot state</button>
+        <button type="button" data-cmd="ot neighbor table" disabled>ot neighbor table</button>
+      </div>
+      <label class="check"><input type="checkbox" id="console-anon" checked> w zapisanym pliku ukryj klucz sieci Thread, token, dataset (długie ciągi szesnastkowe), identyfikator pudełka oraz adresy IP i MAC</label>
+    </div>
+    <p class="muted status" id="console-status" role="status"></p>
+
+    <div class="duo">
+      <section class="card" aria-labelledby="k-radio">
+        <p class="kicker">Radio Thread i Zigbee (ot_rcp)</p>
+        <h2 id="k-radio">Czego się spodziewać</h2>
+        <p>Radio <code>ot_rcp</code> nie ma poleceń i w zwykłej pracy nic nie wypisuje. Przy <strong>115200 bodów</strong> i „Reset płytki” zobaczysz tylko komunikaty startowe układu, zakończone wierszem <code>entry 0x...</code> - to znak, że firmware jest wgrany i startuje. Potem jest cisza.</p>
+        <p class="muted">Przy 460800 bodów, gdy z radiem rozmawia serwer, pojawiają się binarne ramki protokołu Spinel (kropki i przypadkowe znaki) - to normalne. Radio wpięte do serwera jest zajęte przez border router albo Ziggurat; podglądaj je, gdy jest podłączone do komputera.</p>
+      </section>
+      <section class="card" aria-labelledby="k-box">
+        <p class="kicker">Pudełko radiowe (m2s-thread-br)</p>
+        <h2 id="k-box">Polecenia</h2>
+        <p>115200 bodów, port UART płytki. Pudełko wypisuje przyjęte polecenie po wciśnięciu Enter (hasło Wi-Fi zastępuje gwiazdkami).</p>
+        <div class="hints">
+          <dl>
+            <dt>status</dt><dd>wersja, identyfikator, Wi-Fi, rola w sieci Thread, właściciel</dd>
+            <dt>wifi "nazwa" "hasło"</dt><dd>ustawia Wi-Fi; zapis dopiero po udanym połączeniu</dd>
+            <dt>wifi-forget</dt><dd>usuwa dane Wi-Fi</dd>
+            <dt>unclaim</dt><dd>usuwa właściciela (token) i otwiera okno przejęcia</dd>
+            <dt>claim-window</dt><dd>ponownie otwiera okno przejęcia</dd>
+            <dt>reboot</dt><dd>restart</dd>
+            <dt>factory-reset yes</dt><dd>kasuje Wi-Fi, token i sieć Thread, potem restart</dd>
+            <dt>ot &lt;polecenie&gt;</dt><dd>polecenie OpenThread, np. <code>ot state</code>, <code>ot router table</code>. Uwaga: <code>ot dataset active -x</code> i <code>ot networkkey</code> wypisują klucz sieci</dd>
+          </dl>
+        </div>
+      </section>
+    </div>
+
+    <section class="card hints spaced" aria-labelledby="k-sciaga">
+      <p class="kicker">Ściąga</p>
+      <h2 id="k-sciaga">Co oznaczają częste wiersze</h2>
+      <dl>
+        <dt>waiting for download</dt><dd>Płytka stoi w trybie wgrywania (przytrzymany BOOT albo linie portu). Kliknij „Reset płytki” albo naciśnij RESET na płytce.</dd>
+        <dt>entry 0x...</dt><dd>Bootloader uruchomił firmware. Przy <code>ot_rcp</code> to ostatni wiersz - radio działa i czeka na serwer.</dd>
+        <dt>Matter2Supla Thread BR ..., układ ..., id ...</dt><dd>Start pudełka radiowego: wersja firmware, układ i identyfikator.</dd>
+        <dt>brak danych Wi-Fi - ustaw je przez Improv ...</dt><dd>Pudełko nie ma zapisanej sieci. Wgraj je jeszcze raz ze strony instalacji (okienko zapyta o Wi-Fi) albo wpisz tu <code>wifi "nazwa" "hasło"</code>.</dd>
+        <dt>brak połączenia z Wi-Fi (powód ...) - Thread działa dalej</dt><dd>Sieć Wi-Fi niedostępna albo złe hasło. Pudełko ponawia połączenie co 1-60 s.</dd>
+        <dt>brak sieci Thread - czeka na dataset ...</dt><dd>Pudełko nie ma jeszcze sieci Thread. Dostanie ją od bramki (przeniesienie z radia USB albo nowa sieć).</dd>
+        <dt>rola Thread: ... -&gt; leader / router / child</dt><dd>Pudełko pracuje w sieci Thread.</dd>
+        <dt>Guru Meditation Error, rst:0x...</dt><dd>Awaria i restart. Zapisz zapis do pliku i dołącz go do zgłoszenia na GitHubie.</dd>
+      </dl>
+    </section>
+
+    <p class="muted spaced">Port może być otwarty tylko w jednym miejscu. Przed wgrywaniem na stronie instalacji kliknij tutaj „Rozłącz”. Zapis konsoli zostaje w tej karcie przeglądarki; do pliku trafia tylko po kliknięciu „Zapisz do pliku”. Zanim go komuś wyślesz, przejrzyj go.</p>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Konsola działa wyłącznie w Twojej przeglądarce (Web Serial) - strona niczego nie wysyła na serwer i nie zbiera statystyk.</p>
+    <p>Kod źródłowy: <a href="https://github.com/enclude/matter2supla-linux-device" rel="noopener">github.com/enclude/matter2supla-linux-device</a> · © 2026 Zjawa.IT - Jarosław Zjawiński · strona na licencji GPL-2.0-or-later · kroje pisma Chakra Petch i IBM Plex (<a href="wspolne/fonts/LICENSE-ibm-plex-sans.txt">OFL 1.1</a>)</p>
+  </div>
+</footer>
+</body>
+</html>
