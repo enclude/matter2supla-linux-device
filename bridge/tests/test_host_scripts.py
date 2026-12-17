@@ -1469,3 +1469,17 @@ def test_compose_otbr_rest_and_web_only_on_loopback():
     compose = yaml.safe_load((REPO / "docker-compose.yml").read_text())
     env = compose["services"]["otbr"]["environment"]
     assert env["OT_REST_LISTEN_ADDR"] == "127.0.0.1" and env["OT_WEB_LISTEN_ADDR"] == "127.0.0.1"
+
+
+@pytest.mark.parametrize("addon", ["docker-compose.zigbee-esp.yml", "docker-compose.zigbee-box.yml"])
+def test_compose_zigbee_helpers_without_kernel_privileges(addon):
+    """R4 L13: kontenery pomocnicze dodatków Zigbee (obraz łącznika, uid 1000) bez uprawnień jądra, jak łącznik.
+    Port szeregowy otwierają przez grupę dialout i wpis `devices` (sprawdzone: uid 1000 z cap_drop ALL)."""
+    compose = yaml.safe_load((REPO / addon).read_text())
+    for name, service in compose["services"].items():
+        if name in ("bridge", "ziggurat"):
+            continue
+        assert service.get("cap_drop") == ["ALL"], name
+        assert "no-new-privileges:true" in service.get("security_opt", []), name
+        if service.get("devices"):
+            assert "dialout" in service.get("group_add", []), name

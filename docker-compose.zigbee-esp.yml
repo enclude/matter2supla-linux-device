@@ -28,6 +28,10 @@ services:
       - "${ZIGBEE_RCP_DEVICE:-/dev/zigbee-rcp}:/dev/zigbee-rcp"
     group_add:
       - "dialout"
+    # Jak łącznik: uid 1000 z obrazu bez uprawnień jądra. Port otwiera dzięki grupie dialout (prawa pliku
+    # urządzenia, bez CAP_DAC_OVERRIDE), a dostęp do samego urządzenia daje wpis `devices`.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     logging: *logging
     restart: unless-stopped
 
