@@ -83,7 +83,9 @@ ERRORS = {
     "invalid_hex": "dataset nie jest poprawnym ciągiem szesnastkowym",
     "invalid_json": "pudełko nie zrozumiało zapytania",
     "invalid_channel": "kanał Thread musi być w zakresie 11-26",
-    "invalid_network_name": "nazwa sieci Thread ma 1-16 znaków",
+    "invalid_network_name": "nazwa sieci Thread ma 1-16 bajtów UTF-8 (np. 16 liter bez polskich znaków albo 8 liter „ż”)",
+    "invalid_replace": "pudełko nie zrozumiało zapytania (pole replace musi być true albo false)",
+    "method_not_allowed": "pudełko nie obsługuje tej operacji w ten sposób (niezgodna wersja firmware?)",
     "wrong_chip": "plik firmware jest dla innego układu",
     "wrong_project": "plik nie jest firmware pudełka radiowego Matter2Supla",
     "not_an_app_image": "plik nie jest obrazem aplikacji ESP32 (do aktualizacji służy plik *-ota.bin)",
@@ -750,6 +752,13 @@ class RadioService:
         now = time.time() if now is None else now
         try:
             status = await self.client(box_id, with_token=False).status()
+        except BoxApiError as err:
+            # 503 busy (stos Thread chwilowo zajęty) i inne odpowiedzi HTTP: pudełko jest w sieci - to nie
+            # jest zniknięcie, a ostatni stan zostaje (firmware nie zgłasza wtedy has_dataset: false).
+            self.status_error[box_id] = str(err)
+            if self.problems.get(box_id) == "missing":
+                await self._set_problem(box_id, None)
+            return None
         except RadioError as err:
             self.status_error[box_id] = str(err)
             last = self.status_at.get(box_id, self._started_at)
@@ -762,6 +771,15 @@ class RadioService:
             await self._set_problem(box_id, None)
         return status
 
+    @staticmethod
+    def _rejection(state: dict[str, Any]) -> str:
+        """Problem po odrzuceniu tokenu. `claim_pending: true` (brak pola = false, starsze firmware) to
+        przejęcie wstępne po resecie pudełka - nie stałe odrzucenie: po 60 s wygasa (pudełko bez
+        właściciela) albo zostaje zatwierdzone (wtedy `claim_pending: false` i dopiero token_rejected)."""
+        if state.get("claimed") is False or state.get("claim_pending") is True:
+            return "reset"
+        return "token_rejected"
+
     async def check_token(self, box_id: str) -> bool | None:
         """True/False = token ważny/odrzucony; None = nie wiadomo (brak połączenia)."""
         try:
@@ -772,15 +790,27 @@ class RadioService:
             if self.problems.get(box_id) in ("token_rejected", "reset"):
                 await self._set_problem(box_id, None)
             return True
-        await self._set_problem(box_id, "reset" if state.get("claimed") is False else "token_rejected")
+        await self._set_problem(box_id, self._rejection(state))
         return False
+
+    async def _token_problem(self, box_id: str, code: str) -> None:
+        """401/403 z zapytania z tokenem: przy 401 stan przejęcia z `GET /api/claim` rozstrzyga, czy
+        pudełko zresetowano (przejęcie wstępne w toku), czy przejął je ktoś inny."""
+        if code == "unclaimed":
+            await self._set_problem(box_id, "reset")
+            return
+        try:
+            state = await self.client(box_id, with_token=False).claim_state()
+        except RadioError:
+            state = self.status.get(box_id) or {}  # ostatni stan z GET /api/status (też ma claim_pending)
+        await self._set_problem(box_id, self._rejection(state))
 
     async def refresh_diagnostics(self, box_id: str, now: float | None = None) -> dict[str, Any] | None:
         try:
             data = await self.client(box_id).diagnostics()
         except BoxApiError as err:
             if err.code in ("unauthorized", "unclaimed"):
-                await self._set_problem(box_id, "reset" if err.code == "unclaimed" else "token_rejected")
+                await self._token_problem(box_id, err.code)
             return None
         except RadioError:
             return None

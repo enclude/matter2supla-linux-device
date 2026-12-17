@@ -44,8 +44,8 @@ Sytuacje, które panel opisuje:
 | okno przejęcia jest zamknięte | odłącz i podłącz zasilanie pudełka (albo `claim-window` w konsoli) i przejmij je w ciągu 15 minut |
 | pudełko ma innego właściciela | odzyskanie wymaga fizycznego dostępu: podłącz pudełko do komputera, w konsoli wpisz `unclaim` (albo przytrzymaj przycisk, jeśli płytka go ma, albo wgraj firmware z kasowaniem pamięci) i przejmij je ponownie |
 | pudełko odrzuca token tej bramki | ktoś je zresetował i przejął - jak wyżej |
-| pudełko nie ma właściciela (zresetowane) | **Przejmij ponownie** |
-| pudełko zniknęło z sieci | brak odpowiedzi od ponad 2 minut: zasilanie, Wi-Fi, zmiana sieci; bramka próbuje dalej pod ostatnim adresem |
+| pudełko nie ma właściciela (zresetowane) | **Przejmij ponownie**. Ten sam komunikat jest wtedy, gdy po resecie ktoś właśnie przejmuje pudełko (przejęcie czeka na potwierdzenie najwyżej minutę) - jeśli to przejęcie się potwierdzi, komunikat zmieni się na „odrzuca token” |
+| pudełko zniknęło z sieci | brak odpowiedzi od ponad 2 minut: zasilanie, Wi-Fi, zmiana sieci; bramka próbuje dalej pod ostatnim adresem. Odpowiedź „zajęte” (stos Thread chwilowo nie odpowiedział) nie jest zniknięciem - panel zostawia ostatni stan |
 
 **Zwolnij** zapomina token w bramce; samo pudełko zachowuje właściciela, dopóki nie wpiszesz `unclaim` w jego konsoli.
 

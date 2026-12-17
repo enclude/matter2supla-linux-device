@@ -2,11 +2,16 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 """Atrapa pudełka radiowego: serwer HTTP mówiący kontraktem z radio-firmware/README.md (API 1)
-oraz rekordy mDNS takie, jakie podaje MdnsDiscovery - bez prawdziwego multicastu."""
+oraz rekordy mDNS takie, jakie podaje MdnsDiscovery - bez prawdziwego multicastu.
+
+Zachowanie jak firmware po zmianach z 2026-12-17: 503 `busy` także na `GET /api/status`, ścisłe typy
+pól `POST /api/thread/form`, 413 `body_too_large` ponad 1023 B, błędy serwera HTTP jako JSON
+(404 `not_found`, 405 `method_not_allowed`), pole `claim_pending` (atrapa starszego firmware: `legacy`)."""
 
 from __future__ import annotations
 
 import hashlib
+import json
 import secrets
 import struct
 import time
@@ -14,11 +19,13 @@ from typing import Any
 
 from aiohttp import web
 from aiohttp.test_utils import TestServer
+from aiohttp.web_exceptions import HTTPMethodNotAllowed, HTTPNotFound
 
 from m2s_bridge import radios
 
 BOX_ID = "a1b2c3d4e5f6"
 OTHER_ID = "0a0b0c0d0e0f"
+MAX_BODY = 1023  # najwięcej bajtów treści PUT /api/thread/dataset i POST /api/thread/form
 
 
 def dataset_hex(channel: int = 15, name: str = "OpenThread-1234", xp: str = "1122334455667788",
@@ -62,7 +69,9 @@ class FakeBox:
         self.role = "disabled"
         self.attach_after = 0            # ile odczytów stanu do dołączenia po zmianie datasetu
         self._attach_countdown = 0
-        self.busy_left = 0               # ile kolejnych odpowiedzi 503 busy
+        self.busy_left = 0               # ile kolejnych odpowiedzi 503 busy (ścieżki z tokenem)
+        self.status_busy_left = 0        # ile kolejnych odpowiedzi 503 busy na GET /api/status
+        self.legacy = False              # starsze firmware: bez pola claim_pending
         self.confirm_fails = False       # GET /api/claim z tokenem nie zatwierdza (np. zgubiona odpowiedź)
         self.ota_received: bytes | None = None
         self.rebooted = 0
@@ -102,10 +111,17 @@ class FakeBox:
     def unclaim(self) -> None:
         self.claimed_hash, self.pending, self.window_open = None, None, True
 
+    def claim_pending(self) -> bool:
+        self._expire()
+        return self.claimed_hash is None and self.pending is not None
+
+    def _claim_fields(self) -> dict[str, Any]:
+        return {} if self.legacy else {"claim_pending": self.claim_pending()}
+
     # --- HTTP ---
 
     def app(self) -> web.Application:
-        app = web.Application(middlewares=[self._log])
+        app = web.Application(middlewares=[self._json_errors, self._log])
         app.add_routes([
             web.get("/api/status", self.h_status),
             web.get("/api/claim", self.h_claim_get),
@@ -120,8 +136,21 @@ class FakeBox:
         return app
 
     @web.middleware
+    async def _json_errors(self, request: web.Request, handler: Any) -> web.StreamResponse:
+        """Błędy serwera HTTP pudełka jako JSON (`{"error": "not_found"}` / `"method_not_allowed"`)."""
+        try:
+            return await handler(request)
+        except HTTPMethodNotAllowed:
+            return self.error(405, "method_not_allowed")
+        except HTTPNotFound:
+            return self.error(404, "not_found")
+
+    @web.middleware
     async def _log(self, request: web.Request, handler: Any) -> web.StreamResponse:
         self.requests.append((request.method, request.path, request.headers.get("Authorization")))
+        if request.path == "/api/status" and self.status_busy_left > 0:
+            self.status_busy_left -= 1
+            return self.error(503, "busy")
         if self.busy_left > 0 and request.path != "/api/status":
             self.busy_left -= 1
             return self.error(503, "busy")
@@ -182,7 +211,8 @@ class FakeBox:
         return web.json_response({
             "api": 1, "kind": "thread-br", "fw": "v0.6.0-12-gabc1234", "chip": self.chip, "id": self.id,
             "hostname": f"m2s-radio-{self.id[6:]}", "uptime_s": 3600, "reset_reason": "poweron",
-            "claimed": self.is_claimed(), "claim_window_s": 600 if self.window_open and not self.is_claimed() else 0,
+            "claimed": self.is_claimed(), **self._claim_fields(),
+            "claim_window_s": 600 if self.window_open and not self.is_claimed() else 0,
             "wifi": {"configured": True, "connected": True, "rssi": -58, "ip": "127.0.0.1"},
             "thread": self._thread(), "heap": {"free": 120000, "min_free": 90000},
             "ota": {"running": "ota_0", "pending_verify": False},
@@ -192,8 +222,8 @@ class FakeBox:
         token_valid = None
         if "Authorization" in request.headers:
             token_valid = self.check(request) == "ok"
-        return web.json_response({"claimed": self.is_claimed(), "claim_window_s": 600 if self.window_open else 0,
-                                  "token_valid": token_valid})
+        return web.json_response({"claimed": self.is_claimed(), **self._claim_fields(),
+                                  "claim_window_s": 600 if self.window_open else 0, "token_valid": token_valid})
 
     async def h_claim_post(self, request: web.Request) -> web.Response:
         self._expire()
@@ -225,6 +255,8 @@ class FakeBox:
     async def h_dataset_put(self, request: web.Request) -> web.Response:
         if (denied := self.auth(request)) is not None:
             return denied
+        if len(await request.read()) > MAX_BODY:
+            return self.error(413, "body_too_large")
         try:
             data = await request.json()
             value = data["active_tlvs"]
@@ -240,19 +272,32 @@ class FakeBox:
         return web.json_response({"changed": changed, "role": self.role})
 
     async def h_form(self, request: web.Request) -> web.Response:
+        """Ścisłe typy jak w firmware: kanał tylko liczba całkowita 11-26, nazwa tylko tekst 1-16 bajtów
+        UTF-8, replace tylko true/false; brak pola albo null = wartość domyślna."""
         if (denied := self.auth(request)) is not None:
             return denied
         raw = await request.read()
-        data = await request.json() if raw else {}
-        if self.dataset and not data.get("replace"):
-            return self.error(409, "dataset_exists")
-        channel = data.get("channel") or 15
-        if not 11 <= channel <= 26:
+        if len(raw) > MAX_BODY:
+            return self.error(413, "body_too_large")
+        try:
+            data = json.loads(raw) if raw.strip() else {}
+        except ValueError:
+            return self.error(400, "invalid_json")
+        if not isinstance(data, dict):
+            return self.error(400, "invalid_json")
+        channel, name, replace = data.get("channel"), data.get("network_name"), data.get("replace")
+        if channel is not None and (isinstance(channel, bool) or not isinstance(channel, int) or not 11 <= channel <= 26):
             return self.error(400, "invalid_channel")
-        dataset = dataset_hex(channel=channel, name=data.get("network_name") or "OpenThread-beef",
+        if name is not None and (not isinstance(name, str) or not 1 <= len(name.encode("utf-8")) <= 16):
+            return self.error(400, "invalid_network_name")
+        if replace is not None and not isinstance(replace, bool):
+            return self.error(400, "invalid_replace")
+        if self.dataset and replace is not True:
+            return self.error(409, "dataset_exists")
+        dataset = dataset_hex(channel=channel or 15, name=name or "OpenThread-beef",
                               xp=secrets.token_hex(8), key=secrets.token_bytes(16))
         self._apply(dataset)
-        return web.json_response({"active_tlvs": dataset})
+        return web.json_response({"active_tlvs": dataset, "role": self.role})
 
     async def h_diag(self, request: web.Request) -> web.Response:
         if (denied := self.auth(request)) is not None:

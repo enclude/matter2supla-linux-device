@@ -178,6 +178,109 @@ async def test_token_rejected_and_reset_events(tmp_path, box):
     assert svc.problems[BOX_ID] == "token_rejected"
 
 
+async def test_401_during_pending_claim_is_reset_not_rejection(tmp_path, box):
+    """Pudełko zresetowane, ktoś je właśnie przejmuje (claim_pending): to nie stałe odrzucenie tokenu."""
+    svc = await adopted(tmp_path, box)
+    events = []
+    svc.listeners.append(lambda event, info: events.append(event))
+    box.unclaim()
+    await radios.BoxClient("127.0.0.1", box.port).claim()  # cudze przejęcie wstępne
+    state = await radios.BoxClient("127.0.0.1", box.port).claim_state()
+    assert state["claimed"] is True and state["claim_pending"] is True
+    assert await svc.check_token(BOX_ID) is False
+    assert svc.problems[BOX_ID] == "reset" and events == ["reset"]
+    # cudze przejęcie zatwierdzone: claim_pending znika i dopiero wtedy token jest odrzucony na stałe
+    box.claimed_hash, box.pending = box.pending[0], None
+    await svc.poll_once()
+    assert svc.problems[BOX_ID] == "token_rejected" and events == ["reset", "token_rejected"]
+
+
+async def test_401_with_legacy_firmware_without_claim_pending(tmp_path, box):
+    svc = await adopted(tmp_path, box)
+    box.legacy = True
+    box.unclaim()
+    await radios.BoxClient("127.0.0.1", box.port).claim()
+    assert "claim_pending" not in await radios.BoxClient("127.0.0.1", box.port).claim_state()
+    await svc.check_token(BOX_ID)
+    assert svc.problems[BOX_ID] == "token_rejected"  # brak pola = false: zachowanie jak dotąd
+
+
+async def test_diagnostics_401_during_pending_claim(tmp_path, box):
+    svc = await adopted(tmp_path, box)
+    svc.store.thread_radio = BOX_ID
+    box.unclaim()
+    await radios.BoxClient("127.0.0.1", box.port).claim()
+    assert await svc.refresh_diagnostics(BOX_ID) is None
+    assert svc.problems[BOX_ID] == "reset"
+    box.unclaim()
+    box.window_open = False
+    await svc.refresh_diagnostics(BOX_ID)  # 403 unclaimed
+    assert svc.problems[BOX_ID] == "reset"
+    box.claimed_hash = box._hash("f" * 64)
+    await svc.refresh_diagnostics(BOX_ID)
+    assert svc.problems[BOX_ID] == "token_rejected"
+
+
+async def test_status_busy_is_not_missing(tmp_path, box):
+    svc = await adopted(tmp_path, box)
+    events = []
+    svc.listeners.append(lambda event, info: events.append(event))
+    before = await svc.refresh_status(BOX_ID, now=svc._started_at + 1)
+    assert before["claim_pending"] is False
+    box.status_busy_left = 100
+    assert await svc.refresh_status(BOX_ID, now=svc._started_at + 5000) is None
+    assert BOX_ID not in svc.problems and events == []
+    assert svc.status[BOX_ID] == before  # ostatni stan zostaje (busy nie znaczy „brak sieci”)
+    assert "zajęte" in svc.status_error[BOX_ID]
+    # zniknięte pudełko, które odpowiada busy, jest z powrotem w sieci
+    svc.problems[BOX_ID] = "missing"
+    await svc.refresh_status(BOX_ID, now=svc._started_at + 6000)
+    assert BOX_ID not in svc.problems
+
+
+async def test_fake_box_mirrors_firmware_http_contract(tmp_path, box):
+    """Atrapa jak firmware: ścisłe pola form, limit treści, błędy serwera HTTP jako JSON - i polskie
+    komunikaty łącznika dla nowych kodów."""
+    import aiohttp
+
+    svc = await adopted(tmp_path, box)
+    client = svc.client(BOX_ID)
+    for payload, code in (({"channel": "15"}, "invalid_channel"), ({"channel": 15.5}, "invalid_channel"),
+                          ({"channel": 0}, "invalid_channel"), ({"channel": True}, "invalid_channel"),
+                          ({"network_name": ""}, "invalid_network_name"), ({"network_name": 5}, "invalid_network_name"),
+                          ({"network_name": "ż" * 9}, "invalid_network_name"), ({"replace": "yes"}, "invalid_replace"),
+                          ([1], "invalid_json")):
+        with pytest.raises(radios.BoxApiError) as err:
+            await client.request("POST", "/api/thread/form", auth=True, payload=payload, retries=0)
+        assert (err.value.code, err.value.status) == (code, 400), payload
+        assert "pudełko zwróciło błąd" not in str(err.value)  # każdy kod ma polski komunikat
+    assert "bajtów UTF-8" in radios.ERRORS["invalid_network_name"]
+    tlvs = await client.request("POST", "/api/thread/form", auth=True,
+                                payload={"network_name": "ż" * 8, "channel": None, "replace": False}, retries=0)
+    assert radios.parse_dataset(tlvs["active_tlvs"]).network_name == "ż" * 8 and tlvs["role"] == "detached"
+    with pytest.raises(radios.BoxApiError) as err:
+        await client.request("POST", "/api/thread/form", auth=True, payload={"replace": False}, retries=0)
+    assert err.value.code == "dataset_exists"
+    with pytest.raises(radios.BoxApiError) as err:
+        await client.request("PUT", "/api/thread/dataset", auth=True, payload={"active_tlvs": "00" * 600}, retries=0)
+    assert (err.value.code, err.value.status) == ("body_too_large", 413) and str(err.value) == radios.ERRORS["body_too_large"]
+    with pytest.raises(radios.BoxApiError) as err:
+        await client.request("GET", "/api/thread/form", auth=True)
+    assert (err.value.code, err.value.status) == ("method_not_allowed", 405)
+    assert str(err.value) == radios.ERRORS["method_not_allowed"]
+    with pytest.raises(radios.BoxApiError) as err:
+        await client.request("GET", "/api/nie-ma")
+    assert (err.value.code, err.value.status) == ("not_found", 404)
+    async with aiohttp.ClientSession() as session:
+        async with session.get(f"http://127.0.0.1:{box.port}/api/thread/form") as response:
+            assert response.content_type == "application/json"
+    # nazwa za długa w bajtach (9 x „ż” = 18 B) odrzucona już w łączniku, przed zapytaniem
+    box.dataset = None
+    svc.set_controller_dataset = Controller()
+    with pytest.raises(radios.RadioError, match="bajtów"):
+        await svc.prepare_thread(BOX_ID, "new", network_name="ż" * 9, force=True)
+
+
 async def test_missing_box_event_and_back(tmp_path, box):
     svc = await adopted(tmp_path, box)
     events = []
