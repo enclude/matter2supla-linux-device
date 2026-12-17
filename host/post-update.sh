@@ -13,6 +13,9 @@
 #     m2s-maintenance.path jest wyłączana, chyba że .env ma jawnie M2S_HOST_MAINTENANCE=1
 #   - konfiguracja brokera jest w mosquitto/ (katalog roota): dawne config/mosquitto i
 #     config/devices.example.yaml (katalog łącznika) są usuwane
+#   - instalacje z donglem USB sprzed profili compose dostają COMPOSE_PROFILES=usb-thread w .env (bez tego
+#     otbr nie wstałby przy następnym `docker compose up`); data/bridge i data/zigbee założone przez Dockera
+#     jako root (aktualizacja skryptem z 0.5.x) dostają właściciela uid 1000, a łącznik jest uruchamiany ponownie
 # Wymaga bezpiecznego układu katalogu projektu (host/lib-safe-io.sh, m2s_require_safe_layout).
 # Użycie: sudo ./host/post-update.sh
 set -euo pipefail
@@ -29,8 +32,22 @@ for dir in data data/otbr; do
     chown -h 0:0 "$dir" && chmod go-w "$dir"
   fi
 done
-mkdir -p data/bridge data/zigbee && chown -h 1000:1000 data/bridge data/zigbee
 m2s_require_safe_layout   # po naprawie data/ i data/otbr
+RESTART_BRIDGE=0
+for dir in data/bridge data/zigbee; do
+  if [ -d "$dir" ] && [ ! -L "$dir" ] && [ "$(stat -c %u "$dir")" != 1000 ]; then
+    # Założony przez Dockera jako root, więc łącznik nic w nim nie zapisał - pusty albo tylko z katalogami.
+    if [ -n "$(find "$dir" -mindepth 1 ! -type d -print -quit)" ]; then
+      echo "UWAGA: $dir nie należy do uid 1000 i nie jest pusty - właściciel bez zmian (sprawdź ręcznie)" >&2
+      continue
+    fi
+    chown -R -h 1000:1000 -- "$dir" && RESTART_BRIDGE=1
+  fi
+done
+mkdir -p data/bridge data/zigbee && chown -h 1000:1000 data/bridge data/zigbee
+# shellcheck source=host/lib-thread-mode.sh
+. host/lib-thread-mode.sh
+ensure_thread_profile >/dev/null
 m2s_backup_dir "$DIR/backups"
 if compgen -G "$DIR/backups/m2s-upload-*.tar.gz" >/dev/null; then
   m2s_root_only_dir "$DIR/backups-upload"
@@ -52,3 +69,6 @@ fi
 m2s_bridge_rmtree config/mosquitto 2>/dev/null || echo "UWAGA: nie usunięto config/mosquitto (nieużywane)" >&2
 m2s_bridge_rm config/devices.example.yaml 2>/dev/null || true
 bash host/install-backup-timer.sh --refresh
+if [ "$RESTART_BRIDGE" = 1 ] && [ -n "$(docker compose ps -q --status running bridge 2>/dev/null)" ]; then
+  docker compose restart bridge >/dev/null 2>&1 && echo "Łącznik uruchomiony ponownie (data/bridge należy teraz do uid 1000)."
+fi
