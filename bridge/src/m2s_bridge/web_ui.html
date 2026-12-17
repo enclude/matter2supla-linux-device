@@ -95,6 +95,7 @@
   details.more > summary:hover { color: var(--ink); }
   details.more > div, details.more > p { margin-top: 4px; font-size: 12px; color: var(--muted); }
   #radios-brs, #map-table, #energy-table-box > div { overflow-x: auto; }
+  .lead + details.more { margin: -8px 0 12px; }
   details.options { margin: 0 0 12px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
   details.options > summary { font-weight: 400; }
   details.options[open] > summary { margin-bottom: 4px; }
@@ -352,6 +353,8 @@
 
   <section id="virtual-section">
     <h2>Kanały wirtualne <span class="count" id="virtual-count"></span></h2>
+    <p class="lead">Kanał SUPLA bez urządzenia - stan trzyma bramka.</p>
+    <details id="virtual-form-box"><summary>Nowy kanał wirtualny</summary><div>
     <form id="virtual-form" class="inline-form">
       <div class="field">
         <label for="virtual-kind">Rodzaj</label>
@@ -369,13 +372,14 @@
       <button id="virtual-create">Utwórz kanał wirtualny</button>
     </form>
     <div id="virtual-status"></div>
-    <p class="hint">Kanał wirtualny to kanał SUPLA bez urządzenia: jego stan trzyma bramka (przetrwa restart), a zmienia się go z aplikacji SUPLA, harmonogramu, sceny albo z panelu. Działa także bez kontrolera Matter. Usunięty kanał wirtualny zostaje w SUPLA jako wolny (offline) i przejmie go następny kanał tego rodzaju; całkiem usuwa się go przyciskiem „Usuń z SUPLA…” albo w SUPLA Cloud.</p>
+    <details class="more"><summary>Więcej</summary><p>Kanał wirtualny to kanał SUPLA bez urządzenia: jego stan trzyma bramka (przetrwa restart), a zmienia się go z aplikacji SUPLA, harmonogramu, sceny albo z panelu. Działa także bez kontrolera Matter. Usunięty kanał wirtualny zostaje w SUPLA jako wolny (offline) i przejmie go następny kanał tego rodzaju; całkiem usuwa się go przyciskiem „Usuń z SUPLA…” albo w SUPLA Cloud.</p></details>
+    </div></details>
   </section>
 
   <section id="candidates-section" hidden>
     <h2>Urządzenia bez kanału</h2>
     <div id="candidates"></div>
-    <p class="hint" id="candidates-hint-unsupported" hidden>Urządzenie nieobsługiwane można sparować i pobrać jego diagnostykę - na jej podstawie dopisuje się obsługę. Kanał SUPLA powstanie dopiero wtedy, bo typu kanału nie da się później zmienić.</p>
+    <p class="hint" id="candidates-hint-unsupported" hidden>Nieobsługiwane urządzenie dostanie kanał, gdy powstanie jego obsługa - pomoże w tym plik „Diagnostyka”.</p>
   </section>
   </div>
 
@@ -392,7 +396,7 @@
           <option value="light_group">Z regulacją bieli (np. KAJPLATS WS)</option>
           <option value="light_rgb_group">Kolorowe (np. KAJPLATS CWS)</option>
         </select>
-        <p class="hint">Grupa jest jednorodna: należą do niej tylko światła jednego rodzaju. Rodzaju grupy nie da się potem zmienić. Grupa to jeden kanał SUPLA (ściemniacz CCT albo CCT + RGB) sterujący kilkoma światłami naraz. Kanał powstaje dopiero po dodaniu pierwszego światła; usunąć go można tylko razem z historią (przycisk „Usuń z SUPLA…”). Skład grupy można potem zmieniać dowolnie, np. po wymianie żarówki. Pojedyncze światła nadal można dodawać jako osobne kanały.</p>
+        <p class="hint">Jeden kanał SUPLA dla kilku świateł tego samego rodzaju. Kanał powstaje z pierwszym światłem; rodzaju grupy nie zmienisz później.</p>
       </div>
       <button>Utwórz grupę</button>
     </form>
@@ -439,15 +443,17 @@
       <button type="button" data-net="thread" aria-pressed="true">Thread (Matter)</button>
       <button type="button" data-net="zigbee" aria-pressed="false">Zigbee</button>
     </div>
-    <p class="hint" id="map-hint-zigbee" style="margin:0 0 12px" hidden>Urządzenia Zigbee zasilane z sieci są routerami; urządzenia na baterii łączą się z jednym rodzicem (routerem albo koordynatorem). Jakość łącza 0-3 wynika z LQI (0-255) zapisanego w tablicach sąsiadów koordynatora i routerów - obu kierunków, gdy obie strony podają wpis. Odczyt pyta tylko koordynator i routery; urządzeń na baterii nie budzi.</p>
-    <p class="hint" id="map-hint-thread" style="margin:0 0 12px">Urządzenia zasilane z sieci (żarówki, gniazdka) są routerami i przekazują dane dalej; urządzenia na baterii łączą się z jednym routerem i stoją obok niego. Jakość łącza w skali 0-3 (3 = najlepsza) dla obu kierunków: odbiór w jednym urządzeniu / odbiór w drugim. Kolor linii to słabszy z kierunków. Trasy w sieci Thread zmieniają się same; mapa pokazuje stan z chwili odczytu.</p>
     <div class="chart-bar">
-      <button type="button" class="primary" id="map-refresh">Odśwież (odczyt z urządzeń)</button>
+      <button type="button" class="primary" id="map-refresh" title="Odczyt tablic sąsiadów z urządzeń">Odśwież</button>
       <span class="meta" id="map-state">Wczytywanie…</span>
     </div>
     <div id="map-notes"></div>
     <div id="map-graph"></div>
     <div class="legend" id="map-legend"></div>
+    <details class="more"><summary>Jak czytać mapę</summary><div>
+    <p class="hint" id="map-hint-zigbee" hidden>Urządzenia Zigbee zasilane z sieci są routerami; urządzenia na baterii łączą się z jednym rodzicem (routerem albo koordynatorem). Jakość łącza 0-3 wynika z LQI (0-255) zapisanego w tablicach sąsiadów koordynatora i routerów - obu kierunków, gdy obie strony podają wpis. Odczyt pyta tylko koordynator i routery; urządzeń na baterii nie budzi.</p>
+    <p class="hint" id="map-hint-thread">Urządzenia zasilane z sieci (żarówki, gniazdka) są routerami i przekazują dane dalej; urządzenia na baterii łączą się z jednym routerem i stoją obok niego. Jakość łącza w skali 0-3 (3 = najlepsza) dla obu kierunków: odbiór w jednym urządzeniu / odbiór w drugim. Kolor linii to słabszy z kierunków. Trasy w sieci Thread zmieniają się same; mapa pokazuje stan z chwili odczytu.</p>
+    </div></details>
     <div id="map-detail"></div>
   </section>
   <section>
@@ -459,29 +465,33 @@
   <div class="tab" id="tab-akcje" role="tabpanel" hidden>
   <section>
     <h2>Piloty <span class="count" id="remotes-count"></span></h2>
-    <p class="hint" style="margin:0 0 12px">Pilot paruje się jak każde urządzenie (Matter albo Zigbee) i nie dostaje kanału SUPLA. Gestom przycisków przypisuje się akcje na kanałach bramki - bramka wykonuje je sama, bez SUPLA Cloud i bez Internetu. Pilot Zigbee pojawia się tu po pierwszym naciśnięciu przycisku; każdy nowy przycisk dopisuje się do listy, gdy go naciśniesz.</p>
+    <p class="lead">Gesty przycisków wykonują akcje na kanałach - w bramce, bez Internetu.</p>
+    <details class="more"><summary>Więcej</summary><p>Pilot paruje się jak każde urządzenie (Matter albo Zigbee) i nie dostaje kanału SUPLA. Pilot Zigbee pojawia się tu po pierwszym naciśnięciu przycisku; każdy nowy przycisk dopisuje się do listy, gdy go naciśniesz.</p></details>
     <div id="remotes-status"></div>
     <div id="remotes-list"><p class="empty">Wczytywanie…</p></div>
     <div id="remotes-ignored"></div>
   </section>
   <section>
     <h2>Reguły czujników <span class="count" id="rules-count"></span></h2>
-    <p class="hint" style="margin:0 0 12px">Zmiana stanu kanału (czujnik zalania, ruchu, otwarcia, kanał wirtualny, przekaźnik, światło) wykonuje akcję na innym kanale. Pierwszy stan po starcie bramki jest tylko punktem odniesienia. Warunek „tylko gdy” i okno godzinowe są sprawdzane w chwili zdarzenia - poza nimi akcja przepada. Nieudana akcja jest ponawiana co 5 s przez 2 minuty.</p>
+    <p class="lead">Zmiana stanu kanału wykonuje akcję na innym kanale.</p>
+    <details class="more"><summary>Więcej</summary><p>Źródłem może być czujnik zalania, ruchu, otwarcia, kanał wirtualny, przekaźnik albo światło. Pierwszy stan po starcie bramki jest tylko punktem odniesienia. Warunek „tylko gdy” i okno godzinowe są sprawdzane w chwili zdarzenia - poza nimi akcja przepada. Nieudana akcja jest ponawiana co 5 s przez 2 minuty.</p></details>
     <div id="rules-list"></div>
     <details id="rule-form-box"><summary>Nowa reguła czujnika</summary><div id="rule-form"></div></details>
   </section>
   <section>
     <h2>Reguły progowe <span class="count" id="level-rules-count"></span></h2>
-    <p class="hint" style="margin:0 0 12px">Pomiar powyżej albo poniżej progu (opcjonalnie przez podany czas) wykonuje akcję raz; następne zadziałanie dopiero po powrocie wartości za histerezę (np. 0,5 °C dla temperatury, 5% progu dla mocy). Przekroczenie trwające już przy starcie bramki nie wyzwala akcji.</p>
+    <p class="lead">Pomiar powyżej albo poniżej progu wykonuje akcję raz.</p>
+    <details class="more"><summary>Więcej</summary><p>Opcjonalnie dopiero po podanym czasie. Następne zadziałanie po powrocie wartości za histerezę (np. 0,5 °C dla temperatury, 5% progu dla mocy). Przekroczenie trwające już przy starcie bramki nie wyzwala akcji.</p></details>
     <div id="level-rules-list"></div>
     <details id="level-form-box"><summary>Nowa reguła progowa</summary><div id="level-form"></div></details>
   </section>
   <section>
     <h2>Powiadomienia</h2>
-    <p class="hint" style="margin:0 0 12px">Wiadomości na telefon przez <a href="https://pushover.net" target="_blank" rel="noopener">Pushover</a> (aplikacja płatna jednorazowo, klucz aplikacji tworzy się na stronie Pushover). Klucze są zapisane na bramce w osobnym pliku, panel pokazuje tylko 4 ostatnie znaki. Wiadomości idą wyłącznie do api.pushover.net i tylko wtedy, gdy klucze są wpisane.</p>
+    <p class="lead">Wiadomości na telefon przez <a href="https://pushover.net" target="_blank" rel="noopener">Pushover</a>.</p>
+    <details class="more"><summary>Więcej</summary><p>Aplikacja Pushover jest płatna jednorazowo, klucz aplikacji tworzy się na jej stronie. Klucze są zapisane na bramce w osobnym pliku, panel pokazuje tylko 4 ostatnie znaki. Wiadomości idą wyłącznie do api.pushover.net i tylko wtedy, gdy klucze są wpisane.</p></details>
     <div id="notify-status"></div>
-    <div id="notify-account"></div>
-    <div id="notify-settings"></div>
+    <details id="notify-account-box"><summary>Klucze Pushover <span class="meta" id="notify-account-summary"></span></summary><div id="notify-account"></div></details>
+    <details id="notify-settings-box"><summary>Zdarzenia bramki i godziny ciszy</summary><div id="notify-settings"></div></details>
     <h3>Reguły powiadomień <span class="count" id="notify-rules-count"></span></h3>
     <div id="notify-rules"></div>
     <details id="notify-form-box"><summary>Nowa reguła powiadomienia</summary><div id="notify-form"></div></details>
@@ -684,7 +694,8 @@
   <div class="tab" id="tab-radia" role="tabpanel" hidden>
   <section>
     <h2>Pudełka radiowe</h2>
-    <p class="hint" style="margin:0 0 12px">Pudełko radiowe to router graniczny Thread na płytce ESP32 podłączony do sieci Wi-Fi - zamiast dongla USB przy serwerze. Łącznik znajduje pudełka w sieci lokalnej sam (mDNS). Pudełko trzeba najpierw przejąć: przez 15 minut od włączenia zasilania przyjmuje nowego właściciela, potem już tylko tę bramkę. Bluetooth do parowania urządzeń zostaje przy serwerze.</p>
+    <p class="lead">Router graniczny Thread na ESP32 w sieci Wi-Fi - zamiast dongla USB.</p>
+    <details class="more"><summary>Więcej</summary><p>Łącznik znajduje pudełka w sieci lokalnej sam (mDNS). Pudełko trzeba najpierw przejąć: przez 15 minut od włączenia zasilania przyjmuje nowego właściciela, potem już tylko tę bramkę. Bluetooth do parowania urządzeń zostaje przy serwerze.</p></details>
     <div id="radios-discovery"></div>
     <div id="radios-job"></div>
     <div id="radios-status"></div>
@@ -692,12 +703,11 @@
   </section>
   <section>
     <h2>Trasa do sieci Thread</h2>
-    <p class="hint" style="margin:0 0 12px">Pudełko ogłasza w sieci lokalnej trasę do sieci Thread (Router Advertisement z opcją trasy). Bez tej trasy w tablicy tras serwera kontroler Matter nie dotrze do urządzeń Thread, choć pudełko działa.</p>
     <div id="radios-route"><p class="empty">Dotyczy pudełka, które jest radiem Thread bramki.</p></div>
   </section>
   <section>
     <h2>Inne routery graniczne Thread w sieci</h2>
-    <p class="hint" style="margin:0 0 12px">Urządzenia ogłaszające usługę Thread (_meshcop._udp): np. Apple TV, HomePod, Google Nest, IKEA DIRIGERA, inne bramki OpenThread. Tylko informacja - bramka z nich nie korzysta.</p>
+    <p class="lead">Np. Apple TV, HomePod, Google Nest, IKEA DIRIGERA. Tylko informacja - bramka z nich nie korzysta.</p>
     <div id="radios-brs"><p class="empty">Brak.</p></div>
   </section>
   </div>
@@ -2107,7 +2117,7 @@ function render(state) {
 const RADIO_ROLE = { disabled: "wyłączone", detached: "poza siecią", child: "urządzenie końcowe", router: "router", leader: "lider", unknown: "nieznana" };
 const RADIO_PROBLEM = {
   missing: "Pudełko zniknęło z sieci (brak odpowiedzi od ponad 2 minut).",
-  no_https: "Pudełko jest widoczne w sieci (mDNS), ale od ponad 2 minut nie odpowiada przez HTTPS. Podłącz je przez USB i wpisz status w konsoli szeregowej (115200 bodów): po błędzie zapisu lub odczytu certyfikatu TLS pudełko wyłącza API HTTPS (zamiast po cichu zmienić klucz) i pokazuje tam przyczynę. Nowy klucz powstaje dopiero po factory-reset yes, potem trzeba przejąć pudełko ponownie.",
+  no_https: "Pudełko nie odpowiada przez HTTPS od ponad 2 minut, choć jest widoczne w sieci (mDNS). Podłącz je przez USB i wpisz status w konsoli szeregowej (115200 bodów) - pokaże przyczynę (np. błąd certyfikatu TLS, wtedy pudełko wyłącza API zamiast zmienić klucz). Nowy klucz powstaje dopiero po factory-reset yes, potem przejmij pudełko ponownie.",
   token_rejected: "Pudełko odrzuca token tej bramki - zostało przejęte przez kogoś innego. Odzyskanie wymaga fizycznego dostępu (konsola: unclaim yes, przytrzymanie przycisku przez 5 s albo wgranie firmware z kasowaniem pamięci) - to kasuje też sieć Thread pudełka.",
   reset: "Pudełko nie ma właściciela - było zresetowane. Przejmij je ponownie.",
   cert_changed: "Pudełko zresetowane - przejmij ponownie. Przedstawia inny certyfikat niż przy przejęciu (reset fabryczny pudełka albo pod jego adresem odpowiada inne urządzenie), więc bramka nie wysyła mu tokenu.",
@@ -2304,13 +2314,14 @@ function radioCard(b, data) {
   return card;
 }
 
+let routeDetailsOpen = false;
 function renderRadios(data) {
   const boxes = data.boxes || [];
   const problems = boxes.filter((b) => b.problem).length;
   $("count-radia").textContent = problems ? "!" : (boxes.length || "");
   $("count-radia").className = "count" + (problems ? " alert" : "");
   if (problems) {
-    const bad = boxes.filter((b) => b.problem).map((b) => `${b.name}: ${(RADIO_PROBLEM[b.problem] || b.problem).split(" - ")[0]}`).join("; ");
+    const bad = boxes.filter((b) => b.problem).map((b) => `${b.name}: ${(RADIO_PROBLEM[b.problem] || b.problem).split(/ - |, choć|\. /)[0].replace(/\.$/, "")}`).join("; ");
     $("pills").append(el("span", "pill bad", "Radio - " + bad));
   }
   const disc = data.discovery || {};
@@ -2346,18 +2357,23 @@ function renderRadios(data) {
   } else {
     const kind = { ok: "ok", warn: "warn", bad: "bad" }[route.level] || "warn";
     const parts = [el("div", "notice " + kind, route.message)];
+    const more = el("details", "more");
+    more.open = routeDetailsOpen;
+    more.ontoggle = () => { routeDetailsOpen = more.open; };
+    more.append(el("summary", null, (route.fix || []).length ? "Szczegóły i poprawka" : "Szczegóły"));
     const list = el("dl", "facts");
     const sys = route.sysctl || {};
     list.append(el("dt", null, "Interfejs"), el("dd", null, route.interface || "nieznany (INFRA_IF)"));
     if (route.route) list.append(el("dt", null, "Trasa"), el("dd", null, `${route.route.network} przez ${route.route.gateway || "-"} (${route.route.device}, metryka ${route.route.metric})`));
     list.append(el("dt", null, "accept_ra / max_plen / forwarding"), el("dd", null, `${sys.accept_ra ?? "?"} / ${sys.accept_ra_rt_info_max_plen ?? "?"} / ${sys.forwarding ?? "?"}`));
-    parts.push(list);
+    more.append(list);
     if ((route.fix || []).length) {
-      parts.push(el("div", "meta", "Poprawka (zależnie od tego, co zarządza siecią na serwerze):"));
+      more.append(el("div", "meta", "Poprawka (zależnie od tego, co zarządza siecią na serwerze):"));
       const ul = el("ul", "fixes");
       for (const fix of route.fix) ul.append(el("li", null, fix));
-      parts.push(ul);
+      more.append(ul);
     }
+    parts.push(more);
     $("radios-route").replaceChildren(...parts);
   }
   const brs = data.border_routers || [];
@@ -3757,7 +3773,7 @@ function mapLegend() {
     item(dotIcon("var(--card)", "var(--node-router)"), "urządzenie końcowe"), item(dotIcon("var(--muted)", "var(--card)"), "na baterii"),
     item(dotIcon("var(--card)", "var(--bad)", "3 2"), "nie odpowiada"),
     item(lineIcon(3), "dobre"), item(lineIcon(2), "średnie"), item(lineIcon(1, "6 3"), "słabe"), item(lineIcon(null, "2 3"), "jakość nieznana"),
-    el("span", null, "kliknięcie w urządzenie zostawia tylko jego łącza"));
+    el("span", null, "kliknij urządzenie, żeby zobaczyć tylko jego łącza"));
 }
 
 function mapLinkLines(d, id) {
@@ -3766,11 +3782,12 @@ function mapLinkLines(d, id) {
     const mine = l.a === id ? "ab" : "ba", theirs = mine === "ab" ? "ba" : "ab";
     const other = l.a === id ? l.b : l.a, q = linkQuality(l);
     const span = el("div");
+    span.title = "jakość i sygnał: odbiór tutaj / po drugiej stronie";
     span.append(el("b", null, mapName(other)), ": ", el("span", qClass(q), qText(q)),
       el("small", null, ` (${l[`quality_${mine}`] ?? "?"}/${l[`quality_${theirs}`] ?? "?"})` +
         // RSSI mierzy urządzenie, które podało tablicę sąsiadów: osobno odbiór tutaj i po drugiej stronie.
         (l[`rssi_${mine}`] != null || l[`rssi_${theirs}`] != null
-          ? ` · sygnał (odbiór tutaj / po drugiej stronie): ${l[`rssi_${mine}`] ?? "?"} / ${l[`rssi_${theirs}`] ?? "?"} dBm` : "") +
+          ? ` · ${l[`rssi_${mine}`] ?? "?"} / ${l[`rssi_${theirs}`] ?? "?"} dBm` : "") +
         (l[`lqi_${mine}`] != null ? ` · LQI ${l[`lqi_${mine}`]}` : "") + (l.child ? " · rodzic/dziecko" : "") +
         (l.via === "route" ? " · z tablicy tras" : l.via === "address" ? " · z adresu" : "")));
     return [linkQuality(l) ?? -1, span];
@@ -3789,7 +3806,7 @@ function mapDescribe(v) {
 function mapTable(d) {
   const table = el("table", "data");
   const head = el("tr");
-  head.append(el("th", null, "Urządzenie"), el("th", null, "Łącza (jakość: odbiór tutaj / po drugiej stronie)"));
+  head.append(el("th", null, "Urządzenie"), el("th", null, "Łącza (jakość i sygnał: odbiór tutaj / po drugiej stronie)"));
   table.append(head);
   const center = d.nodes.find((n) => n.id === d.center);
   const rows = [...(center ? [center] : []), ...mapOrder(d)];
@@ -3824,7 +3841,7 @@ function mapDetail() {
   const list = el("dl", "facts");
   for (const [k, val] of facts) list.append(el("dt", null, k), el("dd", null, val));
   const links = el("div");
-  links.append(el("div", "meta", "Łącza:"), ...mapLinkLines(d, v.id));
+  links.append(el("div", "meta", "Łącza (odbiór tutaj / po drugiej stronie):"), ...mapLinkLines(d, v.id));
   const section = el("div", "map-card");
   section.append(el("div", "title", v.label), list, links);
   box.replaceChildren(section);
@@ -4264,7 +4281,7 @@ function notifySettings(nd) {
   grid.append(field("Niedostępne dłużej niż (min)", offline), field("Słaba bateria poniżej (%)", battery));
   const quiet = windowEditor(nd.quiet);
   quiet.box.querySelector(".check span").textContent = "Godziny ciszy";
-  const hint = el("p", "hint", "W godzinach ciszy wiadomości o zwykłym priorytecie przychodzą bez dźwięku; wysoki i alarmowy (np. zalanie) - normalnie.");
+  const hint = el("p", "hint", "W godzinach ciszy zwykłe wiadomości przychodzą bez dźwięku; wysoki i alarmowy priorytet - normalnie.");
   const buttons = el("div", "actions");
   buttons.style.justifyContent = "flex-start";
   const save = el("button", "primary", "Zapisz ustawienia");
@@ -4345,10 +4362,14 @@ function notifyForm(data) {
   return form;
 }
 
+let notifyAccountShown = false;
 function renderNotify(data) {
   const nd = data.notify;
   if (nd.error) notice($("notify-status"), "bad", nd.error);
   $("notify-account").replaceChildren(notifyAccount(nd));
+  $("notify-account-summary").textContent = nd.configured ? `zapisane${nd.token_hint ? " (" + nd.token_hint + ")" : ""}` : "nie wpisane";
+  if (!nd.configured && !notifyAccountShown) $("notify-account-box").open = true;   // bez kluczy formularz od razu widać
+  notifyAccountShown = true;
   $("notify-settings").replaceChildren(notifySettings(nd));
   $("notify-rules-count").textContent = nd.rules.length ? `${nd.rules.length}/${nd.limit}` : "";
   $("notify-rules").replaceChildren(...(nd.rules.length ? nd.rules.map((r) => {
