@@ -2,8 +2,8 @@
 
 Zamiast dongla USB przy serwerze radiem Thread może być **pudełko radiowe**: płytka ESP32-C6 albo ESP32-C5 z własnym firmware routera granicznego Thread, podłączona do domowej sieci Wi-Fi. Pudełko można postawić tam, gdzie radio ma najlepszy zasięg, a serwer nie potrzebuje wtedy żadnego urządzenia USB. Kontener `otbr` nie jest w tym trybie uruchamiany.
 
-!!! warning "Napisane i sprawdzone testami, nieuruchomione z prawdziwym pudełkiem"
-    Obsługa pudełka w łączniku (wykrywanie, przejęcie, przypięty certyfikat HTTPS, przenoszenie sieci, trasa, panel) jest napisana i sprawdzona testami z atrapą pudełka (prawdziwy serwer HTTPS) i z prawdziwym mDNS na komputerze. **Z prawdziwym pudełkiem nie była uruchamiana**, a sam firmware pudełka nie był jeszcze uruchomiony na płytce ([stan firmware](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#stan-co-uruchomiono-a-co-tylko-napisano)). Dongle USB pozostaje drogą sprawdzoną na sprzęcie.
+!!! warning "Pierwsze uruchomienie na sprzęcie: ESP32-C6, 2026-12-17"
+    Sprawdzone na płytce ESP32-C6 przy bramce na Raspberry Pi: wgranie firmware, Wi-Fi z konsoli, wykrycie w panelu, przejęcie z odciskiem certyfikatu, przeniesienie działającej sieci Thread z dongla USB (dwa czujniki na baterii wróciły bez ponownego parowania po ok. 2 minutach), trasa do sieci Thread na serwerze (NetworkManager dodał ją sam), 26 minut pracy bez przerw i aktualizacja firmware z panelu. **Jeszcze niesprawdzone:** ESP32-C5 jako pudełko, wgranie przez stronę wgrywania (Improv), nowa sieć na pudełku i parowanie przez nie, praca przez wiele godzin i z urządzeniami zasilanymi z sieci, utrata zasilania pudełka, restart serwera w trybie pudełka. Wyniki pomiarów: [stan firmware](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#zmierzone-na-sprzęcie). Dongle USB pozostaje drogą sprawdzoną dłużej.
 
 ```mermaid
 flowchart LR
@@ -115,7 +115,7 @@ Uwagi:
 
 - W trybie pudełka serwer **nie potrzebuje przekazywania pakietów** (`forwarding`); `setup-host.sh --box` go nie ustawia. Jeśli był włączony dla dongla, wyłączy się po ponownym uruchomieniu systemu.
 - Kontener LXC na Proxmoxie: ustawienia `net.ipv6.conf.*` są w przestrzeni sieciowej kontenera i trzeba je ustawić w nim samym (`setup-host.sh --box` w kontenerze), z adresem IPv6 `auto`/SLAAC i zaporą Proxmoxa przepuszczającą mDNS. Sprawdzone tylko w dokumentacji, nie na Proxmoxie.
-- Konkretne polecenia sprawdzone w źródłach i dokumentacji, **na sprzęcie z pudełkiem jeszcze nie**.
+- Na sprzęcie (2026-12-17): Raspberry Pi OS / Debian 13 z NetworkManagerem 1.52 przyjął trasę od pudełka bez żadnej poprawki (w jądrze `accept_ra=0`, trasę dodaje NetworkManager). Polecenia dla systemd-networkd i samego jądra sprawdzone tylko w źródłach i dokumentacji.
 
 ## Inne routery graniczne Thread w domu
 
