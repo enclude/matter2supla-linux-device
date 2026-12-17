@@ -20,6 +20,8 @@ Plik `backups/m2s-backup-RRRRMMDD-GGMMSS.tar.gz`:
 
 Kod projektu nie jest kopiowany - pochodzi z repozytorium.
 
+Kopia z bramki ESP (plik `.m2s`) to inny format - przenosi się ją osobnym skryptem: [Przeniesienie z bramki ESP](import-z-esp.md).
+
 !!! warning "Kopia zawiera wszystkie sekrety instalacji"
     Kto ją ma, może przejąć kontrolę nad urządzeniami Matter i podszyć się pod urządzenie SUPLA. Przechowuj ją poza tym urządzeniem, w miejscu z ograniczonym dostępem.
 

@@ -93,6 +93,7 @@ nav:
       - Powiadomienia: instrukcja/powiadomienia.md
       - Zigbee: instrukcja/zigbee.md
       - Kopia zapasowa: instrukcja/kopia-zapasowa.md
+      - Przeniesienie z bramki ESP: instrukcja/import-z-esp.md
       - Aktualizacje: instrukcja/aktualizacje.md
       - Rozwiązywanie problemów: instrukcja/rozwiazywanie-problemow.md
   - Informacje:
