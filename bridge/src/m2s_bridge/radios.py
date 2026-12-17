@@ -97,6 +97,8 @@ MAX_BORDER_ROUTERS = 64     # najwięcej routerów granicznych `_meshcop._udp`
 ADVERT_TTL_SEC = 3600.0     # ogłoszenie nieodnawiane tak długo znika z pamięci (przejęte pudełka zostają)
 MAX_TEXT = 64               # najdłuższy tekst z TXT/nazwy usługi trzymany w pamięci
 MAX_ADDRESSES = 8
+PROBE_PARALLEL = 4   # nieprzejęte pudełka sprawdzane naraz w jednym obiegu
+ALLOW_LOOPBACK_ADDRESSES = False   # tylko testy (atrapy pudełek na 127.0.0.1)
 
 ID_RE = re.compile(r"[0-9a-f]{12}")
 TOKEN_RE = re.compile(r"[0-9a-f]{64}")
@@ -367,9 +369,24 @@ def instance_of(name: str, service_type: str) -> str:
     return name[: -len(suffix)] if name.endswith(suffix) else name.rstrip(".")
 
 
+def _usable_address(text: str) -> bool:
+    """Adres pudełka z ogłoszenia mDNS (może je nadać każdy w sieci): bez pętli zwrotnej (usługi hosta bez
+    hasła), multicastu, adresów nieokreślonych i niepoprawnych."""
+    import ipaddress
+
+    try:
+        ip = ipaddress.ip_address(text.split("%")[0])
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return not ((ip.is_loopback and not ALLOW_LOOPBACK_ADDRESSES) or ip.is_multicast or ip.is_unspecified)
+
+
 def _sorted_addresses(addresses: list[Any]) -> list[str]:
     """IPv4 najpierw: API pudełka działa na adresie IPv4 z Wi-Fi, a IPv6 link-local wymaga strefy."""
-    return sorted((str(a)[:MAX_TEXT] for a in addresses), key=lambda a: (":" in a, a))[:MAX_ADDRESSES]
+    usable = (str(a)[:MAX_TEXT] for a in addresses[:4 * MAX_ADDRESSES])
+    return sorted((a for a in usable if _usable_address(a)), key=lambda a: (":" in a, a))[:MAX_ADDRESSES]
 
 
 @dataclasses.dataclass
@@ -772,6 +789,8 @@ class MdnsDiscovery:
         self._removed: Any = None
         self._tasks: set[asyncio.Task[None]] = set()
 
+    MAX_RESOLVING = 32   # ogłoszenia rozwiązywane naraz; nadmiar (zalew ogłoszeń w sieci) jest pomijany
+
     async def start(self) -> None:
         from zeroconf import ServiceStateChange
         from zeroconf.asyncio import AsyncServiceBrowser, AsyncZeroconf
@@ -785,6 +804,9 @@ class MdnsDiscovery:
     def _on_change(self, zeroconf: Any, service_type: str, name: str, state_change: Any) -> None:
         if state_change is self._removed:
             self._callback(service_type, name, None)
+            return
+        if len(self._tasks) >= self.MAX_RESOLVING:
+            log.debug("mDNS: za dużo ogłoszeń naraz - pomijam %s", name[:80])
             return
         task = asyncio.get_running_loop().create_task(self._resolve(service_type, name))
         self._tasks.add(task)
@@ -1047,9 +1069,12 @@ class RadioService:
     # --- stan pudełek ---
 
     def name_of(self, box_id: str) -> str:
+        """Przejęte: nazwa zapisana przy przejęciu (ogłoszenie mDNS może nadać każdy w sieci)."""
         advert = self.boxes.get(box_id)
         stored = self.store.radios.get(box_id)
-        return (advert.instance if advert else "") or (stored.name if stored else "") or f"pudełko {box_id}"
+        if stored is not None and stored.name:
+            return stored.name
+        return (advert.instance if advert else "") or f"pudełko {box_id}"
 
     def address_of(self, box_id: str) -> tuple[str, int] | None:
         """Przejęte pudełko: adres zapisany (z przejęcia albo przyjęty po sprawdzeniu certyfikatu).
@@ -1258,7 +1283,10 @@ class RadioService:
                 self.otbr_info = parse_dataset(await self.otbr_dataset())
             except RadioError:
                 self.otbr_info = None  # otbr nie działa albo nie ma sieci - zwykły stan w trybie pudełka
-        for box_id in sorted(set(self.boxes) | set(self.store.radios)):
+        # Najpierw przejęte (po kolei), potem nieprzejęte ogłoszenia - równolegle, najwyżej PROBE_PARALLEL naraz:
+        # zalew fałszywych ogłoszeń w sieci nie opóźnia obsługi własnych pudełek.
+        others = [i for i in sorted(self.boxes) if i not in self.store.radios and i not in self.busy]
+        for box_id in sorted(self.store.radios):
             if box_id in self.busy:
                 continue
             stored = self.store.radios.get(box_id)
@@ -1272,6 +1300,14 @@ class RadioService:
                     await self.refresh_diagnostics(box_id, now)
             else:
                 await self.check_token(box_id)
+        if others:
+            slots = asyncio.Semaphore(PROBE_PARALLEL)
+
+            async def probe(box_id: str) -> None:
+                async with slots:
+                    await self.refresh_status(box_id, now)
+
+            await asyncio.gather(*(probe(i) for i in others))
 
     # --- przejęcie ---
 
@@ -1448,9 +1484,9 @@ class RadioService:
 
     async def ota(self, box_id: str, image: bytes) -> str:
         stored = self._stored(box_id)
-        advert = self.boxes.get(box_id)
-        chip = (advert.chip if advert else "") or stored.chip
-        kind = (advert.kind if advert else "") or stored.kind
+        status = self.status.get(box_id) or {}
+        chip = status.get("chip") or stored.chip   # przejęte: nie z ogłoszenia mDNS
+        kind = status.get("kind") or stored.kind
         version = check_ota_image(image, chip or None, kind)
         if box_id in self.busy:
             raise RadioError(f"trwa już operacja: {self.busy[box_id]}")
@@ -1749,7 +1785,12 @@ class RadioService:
         thread = status.get("thread") or {}
         rcp = status.get("rcp") or {}
         wifi = status.get("wifi") or {}
-        kind = (advert.kind if advert else "") or status.get("kind") or (stored.kind if stored else "")
+        pinned_box = stored is not None and bool(stored.cert_sha256)
+        if pinned_box:
+            # Przejęte: stan z sesji z przypiętym certyfikatem i dane z przejęcia mają pierwszeństwo przed mDNS.
+            kind = status.get("kind") or stored.kind or (advert.kind if advert else "")
+        else:
+            kind = (advert.kind if advert else "") or status.get("kind") or (stored.kind if stored else "")
         api = advert.api if advert and advert.api is not None else status.get("api")
         claimed = status["claimed"] if "claimed" in status else (advert.claimed if advert else None)
         notes = []
@@ -1774,8 +1815,10 @@ class RadioService:
             "name": self.name_of(box_id),
             "kind": kind,
             "supported": kind in SUPPORTED_KINDS,
-            "chip": (advert.chip if advert else "") or status.get("chip") or (stored.chip if stored else ""),
-            "fw": (advert.fw if advert else "") or status.get("fw") or "",
+            "chip": ((status.get("chip") or stored.chip or (advert.chip if advert else "")) if pinned_box
+                     else (advert.chip if advert else "") or status.get("chip") or (stored.chip if stored else "")),
+            "fw": ((status.get("fw") or (advert.fw if advert else "")) if pinned_box
+                   else (advert.fw if advert else "") or status.get("fw") or ""),
             "api": api,
             "address": (self.address_of(box_id) or ("", 0))[0],
             "seen_mdns": box_id in self._box_names.values(),

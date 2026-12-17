@@ -25,6 +25,7 @@ def fast(monkeypatch):
     monkeypatch.setattr(radios, "BUSY_DELAY_SEC", 0.01)
     monkeypatch.setattr(radios, "ATTACH_POLL_SEC", 0.01)
     monkeypatch.setattr(radios, "OTA_POLL_SEC", 0.01)
+    monkeypatch.setattr(radios, "ALLOW_LOOPBACK_ADDRESSES", True)   # atrapy pudełek na 127.0.0.1
 
 
 @pytest.fixture
@@ -1141,3 +1142,65 @@ async def test_web_readopt_with_console_fingerprint(tmp_path, box):
         assert manager.radios.store.radios[BOX_ID].console_verified
     finally:
         await client.close()
+
+
+def test_advert_addresses_filtered(monkeypatch):
+    """R4 L6: ogłoszenie mDNS nie wskaże pętli zwrotnej (usługi hosta bez hasła), multicastu ani adresu 0.0.0.0."""
+    monkeypatch.setattr(radios, "ALLOW_LOOPBACK_ADDRESSES", False)
+    got = radios._sorted_addresses(["127.0.0.1", "::1", "224.0.0.251", "0.0.0.0", "::", "::ffff:127.0.0.1", "zly",
+                                    "fe80::1%wlan0", "192.168.1.30"])
+    assert got == ["192.168.1.30", "fe80::1%wlan0"]
+
+
+async def test_adopted_box_name_and_kind_not_taken_from_advert(tmp_path, box):
+    """R4 L5: po przejęciu nazwa, rodzaj i układ z ogłoszenia mDNS (może je nadać każdy) nie zastępują zapisanych."""
+    svc = await adopted(tmp_path, box)
+    await svc.poll_once()
+    name = svc.name_of(BOX_ID)
+    fake = box.record(kind="zigbee-rcp", chip="esp32h2")
+    fake["name"] = f"Obce pudełko.{radios.SERVICE_TYPE}"
+    svc.on_record(radios.SERVICE_TYPE, fake["name"], fake)
+    view = svc.view()["boxes"][0]
+    assert svc.name_of(BOX_ID) == name and view["name"] == name
+    assert view["kind"] == "thread-br" and view["chip"] == "esp32c6"
+
+
+async def test_owned_boxes_polled_first_and_unadopted_probed_concurrently(tmp_path, box, monkeypatch):
+    """R4 L6: przejęte pudełka są obsługiwane przed nieprzejętymi; nieprzejęte sprawdzane równolegle (z limitem)."""
+    svc = await adopted(tmp_path, box)
+    order, running, peak = [], [0], [0]
+
+    async def fake_refresh(box_id, now=None):
+        order.append(box_id)
+        running[0] += 1
+        peak[0] = max(peak[0], running[0])
+        await asyncio.sleep(0.02)
+        running[0] -= 1
+        return None
+
+    monkeypatch.setattr(svc, "refresh_status", fake_refresh)
+    for i in range(10):
+        rec = box.record()
+        rec["name"] = f"Inne {i}.{radios.SERVICE_TYPE}"
+        rec["properties"][b"id"] = f"{i:012x}".encode()
+        svc.on_record(radios.SERVICE_TYPE, rec["name"], rec)
+    await svc.poll_once()
+    assert order[0] == BOX_ID and len(order) == 11
+    assert 1 < peak[0] <= radios.PROBE_PARALLEL
+
+
+async def test_mdns_resolve_tasks_capped(monkeypatch):
+    """R4 L6: zalew ogłoszeń nie tworzy dowolnie wielu zadań rozwiązywania naraz."""
+    discovery = radios.MdnsDiscovery(lambda *args: None)
+    gate = asyncio.Event()
+
+    async def slow_resolve(service_type, name):
+        await gate.wait()
+
+    monkeypatch.setattr(discovery, "_resolve", slow_resolve)
+    for i in range(200):
+        discovery._on_change(None, radios.SERVICE_TYPE, f"x{i}.{radios.SERVICE_TYPE}", object())
+    assert len(discovery._tasks) == radios.MdnsDiscovery.MAX_RESOLVING
+    gate.set()
+    await asyncio.sleep(0.01)
+    assert not discovery._tasks
