@@ -18,6 +18,12 @@
 //    supla-status.json z numerami i typami wysłanych kanałów - po nim łącznik wie, które kanały
 //    serwer przyjął.
 //
+// Oba pliki mają pole `identity`: 16 znaków szesnastkowych SHA-256 z nazwy serwera (małymi literami)
+// i GUID - łącznik wycofuje kanały tylko na podstawie raportu od tego samego serwera i tożsamości,
+// dla których wcześniej zapisał przyjęte kanały (po zmianie serwera albo GUID inny serwer nie zna
+// tych kanałów, więc ich brak w raporcie nie znaczy, że ktoś je usunął). Pole `server` - nazwa serwera
+// (tylko litery, cyfry, „.” i „-”), do diagnostyki.
+//
 // Katalog plików: zmienna M2S_SUPLA_STATUS_DIR (entrypoint ustawia katalog pliku konfiguracji).
 // Plik konfiguracji z opcją `m2s`: zmienna M2S_SUPLA_CONFIG. Brak opcji = flagi wyłączone.
 
@@ -28,11 +34,14 @@
 #include <supla/device/register_device.h>
 #include <supla/element.h>
 #include <supla/log_wrapper.h>
+#include <supla/sha256.h>
 #include <yaml-cpp/yaml.h>
 
+#include <cctype>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <ctime>
 #include <exception>
 #include <string>
@@ -78,6 +87,44 @@ std::string numbersJson(const std::vector<int> &numbers) {
     out += (i ? ", " : "") + std::to_string(numbers[i]);
   }
   return out + "]";
+}
+
+// Nazwa serwera do JSON: tylko litery, cyfry, „.” i „-” (małymi literami), najwyżej 100 znaków.
+std::string serverName() {
+  std::string out;
+  const char *server = Supla::RegisterDevice::getServerName();
+  for (size_t i = 0; server != nullptr && server[i] != '\0' && out.size() < 100; i++) {
+    unsigned char c = static_cast<unsigned char>(server[i]);
+    if (isalnum(c) || c == '.' || c == '-') {
+      out += static_cast<char>(tolower(c));
+    }
+  }
+  return out;
+}
+
+// Skrót serwera i GUID: pierwsze 8 bajtów SHA-256(serwer, 0, GUID) szesnastkowo.
+std::string identityHash() {
+  std::string server = serverName();
+  Supla::Sha256 hash;
+  hash.update(reinterpret_cast<const uint8_t *>(server.data()),
+              static_cast<int>(server.size()));
+  const uint8_t zero = 0;
+  hash.update(&zero, 1);
+  hash.update(reinterpret_cast<const uint8_t *>(Supla::RegisterDevice::getGUID()),
+              SUPLA_GUID_SIZE);
+  uint8_t digest[32] = {};
+  hash.digest(digest, sizeof(digest));
+  char text[17];
+  for (int i = 0; i < 8; i++) {
+    snprintf(text + 2 * i, 3, "%02x", digest[i]);
+  }
+  return text;
+}
+
+// Wspólne pola obu plików: "identity" i "server" (z przecinkiem i spacją na końcu).
+std::string identityJson() {
+  return "\"identity\": \"" + identityHash() + "\", \"server\": \"" +
+         serverName() + "\", ";
 }
 
 class M2sDevice : public Supla::Element,
@@ -189,6 +236,7 @@ class M2sDevice : public Supla::Element,
              hasConflictChannelMissingOnServer ? "true" : "false",
              hasConflictChannelMissingOnDevice ? "true" : "false");
     std::string json = head;
+    json += identityJson();
     json += "\"report\": " + report;
     json += ", \"local_channels\": " + channelsJson(channels);
     json += ", \"missing_on_server\": " + numbersJson(missingOnServer);
@@ -228,7 +276,7 @@ class M2sDevice : public Supla::Element,
              registered ? "true" : "false", deletionEnabled ? "true" : "false",
              static_cast<int>(Supla::RegisterDevice::getRegDevHeaderPtr()->Flags));
     writeFile("supla-status.json",
-              std::string(head) + "\"channels\": " +
+              std::string(head) + identityJson() + "\"channels\": " +
                   channelsJson(localChannels()) + "}\n");
   }
 

@@ -20,6 +20,9 @@ Blokada (format 2, wcześniejszy plik z samym `channels` wczytuje się bez zmian
 - `channels` - kanały aktywne `{numer: {type, name}}` (ten sam kształt co w formacie 1),
 - `retired` - numery wycofane `{numer: {type, name, time, reason}}`, `reason`: `cloud` albo `panel`,
 - `registered` - numery, które serwer przyjął co najmniej raz (z pliku supla-status.json),
+- `registered_for` - skrót serwera i GUID, dla których zebrano `registered` (pole `identity` z plików
+  rozszerzenia m2s_device); po zmianie serwera albo tożsamości `registered` wraca do `new` - inny serwer
+  nie przyjął tych kanałów, więc ich brak w jego raporcie nie znaczy, że ktoś je usunął,
 - `new` - numery dopisane przez ten format i jeszcze nieprzyjęte (numery spoza obu list: stan
   nieznany, np. po przejściu z formatu 1),
 - `hold_new` - po usunięciu kanału serwer blokuje dopisywanie kanałów do pierwszej udanej rejestracji,
@@ -35,6 +38,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
+import re
 import time
 from collections.abc import Iterable
 from pathlib import Path
@@ -306,6 +310,7 @@ class ChannelLock:
     hold_new: bool = False
     awaiting_cloud: set[int] = dataclasses.field(default_factory=set)
     channel_deletion: bool | None = None
+    registered_for: str | None = None
 
     @property
     def held(self) -> set[int]:
@@ -329,6 +334,7 @@ class ChannelLock:
             "hold_new": self.hold_new,
             "awaiting_cloud": sorted(self.awaiting_cloud),
             **({} if self.channel_deletion is None else {"channel_deletion": self.channel_deletion}),
+            **({} if self.registered_for is None else {"registered_for": self.registered_for}),
         }
 
 
@@ -361,6 +367,14 @@ def _numbers(raw: Any, where: str) -> set[int]:
     return {_number(item, where) for item in raw}
 
 
+IDENTITY_RE = re.compile(r"[0-9a-f]{16}")
+
+
+def _identity(raw: Any) -> str | None:
+    """Skrót serwera i GUID (16 znaków szesnastkowych) albo None; inna wartość to brak skrótu."""
+    return raw if isinstance(raw, str) and IDENTITY_RE.fullmatch(raw) else None
+
+
 def parse_lock(data: Any) -> ChannelLock:
     """Blokada z JSON; format 1 (sam `channels`) wczytuje się bez zmian. ValueError przy błędzie."""
     if not isinstance(data, dict):
@@ -376,6 +390,7 @@ def parse_lock(data: Any) -> ChannelLock:
         # zarejestrowane bez nich, więc domyślnie zostaje bez nich (włączenie: M2S_CHANNEL_DELETION=on).
         channel_deletion=(data["channel_deletion"] if isinstance(data.get("channel_deletion"), bool)
                           else (False if "version" not in data and data.get("channels") else None)),
+        registered_for=_identity(data.get("registered_for")),
     )
     both = set(lock.channels) & set(lock.retired)
     if both:
@@ -499,6 +514,7 @@ def _next_lock(config: Config, old: ChannelLock | None, force: bool) -> ChannelL
         hold_new=old.hold_new,
         awaiting_cloud=set(old.awaiting_cloud),
         channel_deletion=old.channel_deletion,
+        registered_for=old.registered_for,
     )
 
 
@@ -536,8 +552,19 @@ def restore_lock_text(output: str | Path, previous: str | None) -> None:
         _write_if_changed(path, previous)
 
 
-def mark_registered(output: str | Path, numbers: Iterable[int]) -> tuple[bool, bool]:
+def _forget(lock: ChannelLock) -> None:
+    """Numery przyjęte przez poprzedni serwer albo tożsamość wracają do „jeszcze nieprzyjętych”."""
+    lock.new |= lock.registered & set(lock.channels)
+    lock.registered = set()
+    lock.registered_for = None
+    lock.hold_new = False
+    lock.awaiting_cloud.clear()
+
+
+def mark_registered(output: str | Path, numbers: Iterable[int], identity: str | None = None) -> tuple[bool, bool]:
     """Udana rejestracja z kanałami `numbers`: numery przyjęte, koniec wstrzymania nowych kanałów.
+    `identity` - skrót serwera i GUID z pliku stanu; inny niż zapisany przy `registered` = inny serwer
+    albo tożsamość, więc dotychczasowe `registered` przestaje obowiązywać.
     Zwraca (zmieniono blokadę, trzeba przebudować plik supla-device - były wstrzymane kanały)."""
     lock = load_lock(output)
     if lock is None:
@@ -545,6 +572,11 @@ def mark_registered(output: str | Path, numbers: Iterable[int]) -> tuple[bool, b
     sent = set(numbers) & set(lock.channels)
     regenerate = bool(lock.held)
     before = lock.to_json()
+    identity = _identity(identity)
+    if identity is not None:
+        if lock.registered_for is not None and lock.registered_for != identity:
+            _forget(lock)
+        lock.registered_for = identity
     lock.registered |= sent
     lock.new -= sent
     lock.hold_new = False
@@ -554,6 +586,19 @@ def mark_registered(output: str | Path, numbers: Iterable[int]) -> tuple[bool, b
         return False, regenerate
     save_lock(output, lock)
     return True, regenerate
+
+
+def forget_registration(output: str | Path) -> bool:
+    """Zmiana serwera SUPLA (albo tożsamości): `registered` wraca do `new`. True, gdy zmieniono."""
+    lock = load_lock(output)
+    if lock is None:
+        return False
+    before = lock.to_json()
+    _forget(lock)
+    if lock.to_json() == before:
+        return False
+    save_lock(output, lock)
+    return True
 
 
 def set_hold_new(output: str | Path) -> bool:

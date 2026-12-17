@@ -20,7 +20,9 @@ Decyzje (`evaluate_report`):
   dopisywanie po usunięciu kanału -> nowe kanały czekają do udanej rejestracji (`hold_new`),
 - kanał na serwerze, którego nie ma w bramce, i kanał innego typu -> nic automatycznie, tylko wskazówka
   w panelu (usunięcie tego kanału w SUPLA Cloud).
-Raport starszy niż bieżący plik supla-device.yaml albo dotyczący innego zestawu kanałów jest pomijany.
+Raport starszy niż bieżący plik supla-device.yaml albo dotyczący innego zestawu kanałów jest pomijany,
+tak samo raport z czasem z przyszłości (ponad MAX_FUTURE_SEC). Raport od innego serwera albo tożsamości
+niż ta, dla której zebrano `registered` (pole `identity` - skrót serwera i GUID), niczego nie wycofuje.
 """
 
 from __future__ import annotations
@@ -35,7 +37,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import MAX_SUPLA_CHANNEL
-from .supla_config import ChannelLock
+from .supla_config import IDENTITY_RE, ChannelLock
 
 log = logging.getLogger(__name__)
 
@@ -45,6 +47,7 @@ MAX_FILE_BYTES = 64 * 1024
 REPORT_MAX_SIZE = 256  # CHANNEL_REPORT_MAXSIZE w proto.h
 CHANNEL_REPORT_CHANNEL_REGISTERED = 1
 CHANNEL_REPORT_INCORRECT_CHANNEL_TYPE = 2
+MAX_FUTURE_SEC = 300  # czas z pliku dalej w przyszłości = plik podłożony albo zegar nie do zaufania
 
 # Kody stanu supla-device (SuplaDevice.h, STATUS_*) wyświetlane w panelu.
 STATUS_REGISTERED = 17
@@ -100,8 +103,20 @@ def _int(value: Any, where: str, low: int, high: int) -> int:
     return value
 
 
-def _time(data: dict[str, Any]) -> int:
-    return _int(data.get("time"), "time", 0, 2**40)
+def _time(data: dict[str, Any], now: float | None = None) -> int:
+    value = _int(data.get("time"), "time", 0, 2**40)
+    if value > (time.time() if now is None else now) + MAX_FUTURE_SEC:
+        raise ValueError(f"time: czas {value} z przyszłości")
+    return value
+
+
+def _identity(data: dict[str, Any]) -> str | None:
+    raw = data.get("identity")
+    if raw is None:
+        return None   # supla-device sprzed tego pola
+    if not isinstance(raw, str) or not IDENTITY_RE.fullmatch(raw):
+        raise ValueError(f"identity: niepoprawna wartość {raw!r}")
+    return raw
 
 
 def _channels(raw: Any) -> tuple[tuple[int, int], ...]:
@@ -139,6 +154,7 @@ class ConflictReport:
     report: tuple[int, ...]
     channels: tuple[tuple[int, int], ...]  # (numer, typ SUPLA) kanałów wysłanych przez bramkę
     deletion_enabled: bool
+    identity: str | None = None  # skrót serwera i GUID (rozszerzenie m2s_device)
 
     @property
     def numbers(self) -> set[int]:
@@ -178,6 +194,7 @@ class RegistrationStatus:
     channels: tuple[tuple[int, int], ...]
     flags: int
     deletion_enabled: bool
+    identity: str | None = None
 
     @property
     def numbers(self) -> set[int]:
@@ -188,7 +205,7 @@ class RegistrationStatus:
         return STATUS_TEXT.get(self.status, f"stan {self.status}")
 
 
-def parse_report(data: Any) -> ConflictReport:
+def parse_report(data: Any, now: float | None = None) -> ConflictReport:
     obj = _object(data)
     raw = obj.get("report")
     if not isinstance(raw, list) or len(raw) > REPORT_MAX_SIZE:
@@ -198,17 +215,19 @@ def parse_report(data: Any) -> ConflictReport:
     if size != len(report):
         raise ValueError("report_size nie zgadza się z długością raportu")
     return ConflictReport(
-        time=_time(obj),
+        time=_time(obj, now),
         report=report,
         channels=_channels(obj.get("local_channels")),
         deletion_enabled=obj.get("deletion_enabled") is True,
+        identity=_identity(obj),
     )
 
 
-def parse_status(data: Any) -> RegistrationStatus:
+def parse_status(data: Any, now: float | None = None) -> RegistrationStatus:
     obj = _object(data)
     return RegistrationStatus(
-        time=_time(obj),
+        time=_time(obj, now),
+        identity=_identity(obj),
         status=_int(obj.get("status"), "status", -128, 127),
         registered=obj.get("registered") is True,
         channels=_channels(obj.get("channels")),
@@ -250,8 +269,17 @@ def evaluate_report(report: ConflictReport, lock: ChannelLock | None, not_before
         invalid_type=report.invalid_type,
     )
     unknown: list[int] = []
+    # `registered` dotyczy serwera i tożsamości z `registered_for`; raport od innych (albo bez skrótu, gdy
+    # blokada go ma) nie mówi nic o tym, czy ktoś usunął te kanały - tylko wskazówka, bez wycofania.
+    same_server = lock.registered_for is None or report.identity == lock.registered_for
+    registered = lock.registered if same_server else set()
+    if not same_server and lock.registered:
+        decision.messages.append(
+            "Raport konfliktu przyszedł od innego serwera SUPLA albo dla innej tożsamości bramki niż ta, "
+            "dla której łącznik zna przyjęte kanały - nic nie wycofano automatycznie."
+        )
     for number in decision.missing_on_server:
-        if number in lock.registered:
+        if number in registered:
             decision.retire.append(number)
         elif number in lock.new:
             decision.hold = True

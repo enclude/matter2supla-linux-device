@@ -48,6 +48,7 @@ from .supla_config import (
     SUPLA_TYPES,
     ChannelConflictError,
     check_lock_file,
+    forget_registration,
     load_lock,
     mark_registered,
     next_channel_number,
@@ -1534,6 +1535,13 @@ class Manager:
                     tmp.replace(self._account_path)
                 except OSError as err:
                     raise ManagerError(f"nie można zapisać danych konta: {err}") from err
+            if self.supla_output is not None and server != self._supla_server:
+                # Inny serwer nie przyjął jeszcze żadnego kanału: brak kanału w jego raporcie nie znaczy,
+                # że ktoś go usunął (bez tego łącznik mógłby wycofać kanały, których nikt nie usunął).
+                try:
+                    forget_registration(self.supla_output)
+                except ChannelConflictError as err:
+                    log.error("supla: %s", err)
             self._supla_server, self._supla_mail = server, mail
             self.supla_error = None
             self.regenerate_supla()
@@ -1631,7 +1639,7 @@ class Manager:
             written = 0.0
         if status is not None and status.registered and status.time >= int(written):
             try:
-                changed, regenerate = mark_registered(output, status.numbers)
+                changed, regenerate = mark_registered(output, status.numbers, status.identity)
             except ChannelConflictError as err:
                 log.error("supla: %s", err)
                 changed = regenerate = False
@@ -2590,6 +2598,11 @@ class Manager:
         except supla_identity.IdentityError as err:
             raise ManagerError(str(err)) from None
         log.warning("panel: zgoda na NOWĄ tożsamość SUPLA (porzucana: %s) - w SUPLA Cloud powstanie nowe urządzenie", old)
+        if self.supla_output is not None:
+            try:
+                forget_registration(self.supla_output)   # nowe urządzenie w SUPLA nie ma jeszcze żadnego kanału
+            except ChannelConflictError as err:
+                log.error("supla: %s", err)
         return old
 
     def _device_updates_summary(self) -> dict[str, Any]:

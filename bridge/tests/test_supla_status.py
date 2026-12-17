@@ -20,7 +20,7 @@ from m2s_bridge.supla_status import (
     read_limited,
 )
 
-T = 1_800_000_000
+T = 1_790_000_000  # przeszłość: czas z przyszłości (ponad 300 s) jest odrzucany
 
 
 def report(report, channels, time=T, **extra):
@@ -195,3 +195,40 @@ def test_report_from_before_bridge_start_is_not_shown(tmp_path):
     (tmp_path / REPORT_FILE_NAME).write_text(json.dumps(report([1, 0], [0, 1], time=T)))
     watcher.poll()
     assert watcher.view(lock([0, 1]))["conflict"] is None
+
+
+# --- R4 L4: `registered` dotyczy jednego serwera i tożsamości -------------------------------------
+
+A, B = "0123456789abcdef", "fedcba9876543210"
+
+
+def test_report_from_other_server_or_identity_retires_nothing():
+    parsed = parse_report(report([1, 0, 1], [0, 1, 2], identity=B))
+    locked = lock([0, 1, 2], registered=[0, 1, 2])
+    locked.registered_for = A
+    decision = evaluate_report(parsed, locked, not_before=T - 5)
+    assert decision.retire == [] and decision.kind == "guidance"
+    assert any("innego serwera" in m for m in decision.messages)
+    # bez skrótu w raporcie (stary supla-device), a blokada skrót ma - też nic
+    parsed = parse_report(report([1, 0, 1], [0, 1, 2]))
+    assert evaluate_report(parsed, locked, not_before=T - 5).retire == []
+    # ten sam serwer i tożsamość - wycofanie jak dotąd
+    parsed = parse_report(report([1, 0, 1], [0, 1, 2], identity=A))
+    assert evaluate_report(parsed, locked, not_before=T - 5).retire == [1]
+
+
+def test_future_timestamps_rejected():
+    import time as _time
+
+    now = _time.time()
+    with pytest.raises(ValueError, match="przyszłości"):
+        parse_report(report([1], [0], time=int(now) + 3600))
+    with pytest.raises(ValueError, match="przyszłości"):
+        parse_status(status([0], time=int(now) + 301))
+    assert parse_status(status([0], time=int(now) + 60)).time == int(now) + 60
+
+
+@pytest.mark.parametrize("bad", ["ABCDEF0123456789", "0123", 5, "0123456789abcdeg"])
+def test_malformed_identity_rejected(bad):
+    with pytest.raises(ValueError, match="identity"):
+        parse_status(status([0]) | {"identity": bad})

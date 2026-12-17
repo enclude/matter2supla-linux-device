@@ -223,3 +223,43 @@ async def test_failed_save_restores_lock(manager, paths, monkeypatch):
     with pytest.raises(OSError):
         await manager.remove_channel("ruch")
     assert (paths[1].parent / "channels.lock.json").read_text(encoding="utf-8") == before
+
+
+# --- R4 L4: zmiana serwera albo tożsamości -----------------------------------------------------------
+
+
+def _with_identity(paths, name, identity):
+    path = paths[1].parent / name
+    data = json.loads(path.read_text())
+    data["identity"] = identity
+    path.write_text(json.dumps(data))
+
+
+async def test_registered_channels_tied_to_server_and_identity(manager, paths):
+    sent = channel_numbers(paths)
+    write_status(paths, sent)
+    _with_identity(paths, STATUS_FILE_NAME, "0123456789abcdef")
+    await manager.check_supla_status()
+    lock = load_lock(paths[1])
+    assert lock.registered_for == "0123456789abcdef" and set(sent) <= lock.registered
+    # Raport od innego serwera / GUID: brak kanału 0 u niego nie znaczy, że ktoś go usunął.
+    write_report(paths, [n for n in sent if n != 0], sent)
+    _with_identity(paths, REPORT_FILE_NAME, "fedcba9876543210")
+    await manager.check_supla_status()
+    assert 0 in channel_numbers(paths) and not load_lock(paths[1]).retired
+    # Rejestracja u innego serwera: dotychczasowe `registered` wraca do `new`.
+    write_status(paths, [n for n in sent if n != 0])
+    _with_identity(paths, STATUS_FILE_NAME, "fedcba9876543210")
+    await manager.check_supla_status()
+    lock = load_lock(paths[1])
+    assert lock.registered_for == "fedcba9876543210" and 0 not in lock.registered and 0 in lock.new
+
+
+async def test_changing_server_forgets_registered(manager, paths):
+    await registered(manager, paths)
+    await manager.set_supla_account("svr2.example.org", "user@example.org")
+    lock = load_lock(paths[1])
+    assert lock.registered == set() and set(channel_numbers(paths)) <= lock.new
+    # Raport od nowego serwera bez kanału 0 - nic nie jest wycofane.
+    await cloud_delete(manager, paths, 0)
+    assert 0 in channel_numbers(paths) and not load_lock(paths[1]).retired
