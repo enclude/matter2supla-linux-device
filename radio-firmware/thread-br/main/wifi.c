@@ -79,7 +79,11 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             }
             return;
         }
+#if CONFIG_M2S_BOX_ZIGBEE_RCP
+        ESP_LOGW(TAG, "brak połączenia z Wi-Fi (powód %d) - radio Zigbee czeka na serwer", ev->reason);
+#else
         ESP_LOGW(TAG, "brak połączenia z Wi-Fi (powód %d) - Thread działa dalej", ev->reason);
+#endif
         if (s_has_creds && !s_scanning) {
             schedule_retry();
         }
