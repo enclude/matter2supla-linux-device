@@ -11,6 +11,7 @@
 
 #include "m2s_api.h"
 #include "m2s_claim.h"
+#include "m2s_fw.h"
 #include "m2s_improv.h"
 #include "m2s_net.h"
 #include "m2s_sha256.h"
@@ -340,6 +341,219 @@ static void test_claim(void)
     CHECK(!m2s_claim_window_open(&e, 0));
 }
 
+static void set_v6(uint8_t a[M2S_ADDR_LEN], uint16_t net, uint16_t iid)
+{
+    static const uint8_t base[M2S_ADDR_LEN] = {0x20, 0x01, 0x0d, 0xb8};
+    memcpy(a, base, M2S_ADDR_LEN);
+    a[6] = (uint8_t)(net >> 8);
+    a[7] = (uint8_t)net;
+    a[14] = (uint8_t)(iid >> 8);
+    a[15] = (uint8_t)iid;
+}
+
+static void set_v4(uint8_t a[M2S_ADDR_LEN], uint8_t last)
+{
+    memset(a, 0, M2S_ADDR_LEN);
+    a[10] = a[11] = 0xff;
+    a[12] = 10;
+    a[15] = last;
+}
+
+static int used_slots(const m2s_claim_t *c)
+{
+    int n = 0;
+    for (int i = 0; i < M2S_CLAIM_SLOTS; i++) {
+        n += c->slots[i].used;
+    }
+    return n;
+}
+
+// Próby zajęcia albo przejęcia miejsc przez napastnika w LAN.
+static void test_claim_adversarial(void)
+{
+    uint8_t h[8][M2S_HASH_LEN];
+    for (int i = 0; i < 8; i++) {
+        memset(h[i], 0x40 + i, M2S_HASH_LEN);
+    }
+    uint8_t a[M2S_ADDR_LEN], b[M2S_ADDR_LEN];
+    m2s_claim_t c;
+
+    // 1. Tysiące adresów z jednej /64 (adresy tymczasowe, losowe IID) to jedno miejsce; co 5 s
+    //    nowy token zastępuje poprzedni, ale reszta miejsc zostaje wolna dla innych.
+    m2s_claim_init(&c, false, NULL, 0, 600000);
+    int ok = 0, limited = 0;
+    for (int i = 0; i < 2000; i++) {
+        set_v6(a, 1, (uint16_t)(i * 7919));
+        m2s_claim_result_t r = m2s_claim_begin(&c, 1000 + (int64_t)i * 100, h[0], 60000, a, false);
+        ok += r == M2S_CLAIM_OK;
+        limited += r == M2S_CLAIM_RATE_LIMITED;
+    }
+    CHECK(used_slots(&c) == 1);
+    CHECK(ok == 40 && limited == 1960);  // 200 s co 100 ms: nowy token najwyżej co 5 s
+    for (int i = 0; i < M2S_CLAIM_SLOTS - 1; i++) {
+        set_v4(b, (uint8_t)(1 + i));
+        CHECK(m2s_claim_begin(&c, 201000, h[1 + i], 60000, b, false) == M2S_CLAIM_OK);
+    }
+    CHECK(used_slots(&c) == M2S_CLAIM_SLOTS);
+
+    // 2. Cztery różne /64 zajmują wszystkie miejsca; piąta dostaje BUSY, ale adres z /64,
+    //    która już ma miejsce, nie jest blokowany (po 5 s zastępuje własny token).
+    m2s_claim_init(&c, false, NULL, 0, 600000);
+    for (int i = 0; i < M2S_CLAIM_SLOTS; i++) {
+        set_v6(a, (uint16_t)(10 + i), 1);
+        CHECK(m2s_claim_begin(&c, 100, h[i], 60000, a, false) == M2S_CLAIM_OK);
+    }
+    set_v6(a, 99, 1);
+    CHECK(m2s_claim_begin(&c, 200, h[5], 60000, a, false) == M2S_CLAIM_BUSY);
+    set_v6(a, 10, 0xbeef);
+    CHECK(m2s_claim_begin(&c, 200, h[5], 60000, a, false) == M2S_CLAIM_RATE_LIMITED);
+    CHECK(m2s_claim_begin(&c, 5100, h[5], 60000, a, false) == M2S_CLAIM_OK);
+    CHECK(m2s_claim_check(&c, 5101, h[0]) == M2S_AUTH_DENIED);  // zastąpiony token przepadł
+    CHECK(m2s_claim_check(&c, 5101, h[5]) == M2S_AUTH_OK_COMMIT);
+    CHECK(m2s_claim_check(&c, 5101, h[1]) == M2S_AUTH_OK_COMMIT);
+
+    // 3. Zastąpienie przed potwierdzeniem: zatwierdzić da się tylko nowy token.
+    m2s_claim_init(&c, false, NULL, 0, 600000);
+    set_v4(a, 7);
+    CHECK(m2s_claim_begin(&c, 100, h[0], 60000, a, false) == M2S_CLAIM_OK);
+    CHECK(m2s_claim_begin(&c, 5100, h[1], 60000, a, false) == M2S_CLAIM_OK);
+    CHECK(m2s_claim_check(&c, 5200, h[0]) == M2S_AUTH_DENIED);
+    CHECK(m2s_claim_check(&c, 5200, h[1]) == M2S_AUTH_OK_COMMIT);
+    // ... a przez 5 s po wydaniu nikt z tego samego adresu (ani /64) go nie zastąpi
+    CHECK(m2s_claim_begin(&c, 10099, h[2], 60000, a, false) == M2S_CLAIM_RATE_LIMITED);
+
+    // 4. IPv4 i IPv6 z zerową /64 to różni klienci, w obie strony (::ffff:a.b.c.d też zaczyna
+    //    się ośmioma zerami). Dawniej `::1` w miejscu blokował wszystkie adresy IPv4.
+    m2s_claim_init(&c, false, NULL, 0, 600000);
+    uint8_t z6[M2S_ADDR_LEN] = {0};
+    z6[15] = 1;  // ::1
+    set_v4(a, 1);
+    CHECK(m2s_claim_begin(&c, 100, h[0], 60000, z6, false) == M2S_CLAIM_OK);
+    CHECK(m2s_claim_begin(&c, 101, h[1], 60000, a, false) == M2S_CLAIM_OK);
+    set_v4(a, 2);
+    CHECK(m2s_claim_begin(&c, 102, h[2], 60000, a, false) == M2S_CLAIM_OK);
+    CHECK(used_slots(&c) == 3);
+    m2s_claim_init(&c, false, NULL, 0, 600000);
+    set_v4(a, 1);
+    CHECK(m2s_claim_begin(&c, 100, h[0], 60000, a, false) == M2S_CLAIM_OK);
+    CHECK(m2s_claim_begin(&c, 101, h[1], 60000, z6, false) == M2S_CLAIM_OK);
+    // Zera (nieudany getpeername) i `::1` dzielą jedno miejsce - celowo, to jedna „nieznana” grupa.
+    uint8_t zero[M2S_ADDR_LEN] = {0};
+    CHECK(m2s_claim_begin(&c, 102, h[2], 60000, zero, false) == M2S_CLAIM_RATE_LIMITED);
+    // IPv4: każdy adres osobno, także sąsiednie
+    for (int i = 0; i < 2; i++) {
+        set_v4(b, (uint8_t)(100 + i));
+        CHECK(m2s_claim_begin(&c, 103, h[3 + i], 60000, b, false) == M2S_CLAIM_OK);
+    }
+    set_v4(b, 102);
+    CHECK(m2s_claim_begin(&c, 104, h[5], 60000, b, false) == M2S_CLAIM_BUSY);
+
+    // 5. Adresy link-local (fe80::/64) wszystkich hostów to jedna grupa (znane ograniczenie:
+    //    hosty w tej samej /64 dzielą miejsce, więc łącznik powinien przejmować pudełko po IPv4).
+    m2s_claim_init(&c, false, NULL, 0, 600000);
+    uint8_t ll1[M2S_ADDR_LEN] = {0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0x02, 0x11, 0x22, 0xff, 0xfe, 0x33, 0x44, 0x55};
+    uint8_t ll2[M2S_ADDR_LEN] = {0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0x02, 0xaa, 0xbb, 0xff, 0xfe, 0xcc, 0xdd, 0xee};
+    CHECK(m2s_claim_begin(&c, 100, h[0], 60000, ll1, false) == M2S_CLAIM_OK);
+    CHECK(m2s_claim_begin(&c, 200, h[1], 60000, ll2, false) == M2S_CLAIM_RATE_LIMITED);
+    // ULA tego samego hosta to inna /64 - osobne miejsce
+    uint8_t ula[M2S_ADDR_LEN] = {0xfd, 0x12, 0x34, 0x56, 0x78, 0x9a, 0, 1, 0x02, 0x11, 0x22, 0xff, 0xfe, 0x33, 0x44, 0x55};
+    CHECK(m2s_claim_begin(&c, 300, h[2], 60000, ula, false) == M2S_CLAIM_OK);
+
+    // 6. Wygasanie: miejsce wraca po `pending_ms`, granica dokładnie w until_ms; wygasły token
+    //    nie zatwierdza; wygaśnięcie nie omija ograniczenia częstotliwości nowego klienta.
+    m2s_claim_init(&c, false, NULL, 0, 600000);
+    for (int i = 0; i < M2S_CLAIM_SLOTS; i++) {
+        set_v4(b, (uint8_t)(1 + i));
+        CHECK(m2s_claim_begin(&c, 1000, h[i], 60000, b, false) == M2S_CLAIM_OK);
+    }
+    set_v4(a, 50);
+    CHECK(m2s_claim_begin(&c, 60999, h[5], 60000, a, false) == M2S_CLAIM_BUSY);
+    CHECK(m2s_claim_check(&c, 60999, h[0]) == M2S_AUTH_OK_COMMIT);
+    CHECK(m2s_claim_check(&c, 61000, h[0]) == M2S_AUTH_UNCLAIMED);
+    CHECK(m2s_claim_begin(&c, 61000, h[5], 60000, a, false) == M2S_CLAIM_OK);
+    CHECK(used_slots(&c) == 1);
+    set_v4(b, 1);  // ten sam klient co wygasły - nie jest ograniczany starym issued_ms
+    CHECK(m2s_claim_begin(&c, 61001, h[6], 60000, b, false) == M2S_CLAIM_OK);
+
+    // 7. Po potwierdzeniu jednego wszystkie pozostałe przepadają; brak tokenu i pusty token nie
+    //    zatwierdzają; zatwierdzenie zamyka okno, więc nowe przejęcie zwraca ALREADY.
+    m2s_claim_init(&c, false, NULL, 0, 600000);
+    set_v4(a, 1);
+    set_v4(b, 2);
+    CHECK(m2s_claim_begin(&c, 100, h[0], 60000, a, false) == M2S_CLAIM_OK);
+    CHECK(m2s_claim_begin(&c, 100, h[1], 60000, b, false) == M2S_CLAIM_OK);
+    uint8_t zeros[M2S_HASH_LEN] = {0};
+    CHECK(m2s_claim_check(&c, 101, NULL) == M2S_AUTH_DENIED);
+    CHECK(m2s_claim_check(&c, 101, zeros) == M2S_AUTH_DENIED);
+    m2s_claim_confirm(&c, h[1]);
+    CHECK(used_slots(&c) == 0);
+    CHECK(m2s_claim_check(&c, 102, h[0]) == M2S_AUTH_DENIED);
+    CHECK(m2s_claim_check(&c, 102, h[1]) == M2S_AUTH_OK);
+    CHECK(m2s_claim_begin(&c, 103, h[2], 60000, a, false) == M2S_CLAIM_ALREADY);
+    CHECK(m2s_claim_begin(&c, 103, h[2], 60000, b, true) == M2S_CLAIM_ALREADY);
+
+    // 8. Pudełko z siecią Thread: żadne miejsce się nie zajmuje (także przy BUSY nic nie wycieka).
+    m2s_claim_init(&c, false, NULL, 0, 600000);
+    for (int i = 0; i < 10; i++) {
+        set_v4(a, (uint8_t)i);
+        CHECK(m2s_claim_begin(&c, 100 + i, h[0], 60000, a, true) == M2S_CLAIM_HAS_NETWORK);
+    }
+    CHECK(used_slots(&c) == 0);
+}
+
+static void test_fw(void)
+{
+    // CRC32 jak zlib.crc32
+    CHECK(m2s_crc32((const uint8_t *)"123456789", 9) == 0xCBF43926U);
+    CHECK(m2s_crc32((const uint8_t *)"", 0) == 0);
+
+    // Numer bezpieczeństwa
+    uint8_t d[16] = {0x4D, 0x32, 0x53, 0x56, 5, 0, 0, 0};
+    uint32_t v = 99;
+    CHECK(m2s_fw_check_secver(d, sizeof(d), 5, &v) == M2S_FW_OK && v == 5);
+    CHECK(m2s_fw_check_secver(d, sizeof(d), 1, &v) == M2S_FW_OK);
+    CHECK(m2s_fw_check_secver(d, sizeof(d), 6, &v) == M2S_FW_TOO_OLD && v == 5);
+    d[5] = 1;  // 261
+    CHECK(m2s_fw_check_secver(d, sizeof(d), 256, &v) == M2S_FW_OK && v == 261);
+    CHECK(m2s_fw_check_secver(d, 7, 0, &v) == M2S_FW_NO_SECVER);   // za krótko
+    CHECK(m2s_fw_check_secver(NULL, 16, 0, &v) == M2S_FW_NO_SECVER);
+    d[0] = 0;  // brak opisu (starszy firmware) - odrzucany nawet przy progu 0
+    CHECK(m2s_fw_check_secver(d, sizeof(d), 0, &v) == M2S_FW_NO_SECVER && v == 0);
+    CHECK(sizeof(m2s_fw_desc_t) == 16);
+
+    // Blok podpisu SBV2
+    static uint8_t sec[M2S_SBV2_CHECK_LEN];
+    memset(sec, 0x5A, sizeof(sec));
+    sec[0] = 0xE7;
+    sec[1] = 0x02;
+    uint32_t crc = m2s_crc32(sec, 1196);
+    sec[1196] = (uint8_t)crc;
+    sec[1197] = (uint8_t)(crc >> 8);
+    sec[1198] = (uint8_t)(crc >> 16);
+    sec[1199] = (uint8_t)(crc >> 24);
+    CHECK(m2s_fw_has_sbv2_sector(65536 * 20, sec, sizeof(sec)));
+    CHECK(!m2s_fw_has_sbv2_sector(65536 * 20 + 16, sec, sizeof(sec)));  // niewyrównany
+    CHECK(!m2s_fw_has_sbv2_sector(4096, sec, sizeof(sec)));             // sam sektor podpisu
+    CHECK(!m2s_fw_has_sbv2_sector(65536, sec, sizeof(sec) - 1));
+    CHECK(!m2s_fw_has_sbv2_sector(65536, NULL, sizeof(sec)));
+    sec[1] = 0x03;  // ECDSA v2 - CRC obejmuje bajt wersji, więc trzeba przeliczyć
+    CHECK(!m2s_fw_has_sbv2_sector(65536, sec, sizeof(sec)));
+    crc = m2s_crc32(sec, 1196);
+    sec[1196] = (uint8_t)crc;
+    sec[1197] = (uint8_t)(crc >> 8);
+    sec[1198] = (uint8_t)(crc >> 16);
+    sec[1199] = (uint8_t)(crc >> 24);
+    CHECK(m2s_fw_has_sbv2_sector(65536, sec, sizeof(sec)));
+    sec[1] = 0x01;
+    CHECK(!m2s_fw_has_sbv2_sector(65536, sec, sizeof(sec)));
+    sec[1] = 0x03;
+    sec[0] = 0xE6;
+    CHECK(!m2s_fw_has_sbv2_sector(65536, sec, sizeof(sec)));
+    sec[0] = 0xE7;
+    sec[500] ^= 1;  // uszkodzony blok
+    CHECK(!m2s_fw_has_sbv2_sector(65536, sec, sizeof(sec)));
+}
+
 static bool hex_eq(const uint8_t *b, size_t n, const char *hex)
 {
     char out[129];
@@ -560,6 +774,8 @@ int main(void)
     test_args();
     test_bearer();
     test_claim();
+    test_claim_adversarial();
+    test_fw();
     test_api();
     test_sha256();
     test_net();

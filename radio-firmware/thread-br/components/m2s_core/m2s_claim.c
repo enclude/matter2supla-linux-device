@@ -23,11 +23,21 @@ static void expire_pending(m2s_claim_t *c, int64_t now_ms)
 
 // Ten sam klient = ten sam adres IPv4 albo ta sama sieć /64 IPv6. Host z IPv6 może bez końca
 // zmieniać adres w swojej /64 (adresy tymczasowe), więc liczenie po pełnym adresie pozwoliłoby
-// jednemu hostowi zająć wszystkie miejsca.
-static bool same_client(const uint8_t a[M2S_ADDR_LEN], const uint8_t b[M2S_ADDR_LEN])
+// jednemu hostowi zająć wszystkie miejsca. Rodzina musi się zgadzać po obu stronach: adres IPv6
+// z zerową /64 (np. `::1` albo zera po nieudanym getpeername) nie może być „tym samym klientem”
+// co każdy adres IPv4 (::ffff:a.b.c.d też zaczyna się ośmioma zerami).
+static bool is_v4(const uint8_t a[M2S_ADDR_LEN])
 {
     static const uint8_t v4_prefix[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff};
-    bool v4 = memcmp(a, v4_prefix, sizeof(v4_prefix)) == 0;
+    return memcmp(a, v4_prefix, sizeof(v4_prefix)) == 0;
+}
+
+static bool same_client(const uint8_t a[M2S_ADDR_LEN], const uint8_t b[M2S_ADDR_LEN])
+{
+    bool v4 = is_v4(a);
+    if (v4 != is_v4(b)) {
+        return false;
+    }
     return memcmp(a, b, v4 ? M2S_ADDR_LEN : 8) == 0;
 }
 
