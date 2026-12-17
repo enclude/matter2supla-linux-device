@@ -6,24 +6,83 @@ Zanim zaczniesz, wgraj firmware radia: [Radio Thread](radio.md).
 
 ## Instalacja jednym poleceniem
 
-Po przygotowaniu systemu (punkt 1) i pobraniu projektu (punkt 3) całą resztę robi skrypt:
+Na świeżym Debianie, Ubuntu albo Raspberry Pi OS (64-bit, w sieci lokalnej):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/enclude/matter2supla-linux-device/main/install.sh | sudo bash
+```
+
+Skrypt `install.sh` z repozytorium:
+
+1. sprawdza system: Debian, Ubuntu albo Raspberry Pi OS, amd64 albo arm64; odmawia w WSL (NAT w WSL2 psuje mDNS, multicast i IPv6, bez których Matter nie działa) i w kontenerze;
+2. doinstalowuje `git`, `python3`, `curl` i `ca-certificates`, jeśli ich brakuje (po pokazaniu planu i potwierdzeniu);
+3. ustala najnowsze wydanie (API GitHuba, awaryjnie lista tagów), pobiera repozytorium jako root do `/opt/matter2supla`, przełącza je na ten tag, sprawdza, że pliki odpowiadają tagowi, i wypisuje numer commita;
+4. uruchamia kreator `host/wizard.sh` z pobranej wersji.
+
+Pytania czyta z terminala (`/dev/tty`), nie ze standardowego wejścia, więc działa także przy `curl ... | sudo bash`. Bez terminala (np. z crona) odmawia, chyba że dostanie `--yes`. Jeśli bramka jest już zainstalowana, niczego nie nadpisuje: proponuje aktualizację (`host/update.sh`) albo ponowne uruchomienie kreatora (`.env`, dane i parowania zostają). Instalacji 0.5.x i starszych nie rusza - te przechodzą na nową wersję raz, przeniesieniem danych ([Aktualizacje](../instrukcja/aktualizacje.md#aktualizacja-z-wersji-05x-i-starszych)).
+
+!!! note "Najpierw przeczytać, potem uruchomić"
+    `curl ... | sudo bash` uruchamia kod z sieci jako root. Kto woli go najpierw obejrzeć:
+    `curl -fsSLo m2s-install.sh https://raw.githubusercontent.com/enclude/matter2supla-linux-device/main/install.sh`, potem `less m2s-install.sh` i `sudo bash m2s-install.sh`. Cały skrypt jest w funkcji wywoływanej w ostatnim wierszu, więc przerwane pobieranie niczego nie wykona w połowie.
+
+Opcje dla `install.sh` (`curl ... | sudo bash -s -- OPCJE`): `--edge` (gałąź `main` zamiast wydania), `--version=X.Y.Z`, `--dir=ŚCIEŻKA` (domyślnie `/opt/matter2supla`), `--update` (istniejąca instalacja: od razu aktualizacja), `--yes`; pozostałe opcje przechodzą do kreatora. Kreator jest od wersji 0.6.0 - jeśli najnowsze wydanie jest starsze, skrypt to powie i zaproponuje `--edge`.
+
+### Kreator
+
+`sudo ./host/wizard.sh` (w katalogu projektu) pyta po polsku, z wykrytymi wartościami domyślnymi w nawiasach (Enter = domyślna), a na końcu pokazuje podsumowanie. **Do potwierdzenia podsumowania niczego nie zmienia.** Pytania:
+
+| Pytanie | Domyślnie |
+| --- | --- |
+| Interfejs LAN | ten z trasy domyślnej; lista pokazuje adresy, Wi-Fi i wyłączone IPv6 (ostrzeżenie) |
+| Panel WWW: w sieci lokalnej (HTTPS) czy tylko na tym urządzeniu | w sieci lokalnej |
+| Hasło panelu: wylosować czy wpisać | wylosować; pokazane raz, na końcu, tylko na terminalu |
+| Radio Thread: pudełko w sieci Wi-Fi, dongle USB z `ot_rcp`, na razie bez radia | dongle, jeśli jest wykryty, w przeciwnym razie pudełko |
+| Zigbee: bez, dongle USB (ZBDongle-P `znp`, ZBDongle-E `ezsp`), płytka ESP z `ot_rcp` przy USB, pudełko Zigbee w Wi-Fi | bez (dongle, jeśli wykryty po nazwie produktu) |
+| Wi-Fi dla pudełek (tylko gdy pudełko jest przy kablu): nazwa i hasło albo sieć zapisana dla urządzeń Matter over Wi-Fi | - |
+| Sieć Thread na pudełku: nowa albo przeniesiona z dongla | nowa (przy przejściu z dongla - przeniesiona) |
+| Bluetooth do parowania: telefon, adapter tego komputera, bez | telefon przy panelu w LAN |
+| Konto SUPLA (serwer i e-mail) | później w panelu |
+| Kopia zapasowa, odtwarzanie z panelu, informacja o wydaniach, usuwanie kanałów | codziennie 03:30, wyłączone, tak, automatycznie |
+
+Wykrywanie radia: kreator przegląda porty szeregowe USB (`/sys/class/tty`, nazwy stałe z `/dev/serial/by-id`) i rozpoznaje mostki płytek ESP (CH340 `1a86:7523`, CH343 `1a86:55d3`, CP210x, natywne USB Espressif `303a:1001`) oraz dongle Sonoff. Na płytkach ESP pyta konsolę pudełka (`status`), a gdy nie odpowiada - zadaje dongle'owi `ot_rcp` zapytanie Spinel o wersję. Port otwiera bez przełączania linii DTR i RTS (płytka się nie resetuje) i nie dotyka portów otwartych przez inny program (np. `otbr`). Płytek nie wgrywa: firmware wgrywa się stroną [matter2supla.zjawa.tech](https://matter2supla.zjawa.tech).
+
+Pudełko przy kablu: kreator ustawia mu Wi-Fi z konsoli, a po starcie usług przejmuje je przez panel łącznika z odciskiem certyfikatu odczytanym kablem - opis i powód: [Pudełko radiowe](pudelko-radiowe.md#ustawienie-przez-kabel-usb-kreator).
+
+Sekrety (hasła panelu i Wi-Fi, e-mail) nie trafiają do argumentów procesów ani do dziennika: hasła wpisuje się bez echa, a do `host/install.sh` i pomocnika konsoli idą potokiem. Dziennik instalacji: `/var/log/matter2supla-install.log` (prawa 0600). Przy błędzie kreator podaje krok, w którym przerwał; ponowne uruchomienie jest bezpieczne.
+
+Kody wyjścia: 0 gotowe, 1 błąd w kroku instalacji, 2 złe opcje (albo brak wybranego radia), 3 brak terminala bez `--yes` albo system nieobsługiwany, 4 przerwane.
+
+### Bez pytań
+
+Każdą odpowiedź można podać opcją; z `--yes` reszta to wartości wykryte i domyślne. Sekrety tylko przez standardowe wejście (`--secrets-stdin`, wiersze `KLUCZ=wartość`: `M2S_WEB_PASSWORD`, `SUPLA_SERVER`, `SUPLA_MAIL`, `BOX_WIFI_SSID`, `BOX_WIFI_PASSWORD`):
+
+```bash
+sudo ./host/wizard.sh --yes --iface=eth0 --thread=box --bluetooth=phone --secrets-stdin < sekrety.txt
+```
+
+Pełna lista: `sudo ./host/wizard.sh --help` - m.in. `--panel=lan|local`, `--password=generate|keep`, `--thread=box|usb|none`, `--thread-port=`, `--box-port=`, `--box-wifi=ask|matter|keep|skip`, `--box-thread=new|move|none`, `--no-adopt`, `--zigbee=none|usb|esp|box`, `--zigbee-port=`, `--zigbee-radio=znp|ezsp`, `--bluetooth=phone|host|none`, `--backup=GG:MM|off`, `--host-maintenance=on|off`, `--update-check=on|off`, `--channel-deletion=auto|on|off`, `--log=`.
+
+### Silnik instalacji: `host/install.sh`
+
+Kreator sam niczego nie instaluje - wywołuje `host/install.sh`, który można uruchomić też bezpośrednio, bez pytań (np. z gotowym klonem):
 
 ```bash
 sudo ./host/install.sh --lan [interfejs]
 ```
 
 - `--lan`: panel WWW dostępny z sieci lokalnej, z wylosowanym hasłem (zapisanym w `.env`); bez tej opcji panel działa tylko na samym urządzeniu;
-- `interfejs`: interfejs LAN; domyślnie ten, przez który wychodzi trasa domyślna.
+- `interfejs`: interfejs LAN; domyślnie ten, przez który wychodzi trasa domyślna;
+- opcje kreatora: `--thread=usb|box`, `--thread-device=PORT`, `--zigbee=usb|esp|box|none`, `--zigbee-device=PORT`, `--zigbee-radio=znp|ezsp`, `--bluetooth=host|phone|none`, `--backup=GG:MM|off`, `--host-maintenance=on|off`, `--update-check=on|off`, `--channel-deletion=auto|on|off`, `--secrets-stdin` (hasło panelu i konto SUPLA). Każda zmienia tylko swoje ustawienie; bez nich istniejąca konfiguracja zostaje.
 
-Skrypt wykonuje punkty 2 oraz 4-10 tej instrukcji i włącza codzienną kopię zapasową. Jest bezpieczny do ponownego uruchomienia: `config/devices.yaml` nie zmienia, w istniejącym `.env` dopisuje najwyżej brakujące ustawienia (`M2S_VERSION`, `COMPOSE_PROFILES`, hasło panelu przy `--lan`), a sieci Thread, która już istnieje, nie tworzy od nowa. Radio wybiera sam: dongle, gdy podłączony jest dokładnie jeden adapter szeregowy USB (albo istnieje `/dev/thread-rcp`), w przeciwnym razie pudełko radiowe w sieci ([Pudełko radiowe](pudelko-radiowe.md)); wybór wymusza `--thread=usb` albo `--thread=box`.
+Skrypt wykonuje punkty 2 oraz 4-10 tej instrukcji i włącza codzienną kopię zapasową. Jest bezpieczny do ponownego uruchomienia: `config/devices.yaml` nie zmienia, w istniejącym `.env` dopisuje najwyżej brakujące ustawienia (`M2S_VERSION`, `COMPOSE_PROFILES`, hasło panelu przy `--lan`) i te podane opcjami, a sieci Thread, która już istnieje, nie tworzy od nowa. Radio wybiera sam: dongle, gdy podłączony jest dokładnie jeden adapter szeregowy USB (albo istnieje `/dev/thread-rcp`), w przeciwnym razie pudełko radiowe w sieci ([Pudełko radiowe](pudelko-radiowe.md)); wybór wymusza `--thread=usb` albo `--thread=box`. Z `--thread-device` zapisuje podany port (np. `/dev/serial/by-id/...`) jako `RCP_DEVICE` zamiast tworzyć regułę udev.
 
 Katalog projektu musi należeć do roota i nie może być zapisywalny dla innych - łącznie z katalogami nadrzędnymi. Skrypt sprawdza to na początku i odmawia pracy np. w katalogu domowym zwykłego użytkownika, podając polecenia przeniesienia danych do nowego klonu w `/opt/matter2supla`. Powód: [Bezpieczeństwo](../informacje/bezpieczenstwo.md#katalog-projektu-należy-do-roota).
 
-Odtwarzanie i stan początkowy z panelu są po instalacji wyłączone (kopie działają); włączenie: [Bezpieczeństwo](../informacje/bezpieczenstwo.md#zlecenia-z-panelu-do-hosta-domyślnie-wyłączone).
+Odtwarzanie i stan początkowy z panelu są po instalacji wyłączone (kopie działają); włączenie: [Bezpieczeństwo](../informacje/bezpieczenstwo.md#zlecenia-z-panelu-do-hosta-domyślnie-wyłączone) albo `--host-maintenance=on`.
 
 Na końcu skrypt wypisuje adres panelu i miejsce hasła: z `--lan` „Gotowe. Panel: https://...:8099” (panel działa po HTTPS, przeglądarka ostrzeże o certyfikacie, dopóki nie zainstalujesz urzędu bramki - [HTTPS](../instrukcja/panel.md#https)), bez `--lan` `http://127.0.0.1:8099` i polecenie tunelu SSH. Przy `--lan` skrypt losuje hasło panelu, jeśli w `.env` go nie ma (także w istniejącym pliku) - panel w LAN bez hasła w `.env` nie wystartuje.
 
-**Stan sprawdzenia:** ponowne uruchomienie na działającej instalacji było sprawdzone (Raspberry Pi 4B: konfiguracja, tożsamość urządzenia i sieć Thread bez zmian). Pełna instalacja na czystym systemie sprawdzona 2026-12-17 w kontenerze testowym z systemd (Debian 13 amd64, bez Dockera i Pythona na starcie - skrypt doinstalował `docker.io`, `docker-compose`, `docker-buildx` i `python3`): bez dongla i bez `--lan` (tryb pudełka radiowego, panel na `127.0.0.1`, pierwsze hasło z banera) oraz z atrapą dongla i border routera i z `--lan` (panel po HTTPS z hasłem z `.env`, przekierowanie z HTTP). Sprawdzone też: jednostki systemd kopii (codzienna, ręczna z panelu, sprzątanie), kopia i odtworzenie. Ten sprawdzian znalazł błąd (brak `config/` w świeżym klonie przerywał `install.sh` bez komunikatu), poprawiony. Na Raspberry Pi z prawdziwym donglem czysta instalacja nie była wykonywana. Poniższe punkty opisują te same kroki wykonywane ręcznie i służą też do zrozumienia, co skrypt robi.
+**Stan sprawdzenia:** `install.sh`, kreator i nowe opcje `host/install.sh` są sprawdzone tylko testami w drzewach tymczasowych z atrapami (Docker, systemd, udev, konsola pudełka na pseudoterminalu, panel łącznika); na prawdziwym systemie, z prawdziwym pudełkiem i przez `curl ... | sudo bash` z GitHuba jeszcze nie były uruchamiane. Wcześniejszy `host/install.sh`: ponowne uruchomienie na działającej instalacji było sprawdzone (Raspberry Pi 4B: konfiguracja, tożsamość urządzenia i sieć Thread bez zmian). Pełna instalacja na czystym systemie sprawdzona 2026-12-17 w kontenerze testowym z systemd (Debian 13 amd64, bez Dockera i Pythona na starcie - skrypt doinstalował `docker.io`, `docker-compose`, `docker-buildx` i `python3`): bez dongla i bez `--lan` (tryb pudełka radiowego, panel na `127.0.0.1`, pierwsze hasło z banera) oraz z atrapą dongla i border routera i z `--lan` (panel po HTTPS z hasłem z `.env`, przekierowanie z HTTP). Sprawdzone też: jednostki systemd kopii (codzienna, ręczna z panelu, sprzątanie), kopia i odtworzenie. Ten sprawdzian znalazł błąd (brak `config/` w świeżym klonie przerywał `install.sh` bez komunikatu), poprawiony. Na Raspberry Pi z prawdziwym donglem czysta instalacja nie była wykonywana. Poniższe punkty opisują te same kroki wykonywane ręcznie i służą też do zrozumienia, co skrypt robi.
 
 Sam krok tworzenia sieci Thread i startu usług można powtórzyć osobno: `sudo ./host/init-thread.sh`.
 

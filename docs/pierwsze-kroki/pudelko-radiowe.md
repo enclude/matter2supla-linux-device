@@ -29,6 +29,24 @@ Parowanie nowych urządzeń Matter odbywa się przez Bluetooth - **adapter Bluet
 
 Pudełko musi być w **tej samej sieci lokalnej** co serwer (ta sama podsieć, bez izolacji klientów Wi-Fi w routerze): łącznik znajduje je przez mDNS, a serwer dostaje od niego trasę do sieci Thread komunikatami IPv6 Router Advertisement.
 
+### Ustawienie przez kabel USB (kreator)
+
+Zamiast punktów 1.2 i 2 pudełko z wgranym firmware można podłączyć kablem do **serwera bramki** - resztę zrobi [kreator instalacji](instalacja.md#kreator) (przy pierwszej instalacji) albo `sudo ./host/radio-box.sh` (kolejne pudełko, po instalacji):
+
+1. wykrywa pudełko na porcie USB poleceniem `status` w jego konsoli (bez resetu płytki, porty używane przez inne programy pomija) i pokazuje identyfikator, firmware i stan Wi-Fi;
+2. pyta o sieć Wi-Fi (nazwa, hasło bez echa) albo proponuje sieć zapisaną dla urządzeń Matter over Wi-Fi; wysyła ją do konsoli pudełka poleceniem `wifi` i czeka na „Wi-Fi połączone i zapisane”. Dane sieci trafiają tylko do pudełka - skrypt ich nie zapisuje, nie ma ich w argumentach procesów ani w dzienniku;
+3. odczytuje kablem odcisk certyfikatu TLS pudełka (wiersz `Certyfikat TLS (SHA-256)`);
+4. po starcie usług czeka, aż łącznik zobaczy pudełko w sieci (mDNS), i przejmuje je przez panel z tym odciskiem. Jeśli okno przejęcia jest zamknięte, otwiera je kablem (`claim-window`);
+5. w kreatorze: tworzy na pudełku nową sieć Thread albo przenosi na nie sieć z dongla USB (potem wyłącza `otbr` przez `host/use-radio-box.sh`); pudełko Zigbee włącza jako radio Zigbee.
+
+**Dlaczego odcisk z kabla:** przy przejęciu w panelu bramka ufa certyfikatowi, który zobaczy pod adresem z mDNS - i porównanie z konsolą jest opcjonalne (ramka niżej). Odcisk odczytany kablem z samego pudełka jest pewny (kabel to fizyczny dostęp do tego konkretnego urządzenia), więc skrypt robi to porównanie zawsze: jeśli łącznik widzi w sieci inny certyfikat niż ten z kabla, skrypt odmawia przejęcia (kod 5, „pudełko w sieci przedstawia się INNYM certyfikatem”) i niczego pudełku nie wysyła, a łącznik sam sprawdza zgodność jeszcze raz przy przejęciu. Pudełko przejęte z odciskiem z konsoli jest zapisane jako sprawdzone, co pozwala od razu przenieść na nie sieć Thread z dongla.
+
+Do przejęcia skrypt potrzebuje hasła panelu: bierze je z `.env` (`M2S_WEB_PASSWORD`), a jeśli hasło ustawiono w samym panelu - pyta o nie. Z panelem rozmawia tylko pod adresem tego komputera (sprawdza to przed wysłaniem hasła). Płytki z innym firmware skrypt nie wgrywa - wskazuje stronę wgrywania.
+
+Opcje `host/radio-box.sh`: `--port=PORT` (gdy przy kablu jest kilka pudełek), `--wifi=ask|matter|keep`, `--thread=new|none`, `--zigbee`, `--no-adopt` (tylko Wi-Fi), `--yes` (bez pytań; Wi-Fi wtedy z `--wifi=matter` albo dwa wiersze na standardowym wejściu: nazwa i hasło).
+
+**Stan sprawdzenia:** tylko testy z atrapą konsoli pudełka na pseudoterminalu i atrapą panelu; z prawdziwą płytką nieuruchomione.
+
 ## 2. Przejęcie w panelu
 
 Zakładka **Radia** pokazuje pudełka znalezione w sieci (nazwa, układ, wersja firmware, rola w sieci Thread, siła Wi-Fi, właściciel).

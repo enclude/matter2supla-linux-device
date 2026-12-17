@@ -28,18 +28,15 @@ Skrót dla Raspberry Pi; wersja krok po kroku, z wyjaśnieniami: [docs/pierwsze-
 
 1. **Dongle.** Wgraj firmware radia Thread (`ot_rcp`) na płytkę ESP32-C5 albo ESP32-C6 prosto z przeglądarki: **<https://matter2supla.zjawa.tech>** - podłącz płytkę kablem USB, wybierz „Radio Thread po USB”, kliknij „Wgraj radio Thread” i wybierz port (Chrome lub Edge na komputerze). Ta sama strona wgrywa radio Zigbee i pudełko radiowe Thread z Wi-Fi (nowe, na płytce jeszcze nieuruchomione) i ma konsolę płytki. Uwaga: wgranie kasuje dotychczasowy firmware płytki. Wybór płytki: [docs/pierwsze-kroki/sprzet.md](docs/pierwsze-kroki/sprzet.md); samodzielna budowa i wgranie przez esptool: [docs/pierwsze-kroki/radio.md](docs/pierwsze-kroki/radio.md).
 
-2. **Instalacja.** Podłącz dongle do Raspberry Pi, pobierz projekt jako root do `/opt/matter2supla` i uruchom jedno polecenie:
+2. **Instalacja.** Na Raspberry Pi (Debian, Ubuntu albo Raspberry Pi OS, 64-bit, w sieci lokalnej) jedno polecenie:
 
    ```bash
-   sudo git clone https://github.com/enclude/matter2supla-linux-device.git /opt/matter2supla
-   cd /opt/matter2supla
-   sudo git checkout "$(sudo git tag -l 'v*' --sort=-v:refname | head -1)"   # najnowsze wydanie
-   sudo ./host/install.sh --lan              # bez --lan panel działa tylko lokalnie (127.0.0.1)
+   curl -fsSL https://raw.githubusercontent.com/enclude/matter2supla-linux-device/main/install.sh | sudo bash
    ```
 
-   Katalog projektu musi należeć do roota (skrypty hosta działają jako root i sprawdzają to przy każdym uruchomieniu); nie instaluj w katalogu domowym. Instalację w złym miejscu przenosi się nowym klonem i `host/restore.sh` (polecenia podaje komunikat skryptu). Bez `--lan` panel bez hasła jest tylko do podglądu, a pierwsze hasło ustawia się w nim z samego urządzenia. Odtwarzanie i stan początkowy z panelu są domyślnie wyłączone (`M2S_HOST_MAINTENANCE=1` w `.env` je włącza); kopie działają zawsze. Opis: [docs/informacje/bezpieczenstwo.md](docs/informacje/bezpieczenstwo.md).
+   Skrypt pobiera najnowsze wydanie jako root do `/opt/matter2supla` i uruchamia kreator: pyta o interfejs sieci, panel, radio Thread (pudełko w Wi-Fi albo dongle USB), Zigbee, Bluetooth i konto SUPLA, pokazuje podsumowanie i dopiero po potwierdzeniu instaluje Dockera, ustawia system, tworzy sieć Thread, uruchamia usługi i włącza codzienną kopię zapasową. Pudełku radiowemu podłączonemu kablem ustawia Wi-Fi i przejmuje je. Ponowne uruchomienie niczego nie nadpisuje. Kto woli najpierw przeczytać skrypt, pobiera go `curl -fsSLo` i uruchamia `sudo bash m2s-install.sh`. Opis, pytania i opcje bez pytań: [docs/pierwsze-kroki/instalacja.md](docs/pierwsze-kroki/instalacja.md).
 
-   Skrypt instaluje Dockera, ustawia system, rozpoznaje dongle, tworzy sieć Thread, uruchamia usługi i włącza codzienną kopię zapasową. Można go uruchamiać ponownie - niczego istniejącego nie nadpisuje. Na końcu wypisuje adres panelu.
+   Katalog projektu musi należeć do roota (skrypty hosta działają jako root i sprawdzają to przy każdym uruchomieniu); nie instaluj w katalogu domowym. Odtwarzanie i stan początkowy z panelu są domyślnie wyłączone (`M2S_HOST_MAINTENANCE=1` w `.env` je włącza); kopie działają zawsze. Opis: [docs/informacje/bezpieczenstwo.md](docs/informacje/bezpieczenstwo.md).
 
 3. **Panel WWW** - wpisz konto SUPLA i sparuj urządzenie kodem, skanowaniem kodu QR aparatem telefonu albo zdjęciem kodu: [docs/pierwsze-kroki/pierwsze-uruchomienie.md](docs/pierwsze-kroki/pierwsze-uruchomienie.md), [docs/pierwsze-kroki/parowanie.md](docs/pierwsze-kroki/parowanie.md), opis panelu: [docs/instrukcja/panel.md](docs/instrukcja/panel.md).
 
