@@ -6,11 +6,11 @@ To realizacja punktu 4.1 planu (`docs/plan-esp-import-zigbee.md`). Dongle USB z 
 
 ## Stan: co uruchomiono, a co tylko napisano
 
-Uruchomione (2026-12-16):
+Uruchomione (2026-12-16, ponownie 2026-12-17 po poprawkach API):
 
 - budowa obu celów (`esp32c6`, `esp32c5`) skryptem `build-docker.sh` w obrazie `espressif/idf:release-v5.5` (ESP-IDF v5.5.6 z gałęzi release/v5.5): kompilacja i linkowanie bez ostrzeżeń w naszym kodzie, tabela partycji i rozmiary sprawdzone przez ESP-IDF, scalone obrazy i manifest powstają;
 - dodatkowe kompilacje sprawdzające (poza wydaniem): dioda WS2812 + przycisk na ESP32-C6, zwykła dioda na ESP32-C5, wariant dwuukładowy na ESP32-S3 z radiem RCP przez UART;
-- testy na komputerze czystego C (`thread-br/test/run-host-tests.sh`, gcc z ASan/UBSan): parser i budowanie ramek Improv (m.in. przykład z opisu protokołu i dekodowanie tak, jak robi to klient `sdk-serial-js`), hex, dzielenie argumentów konsoli, nagłówek `Authorization`, logika przejęcia tokenem.
+- testy na komputerze czystego C (`thread-br/test/run-host-tests.sh`, gcc z ASan/UBSan): parser i budowanie ramek Improv (m.in. przykład z opisu protokołu i dekodowanie tak, jak robi to klient `sdk-serial-js`), hex, dzielenie argumentów konsoli, nagłówek `Authorization`, logika przejęcia tokenem (w tym stan przejęcia wstępnego), walidacja pól `POST /api/thread/form` (kanał, nazwa sieci w bajtach UTF-8), kody i linie statusu błędów serwera HTTP - 155 sprawdzeń. Obsługa HTTP i decyzje pod blokadą OpenThread (503 `busy`, `dataset_exists`) są w kodzie zależnym od ESP-IDF i nie mają testów na komputerze.
 
 **Nic nie było uruchomione na układzie.** Niesprawdzone są więc: start firmware, praca Wi-Fi i Thread na jednym radiu, ustawienie Wi-Fi przez Improv i konsolę, mDNS, API HTTP, OTA i wycofanie, dioda, watchdog, przeniesienie sieci z dongla USB, osiągalność urządzeń Thread z kontrolera Matter na Linuksie. Lista kroków pierwszego testu jest na końcu.
 
@@ -70,12 +70,12 @@ Układ partycji (ten sam dla obu celów, flash 4 MB):
 | `ota_0` | 0x20000 | 1920 KB | aplikacja |
 | `ota_1` | 0x200000 | 1920 KB | aplikacja (druga kopia na OTA) |
 
-Rozmiary z budowy 2026-12-16:
+Rozmiary z budowy 2026-12-17:
 
 | | ESP32-C6 | ESP32-C5 |
 | --- | --- | --- |
-| aplikacja (`-ota.bin`) | 1 531 456 B (22% wolnego w partycji) | 1 581 536 B (20% wolnego) |
-| scalony obraz | 1 662 528 B | 1 712 608 B |
+| aplikacja (`-ota.bin`) | 1 533 184 B (22% wolnego w partycji) | 1 583 248 B (19% wolnego) |
+| scalony obraz | 1 664 256 B | 1 714 320 B |
 | bootloader | 0x56c0 B (32% wolnego) | 0x5680 B (10% wolnego - na C5 bootloader stoi pod 0x2000) |
 | statycznie zajęta wewnętrzna RAM | 44% DIRAM (ok. 245 KB zostaje na stertę) | 60% HP SRAM (ok. 126 KB na stertę) |
 
@@ -125,32 +125,44 @@ Wszystko poniżej jest stabilne w ramach `api=1`. Zmiany niezgodne wstecz podnio
 | `id` | 12 cyfr hex (małe litery) bazowego adresu MAC | stały identyfikator pudełka - po nim (a nie po IP) łącznik zapamiętuje pudełko |
 | `api` | `1` | wersja API HTTP |
 | `port` | `80` | port API (to samo co w SRV) |
-| `claimed` | `0` / `1` | `1` = pudełko ma właściciela albo trwa przejęcie wstępne |
-| `role` | `disabled` / `detached` / `child` / `router` / `leader` | rola w sieci Thread |
+| `claimed` | `0` / `1` | `1` = pudełko ma właściciela **albo trwa przejęcie wstępne** (patrz „Przejęcie”) |
+| `role` | `disabled` / `detached` / `child` / `router` / `leader`; `unknown` tylko przez pierwsze sekundy po starcie | rola w sieci Thread |
 | `net` | nazwa sieci Thread | tylko gdy pudełko ma dataset |
 | `xp` | rozszerzony PAN ID, 16 cyfr hex | tylko gdy pudełko ma dataset |
 | `ch` | kanał Thread (11-26) | tylko gdy pudełko ma dataset |
 
-TXT odświeża się co 5 s, jeśli coś się zmieniło. Gdy pudełko jest w sieci Thread, stos OpenThread ogłasza też standardowe **`_meshcop._udp`** (ta sama nazwa instancji) - z niego korzysta m.in. diagnostyka sieci Thread w `matterjs-server`. Ogłoszenia urządzeń Thread (SRP) pudełko powinno przekazywać do mDNS w sieci lokalnej (serwer SRP i proxy reklam w bibliotece routera granicznego ESP-IDF - wynika z jej konfiguracji i symboli, niesprawdzone), tak żeby kontroler Matter znajdował urządzenia jak przy `otbr`.
+TXT odświeża się co 5 s, jeśli coś się zmieniło. Gdy stos OpenThread jest chwilowo zajęty (nie oddał blokady w 3 s), TXT **zostaje bez zmian** - przejściowa niedostępność stosu nigdy nie usuwa `net`/`xp`/`ch` ani nie zmienia roli na `unknown`. Brak `net`/`xp`/`ch` oznacza więc naprawdę brak datasetu (albo pierwsze sekundy po starcie, gdy `role=unknown`). Gdy pudełko jest w sieci Thread, stos OpenThread ogłasza też standardowe **`_meshcop._udp`** (ta sama nazwa instancji) - z niego korzysta m.in. diagnostyka sieci Thread w `matterjs-server`. Ogłoszenia urządzeń Thread (SRP) pudełko powinno przekazywać do mDNS w sieci lokalnej (serwer SRP i proxy reklam w bibliotece routera granicznego ESP-IDF - wynika z jej konfiguracji i symboli, niesprawdzone), tak żeby kontroler Matter znajdował urządzenia jak przy `otbr`.
 
 ### HTTP
 
-Zwykły HTTP na porcie z TXT. Wszystkie odpowiedzi to JSON (`Content-Type: application/json`, `Cache-Control: no-store`), błędy jako `{"error": "<kod>"}`. Token w nagłówku `Authorization: Bearer <token>`; token = 64 małe cyfry hex.
+Zwykły HTTP na porcie z TXT. Wszystkie odpowiedzi poza `GET /` to JSON (`Content-Type: application/json`, `Cache-Control: no-store`), błędy jako `{"error": "<kod>"}` - także błędy zgłaszane przez sam serwer HTTP (niżej). Token w nagłówku `Authorization: Bearer <token>`; token = 64 małe cyfry hex. `Content-Type` zapytań nie jest sprawdzany: treść `PUT`/`POST` z JSON-em jest zawsze czytana jako JSON, a treść `POST /api/ota` jako obraz - zalecane nagłówki podano w tabeli.
 
 | Metoda i ścieżka | Token | Treść zapytania | Odpowiedź |
 | --- | --- | --- | --- |
-| `GET /api/status` | nie | - | 200, stan (niżej) |
-| `GET /api/claim` | opcjonalnie | - | 200 `{"claimed": bool, "claim_window_s": int, "token_valid": bool \| null}` - `null`, gdy nie podano tokenu |
+| `GET /api/status` | nie | - | 200, stan (niżej); 503 `busy` |
+| `GET /api/claim` | opcjonalnie | - | 200 `{"claimed": bool, "claim_pending": bool, "claim_window_s": int, "token_valid": bool \| null}` - `null`, gdy nie podano tokenu |
 | `POST /api/claim` | nie | - (pusta) | 200 `{"token": "<64 hex>", "confirm_within_s": 60}`; 409 `already_claimed`; 409 `claim_pending`; 403 `claim_window_closed` |
-| `GET /api/thread/dataset` | tak | - | 200 `{"active_tlvs": "<hex>"}`; 404 `no_dataset` |
-| `PUT /api/thread/dataset` | tak | `{"active_tlvs": "<hex>"}` | 200 `{"changed": bool, "role": "<rola>"}`; 400 `invalid_json` / `invalid_hex` / `invalid_tlvs` / `incomplete_dataset`; 413 `body_too_large` |
-| `POST /api/thread/form` | tak | opcjonalnie `{"channel": 11-26, "network_name": "<1-16 znaków>", "replace": bool}` | 200 `{"active_tlvs": "<hex>"}`; 409 `dataset_exists` (gdy jest dataset, a `replace` nie jest `true`); 400 `invalid_channel` / `invalid_network_name` / `invalid_json` |
-| `GET /api/thread/diagnostics` | tak | - | 200, diagnostyka (niżej) |
-| `POST /api/ota` | tak | surowy plik `m2s-thread-br-<układ>-ota.bin`, `Content-Type: application/octet-stream`, wymagany `Content-Length` | 200 `{"version": "<nowa>", "rebooting": true}` i restart po ok. 1,5 s; 400 `wrong_chip` / `wrong_project` / `not_an_app_image` / `image_too_large` / `image_too_small` / `image_invalid` / `receive_failed` / ... |
+| `GET /api/thread/dataset` | tak | - | 200 `{"active_tlvs": "<hex>"}`; 404 `no_dataset`; 503 `busy` |
+| `PUT /api/thread/dataset` | tak | `{"active_tlvs": "<hex>"}`, najwyżej 1023 B | 200 `{"changed": bool, "role": "<rola>"}`; 400 `invalid_json` / `invalid_hex` / `invalid_tlvs` / `incomplete_dataset` / `receive_failed`; 413 `body_too_large`; 503 `busy`; 500 `ot_error` |
+| `POST /api/thread/form` | tak | pusta albo obiekt JSON (niżej), najwyżej 1023 B | 200 `{"active_tlvs": "<hex>", "role": "<rola>"}`; 409 `dataset_exists`; 400 `invalid_json` / `invalid_channel` / `invalid_network_name` / `invalid_replace` / `receive_failed`; 413 `body_too_large`; 503 `busy`; 500 `ot_error` |
+| `GET /api/thread/diagnostics` | tak | - | 200, diagnostyka (niżej); 503 `busy` |
+| `POST /api/ota` | tak | surowy plik `m2s-thread-br-<układ>-ota.bin` (zalecany `Content-Type: application/octet-stream`, niesprawdzany), wymagany `Content-Length` | 200 `{"version": "<nowa>", "rebooting": true}` i restart po ok. 1,5 s; 400 `image_too_small` / `image_too_large` / `not_an_app_image` / `wrong_chip` / `wrong_project` / `image_invalid` / `receive_failed` / `write_failed` / `no_ota_partition` / `no_memory` / `ota_begin_failed` / `ota_end_failed` / `set_boot_failed` |
 | `POST /api/reboot` | tak | - | 200 `{"rebooting": true}` |
 | `GET /` | nie | - | prosta strona HTML ze stanem (dla ludzi) |
 
-Wspólne błędy ścieżek z tokenem: **401** `unauthorized` (brak albo zły token; nagłówek `WWW-Authenticate: Bearer`), **403** `unclaimed` (pudełko nie ma właściciela - najpierw przejęcie). 503 `busy` - stos OpenThread nie oddał blokady w 3 s (ponowić). Nieznana ścieżka: 404 `not_found`.
+Wspólne błędy ścieżek z tokenem: **401** `unauthorized` (brak albo zły token; nagłówek `WWW-Authenticate: Bearer`), **403** `unclaimed` - tylko gdy pudełko nie ma właściciela **ani przejęcia wstępnego**. W czasie przejęcia wstępnego (60 s po `POST /api/claim`) pudełko ma już „prawie właściciela”: zły albo brakujący token dostaje 401 `unauthorized`, nie 403. 503 `busy` - stos OpenThread nie oddał blokady w 3 s (ponowić po chwili); dotyczy też `GET /api/status`, który **nigdy nie zgłasza `has_dataset: false` tylko dlatego, że stos był zajęty**.
+
+Błędy zgłaszane przez sam serwer HTTP, zanim zapytanie dotrze do obsługi: 404 `not_found` (nieznana ścieżka), 405 `method_not_allowed` (znana ścieżka, inna metoda, np. `GET /api/thread/form`), a także 400 `bad_request`, 408 `request_timeout`, 411 `length_required`, 414 `uri_too_long`, 431 `header_too_large` (nagłówki ponad 1024 B), 500 `internal`, 501 `not_implemented`, 505 `http_version_not_supported`. Po 404 i 405 połączenie zostaje otwarte, po pozostałych serwer je zamyka.
+
+`POST /api/thread/form` - pola treści (wszystkie opcjonalne; pusta treść = same wartości domyślne):
+
+| Pole | Dozwolone | Brak albo `null` | Inaczej |
+| --- | --- | --- | --- |
+| `channel` | liczba całkowita 11-26 | kanał wybiera stos | 400 `invalid_channel` (także `"15"` jako tekst, `15.5`, `0`) |
+| `network_name` | tekst 1-16 **bajtów** UTF-8 (np. 16 liter ASCII albo 8 liter „ż”) | `OpenThread-xxxx` | 400 `invalid_network_name` (także pusty tekst albo liczba) |
+| `replace` | `true` / `false` | `false` | 400 `invalid_replace` |
+
+Pudełko z datasetem bez `"replace": true` odpowiada 409 `dataset_exists`. Sprawdzenie, czy dataset jest, i jego podmiana zachodzą pod tą samą blokadą stosu OpenThread - zajęty stos daje 503 `busy`, nigdy nadpisanie istniejącej sieci. `role` w odpowiedziach `form` i `PUT` to rola tuż po (re)starcie Thread, zwykle jeszcze `detached` - na `leader`/`router`/`child` trzeba poczekać, odpytując `GET /api/status`.
 
 `active_tlvs` to dataset w postaci TLV zapisany szesnastkowo - **ten sam format co `ot-ctl dataset active -x`** i to, co łącznik przekazuje kontrolerowi (`set_thread_dataset`). `PUT` przyjmuje tylko pełny dataset (klucz sieci, kanał, PAN ID, rozszerzony PAN ID, prefiks mesh-local, znacznik czasu); ten sam dataset co obecny daje `changed: false` i tylko upewnia się, że Thread działa. Inny dataset: Thread jest zatrzymywany, dataset podmieniany, Thread uruchamiany ponownie. `POST /api/thread/form` tworzy losowy dataset (OpenThread `otDatasetCreateNewNetwork`: losowy klucz, PAN ID, rozszerzony PAN ID, prefiks mesh-local; nazwa domyślnie `OpenThread-xxxx`, kanał wybrany przez stos, jeśli nie podano).
 
@@ -160,7 +172,7 @@ Wspólne błędy ścieżek z tokenem: **401** `unauthorized` (brak albo zły tok
 {
   "api": 1, "kind": "thread-br", "fw": "v0.6.0-12-gabc1234", "chip": "esp32c6",
   "id": "a1b2c3d4e5f6", "hostname": "m2s-radio-d4e5f6", "uptime_s": 3600,
-  "reset_reason": "poweron", "claimed": true, "claim_window_s": 0,
+  "reset_reason": "poweron", "claimed": true, "claim_pending": false, "claim_window_s": 0,
   "wifi": {"configured": true, "connected": true, "rssi": -58, "ip": "<adres IPv4>"},
   "thread": {"role": "leader", "has_dataset": true, "br_started": true, "channel": 15, "panid": 4660,
              "ext_panid": "1122334455667788", "network_name": "OpenThread-1234", "rloc16": 1024,
@@ -171,7 +183,7 @@ Wspólne błędy ścieżek z tokenem: **401** `unauthorized` (brak albo zły tok
 }
 ```
 
-`channel`, `panid`, `ext_panid`, `network_name` są tylko przy `has_dataset: true`. `reset_reason`: `poweron`, `external`, `software`, `panic`, `int_wdt`, `task_wdt`, `wdt`, `deepsleep`, `brownout`, `other`. `role` może mieć wartość `unknown`, gdy stos nie oddał blokady.
+`channel`, `panid`, `ext_panid`, `network_name` są tylko przy `has_dataset: true`. `omr_prefix` jest **zawsze** obecny - pusty tekst `""`, gdy pudełko nie ogłasza prefiksu OMR (np. przed dołączeniem do sieci). `claimed` jest `true` także w czasie przejęcia wstępnego; wtedy `claim_pending: true` (`claim_pending` dodano w tej wersji `api=1` - starsze kopie firmware go nie mają, brak pola = `false`). `reset_reason`: `poweron`, `external`, `software`, `panic`, `int_wdt`, `task_wdt`, `wdt`, `deepsleep`, `brownout`, `other`. Gdy stos nie oddał blokady w 3 s, zamiast tej odpowiedzi jest 503 `busy`.
 
 `GET /api/thread/diagnostics`:
 
@@ -208,7 +220,7 @@ Dataset zawiera klucz sieci Thread, więc odczyt i zapis datasetu (oraz OTA, res
 1. Pudełko bez właściciela otwiera **okno przejęcia na 15 minut od startu** (`claim_window_s` w `GET /api/status` i `GET /api/claim`; `claimed=0` w TXT). Okno otwiera też polecenie `unclaim` w konsoli albo przytrzymanie przycisku (jeśli włączony).
 2. Łącznik wysyła `POST /api/claim` i dostaje token. To **przejęcie wstępne** - trzymane tylko w RAM.
 3. Łącznik w ciągu 60 s wykonuje dowolne zapytanie z tokenem (zalecane `GET /api/claim` i sprawdzenie `token_valid: true`). Pierwsze takie zapytanie zatwierdza przejęcie: skrót SHA-256 tokenu trafia do NVS, okno się zamyka.
-4. Jeśli łącznik nie potwierdzi (zgubiona odpowiedź, restart), przejęcie wstępne wygasa po 60 s i można je powtórzyć, dopóki okno jest otwarte. W czasie przejęcia wstępnego inne `POST /api/claim` dostają 409 `claim_pending`.
+4. Jeśli łącznik nie potwierdzi (zgubiona odpowiedź, restart), przejęcie wstępne wygasa po 60 s i można je powtórzyć, dopóki okno jest otwarte. W czasie przejęcia wstępnego: `claimed` jest `true` (w TXT `claimed=1`), `claim_pending` jest `true`, inne `POST /api/claim` dostają 409 `claim_pending`, a zapytania ze złym tokenem 401 `unauthorized` (nie 403 `unclaimed`). Łącznik, który dostał 401 przy `claimed: true` i `claim_pending: true`, nie powinien uznawać tokenu za odrzucony na stałe - po 60 s przejęcie cudze wygasa albo zostaje zatwierdzone (wtedy `claim_pending: false`).
 5. Token jest ważny do `unclaim`, `factory-reset` albo wgrania z kasowaniem pamięci. Restart i OTA go nie usuwają. Łącznik powinien trzymać token w swojej kopii zapasowej - bez niego odzyskanie dostępu wymaga fizycznego dostępu do pudełka (`unclaim`).
 
 Gdy łącznik dostanie 409 `already_claimed` dla pudełka, którego nie zna, powinien pokazać w panelu: „pudełko ma innego właściciela - podłącz je do komputera i wpisz `unclaim` w konsoli”.
