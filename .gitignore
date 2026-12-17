@@ -28,6 +28,14 @@ __pycache__/
 rcp-build/
 config/backup-request
 config/backup-result
+config/maintenance-request
+config/maintenance-request.tmp
+config/maintenance-result.json
+config/maintenance-result.json.tmp
+config/maintenance.log
+config/restore-upload.tar.gz
+config/restore-upload.tar.gz.part
+config/host-units
 
 # Zbudowana strona dokumentacji (mkdocs)
 /site/
