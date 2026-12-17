@@ -1248,6 +1248,76 @@ def test_backup_self_check_rejects_unrestorable_archive(tree):
     assert not list((tree.root / "backups").glob("m2s-backup-*.tar.gz"))
 
 
+def _deep_dirs(base: Path, levels: int, length: int = 250) -> None:
+    fd = os.open(base, os.O_RDONLY)
+    for i in range(levels):
+        name = chr(ord("a") + i % 26) * length
+        os.mkdir(name, dir_fd=fd)
+        nxt = os.open(name, os.O_RDONLY, dir_fd=fd)
+        os.close(fd)
+        fd = nxt
+    os.close(os.open("plik", os.O_WRONLY | os.O_CREAT, 0o600, dir_fd=fd))
+    os.close(fd)
+
+
+def test_backup_skips_paths_too_long_to_restore(tree):
+    """R4 M2: łącznik zakłada głęboko zagnieżdżone katalogi o nazwach po 250 znaków - pakowanie i samokontrola
+    przechodziły, a GNU tar przy odtworzeniu odmawiał („File name too long”): każda kopia była bezużyteczna.
+    Teraz ścieżki ponad 1024 bajty są pomijane (kopia niepełna), a kopia daje się odtworzyć."""
+    deep = tree.root / "config/gleboki"
+    deep.mkdir()
+    _deep_dirs(deep, 20)
+    try:
+        r = tree.run("backup.sh")
+        assert r.returncode == 0, r.stderr
+        assert "KOPIA NIEPEŁNA" in r.stderr
+        out = next((tree.root / "backups").glob("m2s-backup-*.tar.gz"))
+        names = subprocess.run(["tar", "-tzf", str(out)], capture_output=True, text=True, check=True).stdout.split("\n")
+        assert max(len(n.rstrip("/")) for n in names) <= 1024
+        r = tree.run("restore.sh", str(out), "--force")
+        assert r.returncode == 0, r.stderr
+    finally:
+        for path in [deep, *tree.root.glob("pre-restore-*/config/gleboki"), tree.root / "config/gleboki"]:
+            subprocess.run(["rm", "-rf", str(path)], check=False)
+
+
+@pytest.mark.parametrize("name", ["config/" + "a/" * 600 + "x", "config/" + "b" * 256])
+def test_archive_check_rejects_too_long_paths(tree, name):
+    """R4 M2: ta sama granica w kontroli archiwum (odtworzenie i samokontrola kopii)."""
+    info = tarfile.TarInfo(name)
+    bad = archive(tree.root / "backups" / "m2s-backup-20261217-033000.tar.gz", BACKUP_FILES, [info])
+    r = lib(tree, f'. host/lib-archive.sh; m2s_check_archive "{bad}"')
+    assert r.returncode == 1 and "za długa ścieżka" in r.stderr, r.stderr
+
+
+def test_backup_drops_special_mode_bits_set_by_bridge(tree):
+    """R4 L1: plik albo katalog łącznika z bitem setgid albo sticky - kontrola archiwum odrzucała całą kopię
+    (każdą kolejną też). Pakowanie zostawia tylko prawa 0777."""
+    (tree.root / "config/lepki").mkdir()
+    (tree.root / "config/lepki").chmod(0o1777)
+    (tree.root / "config/s.json").write_text("{}")
+    (tree.root / "config/s.json").chmod(0o4755)
+    r = tree.run("backup.sh")
+    assert r.returncode == 0, r.stderr
+    out = next((tree.root / "backups").glob("m2s-backup-*.tar.gz"))
+    with tarfile.open(out) as tar:
+        modes = {m.name: m.mode for m in tar.getmembers()}
+    assert modes["config/lepki"] == 0o777 and modes["config/s.json"] == 0o755
+
+
+def test_pack_limits_stay_below_restore_limits():
+    """R4 L1: limity pakowania poniżej limitów odtworzenia - przekroczenie daje kopię niepełną, nie kopię odrzuconą."""
+    src = (REPO / "host/lib-safe-io.py").read_text()
+    ns: dict = {}
+    for line in src.splitlines():
+        if line.startswith(("PACK_MAX_MEMBERS", "PACK_MAX_BYTES", "PACK_MAX_PATH")):
+            exec(line.split("#")[0], ns)
+    lib_archive = (REPO / "host/lib-archive.sh").read_text()
+    assert ns["PACK_MAX_MEMBERS"] < 200000 and "MAX_MEMBERS:-200000" in lib_archive
+    assert ns["PACK_MAX_BYTES"] < 4294967296 and "MAX_TOTAL:-4294967296" in lib_archive
+    assert ns["PACK_MAX_PATH"] <= 1024 and "M2S_ARCHIVE_MAX_PATH=1024" in lib_archive
+
+
 def test_manual_backup_rate_limited_by_host(tree):
     """LOW: zlecenia kopii ręcznej z panelu (łącznik) nie uruchamiają kopii roota częściej niż co 10 minut."""
     env = {"M2S_BACKUP_KIND": "manual"}

@@ -101,6 +101,8 @@ def check_member_name(name: str, is_file: bool) -> str | None:
     parts = name.rstrip("/").split("/")
     if any(part in ("", ".", "..") for part in parts):
         return f"niedozwolony element ścieżki: {name}"
+    if any(len(part) > 255 for part in parts):
+        return "za długi element ścieżki (najwyżej 255 znaków)"
     if name == ".env":
         return None if is_file else ".env nie jest plikiem"
     if parts[0] not in ("data", "config"):

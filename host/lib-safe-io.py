@@ -26,8 +26,9 @@ nigdzie poza ten katalog:
     pack <ścieżka>... [--exclude WZÓR]... [--rename Z=NA]...
                                            archiwum tar (bez kompresji) na wyjście: tylko zwykłe pliki
                                            z jednym dowiązaniem i katalogi o nazwach, które przyjmie
-                                           odtworzenie (host/lib-archive.sh); reszta jest pomijana i liczona
-                                           („SKIPPED n” na stderr)
+                                           odtworzenie (host/lib-archive.sh), w jego limitach (ścieżka,
+                                           liczba, rozmiar); reszta jest pomijana i liczona („SKIPPED n”
+                                           na stderr), bity setuid/setgid/sticky nie trafiają do archiwum
 
 Ścieżki są względne wobec katalogu bazowego (pierwszy argument), bez „..”, „.” i pustych elementów.
 Katalog bazowy musi należeć do uid 1000 albo do roota. Kody: 0 - dobrze, 1 - błąd, 2 - złe wywołanie,
@@ -51,10 +52,14 @@ WRITE_LIMIT = 256 * 1024 * 1024
 READ_LIMIT = 16 * 1024 * 1024
 CHUNK = 1024 * 1024
 # Limity drzew łącznika (katalog bez praw, tysiące poziomów, miliony plików nie mogą zablokować kopii ani
-# resetu). Pakowanie: te same limity co kontrola archiwum przy odtworzeniu (host/lib-archive.sh).
+# resetu). Pakowanie: trochę poniżej limitów kontroli archiwum przy odtworzeniu (host/lib-archive.sh: 200 000
+# elementów, 4 GB, ścieżka 1024 B, element 255 B) - reszta archiwum (data/otbr, .env) pakowana przez roota
+# musi się jeszcze zmieścić, a przekroczenie ma dać „kopię niepełną”, nie kopię, której nie da się odtworzyć.
 PACK_MAX_DEPTH = 64
-PACK_MAX_MEMBERS = 200_000
-PACK_MAX_BYTES = 4 * 1024 * 1024 * 1024
+PACK_MAX_MEMBERS = 190_000
+PACK_MAX_BYTES = 4 * 1024 * 1024 * 1024 - 256 * 1024 * 1024
+PACK_MAX_PATH = 1024   # GNU tar przy rozpakowaniu w katalogu odtworzenia: „File name too long” przy ok. 4 KB
+PACK_MAX_NAME = 255
 RMTREE_MAX_ENTRIES = 5_000_000
 TIME_LIMIT = float(os.environ.get("M2S_IO_TIME_LIMIT", "1200"))
 
@@ -382,7 +387,8 @@ def op_pack(base: int, *args: str) -> None:
 
         def info(name: str, st: os.stat_result) -> tarfile.TarInfo:
             item = tarfile.TarInfo(renames.get(name, name))
-            item.mode, item.uid, item.gid, item.mtime = stat.S_IMODE(st.st_mode), st.st_uid, st.st_gid, int(st.st_mtime)
+            # Bez setuid, setgid i sticky (kontrola archiwum je odrzuca - łącznik mógłby tak zablokować każdą kopię).
+            item.mode, item.uid, item.gid, item.mtime = st.st_mode & 0o777, st.st_uid, st.st_gid, int(st.st_mtime)
             return item
 
         def add_file(parent: int, entry: str, rel: str) -> None:
@@ -446,7 +452,7 @@ def op_pack(base: int, *args: str) -> None:
             nonlocal skipped
             if any(fnmatch.fnmatchcase(rel, pattern) for pattern in excludes):
                 return
-            if not archive_name_ok(entry):
+            if not archive_name_ok(entry) or len(entry) > PACK_MAX_NAME or len(renames.get(rel, rel)) > PACK_MAX_PATH:
                 skipped += 1
                 return
             try:
