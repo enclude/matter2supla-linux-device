@@ -18,7 +18,7 @@ from typing import Any
 
 import aiomqtt
 
-from . import actions, cover, energy, identity, light, logs, meter, radios, relay_cover, remotes, sensor, thread_map, virtual, wifi
+from . import actions, cover, energy, identity, light, logs, meter, radios, relay_cover, remotes, rules, sensor, thread_map, virtual, wifi
 from . import replace as replacing
 from .config import (
     GROUP_MEMBER_TYPE,
@@ -267,6 +267,11 @@ class Manager:
         self.remotes = remotes.RemoteService(
             self.runner, remotes.RemoteStore(config_path.parent / remotes.FILE_NAME if config_path else None), self.action_log
         )
+        # Reguły lokalne (rules.py): config/rules.json; zmiana stanu w łączniku od razu je sprawdza.
+        self.rules = rules.RuleEngine(
+            self.runner, rules.RuleStore(config_path.parent / rules.FILE_NAME if config_path else None), self.action_log
+        )
+        self.core.change_listeners.append(self.rules.evaluate)
         # Sieć Zigbee (zigbee.py) - None, gdy łącznik działa bez niej; ustawiana w cli.py.
         self.zigbee: Any = None
         # Otwarta sieć Zigbee z wyborem „po sparowaniu”: urządzenia spoza `known` czekają na ten wybór.
@@ -808,6 +813,9 @@ class Manager:
             # Konfiguracja supla-device się nie zmienia (ten sam kanał i tematy); kanał przechodzi w offline.
             await self._apply([freed if d is target else d for d in self.config.devices], regenerate=False)
             self.core.forget_virtual(freed)
+            # Jak w ESP: reguły i przypisania pilotów z usuniętym kanałem znikają (numer przejmie następny kanał wirtualny).
+            self.rules.forget_channel(freed.supla_channel)
+            self.remotes.forget_channel(freed.supla_channel)
             log.info("usunięto kanał wirtualny %s - kanał SUPLA %d zostaje wolny (offline)", name, freed.supla_channel)
             return freed
 
@@ -2106,12 +2114,21 @@ class Manager:
             "action_labels": actions.ACTION_LABELS,
             "value_actions": {k: list(v) for k, v in actions.VALUE_RANGES.items()},
             "remotes": self.remotes.view(self.core.nodes),
+            "rules": self.rules.view(),
             "log": self.action_log.view(),
         }
 
+    def rule_call(self, method: str, *args: Any) -> Any:
+        """Zmiana reguły z panelu; błędy danych jako ManagerError (komunikat dla użytkownika)."""
+        try:
+            return getattr(self.rules, method)(*args)
+        except ValueError as err:
+            raise ManagerError(str(err)) from None
+
     def automation_tick(self) -> None:
-        """Co ok. 0,1 s (runner.py): powtarzanie akcji przy przytrzymaniu przycisku pilota."""
+        """Co ok. 0,1 s (runner.py): powtarzanie akcji pilota, reguły (zmiany stanów, progi, ponowienia)."""
         self.remotes.tick()
+        self.rules.tick()
 
     def remote_call(self, method: str, node_id: int, *args: Any) -> None:
         """Zmiana pilota z panelu; błędy danych jako ManagerError (komunikat dla użytkownika)."""

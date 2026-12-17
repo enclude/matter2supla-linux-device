@@ -95,7 +95,7 @@ AUTOMATION_TICK_SEC = 0.1
 
 
 async def _automation_loop(manager: Manager) -> None:
-    """Akcje lokalne zależne od czasu: powtarzanie przy przytrzymaniu przycisku pilota."""
+    """Akcje lokalne zależne od czasu: przytrzymanie przycisku pilota, reguły (progi, ponowienia, wyłączenie po czasie)."""
     while True:
         await asyncio.sleep(AUTOMATION_TICK_SEC)
         try:

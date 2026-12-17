@@ -141,6 +141,8 @@ class BridgeCore:
         self._relay_locks: dict[str, asyncio.Lock] = {}
         self._both_on: set[str] = set()
         self._tasks: set[asyncio.Task[Any]] = set()
+        # Odbiorcy zmian stanu (reguły lokalne, rules.py): wywoływani po każdej zmianie węzła albo kanału wirtualnego.
+        self.change_listeners: list[Callable[[], None]] = []
         self.set_devices(config.devices)
 
     def set_devices(self, devices: tuple[Device, ...] | list[Device]) -> None:
@@ -249,6 +251,7 @@ class BridgeCore:
         new = virtual.apply(dev.type, current, on=on, brightness=brightness, temperature=temperature, rgb=rgb)
         if new != current:
             self._virtual.set(dev.name, dev.type, new)
+            self._changed()
         # Zawsze odsyłamy stan: supla-device czeka na potwierdzenie polecenia.
         await self._publish_devices([dev], force=True)
         return True
@@ -549,6 +552,7 @@ class BridgeCore:
             self._nodes.pop(node_id, None)
         else:
             self._put_zigbee(node_id, node)
+        self._changed()
         if node_id in self._by_node:
             await self._publish_devices(self._by_node[node_id], force=False)
 
@@ -574,11 +578,20 @@ class BridgeCore:
                     node["attributes"][str(data[1])] = data[2]
                     node_id = data[0]
                     self._last_seen[node_id] = time.time()
+        if node_id is not None:
+            self._changed()
         if node_id is not None and node_id in self._by_node:
             await self._publish_devices(self._by_node[node_id], force=False)
             for dev in self._by_node[node_id]:
                 if dev.type == relay_cover.RELAY_COVER_TYPE:
                     self._guard_relays(dev)
+
+    def _changed(self) -> None:
+        for listener in list(self.change_listeners):
+            try:
+                listener()
+            except Exception:  # reguła nie może zatrzymać obsługi zdarzeń kontrolera
+                log.exception("błąd odbiorcy zmiany stanu")
 
     def _guard_relays(self, dev: Device) -> None:
         """Oba przekaźniki rolety włączone (np. przyciski na urządzeniu): wyłączamy oba.

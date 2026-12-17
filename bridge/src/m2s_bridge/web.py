@@ -342,6 +342,27 @@ def create_app(
         manager.remote_call("test", remote_id(request), str(data.get("gesture") or ""))
         return web.json_response({"ok": True})
 
+    async def rule_save(request: web.Request) -> web.Response:
+        rule = manager.rule_call("save_rule", await body(request))
+        return web.json_response({"ok": True, "id": rule.id})
+
+    async def level_rule_save(request: web.Request) -> web.Response:
+        rule = manager.rule_call("save_level_rule", await body(request))
+        return web.json_response({"ok": True, "id": rule.id})
+
+    async def rule_remove(request: web.Request) -> web.Response:
+        manager.rule_call("remove", request.match_info["rule_id"])
+        return web.json_response({"ok": True})
+
+    async def rule_enable(request: web.Request) -> web.Response:
+        data = await body(request)
+        manager.rule_call("set_enabled", request.match_info["rule_id"], bool(data.get("enabled")))
+        return web.json_response({"ok": True})
+
+    async def rule_test(request: web.Request) -> web.Response:
+        manager.rule_call("test", request.match_info["rule_id"])
+        return web.json_response({"ok": True})
+
     async def commission(request: web.Request) -> web.Response:
         data = await body(request)
         name = data.get("name") or ""
@@ -703,6 +724,11 @@ def create_app(
             web.post("/api/remotes/{node_id}/restore", remote_restore),
             web.post("/api/remotes/{node_id}/copy", remote_copy),
             web.post("/api/remotes/{node_id}/test", remote_test),
+            web.post("/api/rules", rule_save),
+            web.post("/api/level-rules", level_rule_save),
+            web.post("/api/rules/{rule_id}/remove", rule_remove),
+            web.post("/api/rules/{rule_id}/enable", rule_enable),
+            web.post("/api/rules/{rule_id}/test", rule_test),
             web.post("/api/commission", commission),
             web.post("/api/backups", backup_create),
             web.post("/api/qr", qr),

@@ -356,6 +356,7 @@ def channel_catalog(devices: tuple[Device, ...] | list[Device], core: Any) -> li
         }
         if item["binary"]:
             item["value"] = binary_value(core, dev)
+            item["events"] = list(event_names(dev.type))
         result.append(item)
     return result
 

@@ -218,6 +218,15 @@
   .bind select, .bind input { padding: 5px 7px; font-size: 13px; }
   .bind input[type=number] { width: 100%; font: inherit; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
   .bind.head { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); border-top: 0; }
+  .rule-line { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+  .rule-line:first-child { border-top: 0; }
+  .rule-line.off .title { color: var(--muted); }
+  .rule-form { display: grid; gap: 10px; padding-top: 8px; }
+  .rule-form .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px 12px; align-items: end; }
+  .rule-form .field { margin: 0; }
+  .rule-form input[type=number], .rule-form input[type=time] { font: inherit; width: 100%; padding: 7px 9px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+  .days { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+  .days label { font-weight: 400; display: flex; gap: 4px; align-items: center; margin: 0; }
   .bind.hot { background: color-mix(in srgb, var(--accent) 12%, transparent); border-radius: 6px; }
   #actions-log .row { grid-template-columns: 120px 90px 1fr; padding: 6px 0; font-size: 13px; }
   #actions-log .bad { color: var(--bad); }
@@ -382,6 +391,18 @@
     <div id="remotes-status"></div>
     <div id="remotes-list"><p class="empty">Wczytywanie…</p></div>
     <div id="remotes-ignored"></div>
+  </section>
+  <section>
+    <h2>Reguły czujników <span class="count" id="rules-count"></span></h2>
+    <p class="hint" style="margin:0 0 12px">Zmiana stanu kanału (czujnik zalania, ruchu, otwarcia, kanał wirtualny, przekaźnik, światło) wykonuje akcję na innym kanale. Pierwszy stan po starcie bramki jest tylko punktem odniesienia. Warunek „tylko gdy” i okno godzinowe są sprawdzane w chwili zdarzenia - poza nimi akcja przepada. Nieudana akcja jest ponawiana co 5 s przez 2 minuty.</p>
+    <div id="rules-list"></div>
+    <details id="rule-form-box"><summary>Nowa reguła czujnika</summary><div id="rule-form"></div></details>
+  </section>
+  <section>
+    <h2>Reguły progowe <span class="count" id="level-rules-count"></span></h2>
+    <p class="hint" style="margin:0 0 12px">Pomiar powyżej albo poniżej progu (opcjonalnie przez podany czas) wykonuje akcję raz; następne zadziałanie dopiero po powrocie wartości za histerezę (np. 0,5 °C dla temperatury, 5% progu dla mocy). Przekroczenie trwające już przy starcie bramki nie wyzwala akcji.</p>
+    <div id="level-rules-list"></div>
+    <details id="level-form-box"><summary>Nowa reguła progowa</summary><div id="level-form"></div></details>
   </section>
   <section>
     <h2>Ostatnie zdarzenia</h2>
@@ -2515,6 +2536,8 @@ function actionPicker(data, binding, onChange) {
     if (c && c.actions.includes(chosen)) action.value = chosen;
     const range = data.value_actions[action.value];
     value.hidden = !range;
+    const holder = value.closest(".field");
+    if (holder) holder.hidden = !range;
     if (range) { value.min = range[0]; value.max = range[1]; if (!value.value) value.value = binding && binding.value != null ? binding.value : 50; }
   };
   fillActions();
@@ -2528,7 +2551,7 @@ function actionPicker(data, binding, onChange) {
     if (data.value_actions[action.value]) result.value = Number(value.value);
     return result;
   };
-  return { channel, action, value, read };
+  return { channel, action, value, read, refresh: fillActions };
 }
 
 async function actionsLoad(force) {
@@ -2665,7 +2688,181 @@ function actionsRender() {
     box.append(inner);
     ignored.append(box);
   }
+  renderRules(data);
   renderActionsLog(data.log);
+}
+
+// --- Akcje lokalne: reguły -----------------------------------------------------------------------
+const DAY_LABELS = ["pn", "wt", "śr", "cz", "pt", "sb", "nd"];
+const minuteText = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+
+function field(label, control, hint) {
+  const box = el("div", "field");
+  const l = el("label", null, label);
+  box.append(l, control);
+  if (hint) box.append(el("p", "hint", hint));
+  return box;
+}
+
+function selectOf(options, chosen) {
+  const s = el("select");
+  for (const [value, label] of options) { const o = el("option", null, label); o.value = value; s.append(o); }
+  if (chosen != null) s.value = String(chosen);
+  return s;
+}
+
+function windowEditor(win) {
+  // Okno godzinowe: pole wyboru, od-do (koniec poza oknem; równe = cała doba) i dni rozpoczęcia.
+  const box = el("div", "grid");
+  const use = el("input"); use.type = "checkbox"; use.checked = !!win;
+  const useLabel = el("label", "check"); useLabel.append(use, el("span", null, "Tylko w godzinach"));
+  const from = el("input"); from.type = "time"; from.value = minuteText(win ? win.from : 22 * 60);
+  const to = el("input"); to.type = "time"; to.value = minuteText(win ? win.to : 6 * 60);
+  const days = el("div", "days");
+  const boxes = DAY_LABELS.map((d, i) => {
+    const c = el("input"); c.type = "checkbox"; c.checked = !win || !!(win.days & (1 << i));
+    const l = el("label"); l.append(c, d); days.append(l);
+    return c;
+  });
+  const sync = () => { for (const x of [from, to, ...boxes]) x.disabled = !use.checked; };
+  use.onchange = sync; sync();
+  box.append(useLabel, field("Od", from), field("Do (już poza oknem)", to), field("Dni (w które okno się zaczyna)", days));
+  const read = () => {
+    if (!use.checked) return null;
+    const mask = boxes.reduce((m, c, i) => m | (c.checked ? 1 << i : 0), 0);
+    return { from: from.value || "0:00", to: to.value || "0:00", days: mask };
+  };
+  return { box, read };
+}
+
+function conditionEditor(data, cond) {
+  const channel = el("select"), state = el("select");
+  channelOptions(channel, data.channels, cond ? cond.channel : null, (c) => c.binary, "- bez warunku -");
+  const fill = () => {
+    const c = data.channels.find((x) => String(x.channel) === channel.value);
+    const names = c && c.type in { leak: 1, motion: 1, contact: 1 } ? { leak: ["woda", "sucho"], motion: ["ruch", "brak ruchu"], contact: ["zamknięte", "otwarte"] }[c.type] : ["włączony", "wyłączony"];
+    const chosen = state.value || (cond ? String(cond.state) : "1");
+    state.replaceChildren(...[["1", names[0]], ["0", names[1]]].map(([v, t]) => { const o = el("option", null, t); o.value = v; return o; }));
+    state.value = chosen;
+    state.disabled = !c;
+  };
+  channel.onchange = fill; fill();
+  const box = el("div", "grid");
+  box.append(field("Tylko gdy kanał", channel), field("jest w stanie", state));
+  return { box, read: () => (channel.value ? { channel: Number(channel.value), state: Number(state.value) } : null) };
+}
+
+function ruleForm(data, kind, rule, onDone) {
+  // Formularz reguły czujnika (kind = "sensor") albo progowej ("level"); rule = edytowana reguła albo null.
+  const form = el("div", "rule-form");
+  const status = el("div");
+  const top = el("div", "grid");
+  let readCause;
+  if (kind === "sensor") {
+    const source = el("select"), event = el("select");
+    channelOptions(source, data.channels, rule ? rule.source : null, (c) => c.binary, "- wybierz kanał -");
+    const fill = () => {
+      const c = data.channels.find((x) => String(x.channel) === source.value);
+      const names = c ? c.events : ["włączono", "wyłączono"];
+      const chosen = event.value || (rule ? rule.event : "on");
+      event.replaceChildren(...[["on", names[0]], ["off", names[1]]].map(([v, t]) => { const o = el("option", null, t); o.value = v; return o; }));
+      event.value = chosen;
+    };
+    source.onchange = fill; fill();
+    top.append(field("Gdy kanał", source), field("zgłosi", event));
+    readCause = () => ({ source: Number(source.value), event: event.value });
+  } else {
+    const source = el("select"), measure = el("select");
+    channelOptions(source, data.channels, rule ? rule.source : null, (c) => c.measures.length > 0, "- wybierz kanał -");
+    const fill = () => {
+      const c = data.channels.find((x) => String(x.channel) === source.value);
+      const chosen = measure.value || (rule ? rule.measure : "");
+      measure.replaceChildren(...(c ? c.measures : []).map((m) => { const o = el("option", null, `${data.rules.measures[m].label} (${data.rules.measures[m].unit})`); o.value = m; return o; }));
+      if (c && c.measures.includes(chosen)) measure.value = chosen;
+    };
+    source.onchange = fill; fill();
+    const direction = selectOf([["above", "powyżej"], ["below", "poniżej"]], rule ? rule.direction : "above");
+    const level = el("input"); level.type = "text"; level.inputMode = "decimal"; level.value = rule ? String(rule.level).replace(".", ",") : "";
+    const minutes = el("input"); minutes.type = "number"; minutes.min = 0; minutes.max = 240; minutes.value = rule ? rule.minutes : 0;
+    top.append(field("Kanał pomiaru", source), field("Pomiar", measure), field("Gdy wartość", direction), field("Próg", level),
+      field("Przez (minuty, 0 = od razu)", minutes));
+    readCause = () => ({ source: Number(source.value), measure: measure.value, direction: direction.value, level: level.value, minutes: Number(minutes.value || 0) });
+  }
+  const effect = el("div", "grid");
+  const picker = actionPicker(data, rule ? { target: rule.target, action: rule.action, value: rule.value } : null, () => {});
+  effect.append(field("Kanał celu", picker.channel), field("Akcja", picker.action), field("Wartość (%)", picker.value));
+  picker.refresh();
+  let autoOff = null;
+  if (kind === "sensor") {
+    autoOff = el("input"); autoOff.type = "number"; autoOff.min = 0; autoOff.max = 86400; autoOff.value = rule && rule.auto_off ? rule.auto_off : "";
+    autoOff.placeholder = "bez";
+    effect.append(field("Wyłącz cel po (s)", autoOff, "Liczone od ostatniego wyzwolenia; czeka, dopóki źródło trwa w stanie wyzwalającym (np. ruch nadal wykryty)."));
+  }
+  const cond = conditionEditor(data, rule ? rule.condition : null);
+  const win = windowEditor(rule ? rule.window : null);
+  const buttons = el("div", "actions");
+  buttons.style.justifyContent = "flex-start";
+  const save = el("button", "primary", rule ? "Zapisz zmiany" : "Dodaj regułę");
+  save.onclick = () => {
+    const target = picker.read();
+    if (!target) { notice(status, "bad", "Wybierz kanał celu i akcję."); return; }
+    const payload = { ...(rule ? { id: rule.id, enabled: rule.enabled } : {}), ...readCause(), ...target, condition: cond.read(), window: win.read() };
+    if (autoOff) payload.auto_off = Number(autoOff.value || 0);
+    actionsAct(async () => { await post(kind === "sensor" ? "/api/rules" : "/api/level-rules", payload); onDone(); }, status, "form/" + kind);
+  };
+  const cancel = el("button", null, "Anuluj");
+  cancel.onclick = () => { actionsUi.editing.delete("form/" + kind); onDone(); actionsLoad(true); };
+  buttons.append(save, cancel);
+  form.append(top, effect, cond.box, win.box, buttons, status);
+  form.addEventListener("input", () => actionsUi.editing.add("form/" + kind));
+  form.addEventListener("change", () => actionsUi.editing.add("form/" + kind));
+  return form;
+}
+
+function ruleLine(r, data, kind) {
+  const line = el("div", "rule-line" + (r.enabled ? "" : " off"));
+  const sw = el("label", "switch");
+  const input = el("input"); input.type = "checkbox"; input.checked = r.enabled;
+  input.setAttribute("aria-label", r.enabled ? "Reguła włączona" : "Reguła wyłączona");
+  input.onchange = () => actionsAct(() => post(`/api/rules/${r.id}/enable`, { enabled: input.checked }), $("remotes-status"));
+  sw.append(input, el("span", "knob"));
+  const info = el("div");
+  info.append(el("div", "title", r.text));
+  const meta = [...r.extra];
+  if (!r.usable) meta.push("kanał niedostępny");
+  if (r.paused) meta.push("wstrzymana na 10 min (zbyt częste uruchomienia)");
+  if (r.waiting) meta.push("odliczanie czasu trwania");
+  if (r.last_fired) meta.push(`ostatnio: ${timeAgo(r.last_fired)}`);
+  if (meta.length) info.append(el("div", "meta", meta.join(" · ")));
+  const buttons = el("div", "actions");
+  const edit = el("button", null, "Edytuj");
+  const editBox = el("div");
+  edit.onclick = () => {
+    actionsUi.editing.add("form/" + kind);
+    editBox.replaceChildren(ruleForm(data, kind, r, () => editBox.replaceChildren()));
+  };
+  const test = el("button", null, "Próba");
+  test.title = "Wykonaj akcję reguły teraz (bez sprawdzania warunku i okna)";
+  test.onclick = () => actionsAct(() => post(`/api/rules/${r.id}/test`, {}), $("remotes-status"));
+  const remove = el("button", "danger", "Usuń");
+  remove.onclick = () => { if (confirm("Usunąć regułę?")) actionsAct(() => post(`/api/rules/${r.id}/remove`, {}), $("remotes-status")); };
+  buttons.append(edit, test, remove);
+  line.append(sw, info, buttons);
+  const wrap = el("div");
+  wrap.append(line, editBox);
+  return wrap;
+}
+
+function renderRules(data) {
+  const rd = data.rules;
+  $("rules-count").textContent = rd.rules.length ? `${rd.rules.length}/${rd.limits.rules}` : "";
+  $("level-rules-count").textContent = rd.level_rules.length ? `${rd.level_rules.length}/${rd.limits.level_rules}` : "";
+  if (rd.error) notice($("remotes-status"), "bad", rd.error);
+  $("rules-list").replaceChildren(...(rd.rules.length ? rd.rules.map((r) => ruleLine(r, data, "sensor")) : [el("p", "empty", "Brak reguł czujników.")]));
+  $("level-rules-list").replaceChildren(...(rd.level_rules.length ? rd.level_rules.map((r) => ruleLine(r, data, "level")) : [el("p", "empty", "Brak reguł progowych.")]));
+  for (const [kind, box, details] of [["sensor", "rule-form", "rule-form-box"], ["level", "level-form", "level-form-box"]]) {
+    $(box).replaceChildren(ruleForm(data, kind, null, () => { $(details).open = false; }));
+  }
 }
 
 function renderActionsLog(entries) {

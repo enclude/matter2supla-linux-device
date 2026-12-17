@@ -430,6 +430,16 @@ class RemoteService:
         self._state.pop(node_id, None)
         self._save()
 
+    def forget_channel(self, channel: int) -> None:
+        """Kanał usunięty: przypisania gestów do niego znikają (jak reguły w rules.py)."""
+        changed = False
+        for remote in self.remotes:
+            kept = {k: b for k, b in remote.bindings.items() if b.target != channel}
+            if len(kept) != len(remote.bindings):
+                remote.bindings, changed = kept, True
+        if changed:
+            self._save()
+
     def copy(self, to: int, source: int) -> None:
         """Przypisania jednego pilota na drugi tego samego układu (np. nowy pilot w miejsce zepsutego)."""
         dst, src = self._get(to), self._get(source)
