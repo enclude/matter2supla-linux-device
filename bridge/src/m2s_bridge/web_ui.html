@@ -156,6 +156,19 @@
   .facts { display: grid; grid-template-columns: max-content 1fr; gap: 3px 16px; margin: 0; font-size: 13px; }
   .facts dt { color: var(--muted); }
   .facts dd { margin: 0; overflow-wrap: anywhere; }
+  .dev-settings { display: grid; gap: 6px; border-top: 1px solid var(--line); padding-top: 10px; }
+  .dev-settings .ds-head { font-size: 13px; }
+  .dev-settings .ds-head .hint { display: inline; }
+  .ds-row { display: grid; grid-template-columns: minmax(150px, 210px) 1fr; gap: 4px 12px; align-items: center; font-size: 13px; }
+  .ds-row label { font-weight: 400; margin: 0; }
+  .ds-row label small { color: var(--muted); }
+  .ds-ctl { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .ds-ctl select { width: auto; flex: 0 1 180px; padding: 5px 8px; font-size: 13px; }
+  .ds-ctl input[type=number] { width: 84px; font: inherit; font-size: 13px; padding: 5px 8px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+  .ds-ctl .hint { margin: 0; }
+  .ds-status .notice { margin: 4px 0 0; }
+  details.clusters { margin-top: 10px; padding-top: 8px; }
+  details.clusters .facts { font-size: 12px; }
   /* Energia: wykresy rysowane w SVG, bez zewnętrznych bibliotek */
   .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
   .seg button { border: 0; border-radius: 0; border-left: 1px solid var(--line); }
@@ -1369,26 +1382,26 @@ function detailsBox(dev, options) {
   }
   facts.push(["Kanał SUPLA", dev.supla_channel >= 0 ? String(dev.supla_channel) : (isGroup(dev) ? "powstanie po dodaniu pierwszego światła" : "brak (bez osobnego kanału)")]);
   if (dev.groups && dev.groups.length) facts.push(["Grupy", dev.groups.join(", ")]);
-  if (!dev.virtual && !dev.detached) facts.push(["Ostatnio widziane", dev.state === "unavailable" ? timeAgo(dev.last_seen) : "teraz dostępne"]);
+  if (!dev.virtual && !dev.detached) facts.push(["Ostatnio widziane", dev.state === "unavailable" ? timeAgo(dev.last_seen)
+    : "teraz dostępne" + (dev.transport === "zigbee" && dev.last_seen ? ` (ostatni komunikat: ${timeAgo(dev.last_seen)})` : "")]);
+  const info = dev.device_info || {};
+  if (dev.transport === "zigbee" && info.ieee && !dev.detached) {
+    const radio = [info.nwk ? `adres sieciowy ${info.nwk}` : null, info.lqi != null ? `LQI ${info.lqi}` : null, info.rssi != null ? `RSSI ${info.rssi} dBm` : null];
+    facts.push(["Sieć Zigbee", radio.filter(Boolean).join(" · ") || "?"]);
+    facts.push(["Rola i zasilanie", [ZIGBEE_ROLE[info.logical_type] || info.logical_type, POWER_SOURCE[info.power_source]].filter(Boolean).join(" · ") || "?"]);
+    if (info.manufacturer_code != null) facts.push(["Kod producenta", "0x" + Number(info.manufacturer_code).toString(16).padStart(4, "0")]);
+    if (info.quirk) facts.push(["Quirk (zha-quirks)", String(info.quirk).split(".").pop()]);
+  }
   if (dev.can_detach && dev.transport === "zigbee") facts.push(["Po resecie i ponownym parowaniu", "rozpozna się samo (stały adres IEEE)"]);
   else if (dev.can_detach) facts.push(["Po resecie i ponownym parowaniu", dev.fingerprint
     ? "rozpozna się samo (certyfikat urządzenia odczytany)"
     : "jeszcze nie rozpozna się samo - certyfikat zostanie odczytany, gdy urządzenie będzie dostępne"]);
-  if (dev.startup) {
-    // Zachowanie urządzenia po powrocie zasilania - zapisywane w samym urządzeniu (Matter), nie w SUPLA.
-    const select = el("select");
-    for (const [value, label] of [["previous", "Ostatni stan (jak przed zanikiem)"], ["on", "Zawsze włączone"], ["off", "Zawsze wyłączone"]]) {
-      const option = el("option", null, label); option.value = value; select.append(option);
-    }
-    if (dev.startup === "mixed") { const option = el("option", null, "Różne w urządzeniach grupy"); option.value = "mixed"; option.disabled = true; select.append(option); }
-    select.value = dev.startup === "toggle" ? "previous" : dev.startup;
-    select.onchange = () => act(() => post(`/api/devices/${encodeURIComponent(dev.name)}/startup`, { mode: select.value }));
-    const label = el("label", null, "Po powrocie zasilania"); label.style.fontWeight = "400";
-    const row = el("div", "startup"); row.append(label, select);
-    left.append(row);
-  }
+  if ((dev.settings && Object.keys(dev.settings).length) || dev.transition != null || (dev.can_read_settings && dev.transport === "zigbee")) left.append(settingsBox(dev));
   const list = el("dl", "facts");
   for (const [term, value] of facts) list.append(el("dt", null, term), el("dd", null, value));
+  const right = el("div");
+  right.append(list);
+  if (info.endpoints && info.endpoints.length && !dev.detached) right.append(clustersBox(dev, info.endpoints));
 
   const tools = el("div", "actions");
   if (!options.placeholder && !(dev.detached && dev.virtual)) {
@@ -1433,10 +1446,218 @@ function detailsBox(dev, options) {
     chart.onclick = () => showEnergy(dev.supla_channel);
     tools.append(chart);
   }
+  if (dev.can_reconfigure && !options.placeholder) tools.append(reconfigureButton(dev.node_id));
   if (!isGroup(dev) && !dev.virtual && !dev.detached) tools.append(diagLink(dev.node_id));
   left.append(tools);
   if (dev.replace_options) left.append(replaceBox(dev));
-  box.append(left, list);
+  box.append(left, right);
+  return box;
+}
+
+function clustersBox(dev, endpoints) {
+  // Endpointy i klastry (jak „Exposes/Clusters” w Zigbee2MQTT); dla Matter - z deskryptora węzła.
+  const key = "clusters/" + dev.name;
+  const box = el("details", "clusters");
+  box.open = openRows.has(key);
+  box.ontoggle = () => { if (box.open) openRows.add(key); else openRows.delete(key); };
+  box.append(el("summary", null, `Endpointy i klastry (${endpoints.length})`));
+  const list = el("dl", "facts");
+  for (const ep of endpoints) {
+    list.append(el("dt", null, `endpoint ${ep.endpoint}`), el("dd", null, ep.in.join(", ") || "-"));
+    if (ep.out && ep.out.length) list.append(el("dt", null, "  wyjściowe"), el("dd", null, ep.out.join(", ")));
+  }
+  box.append(list);
+  return box;
+}
+
+function reconfigureButton(nodeId) {
+  const button = el("button", null, "Rozpoznaj ponownie");
+  button.title = "Odczyt opisu urządzenia, powiązania, raportowanie i atrybuty od nowa (jak Interview / Reconfigure w Zigbee2MQTT)";
+  button.disabled = !lastState.auth;
+  button.onclick = () => {
+    if (!confirm(RECONFIGURE_CONFIRM)) return;
+    act(async () => { const r = await post(`/api/nodes/${encodeURIComponent(nodeId)}/zigbee-reconfigure`, {}); alert(r.message); });
+  };
+  return button;
+}
+
+// --- ustawienia w urządzeniu (device_settings.py): zapis w samym urządzeniu, potwierdzany odczytem ---
+const SETTING_ORDER = ["startup_onoff", "startup_level", "startup_temperature", "on_level", "onoff_transition"];
+const SETTING_LABEL = {
+  startup_onoff: "Po powrocie zasilania", startup_level: "Jasność po powrocie zasilania",
+  startup_temperature: "Barwa po powrocie zasilania", on_level: "Jasność po włączeniu", onoff_transition: "Czas włączania i wyłączania",
+};
+const SETTING_HELP = {
+  startup_onoff: "Stan urządzenia po zaniku i powrocie zasilania (StartUpOnOff).",
+  startup_level: "Jasność po zaniku i powrocie zasilania (StartUpCurrentLevel).",
+  startup_temperature: "Barwa bieli po zaniku i powrocie zasilania (StartUpColorTemperatureMireds); 0 = najcieplejsza, 100 = najzimniejsza.",
+  on_level: "Jasność po poleceniu „włącz” (OnLevel); „poprzednia” = jak przed wyłączeniem.",
+  onoff_transition: "Czas płynnego włączania i wyłączania w samym urządzeniu (OnOffTransitionTime).",
+};
+// wybór -> opcje listy; "value" = wpisana wartość (pole obok)
+const SETTING_CHOICES = {
+  startup_onoff: [["off", "wyłączona"], ["on", "włączona"], ["previous", "stan poprzedni"], ["toggle", "przełącz"]],
+  startup_level: [["previous", "poprzednia"], ["minimum", "minimalna"], ["value", "wartość %"]],
+  startup_temperature: [["previous", "poprzednia"], ["value", "wartość"]],
+  on_level: [["previous", "poprzednia"], ["value", "wartość %"]],
+  onoff_transition: [["value", "sekundy"]],
+};
+const SETTING_INPUT = {  // [min, max, krok, jednostka]
+  startup_level: [1, 100, 1, "%"], on_level: [1, 100, 1, "%"], startup_temperature: [0, 100, 1, ""], onoff_transition: [0, 60, 0.1, "s"],
+};
+const ZIGBEE_ROLE = { Coordinator: "koordynator", Router: "router", EndDevice: "urządzenie końcowe" };
+const POWER_SOURCE = { Mains: "zasilanie sieciowe", Battery: "zasilanie bateryjne", Unknown: "zasilanie nieznane" };
+const RECONFIGURE_CONFIRM = "Rozpoznać urządzenie ponownie? Bramka odczyta jego opis, ustawi powiązania i raportowanie oraz odczyta atrybuty od nowa (do 2 min). Urządzenie na baterii obudź tuż przed (np. przyciskiem). Kanał SUPLA się nie zmienia.";
+const settingsDraft = {};   // "nazwa/klucz" -> {mode, value}: wybór w trakcie edycji (lista jest przebudowywana co 2 s)
+const settingsStatus = {};  // nazwa urządzenia -> {kind, text}: wynik ostatniego zapisu lub odczytu
+let settingsFocus = null;   // "nazwa/klucz" pola, które ma dostać fokus po przebudowie (po wyborze „wartość”)
+
+function settingMode(value) {
+  if (value === "mixed") return "mixed";
+  return typeof value === "number" ? "value" : value;
+}
+
+function settingsBox(dev) {
+  const box = el("div", "dev-settings");
+  const readOnly = !lastState.auth;
+  const head = el("div", "ds-head");
+  head.append(el("strong", null, "Ustawienia w urządzeniu"));
+  if (dev.settings && Object.keys(dev.settings).length) {
+    head.append(el("span", "hint", isGroup(dev) ? " - zapis w każdym świetle grupy" : " - zapisane w samym urządzeniu, nie w SUPLA"));
+  }
+  box.append(head);
+  const status = el("div", "ds-status");
+  const show = () => {
+    const s = settingsStatus[dev.name];
+    status.replaceChildren(s ? el("div", "notice " + s.kind, s.text) : "");
+  };
+  const run = (path, payload, pending) => {
+    settingsStatus[dev.name] = { kind: "warn", text: pending };
+    show();
+    if (document.activeElement && box.contains(document.activeElement)) document.activeElement.blur();
+    act(async () => {
+      try {
+        const r = await post(`/api/devices/${encodeURIComponent(dev.name)}${path}`, payload);
+        settingsStatus[dev.name] = { kind: r.ok === false ? "warn" : "ok", text: r.message || "Zapisano." };
+        return true;
+      } catch (err) {
+        settingsStatus[dev.name] = { kind: "bad", text: err.message };
+        return false;
+      }
+    });
+  };
+  for (const key of SETTING_ORDER) {
+    const current = dev.settings ? dev.settings[key] : null;
+    if (!current) continue;
+    const draftKey = dev.name + "/" + key;
+    const draft = settingsDraft[draftKey];
+    const mode = draft ? draft.mode : settingMode(current.value);
+    const row = el("div", "ds-row");
+    const label = el("label", null, SETTING_LABEL[key]);
+    label.title = SETTING_HELP[key];
+    if (current.count && isGroup(dev)) label.append(el("small", null, ` (${current.count} św.)`));
+    row.append(label);
+    const controls = el("div", "ds-ctl");
+    const choices = SETTING_CHOICES[key];
+    let select = null;
+    if (choices.length > 1) {
+      select = el("select");
+      for (const [value, text] of choices) { const o = el("option", null, text); o.value = value; select.append(o); }
+      if (mode === "mixed" || !choices.some(([v]) => v === mode)) {
+        const o = el("option", null, mode === "mixed" ? "różne w światłach" : String(current.value)); o.value = mode; o.disabled = true; select.append(o);
+      }
+      select.value = mode;
+      select.disabled = readOnly;
+      controls.append(select);
+    }
+    const spec = SETTING_INPUT[key];
+    if (spec && (mode === "value" || choices.length === 1)) {
+      const save = el("button", null, "Zapisz");
+      const input = el("input");
+      input.type = "number"; input.min = spec[0]; input.max = spec[1]; input.step = spec[2];
+      input.value = draft && draft.value != null ? draft.value : (typeof current.value === "number" ? String(current.value) : "");
+      input.disabled = readOnly;
+      input.oninput = () => { settingsDraft[draftKey] = { mode: "value", value: input.value }; };
+      input.onkeydown = (event) => { if (event.key === "Enter") save.click(); };
+      if (settingsFocus === draftKey) { settingsFocus = null; setTimeout(() => input.focus(), 0); }
+      controls.append(input);
+      if (spec[3]) controls.append(el("span", "hint", spec[3]));
+      if (key === "startup_temperature" && current.kelvin) controls.append(el("span", "hint", `ok. ${current.kelvin} K`));
+      save.disabled = readOnly;
+      save.onclick = () => {
+        const number = Number(String(input.value).replace(",", "."));
+        if (input.value === "" || !Number.isFinite(number) || number < spec[0] || number > spec[1]) {
+          settingsStatus[dev.name] = { kind: "bad", text: `${SETTING_LABEL[key]}: podaj wartość ${spec[0]}-${spec[1]}${spec[3] ? " " + spec[3] : ""}.` };
+          show();
+          return;
+        }
+        delete settingsDraft[draftKey];
+        run("/settings", { key, value: number }, `${SETTING_LABEL[key]}: zapisuję w urządzeniu…`);
+      };
+      controls.append(save);
+    }
+    if (select) {
+      select.onchange = () => {
+        if (select.value === "value") {
+          settingsDraft[draftKey] = { mode: "value", value: typeof current.value === "number" ? String(current.value) : "" };
+          settingsFocus = draftKey;
+          select.blur();
+          refresh();
+          return;
+        }
+        delete settingsDraft[draftKey];
+        run("/settings", { key, value: select.value }, `${SETTING_LABEL[key]}: zapisuję w urządzeniu…`);
+      };
+    }
+    row.append(controls);
+    box.append(row);
+  }
+  if (dev.transition != null) {
+    // Ustawienie bramki (devices.yaml), nie urządzenia: czas przejścia poleceń jasności i barwy.
+    const draftKey = dev.name + "/transition";
+    const row = el("div", "ds-row");
+    const label = el("label", null, "Czas przejścia poleceń bramki");
+    label.title = "Ile trwa płynna zmiana jasności i barwy po poleceniu z SUPLA lub panelu (ustawienie bramki, domyślnie 0,3 s).";
+    const controls = el("div", "ds-ctl");
+    const input = el("input");
+    input.type = "number"; input.min = 0; input.max = 60; input.step = 0.1;
+    input.value = settingsDraft[draftKey] != null ? settingsDraft[draftKey] : String(dev.transition);
+    input.disabled = readOnly;
+    input.oninput = () => { settingsDraft[draftKey] = input.value; };
+    const save = el("button", null, "Zapisz");
+    save.disabled = readOnly;
+    save.onclick = () => {
+      const number = Number(String(input.value).replace(",", "."));
+      if (input.value === "" || !Number.isFinite(number) || number < 0 || number > 60) {
+        settingsStatus[dev.name] = { kind: "bad", text: "Czas przejścia: podaj 0-60 s." };
+        show();
+        return;
+      }
+      delete settingsDraft[draftKey];
+      run("/transition", { seconds: number }, "Czas przejścia: zapisuję…");
+    };
+    controls.append(input, el("span", "hint", "s"), save);
+    if (dev.transition_custom) {
+      const reset = el("button", null, "Domyślny");
+      reset.disabled = readOnly;
+      reset.onclick = () => { delete settingsDraft[draftKey]; run("/transition", { seconds: null }, "Czas przejścia: zapisuję…"); };
+      controls.append(reset);
+    } else controls.append(el("span", "hint", "(domyślny)"));
+    row.append(label, controls);
+    box.append(row);
+  }
+  const tools = el("div", "actions");
+  if (dev.can_read_settings && dev.settings) {
+    const read = el("button", null, "Odczytaj z urządzenia");
+    read.title = "Odczyt ustawień wprost z urządzenia (np. po zmianie w innej aplikacji); urządzenia Zigbee - także tych, których bramka jeszcze nie zna";
+    read.disabled = readOnly;
+    read.onclick = () => run("/settings/read", {}, "Odczytuję z urządzenia…");
+    tools.append(read);
+  }
+  if (readOnly) tools.append(el("span", "hint", "Panel bez hasła - tylko podgląd."));
+  if (tools.childNodes.length) box.append(tools);
+  box.append(status);
+  show();
   return box;
 }
 
@@ -1574,7 +1795,9 @@ function renderCandidates(state) {
       go.href = "#akcje";
       actions.append(go);
     }
-    actions.append(rename, diagLink(c.node_id));
+    actions.append(rename);
+    if (c.can_reconfigure) actions.append(reconfigureButton(c.node_id));
+    actions.append(diagLink(c.node_id));
     if (c.can_remove && c.type !== "cover_relays") {
       const zigbee = c.transport === "zigbee";
       const remove = el("button", "danger", zigbee ? "Usuń z sieci Zigbee" : "Usuń z kontrolera");
@@ -1735,8 +1958,12 @@ function render(state) {
   notice($("notices"), "warn", state.supla_error);
   $("logout").hidden = !state.auth;
   renderPasswordSetup(state);
-  renderDevices(state);
-  renderCandidates(state);
+  // W trakcie wpisywania ustawienia urządzenia nie przebudowujemy listy (pole straciłoby fokus i treść).
+  const editing = document.activeElement && document.activeElement.closest && document.activeElement.closest(".dev-settings");
+  if (!editing) {
+    renderDevices(state);
+    renderCandidates(state);
+  }
   renderGroups(state);
   renderCounts(state);
   renderVirtual(state);
