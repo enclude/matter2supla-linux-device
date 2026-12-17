@@ -150,6 +150,8 @@ async def run(manager: Manager, web_password: str | None = None) -> None:
     radios_task = asyncio.create_task(manager.radios.run())
     # Akcje lokalne (piloty, reguły) działają także bez brokera MQTT i bez SUPLA Cloud.
     automation_task = asyncio.create_task(_automation_loop(manager))
+    notify_task = asyncio.create_task(manager.notify.run())  # wysyłka powiadomień Pushover (tylko gdy skonfigurowane)
+    manager.notify.started(manager.updates.current)
     backoff = 1.0
     try:
         while True:
@@ -165,6 +167,7 @@ async def run(manager: Manager, web_password: str | None = None) -> None:
         fingerprint_task.cancel()
         energy_task.cancel()
         automation_task.cancel()
+        notify_task.cancel()
         radios_task.cancel()
         with contextlib.suppress(asyncio.CancelledError, Exception):
             await radios_task  # zamyka gniazda mDNS

@@ -363,6 +363,40 @@ def create_app(
         manager.rule_call("test", request.match_info["rule_id"])
         return web.json_response({"ok": True})
 
+    async def notify_account(request: web.Request) -> web.Response:
+        data = await body(request)
+        device = data.get("device")
+        manager.notify_call("set_account", str(data.get("token") or ""), str(data.get("user") or ""),
+                            None if device is None else str(device))
+        return web.json_response({"ok": True})
+
+    async def notify_account_clear(request: web.Request) -> web.Response:
+        manager.notify_call("clear_account")
+        return web.json_response({"ok": True})
+
+    async def notify_settings(request: web.Request) -> web.Response:
+        manager.notify_call("update_settings", await body(request))
+        return web.json_response({"ok": True})
+
+    async def notify_test(request: web.Request) -> web.Response:
+        data = await body(request)
+        rule = data.get("rule")
+        manager.notify_call("test", None if rule is None else str(rule))
+        return web.json_response({"ok": True})
+
+    async def notify_rule_save(request: web.Request) -> web.Response:
+        rule = manager.notify_call("save_rule", await body(request))
+        return web.json_response({"ok": True, "id": rule.id})
+
+    async def notify_rule_remove(request: web.Request) -> web.Response:
+        manager.notify_call("remove_rule", request.match_info["rule_id"])
+        return web.json_response({"ok": True})
+
+    async def notify_rule_enable(request: web.Request) -> web.Response:
+        data = await body(request)
+        manager.notify_call("enable_rule", request.match_info["rule_id"], bool(data.get("enabled")))
+        return web.json_response({"ok": True})
+
     async def commission(request: web.Request) -> web.Response:
         data = await body(request)
         name = data.get("name") or ""
@@ -729,6 +763,13 @@ def create_app(
             web.post("/api/rules/{rule_id}/remove", rule_remove),
             web.post("/api/rules/{rule_id}/enable", rule_enable),
             web.post("/api/rules/{rule_id}/test", rule_test),
+            web.post("/api/notify/account", notify_account),
+            web.post("/api/notify/account/clear", notify_account_clear),
+            web.post("/api/notify/settings", notify_settings),
+            web.post("/api/notify/test", notify_test),
+            web.post("/api/notify/rules", notify_rule_save),
+            web.post("/api/notify/rules/{rule_id}/remove", notify_rule_remove),
+            web.post("/api/notify/rules/{rule_id}/enable", notify_rule_enable),
             web.post("/api/commission", commission),
             web.post("/api/backups", backup_create),
             web.post("/api/qr", qr),

@@ -18,7 +18,7 @@ from typing import Any
 
 import aiomqtt
 
-from . import actions, cover, energy, identity, light, logs, meter, radios, relay_cover, remotes, rules, sensor, thread_map, virtual, wifi
+from . import actions, cover, energy, identity, light, logs, meter, notify, radios, relay_cover, remotes, rules, sensor, thread_map, virtual, wifi
 from . import replace as replacing
 from .config import (
     GROUP_MEMBER_TYPE,
@@ -272,6 +272,17 @@ class Manager:
             self.runner, rules.RuleStore(config_path.parent / rules.FILE_NAME if config_path else None), self.action_log
         )
         self.core.change_listeners.append(self.rules.evaluate)
+        # Powiadomienia Pushover (notify.py): klucze w config/pushover.json (0600), ustawienia w config/notify.json.
+        self.notify = notify.NotifyService(config_path.parent if config_path else None, self.core)
+        self.notify.node_label = self._node_title
+        self.notify.channel_label = self._channel_title
+        self.notify.remote_label = self._gesture_title
+        self.notify.nodes_in_use = self._watched_nodes
+        self.notify.supla_error = lambda: self.supla_error
+        self.notify.version_info = self.updates.info
+        self.rules.change_listeners.append(self.notify.on_sensor)
+        self.remotes.gesture_listeners.append(self.notify.on_gesture)
+        self.radios.listeners.append(self.notify.on_radio)
         # Sieć Zigbee (zigbee.py) - None, gdy łącznik działa bez niej; ustawiana w cli.py.
         self.zigbee: Any = None
         # Otwarta sieć Zigbee z wyborem „po sparowaniu”: urządzenia spoza `known` czekają na ten wybór.
@@ -816,6 +827,7 @@ class Manager:
             # Jak w ESP: reguły i przypisania pilotów z usuniętym kanałem znikają (numer przejmie następny kanał wirtualny).
             self.rules.forget_channel(freed.supla_channel)
             self.remotes.forget_channel(freed.supla_channel)
+            self.notify.forget_channel(freed.supla_channel)
             log.info("usunięto kanał wirtualny %s - kanał SUPLA %d zostaje wolny (offline)", name, freed.supla_channel)
             return freed
 
@@ -2115,8 +2127,50 @@ class Manager:
             "value_actions": {k: list(v) for k, v in actions.VALUE_RANGES.items()},
             "remotes": self.remotes.view(self.core.nodes),
             "rules": self.rules.view(),
+            "notify": self.notify.view(),
             "log": self.action_log.view(),
         }
+
+    def _channel_title(self, channel: int) -> str:
+        dev = self.runner.target(channel)
+        return (dev.caption or dev.name) if dev is not None else f"Kanał {channel}"
+
+    def _node_title(self, node_id: int) -> str:
+        """Nazwa urządzenia w powiadomieniu: nazwa kanału (bez dopisku licznika), pilota albo nazwa lokalna."""
+        for dev in self.config.devices:
+            if dev.has_node and dev.node_id == node_id and dev.type != "meter":
+                return dev.caption or dev.name
+        remote = self.remotes.find(node_id)
+        if remote is not None and remote.name:
+            return remote.name
+        for group in self.groups():
+            if any(n == node_id for n, _ in group.members):
+                return f"{self._local_name(node_id, None) or node_text(node_id)} (grupa {group.caption or group.name})"
+        return self._local_name(node_id, None) or node_text(node_id)
+
+    def _gesture_title(self, node_id: int, gesture: str) -> str:
+        remote = self.remotes.find(node_id)
+        if remote is None:
+            return f"{node_text(node_id)}: {gesture}"
+        return f"{remote.name or node_text(node_id)}: {dict(remote.gestures()).get(gesture, gesture)}"
+
+    def _watched_nodes(self) -> set[int]:
+        """Węzły sprawdzane przez powiadomienia o dostępności i baterii: za kanałami, w grupach i piloty."""
+        used = {d.node_id for d in self.config.devices if d.has_node}
+        for group in self.groups():
+            used.update(n for n, _ in group.members)
+        used.update(r.node_id for r in self.remotes.remotes)
+        return used
+
+    def notify_call(self, method: str, *args: Any) -> Any:
+        """Zmiana powiadomień z panelu; błędy danych jako ManagerError."""
+        try:
+            if method == "save_rule":
+                channels = {d.supla_channel: d for d in self.core.devices if d.supla_channel >= 0}
+                return self.notify.save_rule(args[0], channels, self.remotes)
+            return getattr(self.notify, method)(*args)
+        except ValueError as err:
+            raise ManagerError(str(err)) from None
 
     def rule_call(self, method: str, *args: Any) -> Any:
         """Zmiana reguły z panelu; błędy danych jako ManagerError (komunikat dla użytkownika)."""
@@ -2129,6 +2183,7 @@ class Manager:
         """Co ok. 0,1 s (runner.py): powtarzanie akcji pilota, reguły (zmiany stanów, progi, ponowienia)."""
         self.remotes.tick()
         self.rules.tick()
+        self.notify.tick()
 
     def remote_call(self, method: str, node_id: int, *args: Any) -> None:
         """Zmiana pilota z panelu; błędy danych jako ManagerError (komunikat dla użytkownika)."""

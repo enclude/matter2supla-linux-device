@@ -405,6 +405,16 @@
     <details id="level-form-box"><summary>Nowa reguła progowa</summary><div id="level-form"></div></details>
   </section>
   <section>
+    <h2>Powiadomienia</h2>
+    <p class="hint" style="margin:0 0 12px">Wiadomości na telefon przez <a href="https://pushover.net" target="_blank" rel="noopener">Pushover</a> (aplikacja płatna jednorazowo, klucz aplikacji tworzy się na stronie Pushover). Klucze są zapisane na bramce w osobnym pliku, panel pokazuje tylko 4 ostatnie znaki. Wiadomości idą wyłącznie do api.pushover.net i tylko wtedy, gdy klucze są wpisane.</p>
+    <div id="notify-status"></div>
+    <div id="notify-account"></div>
+    <div id="notify-settings"></div>
+    <h3>Reguły powiadomień <span class="count" id="notify-rules-count"></span></h3>
+    <div id="notify-rules"></div>
+    <details id="notify-form-box"><summary>Nowa reguła powiadomienia</summary><div id="notify-form"></div></details>
+  </section>
+  <section>
     <h2>Ostatnie zdarzenia</h2>
     <div id="actions-log"><p class="empty">Brak zdarzeń od startu łącznika.</p></div>
   </section>
@@ -2689,6 +2699,7 @@ function actionsRender() {
     ignored.append(box);
   }
   renderRules(data);
+  renderNotify(data);
   renderActionsLog(data.log);
 }
 
@@ -2863,6 +2874,167 @@ function renderRules(data) {
   for (const [kind, box, details] of [["sensor", "rule-form", "rule-form-box"], ["level", "level-form", "level-form-box"]]) {
     $(box).replaceChildren(ruleForm(data, kind, null, () => { $(details).open = false; }));
   }
+}
+
+// --- Akcje lokalne: powiadomienia -----------------------------------------------------------------
+function notifyAccount(nd) {
+  const box = el("div", "rule-form");
+  const grid = el("div", "grid");
+  const token = el("input"); token.type = "password"; token.autocomplete = "off"; token.placeholder = nd.token_hint ? `zapisany (${nd.token_hint})` : "30 znaków";
+  const user = el("input"); user.type = "password"; user.autocomplete = "off"; user.placeholder = nd.user_hint ? `zapisany (${nd.user_hint})` : "30 znaków";
+  const device = el("input"); device.type = "text"; device.value = nd.device || ""; device.placeholder = "wszystkie urządzenia";
+  grid.append(field("Klucz aplikacji (API token)", token), field("Klucz użytkownika (user key)", user), field("Urządzenie Pushover (opcjonalnie)", device));
+  const buttons = el("div", "actions");
+  buttons.style.justifyContent = "flex-start";
+  const save = el("button", "primary", "Zapisz klucze");
+  save.onclick = () => actionsAct(async () => {
+    await post("/api/notify/account", { token: token.value, user: user.value, device: device.value });
+    token.value = ""; user.value = "";
+  }, $("notify-status"), "notify/account");
+  const test = el("button", null, "Wyślij wiadomość próbną");
+  test.disabled = !nd.configured;
+  test.onclick = () => actionsAct(() => post("/api/notify/test", {}), $("notify-status"));
+  buttons.append(save, test);
+  if (nd.configured) {
+    const clear = el("button", "danger", "Usuń klucze");
+    clear.onclick = () => { if (confirm("Usunąć klucze Pushover z bramki?")) actionsAct(() => post("/api/notify/account/clear", {}), $("notify-status")); };
+    buttons.append(clear);
+  }
+  box.append(grid, buttons);
+  box.addEventListener("input", () => actionsUi.editing.add("notify/account"));
+  const st = nd.status;
+  const parts = [`wysłane: ${st.sent}`, `nieudane: ${st.failed}`, `pominięte: ${st.dropped}`];
+  if (st.last_time) parts.push(`ostatnia próba: ${timeAgo(st.last_time)}${st.last_error ? " - " + st.last_error : ""}`);
+  box.append(el("div", "meta", parts.join(" · ")));
+  if (st.blocked) box.append(el("div", "notice bad", "Pushover odrzucił wiadomość (złe klucze albo limit konta). Wysyłka wstrzymana do zmiany kluczy albo udanej wiadomości próbnej."));
+  return box;
+}
+
+function notifySettings(nd) {
+  const box = el("div", "rule-form");
+  const master = el("input"); master.type = "checkbox"; master.checked = nd.enabled;
+  const masterLabel = el("label", "check"); masterLabel.append(master, el("span", null, "Powiadomienia włączone"));
+  const events = el("div", "days");
+  const boxes = {};
+  for (const [key, label] of Object.entries(nd.event_labels)) {
+    const c = el("input"); c.type = "checkbox"; c.checked = !!nd.events[key];
+    const l = el("label"); l.append(c, label); events.append(l);
+    boxes[key] = c;
+  }
+  const grid = el("div", "grid");
+  const offline = el("input"); offline.type = "number"; offline.min = 1; offline.max = 240; offline.value = nd.offline_min;
+  const battery = el("input"); battery.type = "number"; battery.min = 1; battery.max = 90; battery.value = nd.battery_pct;
+  grid.append(field("Niedostępne dłużej niż (min)", offline), field("Słaba bateria poniżej (%)", battery));
+  const quiet = windowEditor(nd.quiet);
+  quiet.box.querySelector(".check span").textContent = "Godziny ciszy";
+  const hint = el("p", "hint", "W godzinach ciszy wiadomości o zwykłym priorytecie przychodzą bez dźwięku; wysoki i alarmowy (np. zalanie) - normalnie.");
+  const buttons = el("div", "actions");
+  buttons.style.justifyContent = "flex-start";
+  const save = el("button", "primary", "Zapisz ustawienia");
+  save.onclick = () => actionsAct(() => post("/api/notify/settings", {
+    enabled: master.checked,
+    events: Object.fromEntries(Object.entries(boxes).map(([k, c]) => [k, c.checked])),
+    offline_min: Number(offline.value), battery_pct: Number(battery.value), quiet: quiet.read(),
+  }), $("notify-status"), "notify/settings");
+  buttons.append(save);
+  box.append(masterLabel, field("Zdarzenia bramki", events), grid, quiet.box, hint, buttons);
+  box.addEventListener("input", () => actionsUi.editing.add("notify/settings"));
+  box.addEventListener("change", () => actionsUi.editing.add("notify/settings"));
+  return box;
+}
+
+function notifyForm(data) {
+  const nd = data.notify;
+  const form = el("div", "rule-form");
+  const status = el("div");
+  const kind = selectOf([["sensor", "zdarzenie czujnika"], ["level", "próg pomiaru"], ["remote", "gest pilota"]], "sensor");
+  const cause = el("div", "grid");
+  let readCause = () => ({});
+  const fillCause = () => {
+    cause.replaceChildren();
+    if (kind.value === "sensor") {
+      const source = el("select"), event = el("select");
+      channelOptions(source, data.channels, null, (c) => c.binary, "- wybierz kanał -");
+      const fill = () => {
+        const c = data.channels.find((x) => String(x.channel) === source.value);
+        const names = c ? c.events : ["włączono", "wyłączono"];
+        event.replaceChildren(...[["on", names[0]], ["off", names[1]]].map(([v, t]) => { const o = el("option", null, t); o.value = v; return o; }));
+      };
+      source.onchange = fill; fill();
+      cause.append(field("Kanał", source), field("Zdarzenie", event));
+      readCause = () => ({ source: Number(source.value), event: event.value });
+    } else if (kind.value === "level") {
+      const source = el("select"), measure = el("select");
+      channelOptions(source, data.channels, null, (c) => c.measures.length > 0, "- wybierz kanał -");
+      const fill = () => {
+        const c = data.channels.find((x) => String(x.channel) === source.value);
+        measure.replaceChildren(...(c ? c.measures : []).map((m) => { const o = el("option", null, `${data.rules.measures[m].label} (${data.rules.measures[m].unit})`); o.value = m; return o; }));
+      };
+      source.onchange = fill; fill();
+      const direction = selectOf([["above", "powyżej"], ["below", "poniżej"]], "above");
+      const level = el("input"); level.type = "text"; level.inputMode = "decimal";
+      const minutes = el("input"); minutes.type = "number"; minutes.min = 0; minutes.max = 240; minutes.value = 0;
+      cause.append(field("Kanał pomiaru", source), field("Pomiar", measure), field("Gdy wartość", direction), field("Próg", level), field("Przez (minuty)", minutes));
+      readCause = () => ({ source: Number(source.value), measure: measure.value, direction: direction.value, level: level.value, minutes: Number(minutes.value || 0) });
+    } else {
+      const remote = el("select"), gesture = el("select");
+      const remotesList = data.remotes.remotes;
+      remote.replaceChildren(...remotesList.map((r) => { const o = el("option", null, r.name || nodeName(r.node_id)); o.value = r.node_id; return o; }));
+      const fill = () => {
+        const r = remotesList.find((x) => x.node_id === remote.value);
+        gesture.replaceChildren(...(r ? r.gestures : []).map((g) => { const o = el("option", null, g.label); o.value = g.key; return o; }));
+      };
+      remote.onchange = fill; fill();
+      cause.append(field("Pilot", remote), field("Gest", gesture));
+      readCause = () => ({ node_id: Number(remote.value), gesture: gesture.value });
+    }
+  };
+  kind.onchange = fillCause; fillCause();
+  const effect = el("div", "grid");
+  const priority = selectOf(Object.entries(nd.priorities), "0");
+  const text = el("input"); text.type = "text"; text.maxLength = 160; text.placeholder = "domyślnie: kanał i zdarzenie";
+  effect.append(field("Priorytet", priority), field("Tekst wiadomości (opcjonalnie)", text));
+  const buttons = el("div", "actions");
+  buttons.style.justifyContent = "flex-start";
+  const save = el("button", "primary", "Dodaj regułę");
+  save.onclick = () => actionsAct(async () => {
+    await post("/api/notify/rules", { type: kind.value, ...readCause(), priority: Number(priority.value), text: text.value });
+    $("notify-form-box").open = false;
+  }, status, "form/notify");
+  buttons.append(save);
+  form.append(field("Rodzaj", kind), cause, effect, buttons, status);
+  form.addEventListener("input", () => actionsUi.editing.add("form/notify"));
+  form.addEventListener("change", () => actionsUi.editing.add("form/notify"));
+  return form;
+}
+
+function renderNotify(data) {
+  const nd = data.notify;
+  if (nd.error) notice($("notify-status"), "bad", nd.error);
+  $("notify-account").replaceChildren(notifyAccount(nd));
+  $("notify-settings").replaceChildren(notifySettings(nd));
+  $("notify-rules-count").textContent = nd.rules.length ? `${nd.rules.length}/${nd.limit}` : "";
+  $("notify-rules").replaceChildren(...(nd.rules.length ? nd.rules.map((r) => {
+    const line = el("div", "rule-line" + (r.enabled ? "" : " off"));
+    const sw = el("label", "switch");
+    const input = el("input"); input.type = "checkbox"; input.checked = r.enabled;
+    input.setAttribute("aria-label", r.enabled ? "Reguła włączona" : "Reguła wyłączona");
+    input.onchange = () => actionsAct(() => post(`/api/notify/rules/${r.id}/enable`, { enabled: input.checked }), $("notify-status"));
+    sw.append(input, el("span", "knob"));
+    const info = el("div");
+    info.append(el("div", "title", r.text || r.description));
+    info.append(el("div", "meta", `${r.text ? r.description + " · " : ""}priorytet: ${nd.priorities[String(r.priority)]}`));
+    const buttons = el("div", "actions");
+    const test = el("button", null, "Próba");
+    test.disabled = !nd.configured;
+    test.onclick = () => actionsAct(() => post("/api/notify/test", { rule: r.id }), $("notify-status"));
+    const remove = el("button", "danger", "Usuń");
+    remove.onclick = () => { if (confirm("Usunąć regułę powiadomienia?")) actionsAct(() => post(`/api/notify/rules/${r.id}/remove`, {}), $("notify-status")); };
+    buttons.append(test, remove);
+    line.append(sw, info, buttons);
+    return line;
+  }) : [el("p", "empty", "Brak reguł powiadomień.")]));
+  $("notify-form").replaceChildren(notifyForm(data));
 }
 
 function renderActionsLog(entries) {
