@@ -6,11 +6,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Matter2Supla Linux - wgrywanie firmware radia</title>
-<meta name="description" content="Wgraj z przeglądarki firmware radia Thread lub Zigbee na ESP32-C5, ESP32-C6 albo ESP32-H2 dla bramki Matter2Supla na Linuksie.">
+<meta name="description" content="Wgraj z przeglądarki firmware radia Thread lub Zigbee (dongle USB albo pudełko radiowe Wi-Fi) na ESP32-C5, ESP32-C6 albo ESP32-H2 dla bramki Matter2Supla na Linuksie.">
 <meta name="theme-color" content="#0d3b2e">
 <link rel="icon" href="wspolne/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 <script type="module" src="ewt/install-button.js"></script>
+<script src="fw.js" defer></script>
 <script src="flasher.js" defer></script>
 </head>
 <body>
@@ -35,68 +36,89 @@
       <div>
         <p class="eyebrow">Matter &rarr; SUPLA · bramka na Linuksie</p>
         <h1>Firmware radia dla bramki, prosto z przeglądarki</h1>
-        <p class="lead">Bramka Matter2Supla działa na komputerze z Linuksem (np. <strong>Raspberry Pi</strong>). Do rozmowy z urządzeniami Thread i Zigbee potrzebuje radia: płytki <strong>ESP32-C5</strong>, <strong>ESP32-C6</strong> albo <strong>ESP32-H2</strong>. Tutaj wgrasz na nią firmware, bez instalowania czegokolwiek.</p>
+        <p class="lead">Bramka Matter2Supla działa na komputerze z Linuksem (np. <strong>Raspberry Pi</strong>). Do rozmowy z urządzeniami <strong>Thread</strong> (Matter) i <strong>Zigbee</strong> potrzebuje radia: płytki <strong>ESP32-C5</strong>, <strong>ESP32-C6</strong> albo <strong>ESP32-H2</strong> wpiętej do serwera przez USB albo pracującej jako pudełko radiowe w sieci Wi-Fi. Tutaj wgrasz na nią firmware, bez instalowania czegokolwiek.</p>
+        <div class="cta">
+          <a class="btn primary" href="#wybor">Zacznij</a>
+          <a class="btn ghost" href="konsola.html">Coś nie działa? Konsola i zgłoszenie</a>
+        </div>
       </div>
       <aside class="kit" aria-label="W skrócie">
         <p class="eyebrow">W skrócie</p>
         <ul class="specs">
-          <li><b>Chrome, Edge albo Opera</b> na komputerze</li>
+          <li><b>Chrome albo Edge</b> na komputerze</li>
           <li><b>kabel USB</b> z transmisją danych</li>
           <li><b>ok. 1 minuty</b> na wgranie</li>
-          <li>wszystko dzieje się w przeglądarce - strona <b>niczego nie wysyła</b> na serwer</li>
+          <li id="fw-channel">firmware: sprawdzanie...</li>
         </ul>
       </aside>
     </div>
   </div>
 </header>
+<nav class="stepnav" aria-label="Kroki">
+  <div class="wrap">
+    <a href="#wybor"><i>1</i>Wybór radia</a>
+    <a href="#thread" data-step="wgranie"><i>2</i>Wgranie</a>
+    <a href="#dalej-thread" data-step="dalej"><i>3</i>Bramka</a>
+  </div>
+</nav>
 
 <main id="tresc">
   <div class="wrap">
     <div class="callout bad" id="browser-notice" role="alert" hidden></div>
 
-    <h2 class="section">Co chcesz wgrać?</h2>
-    <p class="intro">Wybierz, do czego posłuży płytka. Jeśli nie masz pewności, wybierz <strong>radio Thread po USB</strong> - to droga sprawdzona na sprzęcie.</p>
+    <h2 class="section" id="wybor">1. Co ma robić płytka?</h2>
+    <p class="intro">Najpierw rodzaj radia, potem sposób podłączenia. Jeśli nie masz pewności, wybierz <strong>radio Thread jako dongle USB</strong> - to droga sprawdzona na sprzęcie najdłużej.</p>
 
     <fieldset class="chooser" id="chooser">
-      <legend>Rodzaj firmware</legend>
+      <legend>Radio Thread - urządzenia Matter (np. IKEA)</legend>
       <label class="option">
         <input type="radio" name="fw" value="thread" checked>
-        <span class="title">Radio Thread po USB</span>
-        <span class="desc">Płytka wpięta do serwera przez USB jako radio Thread dla urządzeń Matter (np. IKEA). Zalecane.</span>
+        <span class="title">Dongle USB</span>
+        <span class="desc">Płytka wpięta do serwera przez USB jako samo radio Thread. Border router (<code>otbr</code>) działa na serwerze.</span>
         <span class="tags"><span class="tag ok">sprawdzone na sprzęcie</span><span class="tag">C5 · C6 · H2</span></span>
       </label>
       <label class="option">
+        <input type="radio" name="fw" value="pudelko">
+        <span class="title">Pudełko radiowe Wi-Fi</span>
+        <span class="desc">Płytka jako samodzielny router graniczny Thread w domowym Wi-Fi - bez USB przy serwerze, można ją postawić tam, gdzie jest najlepszy zasięg.</span>
+        <span class="tags"><span class="tag new">nowe · działa na ESP32-C6</span><span class="tag">C6 · C5</span></span>
+      </label>
+    </fieldset>
+    <fieldset class="chooser" id="chooser-zigbee">
+      <legend>Radio Zigbee - urządzenia Zigbee (bez Zigbee2MQTT)</legend>
+      <label class="option">
         <input type="radio" name="fw" value="zigbee">
-        <span class="title">Radio Zigbee po USB</span>
-        <span class="desc">Druga płytka wpięta do serwera jako radio Zigbee. Ten sam firmware co radio Thread.</span>
-        <span class="tags"><span class="tag new">Zigbee w bramce jest nowe</span><span class="tag">C5 · C6</span></span>
+        <span class="title">Dongle USB</span>
+        <span class="desc">Druga płytka przy serwerze jako radio Zigbee. To ten sam firmware co dongle Thread - Zigbee obsługuje program na serwerze.</span>
+        <span class="tags"><span class="tag ok">działa z bramką na ESP32-C5</span><span class="tag">C5 · C6 · H2</span></span>
       </label>
       <label class="option">
-        <input type="radio" name="fw" value="pudelko">
-        <span class="title">Pudełko radiowe Thread w sieci Wi-Fi</span>
-        <span class="desc">Płytka jako samodzielny router graniczny Thread połączony z domowym Wi-Fi - bez USB przy serwerze.</span>
-        <span class="tags"><span class="tag new">nowe, nieuruchomione na płytce</span><span class="tag">C6 · C5</span></span>
+        <input type="radio" name="fw" value="pudelko-zigbee">
+        <span class="title">Pudełko Zigbee Wi-Fi</span>
+        <span class="desc">Radio Zigbee połączone z serwerem przez Wi-Fi zamiast kabla. Wyraźnie wolniejsze od dongla USB.</span>
+        <span class="tags"><span class="tag bad">eksperymentalne</span><span class="tag">C5 · C6</span></span>
       </label>
     </fieldset>
 
-    <!-- 1. Radio Thread po USB (ot_rcp) -->
+    <div id="wgranie">
+    <!-- Radio Thread: dongle USB (ot_rcp) -->
     <section class="card panel" id="thread" aria-labelledby="thread-h">
-      <p class="kicker">Firmware ot_rcp · radio Thread</p>
-      <h2 id="thread-h">Radio Thread po USB</h2>
+      <p class="kicker">2. Wgranie · firmware ot_rcp · radio Thread</p>
+      <h2 id="thread-h">Radio Thread jako dongle USB</h2>
       <p class="lede">Płytka staje się samym radiem Thread (802.15.4), tzw. RCP. Wkładasz ją do portu USB serwera z bramką, a radiem steruje border router działający na serwerze. Firmware to niezmieniony przykład <code>ot_rcp</code> z ESP-IDF.</p>
       <p class="callout">Wgranie kasuje to, co jest teraz na płytce: dotychczasowy firmware i jego dane (np. parowania, jeśli płytka była samodzielną bramką).</p>
       <div class="cols">
         <div>
           <h3>Jak wgrać</h3>
           <ol class="steps">
-            <li>Podłącz płytkę kablem USB do komputera. Najlepiej gniazdem opisanym <strong>UART</strong> (mostek USB-UART, np. CH340 albo CP210x).</li>
+            <li>Podłącz płytkę kablem USB do komputera. Najlepiej gniazdem opisanym <strong>UART</strong> (mostek USB-UART, np. CH340, CH343 albo CP210x).</li>
             <li>Kliknij „Wgraj radio Thread” i wybierz port płytki z listy.</li>
             <li>W okienku kliknij „Install” i poczekaj na koniec - trwa to poniżej minuty. Okienko jest po angielsku: to biblioteka ESP Web Tools.</li>
           </ol>
           <div class="install">
-            <esp-web-install-button manifest="firmware/ot-rcp/manifest.json" data-family="ot-rcp">
+            <esp-web-install-button manifest="firmware/current/manifest-ot-rcp.json" data-kind="ot-rcp">
               <button slot="activate" class="primary">Wgraj radio Thread</button>
-              <p slot="unsupported" class="notice bad">Ta przeglądarka nie ma dostępu do portu szeregowego. Otwórz stronę w Chrome, Edge albo Operze na komputerze.</p>
+              <p slot="unsupported" class="notice bad">Ta przeglądarka nie ma dostępu do portu szeregowego. Otwórz stronę w Chrome albo Edge na komputerze.</p>
               <p slot="not-allowed" class="notice bad">Strona musi być otwarta przez HTTPS, żeby przeglądarka pozwoliła na dostęp do portu.</p>
             </esp-web-install-button>
             <span class="ver" data-version="ot-rcp"></span>
@@ -121,91 +143,43 @@
           <p class="muted">Strona sama rozpoznaje układ i rodzaj gniazda i wybiera właściwy obraz. Przez gniazdo UART radio pracuje z prędkością 460800 bodów. Przy wbudowanym porcie USB układu radio zgłasza się na serwerze jako <code>/dev/ttyACM0</code> zamiast <code>/dev/ttyUSB0</code>.</p>
         </div>
       </div>
-      <div class="next">
-        <h3>Co dalej</h3>
+      <div class="next" id="dalej-thread">
+        <h3>3. Co dalej</h3>
         <ol>
           <li>Przełóż płytkę do serwera z bramką (np. Raspberry Pi) - najlepiej przez krótki przedłużacz USB, do portu USB 2.0 (USB 3.0 zakłóca pasmo 2,4 GHz).</li>
-          <li>Zainstaluj bramkę jednym poleceniem: <code>sudo ./host/install.sh --lan</code>.</li>
+          <li>Zainstaluj bramkę jednym poleceniem: <code>sudo ./host/install.sh --lan</code>. Radio zgłosi się jako <code>/dev/thread-rcp</code> (reguła udev z instalatora).</li>
         </ol>
         <p>Opis krok po kroku: <a href="https://enclude.github.io/matter2supla-linux-device/pierwsze-kroki/instalacja/" rel="noopener">Instalacja na Raspberry Pi</a> · wgranie bez przeglądarki i sprawdzenie radia: <a href="https://enclude.github.io/matter2supla-linux-device/pierwsze-kroki/radio/" rel="noopener">Radio Thread</a> · wybór sprzętu: <a href="https://enclude.github.io/matter2supla-linux-device/pierwsze-kroki/sprzet/" rel="noopener">Wybierz sprzęt</a>.</p>
       </div>
     </section>
 
-    <!-- 2. Radio Zigbee po USB (ten sam ot_rcp) -->
-    <section class="card panel" id="zigbee" aria-labelledby="zigbee-h">
-      <p class="kicker">Firmware ot_rcp · radio Zigbee</p>
-      <h2 id="zigbee-h">Radio Zigbee po USB</h2>
-      <p class="lede">To <strong>ten sam firmware co radio Thread</strong> (<code>ot_rcp</code>). Płytka jest samym radiem 802.15.4, a o tym, czy rozmawia przez Thread, czy przez Zigbee, decyduje program na serwerze. Dla Zigbee bramka uruchamia stos radiowy <a href="https://github.com/zigpy/ziggurat" rel="noopener">Ziggurat</a>, który steruje płytką. Potrzebujesz <strong>drugiej płytki</strong>: jedna nie obsłuży naraz Thread i Zigbee.</p>
-      <div class="callout info"><p>Masz już koordynator Zigbee, np. dongle <strong>Sonoff ZBDongle-P</strong> używany z Zigbee2MQTT? Wtedy niczego tu nie wgrywasz - bramka obsługuje go bezpośrednio i może przejąć jego sieć. Opis: <a href="https://enclude.github.io/matter2supla-linux-device/instrukcja/zigbee/" rel="noopener">Zigbee</a>.</p></div>
-      <p class="callout">Zigbee w bramce jest nowe. Droga radiowa płytki ESP (utworzenie sieci, otwarcie parowania, odtworzenie sieci po restarcie) jest sprawdzona próbą na ESP32-C5 (2026-12-16). Praca z łącznikiem bramki i z prawdziwymi urządzeniami Zigbee nie była jeszcze sprawdzana.</p>
-      <div class="cols">
-        <div>
-          <h3>Jak wgrać</h3>
-          <ol class="steps">
-            <li>Podłącz <strong>drugą</strong> płytkę kablem USB do komputera, najlepiej gniazdem <strong>UART</strong>.</li>
-            <li>Kliknij „Wgraj radio Zigbee” i wybierz port płytki z listy.</li>
-            <li>W okienku kliknij „Install” i poczekaj na koniec (poniżej minuty). Wgranie kasuje dotychczasowy firmware płytki.</li>
-          </ol>
-          <div class="install">
-            <esp-web-install-button manifest="firmware/ot-rcp/manifest-zigbee.json" data-family="ot-rcp">
-              <button slot="activate" class="primary">Wgraj radio Zigbee</button>
-              <p slot="unsupported" class="notice bad">Ta przeglądarka nie ma dostępu do portu szeregowego. Otwórz stronę w Chrome, Edge albo Operze na komputerze.</p>
-              <p slot="not-allowed" class="notice bad">Strona musi być otwarta przez HTTPS, żeby przeglądarka pozwoliła na dostęp do portu.</p>
-            </esp-web-install-button>
-            <span class="ver" data-version="ot-rcp"></span>
-          </div>
-          <p class="muted">Pliki i sumy kontrolne są te same co dla radia Thread.</p>
-        </div>
-        <div>
-          <h3>Płytki</h3>
-          <div class="tablewrap">
-            <table>
-              <tr><th scope="col">Układ</th><th scope="col">Gniazdo</th><th scope="col">Stan jako radio Zigbee</th></tr>
-              <tr><td>ESP32-C5</td><td>UART</td><td class="st-ok">droga radiowa sprawdzona <span class="nowrap">(2026-12-16)</span></td></tr>
-              <tr><td>ESP32-C6</td><td>UART</td><td class="st-no">niesprawdzony (jako radio Thread działa)</td></tr>
-              <tr><td class="any">każdy z nich</td><td>wbudowany USB</td><td class="st-no">niesprawdzony</td></tr>
-            </table>
-          </div>
-        </div>
-      </div>
-      <div class="next">
-        <h3>Co dalej</h3>
-        <ol>
-          <li>Wepnij płytkę do serwera obok radia Thread.</li>
-          <li>Dwie jednakowe płytki (Thread i Zigbee) serwer rozróżnia po gnieździe USB - przygotuj reguły udev według opisu.</li>
-          <li>Włącz Zigbee: <code>sudo ./host/install.sh --zigbee=esp</code>, potem kreator w panelu bramki.</li>
-        </ol>
-        <p>Pełny opis: <a href="https://enclude.github.io/matter2supla-linux-device/instrukcja/zigbee/" rel="noopener">Zigbee w dokumentacji bramki</a>.</p>
-      </div>
-    </section>
-
-    <!-- 3. Pudełko radiowe Thread (radio-firmware/thread-br) -->
+    <!-- Radio Thread: pudełko radiowe (radio-firmware, rodzaj thread-br) -->
     <section class="card panel" id="pudelko" aria-labelledby="pudelko-h">
-      <p class="kicker">Firmware m2s-thread-br · router graniczny Thread z Wi-Fi</p>
+      <p class="kicker">2. Wgranie · firmware m2s-thread-br · router graniczny Thread z Wi-Fi</p>
       <h2 id="pudelko-h">Pudełko radiowe Thread w sieci Wi-Fi</h2>
       <p class="lede">Płytka staje się samodzielnym <strong>routerem granicznym Thread</strong>, który łączy się z domowym Wi-Fi. Serwer nie potrzebuje wtedy radia na USB ani kontenera <code>otbr</code>: pudełko wystarczy zasilić w zasięgu Wi-Fi i urządzeń Thread.</p>
-      <div class="callout bad"><p><strong>Nowy firmware, jeszcze nieuruchomiony na płytce.</strong> Jest zbudowany i sprawdzony testami na komputerze, ale nie był jeszcze uruchomiony na żadnej płytce. Obsługa pudełka w bramce (zakładka „Radia” w panelu: wyszukiwanie w sieci, przejęcie, przeniesienie sieci Thread z radia USB) jest nowa i też nie była jeszcze sprawdzona z prawdziwym pudełkiem. Do codziennej pracy wybierz <a href="#thread" data-pick="thread">radio Thread po USB</a>.</p></div>
-      <p class="callout"><strong>Wi-Fi i Thread na jednym układzie.</strong> Espressif ocenia taką pracę jako „obsługiwaną, ale niestabilną” i zaleca dwa układy. ESP32-C6 i ESP32-C5 mają jedną ścieżkę radiową: gdy radio obsługuje Wi-Fi, może gubić ramki Thread. Ten wariant jest eksperymentalny; o jego przydatności zdecyduje pomiar na sprzęcie.</p>
+      <div class="callout info"><p><strong>Pierwsze uruchomienie na sprzęcie: ESP32-C6, 2026-12-17.</strong> Sprawdzone: Wi-Fi, wykrycie i przejęcie w panelu, przeniesienie działającej sieci Thread z dongla USB bez ponownego parowania, 26 minut pracy bez przerw, aktualizacja z panelu. Jeszcze niesprawdzone: ESP32-C5 jako pudełko, wgranie z tej strony z ustawieniem Wi-Fi (Improv), praca przez wiele godzin. Do codziennej pracy najdłużej sprawdzony jest <a href="#thread" data-pick="thread">dongle USB</a>.</p></div>
+      <p class="callout"><strong>Wi-Fi i Thread na jednym układzie.</strong> Espressif ocenia taką pracę jako „obsługiwaną, ale niestabilną” i zaleca dwa układy: ESP32-C6 i ESP32-C5 mają jedną ścieżkę radiową, więc gdy radio obsługuje Wi-Fi, może gubić ramki Thread. Zakładka „Radia” panelu pokazuje liczniki radia, które pozwalają to ocenić.</p>
       <div class="cols">
         <div>
           <h3>Jak wgrać i ustawić Wi-Fi</h3>
           <ol class="steps">
             <li>Podłącz płytkę kablem USB do komputera gniazdem <strong>UART</strong> (mostek USB-UART). Przez nie działa ustawianie Wi-Fi i konsola; wbudowany port USB układu tu nie wystarczy.</li>
-            <li>Kliknij „Wgraj pudełko radiowe” i wybierz port. Przy pierwszej instalacji zaznacz „Erase device” - usuwa stare dane, np. po <code>ot_rcp</code>. Przy ponownym wgraniu kasowanie usuwa też Wi-Fi, token i sieć Thread pudełka.</li>
+            <li>Kliknij „Wgraj pudełko radiowe” i wybierz port. Przy pierwszej instalacji zaznacz „Erase device” - usuwa stare dane, np. po <code>ot_rcp</code>. Przy ponownym wgraniu kasowanie usuwa też Wi-Fi, właściciela, sieć Thread i <strong>certyfikat</strong> pudełka (powstanie nowy - patrz krok 3).</li>
             <li>Po wgraniu okienko samo zapyta o sieć Wi-Fi: wybierz ją z listy i wpisz hasło. Pudełko zapisuje sieć dopiero po udanym połączeniu i pokazuje swój adres.</li>
             <li>Jeśli okienko nie zapyta o Wi-Fi, otwórz zakładkę <a href="konsola.html">Konsola</a> i wpisz <code>wifi "nazwa sieci" "hasło"</code>.</li>
           </ol>
           <div class="install">
-            <esp-web-install-button manifest="firmware/thread-br/manifest.json" data-family="thread-br">
+            <esp-web-install-button manifest="firmware/current/manifest-thread-br.json" data-kind="thread-br">
               <button slot="activate" class="primary">Wgraj pudełko radiowe</button>
-              <p slot="unsupported" class="notice bad">Ta przeglądarka nie ma dostępu do portu szeregowego. Otwórz stronę w Chrome, Edge albo Operze na komputerze.</p>
+              <p slot="unsupported" class="notice bad">Ta przeglądarka nie ma dostępu do portu szeregowego. Otwórz stronę w Chrome albo Edge na komputerze.</p>
               <p slot="not-allowed" class="notice bad">Strona musi być otwarta przez HTTPS, żeby przeglądarka pozwoliła na dostęp do portu.</p>
             </esp-web-install-button>
             <span class="ver" data-version="thread-br"></span>
           </div>
           <details class="files" data-files="thread-br">
-            <summary>Pliki do wgrania esptoolem i sumy SHA-256</summary>
-            <p class="muted">Obraz bez <code>-ota</code> wgrywa się od adresu 0: <code>esptool --chip esp32c6 --port &lt;PORT&gt; --baud 460800 write-flash 0x0 m2s-thread-br-esp32c6.bin</code> (przy pierwszej instalacji najpierw <code>erase-flash</code>). Plik <code>-ota</code> to sama aplikacja do aktualizacji przez sieć (<code>POST /api/ota</code>).</p>
+            <summary>Pliki do wgrania esptoolem, obrazy aktualizacji i sumy SHA-256</summary>
+            <p class="muted">Obraz bez <code>-ota</code> wgrywa się od adresu 0: <code>esptool --chip esp32c6 --port &lt;PORT&gt; --baud 460800 write-flash 0x0 m2s-thread-br-esp32c6.bin</code> (przy pierwszej instalacji najpierw <code>erase-flash</code>). Plik <code>-ota</code> to sama aplikacja do aktualizacji przez sieć: w panelu bramki, zakładka „Radia”, przycisk „Aktualizuj firmware…”.</p>
             <ul></ul>
           </details>
         </div>
@@ -214,7 +188,7 @@
           <div class="tablewrap">
             <table>
               <tr><th scope="col">Układ</th><th scope="col">Gniazdo</th><th scope="col">Stan</th></tr>
-              <tr><td>ESP32-C6</td><td>UART</td><td class="st-no">zbudowany, nieuruchomiony</td></tr>
+              <tr><td>ESP32-C6</td><td>UART</td><td class="st-ok">działa z bramką <span class="nowrap">(2026-12-17)</span></td></tr>
               <tr><td>ESP32-C5</td><td>UART</td><td class="st-no">zbudowany, nieuruchomiony</td></tr>
             </table>
           </div>
@@ -225,14 +199,118 @@
           </ul>
         </div>
       </div>
-      <div class="next">
-        <h3>Co dalej</h3>
-        <p>Pudełko ogłasza się w sieci lokalnej jako <code>m2s-radio-xxxxxx.local</code> (usługa mDNS <code>_m2s-radio._tcp</code>) i pod swoim adresem pokazuje prostą stronę stanu. Bramka znajduje je sama: w panelu bramki otwórz zakładkę „Radia”. Konsola (zakładka <a href="konsola.html">Konsola</a>, 115200 bodów) przyjmuje polecenia <code>status</code>, <code>wifi</code>, <code>ot state</code> i inne.</p>
-        <p>Opis firmware, API dla bramki, przejęcia tokenem i listę kroków pierwszego testu znajdziesz w <a href="https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md" rel="noopener">radio-firmware/README.md</a>.</p>
+      <div class="next" id="dalej-pudelko">
+        <h3>3. Przejęcie w panelu bramki</h3>
+        <ol>
+          <li>W panelu bramki otwórz zakładkę <strong>„Radia”</strong>. Pudełko pojawi się kilka sekund po połączeniu z Wi-Fi (nazwa <code>m2s-radio-xxxxxx</code>, końcówka adresu MAC).</li>
+          <li>Kliknij <strong>„Przejmij”</strong> w ciągu 15 minut od włączenia pudełka. Okienko pokaże <strong>odcisk certyfikatu</strong> pudełka. Dla pewności porównaj go z konsolą pudełka: zakładka <a href="konsola.html">Konsola</a>, polecenie <code>status</code>, wiersz <code>Certyfikat TLS (SHA-256): AB:CD:…</code> (ten sam odcisk pudełko wypisuje przy każdym starcie).</li>
+          <li><strong>Ponowne przejęcie po resecie albo wgraniu z kasowaniem:</strong> pudełko ma wtedy nowy certyfikat, a bramka pamięta stary. Panel nie podpowie nowego odcisku - poprosi o <strong>przepisanie go z konsoli</strong> (polecenie <code>status</code>, cały odcisk albo co najmniej 16 pierwszych znaków). Bez tego bramka nie wyśle pudełku sieci Thread.</li>
+          <li>Rozwiń „Użyj tego pudełka jako radia Thread” i wybierz: przeniesienie sieci z dongla USB (urządzenia zostają bez ponownego parowania), sieć z kopii bramki albo nową sieć.</li>
+        </ol>
+        <p>Późniejsze aktualizacje bez kasowania ustawień: w zakładce „Radia” przycisk „Aktualizuj firmware…” i plik <code>m2s-thread-br-&lt;układ&gt;-ota.bin</code> z listy plików wyżej. Obrazy są <strong>niepodpisane</strong> (klucza podpisu jeszcze nie ma); pudełko przyjmuje tylko obraz swojego rodzaju i układu, z numerem bezpieczeństwa nie niższym niż obecny. Pełny opis: <a href="https://enclude.github.io/matter2supla-linux-device/pierwsze-kroki/pudelko-radiowe/" rel="noopener">Pudełko radiowe w dokumentacji</a>.</p>
       </div>
     </section>
 
-    <section class="card" aria-labelledby="problemy-h">
+    <!-- Radio Zigbee: dongle USB (ten sam ot_rcp) -->
+    <section class="card panel" id="zigbee" aria-labelledby="zigbee-h">
+      <p class="kicker">2. Wgranie · firmware ot_rcp · radio Zigbee</p>
+      <h2 id="zigbee-h">Radio Zigbee jako dongle USB</h2>
+      <p class="lede">To <strong>ten sam obraz co radio Thread</strong> (<code>ot_rcp</code>), bajt w bajt - przycisk niżej wgrywa te same pliki, zmienia się tylko nazwa w okienku. Płytka jest samym radiem 802.15.4 rozmawiającym protokołem Spinel, a o tym, czy pracuje dla Thread, czy dla Zigbee, decyduje program na serwerze: dla Zigbee bramka uruchamia stos radiowy <a href="https://github.com/zigpy/ziggurat" rel="noopener">Ziggurat</a>. Potrzebujesz <strong>drugiej płytki</strong>: jedna nie obsłuży naraz Thread i Zigbee.</p>
+      <div class="callout info"><p>Masz już koordynator Zigbee, np. dongle <strong>Sonoff ZBDongle-P</strong> używany z Zigbee2MQTT? Wtedy niczego tu nie wgrywasz - bramka obsługuje go bezpośrednio i może przejąć jego sieć. Opis: <a href="https://enclude.github.io/matter2supla-linux-device/instrukcja/zigbee/" rel="noopener">Zigbee</a>.</p></div>
+      <div class="cols">
+        <div>
+          <h3>Jak wgrać</h3>
+          <ol class="steps">
+            <li>Podłącz <strong>drugą</strong> płytkę kablem USB do komputera, najlepiej gniazdem <strong>UART</strong>.</li>
+            <li>Kliknij „Wgraj radio Zigbee” i wybierz port płytki z listy.</li>
+            <li>W okienku kliknij „Install” i poczekaj na koniec (poniżej minuty). Wgranie kasuje dotychczasowy firmware płytki.</li>
+          </ol>
+          <div class="install">
+            <esp-web-install-button manifest="firmware/current/manifest-ot-rcp-zigbee.json" data-kind="ot-rcp">
+              <button slot="activate" class="primary">Wgraj radio Zigbee</button>
+              <p slot="unsupported" class="notice bad">Ta przeglądarka nie ma dostępu do portu szeregowego. Otwórz stronę w Chrome albo Edge na komputerze.</p>
+              <p slot="not-allowed" class="notice bad">Strona musi być otwarta przez HTTPS, żeby przeglądarka pozwoliła na dostęp do portu.</p>
+            </esp-web-install-button>
+            <span class="ver" data-version="ot-rcp"></span>
+          </div>
+          <p class="muted">Pliki i sumy kontrolne są te same co dla radia Thread (lista przy dongle Thread).</p>
+        </div>
+        <div>
+          <h3>Płytki</h3>
+          <div class="tablewrap">
+            <table>
+              <tr><th scope="col">Układ</th><th scope="col">Gniazdo</th><th scope="col">Stan jako radio Zigbee</th></tr>
+              <tr><td>ESP32-C5</td><td>UART</td><td class="st-ok">działa z bramką: sieć, parowanie, sterowanie <span class="nowrap">(2026-12-17)</span></td></tr>
+              <tr><td>ESP32-C6</td><td>UART</td><td class="st-no">niesprawdzony (jako radio Thread działa)</td></tr>
+              <tr><td>ESP32-H2</td><td>UART</td><td class="st-no">niesprawdzony</td></tr>
+              <tr><td class="any">każdy z nich</td><td>wbudowany USB</td><td class="st-no">niesprawdzony</td></tr>
+            </table>
+          </div>
+        </div>
+      </div>
+      <div class="next" id="dalej-zigbee">
+        <h3>3. Co dalej</h3>
+        <ol>
+          <li>Wepnij płytkę do serwera obok radia Thread.</li>
+          <li>Dwie jednakowe płytki (Thread i Zigbee) serwer rozróżnia po gnieździe USB - przygotuj reguły udev według opisu (port <code>/dev/zigbee-rcp</code>).</li>
+          <li>Włącz Zigbee: <code>sudo ./host/install.sh --zigbee=esp</code>, potem kreator w panelu bramki.</li>
+        </ol>
+        <p>Pełny opis: <a href="https://enclude.github.io/matter2supla-linux-device/instrukcja/zigbee/" rel="noopener">Zigbee w dokumentacji bramki</a>.</p>
+      </div>
+    </section>
+
+    <!-- Radio Zigbee: pudełko (radio-firmware, rodzaj zigbee-rcp) -->
+    <section class="card panel" id="pudelko-zigbee" aria-labelledby="pudelko-zigbee-h">
+      <p class="kicker">2. Wgranie · firmware m2s-zigbee-rcp · radio Zigbee przez Wi-Fi</p>
+      <h2 id="pudelko-zigbee-h">Pudełko Zigbee w sieci Wi-Fi</h2>
+      <p class="lede">Ten sam kod co pudełko Thread, zbudowany jako samo radio 802.15.4 dla stosu Zigbee na serwerze. Stos Ziggurat i sieć Zigbee zostają na serwerze, a pudełko zastępuje tylko kabel: serwer łączy się z nim szyfrowanym strumieniem (TLS) przez Wi-Fi.</p>
+      <div class="callout bad"><p><strong>Eksperymentalne i wyraźnie wolniejsze od dongla USB.</strong> Pomiar na ESP32-C5 (2026-12-17): polecenie z panelu do żarówki - mediana 355 ms, czasem kilka sekund, w 20-minutowej próbie raz zerwane łącze i jedno nieudane polecenie; ta sama płytka przy USB: mediana 120 ms, bez błędów. Powód to jedno radio dzielone między Wi-Fi i Zigbee (uwaga Espressifa jak przy pudełku Thread). Do codziennej pracy wybierz <a href="#zigbee" data-pick="zigbee">dongle USB</a>.</p></div>
+      <div class="cols">
+        <div>
+          <h3>Jak wgrać i ustawić Wi-Fi</h3>
+          <ol class="steps">
+            <li>Podłącz płytkę kablem USB do komputera gniazdem <strong>UART</strong>.</li>
+            <li>Kliknij „Wgraj pudełko Zigbee”, wybierz port, przy pierwszej instalacji zaznacz „Erase device”.</li>
+            <li>Po wgraniu okienko zapyta o sieć Wi-Fi. Jeśli nie zapyta, w zakładce <a href="konsola.html">Konsola</a> wpisz <code>wifi "nazwa sieci" "hasło"</code>.</li>
+          </ol>
+          <div class="install">
+            <esp-web-install-button manifest="firmware/current/manifest-zigbee-rcp.json" data-kind="zigbee-rcp">
+              <button slot="activate" class="primary">Wgraj pudełko Zigbee</button>
+              <p slot="unsupported" class="notice bad">Ta przeglądarka nie ma dostępu do portu szeregowego. Otwórz stronę w Chrome albo Edge na komputerze.</p>
+              <p slot="not-allowed" class="notice bad">Strona musi być otwarta przez HTTPS, żeby przeglądarka pozwoliła na dostęp do portu.</p>
+            </esp-web-install-button>
+            <span class="ver" data-version="zigbee-rcp"></span>
+          </div>
+          <details class="files" data-files="zigbee-rcp">
+            <summary>Pliki do wgrania esptoolem, obrazy aktualizacji i sumy SHA-256</summary>
+            <p class="muted">Obraz bez <code>-ota</code> od adresu 0 (jak pudełko Thread). Plik <code>-ota</code> do aktualizacji z panelu bramki; pudełko Zigbee przyjmuje tylko obraz <code>m2s-zigbee-rcp-…</code> (obraz pudełka Thread odrzuci).</p>
+            <ul></ul>
+          </details>
+        </div>
+        <div>
+          <h3>Płytki</h3>
+          <div class="tablewrap">
+            <table>
+              <tr><th scope="col">Układ</th><th scope="col">Gniazdo</th><th scope="col">Stan</th></tr>
+              <tr><td>ESP32-C5</td><td>UART</td><td class="st-warn">działa, wolniej niż USB <span class="nowrap">(2026-12-17)</span></td></tr>
+              <tr><td>ESP32-C6</td><td>UART</td><td class="st-no">zbudowany, nieuruchomiony</td></tr>
+            </table>
+          </div>
+          <p class="muted">Na ESP32-C5 pasmo 5 GHz wypadło gorzej niż 2,4 GHz (zrywane połączenia) - zostaw pudełko w 2,4 GHz.</p>
+        </div>
+      </div>
+      <div class="next" id="dalej-pudelko-zigbee">
+        <h3>3. Przejęcie w panelu bramki</h3>
+        <ol>
+          <li>Zakładka <strong>„Radia”</strong>, <strong>„Przejmij”</strong> - tak samo jak pudełko Thread, łącznie z odciskiem certyfikatu z konsoli (polecenie <code>status</code>) przy ponownym przejęciu po resecie.</li>
+          <li>Przy przejętym pudełku: „Użyj jako radio Zigbee”, a na serwerze dodatek <code>docker-compose.zigbee-box.yml</code> zamiast <code>docker-compose.zigbee-esp.yml</code>.</li>
+        </ol>
+        <p>Opis: <a href="https://enclude.github.io/matter2supla-linux-device/instrukcja/zigbee/" rel="noopener">Zigbee w dokumentacji bramki</a> · szczegóły i pomiary: <a href="https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#pudełko-zigbee-rodzaj-zigbee-rcp" rel="noopener">radio-firmware/README.md</a>.</p>
+      </div>
+    </section>
+    </div>
+
+    <section class="card" id="pomoc" aria-labelledby="problemy-h">
       <p class="kicker">Pomoc</p>
       <h2 id="problemy-h">Gdy coś nie działa</h2>
       <dl class="trouble">
@@ -242,10 +320,12 @@
         <dd>Przytrzymaj przycisk BOOT na płytce, kliknij przycisk wgrywania, wybierz port i puść BOOT, gdy ruszy wgrywanie.</dd>
         <dt>Port jest zajęty</dt>
         <dd>Zamknij inne programy korzystające z portu: monitor szeregowy, Arduino IDE, ESPHome, a także zakładkę Konsola tej strony (przycisk „Rozłącz”).</dd>
-        <dt>Pudełko radiowe nie zapytało o Wi-Fi</dt>
+        <dt>Pudełko nie zapytało o Wi-Fi</dt>
         <dd>Sprawdź, czy płytka jest podłączona gniazdem UART. Kliknij przycisk wgrywania jeszcze raz i wybierz „Connect to Wi-Fi” albo ustaw sieć w Konsoli poleceniem <code>wifi</code>.</dd>
-        <dt>Chcesz zobaczyć, co wypisuje płytka</dt>
-        <dd>Zakładka <a href="konsola.html">Konsola</a> pokazuje zapis portu szeregowego na żywo, pozwala wysłać polecenie i zapisać zapis do pliku. Okienko wgrywania ma też własną, prostszą konsolę („Logs &amp; Console”).</dd>
+        <dt>Bramka nie widzi pudełka albo pisze o innym certyfikacie</dt>
+        <dd>Zakładka <a href="konsola.html">Konsola</a>, polecenie <code>status</code>: pokaże Wi-Fi, adres, właściciela i odcisk certyfikatu do przepisania w panelu.</dd>
+        <dt>Chcesz, żebyśmy zobaczyli, co wypisuje płytka</dt>
+        <dd>Zakładka <a href="konsola.html">Konsola</a> pokazuje zapis portu szeregowego na żywo. Możesz go wysłać nam jednym przyciskiem albo udostępnić podgląd na żywo (link tylko do odczytu) - dane prywatne są domyślnie ukrywane.</dd>
       </dl>
     </section>
   </div>
@@ -253,8 +333,8 @@
 
 <footer>
   <div class="wrap">
-    <p>Radio Thread i Zigbee to niezmieniony przykład <code>ot_rcp</code> z ESP-IDF (Espressif, Apache-2.0) z biblioteką OpenThread (BSD-3-Clause). Pudełko radiowe to firmware tego projektu (GPL-2.0-or-later) zbudowany z ESP-IDF i bibliotekami Espressifa. Wgrywanie obsługuje <a href="ewt/LICENSE">ESP Web Tools</a> (Apache-2.0). Wszystko działa w Twojej przeglądarce - strona niczego nie wysyła na serwer i nie zbiera statystyk.</p>
-    <p>Kod źródłowy: <a href="https://github.com/enclude/matter2supla-linux-device" rel="noopener">github.com/enclude/matter2supla-linux-device</a> · © 2026 Zjawa.IT - Jarosław Zjawiński · strona na licencji GPL-2.0-or-later · kroje pisma Chakra Petch i IBM Plex (<a href="wspolne/fonts/LICENSE-ibm-plex-sans.txt">OFL 1.1</a>)</p>
+    <p>Radio Thread i Zigbee to niezmieniony przykład <code>ot_rcp</code> z ESP-IDF (Espressif, Apache-2.0) z biblioteką OpenThread (BSD-3-Clause). Pudełka radiowe to firmware tego projektu (GPL-2.0-or-later) zbudowany z ESP-IDF i bibliotekami Espressifa. Wgrywanie obsługuje <a href="ewt/LICENSE">ESP Web Tools</a> (Apache-2.0). Wgrywanie działa w Twojej przeglądarce - strona nie zbiera statystyk, a na serwer wysyła tylko zapis konsoli i tylko po kliknięciu „Wyślij do nas” albo „Udostępnij podgląd na żywo”.</p>
+    <p>Kod źródłowy: <a href="https://github.com/enclude/matter2supla-linux-device" rel="noopener">github.com/enclude/matter2supla-linux-device</a> · © 2026 Zjawa.IT - Jarosław Zjawiński · strona na licencji GPL-2.0-or-later · kroje pisma Chakra Petch i IBM Plex (<a href="wspolne/fonts/LICENSE-ibm-plex-sans.txt">OFL 1.1</a>) · <a href="dev">dla rozwijających</a></p>
   </div>
 </footer>
 </body>

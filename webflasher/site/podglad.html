@@ -1,0 +1,37 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it> -->
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Matter2Supla Linux - podgląd konsoli na żywo</title>
+<link rel="icon" href="wspolne/favicon.svg" type="image/svg+xml">
+<style>
+  :root { --bg: #141816; --ink: #e8ece9; --muted: #98a39e; --line: #2e3632; --accent: #37b585; --bad: #ff8f85; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 16px; margin: 0 8px 0 0; }
+  #state { color: var(--muted); flex: 1; min-width: 200px; }
+  #state.live { color: var(--accent); }
+  #state.bad { color: var(--bad); }
+  button, label { font: inherit; font-size: 14px; }
+  button { padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: #1d2320; color: var(--ink); cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  #out { flex: 1; margin: 0; padding: 12px 14px; overflow: auto; font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-all; color: #d6e2dc; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Matter2Supla Linux · podgląd konsoli na żywo</h1>
+  <span id="state">Łączenie...</span>
+  <label><input type="checkbox" id="follow" checked> przewijaj</label>
+  <button type="button" id="save" disabled>Pobierz plik</button>
+</header>
+<pre id="out" aria-label="Konsola płytki"></pre>
+<script src="podglad.js"></script>
+</body>
+</html>

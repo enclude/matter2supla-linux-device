@@ -6,13 +6,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Matter2Supla Linux - konsola płytki</title>
-<meta name="description" content="Konsola szeregowa płytki w przeglądarce: podgląd startu, polecenia pudełka radiowego i zapis do pliku.">
+<meta name="description" content="Konsola szeregowa płytki w przeglądarce: podgląd startu, polecenia pudełka radiowego, zapis do pliku, zgłoszenie i podgląd na żywo.">
 <meta name="theme-color" content="#0d3b2e">
 <link rel="icon" href="wspolne/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 <script src="console.js" defer></script>
 </head>
-<body>
+<body data-source="konsola strony wgrywania">
 <a class="skip" href="#tresc">Przejdź do treści</a>
 <header class="board">
   <svg class="traces" viewBox="0 0 620 420" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
@@ -33,7 +33,7 @@
     <div class="hero compact">
       <p class="eyebrow">Konsola · port szeregowy płytki</p>
       <h1>Co wypisuje płytka</h1>
-      <p class="lead">Podgląd na żywo tego, co płytka wypisuje na porcie USB: start, błędy, restarty. Pudełku radiowemu możesz tu też wysyłać polecenia, np. ustawić Wi-Fi. Podłącz płytkę kablem, kliknij „Połącz” i wybierz jej port.</p>
+      <p class="lead">Podgląd na żywo tego, co płytka wypisuje na porcie USB: start, błędy, restarty. Pudełku radiowemu możesz tu też wysyłać polecenia, np. ustawić Wi-Fi albo odczytać odcisk certyfikatu. Zapis możesz wysłać nam jednym przyciskiem albo udostępnić na żywo.</p>
     </div>
   </div>
 </header>
@@ -66,10 +66,35 @@
         <button type="button" data-cmd="status" disabled>status</button>
         <button type="button" data-cmd="ot state" disabled>ot state</button>
         <button type="button" data-cmd="ot neighbor table" disabled>ot neighbor table</button>
+        <button type="button" data-cmd="ot counters mac" disabled>ot counters mac</button>
       </div>
-      <label class="check"><input type="checkbox" id="console-anon" checked> w zapisanym pliku ukryj klucz sieci Thread, token, dataset (długie ciągi szesnastkowe), identyfikator pudełka oraz adresy IP i MAC</label>
     </div>
     <p class="muted status" id="console-status" role="status"></p>
+
+    <div class="duo" id="send-controls">
+      <section class="card" aria-labelledby="k-send">
+        <p class="kicker">Zgłoszenie</p>
+        <h2 id="k-send">Wyślij zapis do nas</h2>
+        <p class="muted">Zapis konsoli trafia do autorów razem z opisem; dostaniesz numer zgłoszenia do podania w wiadomości albo w zgłoszeniu na GitHubie.</p>
+        <input type="text" class="field" id="console-note" maxlength="500" aria-label="Opis problemu" placeholder="Opis problemu (opcjonalnie; możesz dopisać, jak się z Tobą skontaktować)">
+        <label class="check"><input type="checkbox" id="console-anon" checked> ukryj dane prywatne: nazwę sieci Wi-Fi i Thread, hasła z wpisanych poleceń, klucz sieci Thread i dataset (długie ciągi szesnastkowe), identyfikator i nazwę pudełka, adresy IP i MAC; z odcisku certyfikatu zostają 4 pierwsze bajty (dotyczy też pobranego pliku i podglądu na żywo)</label>
+        <div class="row"><button type="button" class="btn primary" id="console-send" disabled>Wyślij do nas</button></div>
+      </section>
+      <section class="card" aria-labelledby="k-live" id="live-controls">
+        <p class="kicker">Na żywo</p>
+        <h2 id="k-live">Udostępnij podgląd</h2>
+        <p class="muted">Link, pod którym inna osoba widzi tę konsolę na bieżąco. Tylko do odczytu: nie może nic wysłać do płytki.</p>
+        <div class="row">
+          <button type="button" class="btn" id="live-start">Udostępnij podgląd na żywo</button>
+          <button type="button" class="btn" id="live-stop" hidden>Zakończ udostępnianie</button>
+        </div>
+        <div id="live-link-row" hidden>
+          <input type="text" class="field" id="live-link" readonly aria-label="Link do podglądu">
+          <button type="button" class="btn small" id="live-copy">Kopiuj link</button>
+        </div>
+        <p class="muted status" id="live-status" role="status"></p>
+      </section>
+    </div>
 
     <div class="duo">
       <section class="card" aria-labelledby="k-radio">
@@ -79,19 +104,19 @@
         <p class="muted">Przy 460800 bodów, gdy z radiem rozmawia serwer, pojawiają się binarne ramki protokołu Spinel (kropki i przypadkowe znaki) - to normalne. Radio wpięte do serwera jest zajęte przez border router albo Ziggurat; podglądaj je, gdy jest podłączone do komputera.</p>
       </section>
       <section class="card" aria-labelledby="k-box">
-        <p class="kicker">Pudełko radiowe (m2s-thread-br)</p>
+        <p class="kicker">Pudełko radiowe (m2s-thread-br, m2s-zigbee-rcp)</p>
         <h2 id="k-box">Polecenia</h2>
         <p>115200 bodów, port UART płytki. Pudełko wypisuje przyjęte polecenie po wciśnięciu Enter (hasło Wi-Fi zastępuje gwiazdkami).</p>
         <div class="hints">
           <dl>
-            <dt>status</dt><dd>wersja, identyfikator, Wi-Fi, rola w sieci Thread, właściciel</dd>
+            <dt>status</dt><dd>wersja, identyfikator, Wi-Fi, rola w sieci Thread, właściciel, numer bezpieczeństwa i <strong>odcisk certyfikatu TLS</strong> (do przepisania w panelu przy ponownym przejęciu)</dd>
             <dt>wifi "nazwa" "hasło"</dt><dd>ustawia Wi-Fi; zapis dopiero po udanym połączeniu</dd>
             <dt>wifi-forget</dt><dd>usuwa dane Wi-Fi</dd>
             <dt>unclaim</dt><dd>usuwa właściciela (token) i otwiera okno przejęcia</dd>
             <dt>claim-window</dt><dd>ponownie otwiera okno przejęcia</dd>
             <dt>reboot</dt><dd>restart</dd>
             <dt>factory-reset yes</dt><dd>kasuje Wi-Fi, token i sieć Thread, potem restart</dd>
-            <dt>ot &lt;polecenie&gt;</dt><dd>polecenie OpenThread, np. <code>ot state</code>, <code>ot router table</code>. Uwaga: <code>ot dataset active -x</code> i <code>ot networkkey</code> wypisują klucz sieci</dd>
+            <dt>ot &lt;polecenie&gt;</dt><dd>polecenie OpenThread (tylko pudełko Thread), np. <code>ot state</code>, <code>ot router table</code>. Uwaga: <code>ot dataset active -x</code> i <code>ot networkkey</code> wypisują klucz sieci - przy włączonym ukrywaniu nie trafi on do zgłoszenia</dd>
           </dl>
         </div>
       </section>
@@ -104,6 +129,7 @@
         <dt>waiting for download</dt><dd>Płytka stoi w trybie wgrywania (przytrzymany BOOT albo linie portu). Kliknij „Reset płytki” albo naciśnij RESET na płytce.</dd>
         <dt>entry 0x...</dt><dd>Bootloader uruchomił firmware. Przy <code>ot_rcp</code> to ostatni wiersz - radio działa i czeka na serwer.</dd>
         <dt>Matter2Supla Thread BR ..., układ ..., id ...</dt><dd>Start pudełka radiowego: wersja firmware, układ i identyfikator.</dd>
+        <dt>odcisk certyfikatu (SHA-256): AB:CD:...</dt><dd>Odcisk certyfikatu TLS pudełka. Porównaj go z oknem „Przejmij” w panelu bramki; przy ponownym przejęciu panel prosi o przepisanie go (co najmniej 16 znaków).</dd>
         <dt>brak danych Wi-Fi - ustaw je przez Improv ...</dt><dd>Pudełko nie ma zapisanej sieci. Wgraj je jeszcze raz ze strony instalacji (okienko zapyta o Wi-Fi) albo wpisz tu <code>wifi "nazwa" "hasło"</code>.</dd>
         <dt>brak połączenia z Wi-Fi (powód ...) - Thread działa dalej</dt><dd>Sieć Wi-Fi niedostępna albo złe hasło. Pudełko ponawia połączenie co 1-60 s.</dd>
         <dt>brak sieci Thread - czeka na dataset ...</dt><dd>Pudełko nie ma jeszcze sieci Thread. Dostanie ją od bramki (przeniesienie z radia USB albo nowa sieć).</dd>
@@ -112,14 +138,14 @@
       </dl>
     </section>
 
-    <p class="muted spaced">Port może być otwarty tylko w jednym miejscu. Przed wgrywaniem na stronie instalacji kliknij tutaj „Rozłącz”. Zapis konsoli zostaje w tej karcie przeglądarki; do pliku trafia tylko po kliknięciu „Zapisz do pliku”. Zanim go komuś wyślesz, przejrzyj go.</p>
+    <p class="muted spaced">Zapis konsoli zostaje w tej karcie przeglądarki. Do autorów trafia dopiero po kliknięciu „Wyślij do nas” (razem z opisem i nagłówkiem z godziną, identyfikatorem USB mostka i prędkością portu; usługa zgłoszeń nie zapisuje adresu IP) i jest usuwany po 90 dniach. Przy podglądzie na żywo zapis jest przesyłany na serwer z tą samą opcją ukrywania i trzymany tylko w pamięci: znika 10 minut po zakończeniu, a sesja trwa najwyżej 2 godziny. Ukrywanie działa na znanych wzorcach - przejrzyj zapis przed wysłaniem. Szczegóły: <a href="https://enclude.github.io/matter2supla-linux-device/informacje/dane-diagnostyczne/" rel="noopener">Dane diagnostyczne</a>. Port może być otwarty tylko w jednym miejscu: przed wgrywaniem na stronie instalacji kliknij tutaj „Rozłącz”.</p>
   </div>
 </main>
 
 <footer>
   <div class="wrap">
-    <p>Konsola działa wyłącznie w Twojej przeglądarce (Web Serial) - strona niczego nie wysyła na serwer i nie zbiera statystyk.</p>
-    <p>Kod źródłowy: <a href="https://github.com/enclude/matter2supla-linux-device" rel="noopener">github.com/enclude/matter2supla-linux-device</a> · © 2026 Zjawa.IT - Jarosław Zjawiński · strona na licencji GPL-2.0-or-later · kroje pisma Chakra Petch i IBM Plex (<a href="wspolne/fonts/LICENSE-ibm-plex-sans.txt">OFL 1.1</a>)</p>
+    <p>Konsola działa w Twojej przeglądarce (Web Serial). Strona nie zbiera statystyk; na serwer wysyła tylko zapis konsoli i tylko po kliknięciu „Wyślij do nas” albo „Udostępnij podgląd na żywo”.</p>
+    <p>Kod źródłowy: <a href="https://github.com/enclude/matter2supla-linux-device" rel="noopener">github.com/enclude/matter2supla-linux-device</a> · © 2026 Zjawa.IT - Jarosław Zjawiński · strona na licencji GPL-2.0-or-later · kroje pisma Chakra Petch i IBM Plex (<a href="wspolne/fonts/LICENSE-ibm-plex-sans.txt">OFL 1.1</a>) · <a href="dev">dla rozwijających</a></p>
   </div>
 </footer>
 </body>

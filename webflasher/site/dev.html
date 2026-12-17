@@ -1,0 +1,194 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it> -->
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Matter2Supla Linux - dla rozwijających</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0d3b2e">
+<link rel="icon" href="wspolne/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="ewt/install-button.js"></script>
+<script src="fw.js" defer></script>
+<script src="console.js" defer></script>
+<script src="dev.js" defer></script>
+</head>
+<body data-source="strona /dev (dla rozwijających)">
+<a class="skip" href="#tresc">Przejdź do treści</a>
+<header class="board">
+  <svg class="traces" viewBox="0 0 620 420" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+    <path d="M620 60H470l-50 50H300"/><path d="M620 120H500l-70 70H250l-40 40"/><path d="M620 200H540l-60 60H360"/>
+    <path d="M620 290H450l-40-40H330l-50 50H190"/><path d="M620 360H520l-50-50H400"/>
+    <circle cx="300" cy="110" r="6"/><circle cx="210" cy="230" r="6"/><circle cx="360" cy="260" r="6"/><circle cx="190" cy="300" r="6"/><circle cx="400" cy="310" r="6"/>
+  </svg>
+  <div class="wrap">
+    <div class="topbar">
+      <a class="brand" href="index.html"><img src="wspolne/favicon.svg" alt="" width="30" height="30">Matter2Supla Linux</a>
+      <nav class="tabs" aria-label="Zakładki">
+        <a href="index.html">Instalacja</a>
+        <a href="konsola.html">Konsola</a>
+        <a href="dev" aria-current="page">/dev</a>
+        <a href="https://github.com/enclude/matter2supla-linux-device" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+    <div class="hero compact">
+      <p class="eyebrow">Dla rozwijających i testujących</p>
+      <h1>Wersje rozwojowe, pliki i diagnostyka radia</h1>
+      <p class="lead">Ta strona nie jest potrzebna do zwykłej instalacji. Pozwala wgrać <strong>wersję rozwojową</strong> z gałęzi <code>main</code> albo konkretne wydanie, pobrać każdy plik z sumą SHA-256 i zebrać z pudełka radiowego zestaw danych diagnostycznych.</p>
+    </div>
+  </div>
+</header>
+
+<main id="tresc">
+  <div class="wrap">
+    <div class="callout">Wersja rozwojowa jest budowana automatycznie z każdej zmiany firmware w gałęzi <code>main</code> i <strong>nie była sprawdzana na płytce</strong>. Obrazy nie są podpisane (klucza podpisu jeszcze nie ma). Wgrywanie zawsze pyta o kasowanie pamięci; pudełko przyjmie przez sieć tylko obraz z numerem bezpieczeństwa nie niższym niż obecny.</div>
+
+    <section class="card" aria-labelledby="d-kanaly">
+      <p class="kicker">Kanały firmware na tej stronie</p>
+      <h2 id="d-kanaly">Wydanie i wersja rozwojowa</h2>
+      <div class="tablewrap">
+        <table class="chan">
+          <tr><th scope="col"></th><th scope="col"><span class="badge stable">wydanie</span></th><th scope="col"><span class="badge edge">wersja rozwojowa (main)</span></th></tr>
+          <tr><td>wersja</td><td data-ch="stable" data-f="version"></td><td data-ch="edge" data-f="version"></td></tr>
+          <tr><td>commit</td><td data-ch="stable" data-f="commit"></td><td data-ch="edge" data-f="commit"></td></tr>
+          <tr><td>zbudowano</td><td data-ch="stable" data-f="built"></td><td data-ch="edge" data-f="built"></td></tr>
+          <tr><td>ESP-IDF</td><td data-ch="stable" data-f="idf"></td><td data-ch="edge" data-f="idf"></td></tr>
+          <tr><td>numer bezpieczeństwa pudełek</td><td data-ch="stable" data-f="secver"></td><td data-ch="edge" data-f="secver"></td></tr>
+          <tr><td>podpis obrazów</td><td data-ch="stable" data-f="signed"></td><td data-ch="edge" data-f="signed"></td></tr>
+          <tr><td>skąd</td><td>zasoby wydania na GitHubie (zbudowane w GitHub Actions), sprawdzone sumą SHA-256 przed publikacją</td><td>budowa na serwerze tej strony z publicznego repozytorium, w kontenerze ESP-IDF przypiętym skrótem obrazu</td></tr>
+        </table>
+      </div>
+      <p class="muted">Strona główna pokazuje wydanie, a dopóki żadne wydanie nie zawiera firmware - wersję rozwojową. Serwer sprawdza nowe wydanie i zmiany w <code>main</code> co 10 minut.</p>
+    </section>
+
+    <section class="card spaced" aria-labelledby="d-wgraj">
+      <p class="kicker">Wgranie z wyborem kanału</p>
+      <h2 id="d-wgraj">Wgraj wybraną wersję</h2>
+      <div class="row" role="radiogroup" aria-label="Kanał">
+        <label class="check"><input type="radio" name="ch" value="edge" checked> wersja rozwojowa (main)</label>
+        <label class="check"><input type="radio" name="ch" value="stable"> wydanie</label>
+      </div>
+      <p class="muted status" id="ch-status"></p>
+      <div class="devinstall" id="devinstall">
+        <div class="install" data-kind="ot-rcp">
+          <h3>Radio Thread / Zigbee (ot_rcp)</h3>
+          <esp-web-install-button data-name="ot-rcp"><button slot="activate" class="primary">Wgraj ot_rcp</button></esp-web-install-button>
+          <span class="ver"></span>
+        </div>
+        <div class="install" data-kind="thread-br">
+          <h3>Pudełko Thread (thread-br)</h3>
+          <esp-web-install-button data-name="thread-br"><button slot="activate" class="primary">Wgraj pudełko Thread</button></esp-web-install-button>
+          <span class="ver"></span>
+        </div>
+        <div class="install" data-kind="zigbee-rcp">
+          <h3>Pudełko Zigbee (zigbee-rcp)</h3>
+          <esp-web-install-button data-name="zigbee-rcp"><button slot="activate" class="primary">Wgraj pudełko Zigbee</button></esp-web-install-button>
+          <span class="ver"></span>
+        </div>
+      </div>
+    </section>
+
+    <section class="card spaced" aria-labelledby="d-pliki">
+      <p class="kicker">Wszystkie pliki</p>
+      <h2 id="d-pliki">Obrazy, tabele partycji i sumy kontrolne</h2>
+      <p class="muted">Obrazy bez <code>-ota</code> to scalone obrazy od adresu 0. Pliki <code>-ota</code> wgrywa się w panelu bramki (zakładka „Radia”, „Aktualizuj firmware…”). Zestaw ma też <code>firmware.json</code> (spis z sumami i numerami bezpieczeństwa) i <code>SHA256SUMS</code> do <code>sha256sum -c</code>.</p>
+      <div class="row" id="index-links"></div>
+      <div class="tablewrap">
+        <table class="devfiles">
+          <thead><tr><th scope="col">Plik</th><th scope="col">Rodzaj</th><th scope="col">Rozmiar</th><th scope="col">Numer bezp.</th></tr></thead>
+          <tbody id="files-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <h2 class="section spaced" id="d-konsola">Konsola i diagnostyka pudełka</h2>
+    <div id="console-controls">
+      <div class="term">
+        <div class="termbar">
+          <button type="button" class="btn primary" id="console-connect">Połącz</button>
+          <button type="button" class="btn" id="console-disconnect" hidden>Rozłącz</button>
+          <select id="console-baud" aria-label="Prędkość portu">
+            <option value="115200">115200 bodów</option>
+            <option value="460800">460800 bodów</option>
+            <option value="921600">921600 bodów</option>
+          </select>
+          <button type="button" class="btn" id="console-reset" disabled>Reset płytki</button>
+          <button type="button" class="btn" id="console-boot" disabled>Tryb wgrywania</button>
+          <span class="spacer"></span>
+          <button type="button" class="btn" id="console-save" disabled>Zapisz do pliku</button>
+          <button type="button" class="btn" id="console-clear" disabled>Wyczyść</button>
+        </div>
+        <pre id="console-out" aria-label="Zapis konsoli płytki" aria-live="off" tabindex="0"></pre>
+        <div class="termin">
+          <span aria-hidden="true">&gt;</span>
+          <input type="text" id="console-input" aria-label="Polecenie dla płytki" placeholder="polecenie dla pudełka radiowego (Enter wysyła)" autocomplete="off" spellcheck="false" disabled>
+        </div>
+      </div>
+      <div class="quick" role="group" aria-label="Polecenia pudełka">
+        <span class="label">Pudełko:</span>
+        <button type="button" data-cmd="status" disabled>status</button>
+        <button type="button" data-cmd="ot state" disabled>ot state</button>
+        <button type="button" data-cmd="ot counters mac" disabled>ot counters mac</button>
+        <button type="button" data-cmd="ot router table" disabled>ot router table</button>
+        <button type="button" data-cmd="ot child table" disabled>ot child table</button>
+        <button type="button" data-cmd="ot netdata show" disabled>ot netdata show</button>
+        <button type="button" data-cmd="ot ipaddr" disabled>ot ipaddr</button>
+        <button type="button" data-cmd="claim-window" disabled>claim-window</button>
+      </div>
+    </div>
+    <p class="muted status" id="console-status" role="status"></p>
+
+    <div class="duo" id="send-controls">
+      <section class="card" aria-labelledby="d-diag">
+        <p class="kicker">Zestaw diagnostyczny</p>
+        <h3 id="d-diag">Zbierz dane z pudełka</h3>
+        <p class="muted">Strona wysyła po kolei polecenia tylko do odczytu (<code>status</code>, a w pudełku Thread także <code>ot state</code>, liczniki MAC, tabele sąsiadów, routerów i dzieci, dane sieci i adresy), zbiera odpowiedzi i pokazuje podgląd. Potem możesz go pobrać albo wysłać nam. Kluczy sieci nie odczytuje.</p>
+        <div class="row">
+          <button type="button" class="btn" id="diag-collect" disabled>Zbierz dane</button>
+          <button type="button" class="btn" id="diag-save" disabled>Pobierz</button>
+          <button type="button" class="btn primary" id="diag-send" disabled>Wyślij zestaw do nas</button>
+        </div>
+        <pre class="preview" id="diag-preview" hidden></pre>
+      </section>
+      <section class="card" aria-labelledby="d-send">
+        <p class="kicker">Zgłoszenie i podgląd na żywo</p>
+        <h3 id="d-send">Cały zapis konsoli</h3>
+        <input type="text" class="field" id="console-note" maxlength="500" aria-label="Opis problemu" placeholder="Opis problemu (opcjonalnie)">
+        <label class="check"><input type="checkbox" id="console-anon" checked> ukryj dane prywatne (sieci Wi-Fi i Thread, klucze i dataset, identyfikator i nazwę pudełka, adresy IP i MAC; z odcisku certyfikatu zostają 4 bajty) - dotyczy pliku, zgłoszenia i podglądu</label>
+        <div class="row" id="live-controls">
+          <button type="button" class="btn primary" id="console-send" disabled>Wyślij zapis do nas</button>
+          <button type="button" class="btn" id="live-start">Udostępnij podgląd na żywo</button>
+          <button type="button" class="btn" id="live-stop" hidden>Zakończ udostępnianie</button>
+        </div>
+        <div id="live-link-row" hidden>
+          <input type="text" class="field" id="live-link" readonly aria-label="Link do podglądu">
+          <button type="button" class="btn small" id="live-copy">Kopiuj link</button>
+        </div>
+        <p class="muted status" id="live-status" role="status"></p>
+      </section>
+    </div>
+
+    <section class="card hints spaced" aria-labelledby="d-narz">
+      <p class="kicker">Narzędzia</p>
+      <h2 id="d-narz">Przydatne polecenia</h2>
+      <dl>
+        <dt>Tryb wgrywania</dt><dd>Przycisk w pasku konsoli przełącza płytkę z mostkiem USB-UART w tryb wgrywania (sekwencja jak w esptool); wiersz <code>waiting for download</code> to potwierdza. Wtedy można użyć esptool z komputera bez naciskania BOOT. „Reset płytki” wraca do firmware.</dd>
+        <dt>esptool</dt><dd><code>esptool --chip esp32c6 --port &lt;PORT&gt; --baud 460800 write-flash 0x0 m2s-thread-br-esp32c6.bin</code>; przed pierwszą instalacją <code>erase-flash</code>.</dd>
+        <dt>sha256sum -c SHA256SUMS</dt><dd>Sprawdzenie pobranych plików (w katalogu z plikami i <code>SHA256SUMS</code>).</dd>
+        <dt>Własna budowa</dt><dd><code>radio-firmware/build-docker.sh</code> (pudełka) i <code>webflasher/build-firmware.sh</code> (<code>ot_rcp</code>); cały zestaw jak na tej stronie: <code>webflasher/build-all.sh</code>. Opis: <a href="https://github.com/enclude/matter2supla-linux-device/blob/main/webflasher/README.md" rel="noopener">webflasher/README.md</a>.</dd>
+        <dt>Panel bramki</dt><dd>Zrzut atrybutów urządzeń i dziennik łącznika są w panelu bramki (zakładki „Logi” i „Kanały”) oraz w <code>m2s-bridge diagnostics</code> - ta strona ich nie zbiera.</dd>
+      </dl>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Strona dla rozwijających nie jest indeksowana. Działa w Twojej przeglądarce; na serwer wysyła tylko zapis konsoli albo zestaw diagnostyczny i tylko po kliknięciu „Wyślij” albo „Udostępnij podgląd na żywo”.</p>
+    <p>Kod źródłowy: <a href="https://github.com/enclude/matter2supla-linux-device" rel="noopener">github.com/enclude/matter2supla-linux-device</a> · © 2026 Zjawa.IT - Jarosław Zjawiński · strona na licencji GPL-2.0-or-later</p>
+  </div>
+</footer>
+</body>
+</html>
