@@ -1262,6 +1262,16 @@ def create_app(
         manager.radios.start_switch(plan)
         return web.json_response({"ok": True})
 
+    async def radio_zigbee(request: web.Request) -> web.Response:
+        # {"use": true} - to pudełko jest radiem Zigbee bramki; {"use": false} - żadne.
+        use = (await body(request)).get("use", True)
+        if not isinstance(use, bool):
+            raise ValueError("use musi być true albo false")
+        box_id = radio_id(request)
+        if not use and manager.radios.store.zigbee_radio != box_id:
+            raise ValueError("to pudełko nie jest radiem Zigbee bramki")
+        return web.json_response({"ok": True, "message": manager.radios.set_zigbee_radio(box_id if use else None)})
+
     async def radio_diagnostics(request: web.Request) -> web.Response:
         box_id = radio_id(request)
         data = await manager.radios.refresh_diagnostics(box_id)
@@ -1354,6 +1364,7 @@ def create_app(
             web.post("/api/radios/{box_id}/reboot", radio_reboot),
             web.post("/api/radios/{box_id}/ota", radio_ota),
             web.post("/api/radios/{box_id}/thread", radio_thread),
+            web.post("/api/radios/{box_id}/zigbee", radio_zigbee),
             web.get("/api/backups/{name}", backup_download),
             web.get("/api/actions", actions_get),
             web.post("/api/remotes/{node_id}/bindings", remote_bindings),
