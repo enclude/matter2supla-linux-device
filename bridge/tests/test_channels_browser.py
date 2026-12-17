@@ -1,0 +1,132 @@
+# SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+"""Lista kanałów w prawdziwym Chromium (bez okna): suwaki w wierszu, wysyłka z opóźnieniem, lista nie jest
+przebudowywana w trakcie przesuwania, pigułki filtrów, panel bez hasła tylko do podglądu.
+
+Kontroler Matter to atrapa z żarówką KAJPLATS ze zrzutu. Bez Playwright i Chromium test jest pomijany
+(ścieżka do Chromium w `M2S_CHROMIUM`)."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+
+import pytest
+from aiohttp import web
+
+playwright_api = pytest.importorskip("playwright.async_api")
+
+from m2s_bridge.config import parse_config
+from m2s_bridge.manager import Manager
+from m2s_bridge.panel_listener import PanelListener
+from m2s_bridge.web import create_app
+
+from conftest import PANEL_PASSWORD
+from test_device_settings import SettingsClient, fixture_node
+from test_manager import FakeMqtt
+
+
+async def panel(tmp_path, password):
+    manager = Manager(parse_config({}), tmp_path / "devices.yaml", tmp_path / "s.yaml", "s", "m")
+    manager.mqtt = FakeMqtt()
+    lamp = fixture_node("ikea-kajplats-e27-ws.json", 3)
+    client = SettingsClient([lamp])
+    manager.matter_client = client
+    await manager.core.matter_connected(client, [lamp])
+    await manager.auto_add()
+    runner = web.AppRunner(create_app(manager, password))
+    await runner.setup()
+    listener = PanelListener(runner.server, None, lambda h: True)
+    await listener.start("127.0.0.1", 0)
+    return manager, client, runner, listener
+
+
+async def browser_or_skip(p):
+    try:
+        return await p.chromium.launch(executable_path=os.environ.get("M2S_CHROMIUM") or None)
+    except Exception as err:   # brak pobranego Chromium
+        pytest.skip(f"Chromium niedostępny: {err}")
+
+
+MOVE = """([id, values]) => { const s = document.getElementById(id);
+  for (const v of values) { s.value = v; s.dispatchEvent(new Event('input', { bubbles: true })); } }"""
+
+
+async def test_inline_sliders(tmp_path):
+    manager, client, runner, listener = await panel(tmp_path, PANEL_PASSWORD)
+    errors: list[str] = []
+    sent: list[dict] = []
+    try:
+        async with playwright_api.async_playwright() as p:
+            browser = await browser_or_skip(p)
+            page = await browser.new_page(viewport={"width": 390, "height": 844})
+            page.on("pageerror", lambda err: errors.append(str(err)))
+            page.on("request", lambda r: sent.append(r.post_data_json) if r.method == "POST" and r.url.endswith("/light") else None)
+            base = f"http://127.0.0.1:{listener.ports[0]}"
+            await page.goto(base + "/login")
+            await page.fill("#password", PANEL_PASSWORD)
+            await page.click("button")
+            await page.wait_for_url(base + "/")
+            await page.goto(base + "/#kanaly")
+            dev = manager.config.devices[0]
+            row = page.locator(".item", has_text=dev.caption or dev.name).first
+            await row.locator(".ctls input[type=range]").first.wait_for()
+            # suwaki w wierszu, z etykietami, bez rozwijania szczegółów
+            assert await row.locator(".ctls label").all_inner_texts() == ["Jasność", "Biel"]
+            assert await row.locator(".switch input[role=switch]").count() == 1
+            assert not await page.locator("#chip-all").is_hidden()
+            bright = f"sl-{dev.name}-brightness"
+            # seria ruchów: jedno polecenie po zatrzymaniu, z ostatnią wartością
+            await page.evaluate(MOVE, [bright, [20, 30, 40, 55]])
+            assert sent == []
+            await page.wait_for_timeout(600)
+            assert sent == [{"brightness": 55}]
+            # w trakcie przesuwania (i chwilę po nim) lista nie jest przebudowywana - suwak zostaje tym samym elementem
+            handle = await page.query_selector("#" + bright)
+            before = len(sent)
+            for value in range(60, 84, 2):   # 12 ruchów co 0,2 s - dłużej niż odświeżanie co 2 s
+                await page.evaluate(MOVE, [bright, [value]])
+                await page.wait_for_timeout(200)
+            assert await handle.evaluate("e => e.isConnected")
+            await page.wait_for_timeout(400)
+            # przy długim przeciąganiu polecenie najwyżej co 0,7 s, a na końcu ostatnia wartość
+            assert sent[-1] == {"brightness": 82} and 2 <= len(sent) - before <= 5, sent[before:]
+            # po bezczynności lista odświeża się znowu
+            await page.wait_for_function("e => !e.isConnected", arg=handle, timeout=6000)
+            calls = [args for name, args in client.calls if name == "device_command" and args[3] == "MoveToLevelWithOnOff"]
+            assert calls, client.calls
+            # pigułki z liczbą kanałów; wybór filtruje listę i zostaje zapamiętany
+            assert await page.locator("#chip-lights").inner_text() == "Światła1"
+            await page.click("#chip-lights")
+            assert await page.locator("#chip-lights").get_attribute("aria-pressed") == "true"
+            assert await row.is_visible()
+            assert await page.evaluate("localStorage.getItem('m2s-chip')") == "lights"
+            await browser.close()
+    finally:
+        await listener.close()
+        await runner.cleanup()
+    assert not errors, errors
+
+
+async def test_inline_controls_read_only_without_password(tmp_path):
+    manager, client, runner, listener = await panel(tmp_path, None)
+    errors: list[str] = []
+    try:
+        async with playwright_api.async_playwright() as p:
+            browser = await browser_or_skip(p)
+            page = await browser.new_page(viewport={"width": 1280, "height": 900})
+            page.on("pageerror", lambda err: errors.append(str(err)))
+            await page.goto(f"http://127.0.0.1:{listener.ports[0]}/#kanaly")
+            dev = manager.config.devices[0]
+            row = page.locator(".item", has_text=dev.caption or dev.name).first
+            await row.locator(".ctls input[type=range]").first.wait_for()
+            for slider in await row.locator(".ctls input[type=range]").all():
+                assert await slider.is_disabled()
+            assert await row.locator(".switch input").is_disabled()
+            assert client.calls == [] or all(name != "device_command" for name, _ in client.calls)
+            await browser.close()
+    finally:
+        await listener.close()
+        await runner.cleanup()
+    assert not errors, errors

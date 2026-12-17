@@ -6,91 +6,106 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Matter2Supla</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3.5' fill='%230b7a53'/%3E%3Cpath d='M4 12V4.6l4 4.6 4-4.6V12' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3.5' fill='%230a7a2f'/%3E%3Cpath d='M4 12V4.6l4 4.6 4-4.6V12' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
+  /* Wygląd jak w panelu bramki ESP: zielone tło SUPLA, białe karty z cieniem, czarne przyciski, pigułki filtrów. */
   :root {
-    --bg: #f4f5f2; --card: #ffffff; --ink: #1c2321; --muted: #66706c; --line: #dfe3de;
-    --accent: #0b7a53; --accent-ink: #ffffff; --warn: #9a5b00; --warn-bg: #fff4dc;
-    --bad: #a3271f; --bad-bg: #fdecea; --on: #0b7a53; --off: #7b8581;
-    --chart: #1f6fb2; --chart-fill: rgba(31, 111, 178, 0.14); --grid: #e9ece8;
+    --page: #00d151; --page-ink: #00341a; --nav: rgba(0, 0, 0, 0.4); --nav-hover: rgba(0, 0, 0, 0.58); --nav-ink: #ffffff;
+    --card: #ffffff; --ink: #111111; --muted: #636363; --line: #e6e6e6; --soft: #f7f7f7;
+    --field: #ffffff; --field-line: #949494; --chip: #ececec; --chip-ink: #222222;
+    --btn: #000000; --btn-ink: #ffffff; --accent: #0a7a2f; --accent-ink: #ffffff; --brand: #00571f;
+    --nr-bg: #e6f6eb; --nr-ink: #00571f; --nr-sub-bg: #efefef; --nr-sub-ink: #555555;
+    --warn: #8f5400; --warn-bg: #fff4dc; --ok-bg: #e6f6eb; --ok-ink: #00571f;
+    --bad: #a30000; --bad-bg: #fdecea; --on: #0a7a2f; --off: #636363; --knob-off: #a8a8a8; --white-slider: #b36b00; --dim-slider: #8a8a8a;
+    --focus: #0b57d0; --shadow: 0 5px 6px rgba(0, 0, 0, 0.3);
+    --chart: #1f6fb2; --chart-fill: rgba(31, 111, 178, 0.14); --grid: #ececec;
     --q3: #1b7f3b; --q2: #b56a00; --q1: #b3261e; --q0: #b3261e; --qn: #8a948f; --node-router: #1f6fb2;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #141816; --card: #1d2320; --ink: #e8ece9; --muted: #98a39e; --line: #2e3632;
-      --accent: #37b585; --accent-ink: #08130e; --warn: #f0b860; --warn-bg: #33290f;
-      --bad: #ff8f85; --bad-bg: #3a1a17; --on: #37b585; --off: #7b8581;
+      --page: #0b3a1f; --page-ink: #d9f5e3; --nav: rgba(0, 0, 0, 0.35); --nav-hover: rgba(0, 0, 0, 0.55); --nav-ink: #e8f5ec;
+      --card: #1b211e; --ink: #e8ece9; --muted: #a3ada8; --line: #2f3833; --soft: #212824;
+      --field: #232a26; --field-line: #5f6a64; --chip: #2b332f; --chip-ink: #e8ece9;
+      --btn: #e8ece9; --btn-ink: #111111; --accent: #3cc07a; --accent-ink: #08130e; --brand: #8fe0b0;
+      --nr-bg: #1d3a29; --nr-ink: #8fe0b0; --nr-sub-bg: #2b332f; --nr-sub-ink: #b8c2bd;
+      --warn: #f0b860; --warn-bg: #33290f; --ok-bg: #163524; --ok-ink: #9be3b7;
+      --bad: #ff8f85; --bad-bg: #3a1a17; --on: #3cc07a; --off: #a3ada8; --knob-off: #59625d; --white-slider: #e0a040; --dim-slider: #77807b;
+      --focus: #8ab4f8; --shadow: 0 5px 8px rgba(0, 0, 0, 0.45);
       --chart: #6cb0ec; --chart-fill: rgba(108, 176, 236, 0.16); --grid: #28302c;
       --q3: #4cc77a; --q2: #f0a443; --q1: #ff7b70; --q0: #ff7b70; --qn: #7d8883; --node-router: #6cb0ec;
     }
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, "Segoe UI", sans-serif; }
-  main { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.45 Helvetica, Arial, sans-serif; }
+  main { max-width: 960px; margin: 0 auto; padding: 18px 12px 40px; }
   body[data-tab=logi] main { max-width: min(1800px, 100%); }  /* dziennik: cała szerokość okna */
-  body[data-tab=kanaly] main { max-width: 1240px; }            /* lista urządzeń w kolumnach */
-  body[data-tab=energia] main, body[data-tab=mapa] main { max-width: 1240px; }
-  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; margin-bottom: 20px; }
-  h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
-  h2 { font-size: 15px; margin: 0 0 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; }
+  body[data-tab=kanaly] main, body[data-tab=energia] main, body[data-tab=mapa] main { max-width: 1140px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 12px; }
+  h1 { font-size: 26px; font-weight: 300; margin: 0; color: var(--page-ink); }
+  h2 { font-size: 19px; margin: 4px 0 12px; font-weight: 700; color: var(--ink); }
+  h2 .count { font-size: 13px; font-weight: 400; color: var(--muted); margin-left: 4px; }
   .pills { display: flex; flex-wrap: wrap; gap: 6px; }
-  .pill { font-size: 12px; padding: 2px 10px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
-  .pill.ok { color: var(--on); border-color: currentColor; }
-  .pill.bad { color: var(--bad); border-color: currentColor; }
-  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin-bottom: 16px; }
-  .tabs { position: relative; display: flex; gap: 2px; overflow-x: auto; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
-  .tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 10px; font-size: 14px; color: var(--muted); white-space: nowrap; }
-  .tabs button:not([aria-selected=true]):hover:not(:disabled) { border-color: transparent; color: var(--ink); }   /* najechanie nie udaje wybranej zakładki */
-  .tabs button[aria-selected=true] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
-  .tabs .count { font-size: 11px; font-weight: 600; color: var(--muted); margin-left: 2px; }
-  .tabs .count.alert { color: var(--warn); }
+  .pill { font-size: 12px; padding: 2px 10px; border-radius: 99px; background: rgba(255, 255, 255, 0.85); color: var(--brand); }
+  .pill.ok { background: rgba(255, 255, 255, 0.85); color: #00571f; }
+  .pill.bad { background: var(--bad); color: #ffffff; }
+  @media (prefers-color-scheme: dark) { .pill, .pill.ok { background: rgba(0, 0, 0, 0.35); color: var(--page-ink); } .pill.bad { background: #a30000; color: #fff; } }
+  #logout { margin-left: auto; background: var(--nav); color: var(--nav-ink); border: 0; border-radius: 10px; padding: 7px 14px; }
+  #logout:hover { background: var(--nav-hover); }
+  section { background: var(--card); border-radius: 10px; padding: 14px 16px; margin: 12px 0; box-shadow: var(--shadow); }
+  /* Zakładki: pigułki na zielonym tle, wybrana biała (jak nawigacja bramki ESP) */
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 4px; }
+  .tabs button { flex: 1 1 auto; border: 0; border-radius: 10px; padding: 8px 12px; font-size: 14px; background: var(--nav); color: var(--nav-ink); white-space: nowrap; }
+  .tabs button:hover:not(:disabled) { background: var(--nav-hover); }
+  .tabs button[aria-selected=true], .tabs button[aria-selected=true]:hover { background: var(--card); color: var(--brand); font-weight: 700; }
+  .tabs .count { font-size: 11px; font-weight: 700; margin-left: 2px; opacity: 0.85; }
+  .tabs .count.alert { opacity: 1; background: #ffd23f; color: #000; border-radius: 8px; padding: 0 5px; }
   .notice { border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; white-space: pre-wrap; font-size: 14px; line-height: 1.45; }
   .notice.warn { background: var(--warn-bg); color: var(--warn); }
   .notice.bad { background: var(--bad-bg); color: var(--bad); }
-  .notice.ok { background: transparent; border: 1px solid var(--on); color: var(--on); }
-  .row { display: grid; grid-template-columns: 44px 1fr auto; gap: 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
+  .notice.ok { background: var(--ok-bg); color: var(--ok-ink); }
+  main > div > .notice, .tab > .notice { box-shadow: var(--shadow); }   /* komunikaty na zielonym tle */
+  .row { display: grid; grid-template-columns: 44px 1fr auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
   .row:first-of-type { border-top: 0; padding-top: 0; }
-  .row.child { margin-left: 28px; padding: 10px 0 10px 14px; border-top: 0; border-left: 2px solid var(--line); margin-top: -4px; margin-bottom: 8px; }
-  .row.child .title { font-weight: 500; }
-  .row.child .chan { font-weight: 500; color: var(--muted); }
   .row:last-child { padding-bottom: 0; }
-  .chan { font-variant-numeric: tabular-nums; font-weight: 600; text-align: center; border: 1px solid var(--line); border-radius: 8px; padding: 6px 0; }
-  .chan small { display: block; font-size: 10px; font-weight: 400; color: var(--muted); }
-  .title { font-weight: 600; overflow-wrap: anywhere; }
+  .title { font-weight: 700; overflow-wrap: anywhere; }
   .meta { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
   .state { font-size: 12px; font-weight: 600; }
   .state.on, .state.measuring, .state.ready { color: var(--on); } .state.off, .state.free { color: var(--off); } .state.unavailable { color: var(--bad); }
+  .badge { display: inline-block; margin-left: 8px; padding: 0 7px; border: 1px solid var(--field-line); border-radius: 99px; font-size: 11px; font-weight: 600; color: var(--muted); vertical-align: 1px; }
   .badge.detached { border-style: dashed; }
   .badge.zigbee { color: var(--accent); border-color: currentColor; }
-  .join-list { margin: 8px 0 0; padding-left: 18px; }
+  .join-list { margin: 8px 0 0; padding-left: 18px; font-size: 13px; }
   .channels { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 4px; margin: 8px 0; }
   .channels div { border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; font-size: 12px; text-align: center; }
   .channels div.best { border-color: var(--on); color: var(--on); font-weight: 600; }
   .channels div.current { outline: 2px solid var(--accent); }
-  .item.detached .title { color: var(--muted); }
   .replace { display: grid; gap: 6px; }
-  .replace .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .replace .row { display: flex; gap: 8px; flex-wrap: wrap; border: 0; padding: 0; }
   .replace select { flex: 1 1 220px; width: auto; }
-  .badge { display: inline-block; margin-left: 8px; padding: 0 7px; border: 1px solid var(--line); border-radius: 99px; font-size: 11px; font-weight: 600; color: var(--muted); vertical-align: 1px; }
   .inline-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
   .inline-form .field { margin: 0; flex: 1 1 200px; }
   .actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  /* Przyciski: zwykły z obrysem, główny czarny (jak „Paruj” w bramce ESP), mały czarny do akcji w wierszu */
   a.button { text-decoration: none; display: inline-block; }
-  button, a.button { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 7px; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; }
-  button:hover:not(:disabled), a.button:hover { border-color: var(--accent); }
+  button, a.button { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--ink); background: var(--card); color: var(--ink); cursor: pointer; }
+  button:hover:not(:disabled), a.button:hover { background: var(--soft); }
   button.danger { color: var(--bad); border-color: currentColor; }
-  button.primary, a.button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  button.primary, a.button.primary { background: var(--btn); border-color: var(--btn); color: var(--btn-ink); font-weight: 600; border-radius: 10px; padding: 8px 18px; font-size: 14px; }
+  button.primary:hover:not(:disabled), a.button.primary:hover { background: var(--btn); opacity: 0.82; }
+  button.dark { background: var(--btn); border-color: var(--btn); color: var(--btn-ink); font-weight: 600; font-size: 12px; padding: 4px 9px; }
+  button.dark:hover:not(:disabled) { background: var(--btn); opacity: 0.8; }
   button:disabled { opacity: 0.45; cursor: default; }
-  button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
-  input[type=text], input[type=password], select { font: inherit; width: 100%; padding: 8px 10px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  a { color: var(--brand); }
+  label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 4px; }
+  input[type=text], input[type=password], select, textarea { font: inherit; width: 100%; padding: 7px 9px; border-radius: 6px; border: 1px solid var(--field-line); background: var(--field); color: var(--ink); }
   .field { margin-bottom: 12px; }
   .field > input[type=text], .field > input[type=password], .field > select { max-width: 560px; }
   .check { display: flex; gap: 8px; align-items: flex-start; font-weight: 400; font-size: 13px; }
-  .check input { margin-top: 4px; }
+  .check input { margin-top: 4px; accent-color: var(--accent); }
   .hint { font-size: 12px; color: var(--muted); margin: 4px 0 0; }
   .lead { font-size: 13px; color: var(--muted); margin: -6px 0 12px; }   /* jedno zdanie pod nagłówkiem sekcji */
-  section h3 { font-size: 14px; margin: 18px 0 8px; }
+  section h3 { font-size: 15px; margin: 18px 0 8px; }
   /* „Więcej” - objaśnienie zwinięte pod polem albo sekcją */
   details.more { margin-top: 4px; border-top: 0; padding-top: 0; }
   details.more > summary { font-weight: 400; font-size: 12px; color: var(--muted); }
@@ -104,10 +119,9 @@
   details.options[open] > summary { margin-bottom: 4px; }
   #commission-options-summary { color: var(--muted); }
   #ble-mode:not(:empty) { margin: 0 0 10px; }
-  #commission-button, #zb-join-button { padding: 8px 22px; font-size: 14px; }
+  #commission-button, #zb-join-button { padding: 10px 28px; font-size: 16px; }
   #zigbee-state { margin-bottom: 12px; }
   #zb-join-options-summary { color: var(--muted); }
-  .join-list { font-size: 13px; }
   .empty { color: var(--muted); margin: 0; }
   .qr-live { margin-top: 10px; }
   .qr-live-view { position: relative; max-width: 420px; border-radius: 10px; overflow: hidden; background: #000; }
@@ -118,63 +132,90 @@
   .notice a { color: inherit; font-weight: 600; }
   .notice code { font-size: 13px; }
   #update-notice .notice { font-size: 13px; padding: 6px 12px; }
-  footer { font-size: 12px; color: var(--muted); text-align: center; margin-top: 20px; }
+  footer { font-size: 12px; color: var(--page-ink); text-align: center; margin-top: 16px; }
   footer a { color: inherit; text-decoration: none; }
   footer a:hover, footer a:focus-visible { text-decoration: underline; }
-  .sliders { grid-column: 1 / -1; display: grid; grid-template-columns: 110px 1fr 44px; gap: 6px 10px; align-items: center; font-size: 13px; }
-  .sliders input[type=range] { width: 100%; accent-color: var(--accent); }
-  .colorpicker { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 14px 18px; align-items: flex-start; padding-top: 6px; }
+  details { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+  summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+  details > div { margin-top: 12px; }
+  #group-form { margin-top: 16px; }
+  .colorpicker { display: flex; flex-wrap: wrap; gap: 14px 18px; align-items: flex-start; padding-top: 6px; }
   .colorpicker .wheel { width: 168px; height: 168px; border-radius: 50%; cursor: crosshair; touch-action: none; flex: none; }
-  .cp-side { min-width: 150px; }
-  .cp-side { display: flex; flex-direction: column; gap: 8px; }
+  .cp-side { min-width: 150px; display: flex; flex-direction: column; gap: 8px; }
   .cp-preview { height: 34px; border-radius: 8px; border: 1px solid var(--line); }
   .cp-hex { width: 100%; font-family: ui-monospace, monospace; }
   .cp-swatches { display: grid; grid-template-columns: repeat(4, 30px); gap: 8px; }
   .cp-swatches button { width: 30px; height: 30px; padding: 0; border-radius: 50%; border: 2px solid var(--line); cursor: pointer; }
   .cp-swatches button:disabled { opacity: .45; cursor: default; }
-  .sliders output { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
-  details { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
-  summary { cursor: pointer; font-weight: 600; font-size: 13px; }
-  details > div { margin-top: 12px; }
-  #group-form { margin-top: 16px; }
   .logbar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 12px; }
   .logbar select, .logbar input[type=text] { width: auto; min-width: 0; flex: 1 1 260px; max-width: 460px; }
   .logbar .check { margin: 0; align-items: center; }
   .logbar .check input { margin-top: 0; }
-  #log-view { margin: 0; height: 68vh; overflow: auto; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; }
-  #device-filter { margin-bottom: 12px; max-width: 420px; }
-  .item { padding: 10px 8px; border-top: 1px solid var(--line); border-radius: 6px; }
-  .item:hover { background: color-mix(in srgb, var(--line) 28%, transparent); }
-  .item:last-child { padding-bottom: 10px; }
-  .item.child .line { grid-template-columns: 44px minmax(156px, 1fr) minmax(160px, 1.3fr) 432px; }
-  .item.child { margin-left: 28px; padding: 8px 8px 8px 14px; border-top: 0; border-left: 2px solid var(--line); border-radius: 0 6px 6px 0; }
-  .item.child .title { font-weight: 500; }
-  .item.child .chan { font-weight: 500; color: var(--muted); }
-  .item.unavailable .title { color: var(--muted); }
-  .line { display: grid; grid-template-columns: 44px minmax(190px, 1fr) minmax(160px, 1.3fr) 432px; grid-template-areas: "chan info sum actions"; gap: 4px 14px; align-items: center; }
-  .line > .chan { grid-area: chan; } .line > .info { grid-area: info; } .line > .sum { grid-area: sum; } .line > .actions { grid-area: actions; }
+  #log-view { margin: 0; height: 68vh; overflow: auto; padding: 10px 12px; border-radius: 8px; background: #111; color: #ddd; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; }
+
+  /* Kanały: pigułki filtrów z liczbą, wiersz Nr | Kanał | Stan | przyciski | przełącznik, suwaki w wierszu */
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 0 0 8px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chips button { border: 0; border-radius: 14px; background: var(--chip); color: var(--chip-ink); padding: 5px 11px; font-size: 13px; }
+  .chips button:hover:not(:disabled) { background: var(--chip); filter: brightness(0.94); }
+  .chips button .n { margin-left: 6px; color: var(--muted); font-size: 12px; }
+  .chips button[aria-pressed=true], .chips button[aria-pressed=true]:hover { background: var(--btn); color: var(--btn-ink); filter: none; }
+  .chips button[aria-pressed=true] .n { color: inherit; opacity: 0.75; }
+  .chips button.offline:not([aria-pressed=true]) { color: var(--bad); }
+  #device-filter { flex: 0 1 260px; margin-left: auto; padding: 5px 10px; border-radius: 14px; font-size: 13px; }
+  .item { border-top: 1px solid var(--line); padding: 7px 4px; }
+  .item:hover { background: var(--soft); }
+  .line { display: grid; grid-template-columns: 30px minmax(0, 1.3fr) minmax(0, 1fr) 190px 52px; grid-template-areas: "chan info sum actions tg"; gap: 2px 12px; align-items: center; }
+  .line.cand { grid-template-columns: 30px minmax(0, 1.2fr) minmax(0, 1fr) auto 0; }
+  .line > .chan { grid-area: chan; } .line > .info { grid-area: info; } .line > .sum { grid-area: sum; } .line > .actions { grid-area: actions; } .line > .tg { grid-area: tg; justify-self: end; }
+  .line.head { padding: 0 4px 4px; font-size: 12px; color: var(--muted); }
+  .line.head + .item { border-top: 1px solid var(--line); }
+  .chan { justify-self: start; min-width: 24px; height: 24px; line-height: 24px; padding: 0 4px; border-radius: 12px; background: var(--nr-bg); color: var(--nr-ink); font-size: 12px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+  .chan small, .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .line .title { cursor: pointer; }
   .line .title:hover { text-decoration: underline; }
-  .line .state { font-size: 13px; }
-  .line .state::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; margin-right: 5px; vertical-align: 1px; }
-  .line .sum { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+  .line .meta { line-height: 1.35; }
+  .line .sum { font-size: 14px; overflow-wrap: anywhere; }
+  .line .sum.bad { color: var(--bad); }
+  .line .sum .sub { display: block; font-size: 12px; color: var(--muted); }
+  .sw { display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 1px solid #888; vertical-align: -2px; margin-right: 6px; }
   .line .actions { align-items: center; flex-wrap: nowrap; }
-  .line.head { padding: 0 8px 8px; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--line); }
-  .line.head > div:nth-child(1) { grid-area: chan; } .line.head > div:nth-child(2) { grid-area: info; } .line.head > div:nth-child(3) { grid-area: sum; } .line.head > div:nth-child(4) { grid-area: actions; }
-  .line.head + .item { border-top: 0; }
-  button.more { color: var(--muted); }
-  .switch { position: relative; display: inline-block; width: 42px; height: 24px; margin: 0 4px 0 0; flex: none; }
+  .line .actions button { white-space: nowrap; }
+  button.more { font-size: 12px; padding: 4px 9px; }
+  .item.unavailable .title, .item.unavailable .meta, .item.detached .title { color: #8a8a8a; }
+  .item.child { background: var(--soft); border-top: 1px solid var(--line); }
+  .item.child .chan { background: var(--nr-sub-bg); color: var(--nr-sub-ink); }
+  .item.child .title { font-weight: 600; }
+  .item.sub .title { font-weight: 400; font-size: 13px; color: var(--muted); padding-left: 14px; }
+  details.members { margin: 2px 0 0 42px; padding: 0; border: 0; }
+  details.members > summary { font-size: 13px; font-weight: 400; padding: 3px 0; }
+  details.members > div { margin: 4px 0 0 -42px; }
+  .switch { position: relative; display: inline-block; width: 48px; height: 28px; margin: 0; flex: none; }
   .switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
   .switch input:disabled { cursor: default; }
-  .switch .knob { position: absolute; inset: 0; border-radius: 99px; background: var(--line); transition: background 0.15s; pointer-events: none; }
-  .switch .knob::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--card); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); transition: transform 0.15s; }
+  .switch .knob { position: absolute; inset: 0; border-radius: 14px; background: var(--knob-off); transition: background 0.15s; pointer-events: none; }
+  .switch .knob::after { content: ""; position: absolute; top: 4px; left: 4px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); transition: transform 0.15s; }
   .switch input:checked + .knob { background: var(--accent); }
-  .switch input:checked + .knob::after { transform: translateX(18px); }
-  .switch input:disabled + .knob { opacity: 0.45; }
-  .switch input:focus-visible + .knob { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .details { margin: 12px 0 4px 58px; display: grid; grid-template-columns: minmax(280px, 1.2fr) minmax(260px, 1fr); gap: 16px 40px; align-items: start; }
+  .switch input:checked + .knob::after { transform: translateX(20px); }
+  .switch input:disabled + .knob { opacity: 0.4; }
+  .switch input:focus-visible + .knob { outline: 3px solid var(--focus); outline-offset: 2px; }
+  /* Suwaki i przyciski rolety w wierszu kanału */
+  .ctls { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 26px; margin: 4px 0 0 42px; }
+  .ctls .sl { display: flex; align-items: center; gap: 8px; flex: 1 1 240px; max-width: 400px; font-size: 13px; }
+  .ctls .sl label { flex: none; min-width: 58px; margin: 0; font-weight: 400; font-size: 13px; color: var(--muted); }
+  .ctls .sl output { flex: none; width: 46px; text-align: right; font-variant-numeric: tabular-nums; }
+  .ctls .sl input[type=range] { flex: 1; min-width: 0; height: 28px; margin: 0; accent-color: var(--accent); }
+  .ctls .sl input.wt { accent-color: var(--white-slider); }
+  .ctls .sl input.dm { accent-color: var(--dim-slider); }
+  .ctls .sl input.hue { -webkit-appearance: none; appearance: none; height: 10px; border-radius: 5px; background: linear-gradient(90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+  .ctls .sl input.hue::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%; background: #fff; border: 2px solid #333; }
+  .ctls .sl input.hue::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 2px solid #333; }
+  .ctls .sl input.hue:disabled { opacity: 0.45; }
+  .ctls .cv { display: flex; gap: 6px; }
+  .ctls .note { font-size: 12px; color: var(--muted); }
+  .details { margin: 10px 0 4px 42px; display: grid; grid-template-columns: minmax(280px, 1.2fr) minmax(260px, 1fr); gap: 16px 40px; align-items: start; }
   .details .controls { display: grid; gap: 14px; }
-  .details .sliders { grid-column: auto; }
+  .details .ctls { margin: 0; }
   .details .actions { justify-content: flex-start; flex-wrap: wrap; }
   .facts { display: grid; grid-template-columns: max-content 1fr; gap: 3px 16px; margin: 0; font-size: 13px; }
   .facts dt { color: var(--muted); }
@@ -183,30 +224,31 @@
   .dev-settings .ds-head { font-size: 13px; }
   .dev-settings .ds-head .hint { display: inline; }
   .ds-row { display: grid; grid-template-columns: minmax(150px, 210px) 1fr; gap: 4px 12px; align-items: center; font-size: 13px; }
-  .ds-row label { font-weight: 400; margin: 0; }
+  .ds-row label { font-weight: 400; margin: 0; font-size: 13px; }
   .ds-row label small { color: var(--muted); }
   .ds-ctl { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   .ds-ctl select { width: auto; flex: 0 1 180px; padding: 5px 8px; font-size: 13px; }
-  .ds-ctl input[type=number] { width: 84px; font: inherit; font-size: 13px; padding: 5px 8px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+  .ds-ctl input[type=number] { width: 84px; font: inherit; font-size: 13px; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--field-line); background: var(--field); color: var(--ink); }
   .ds-ctl .hint { margin: 0; }
   .ds-status .notice { margin: 4px 0 0; }
   details.clusters { margin-top: 10px; padding-top: 8px; }
   details.clusters .facts { font-size: 12px; }
-  /* Energia: wykresy rysowane w SVG, bez zewnętrznych bibliotek */
-  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-  .seg button { border: 0; border-radius: 0; border-left: 1px solid var(--line); }
-  .seg button:first-child { border-left: 0; }
-  .seg button[aria-pressed=true] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  #devices-hint { margin-top: 10px; }
+  /* Energia: wykresy rysowane w SVG, bez zewnętrznych bibliotek; przełączniki widoku jak pigułki filtrów */
+  .seg { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+  .seg button { border: 0; border-radius: 14px; background: var(--chip); color: var(--chip-ink); padding: 5px 11px; }
+  .seg button:hover:not(:disabled) { background: var(--chip); filter: brightness(0.94); }
+  .seg button[aria-pressed=true], .seg button[aria-pressed=true]:hover { background: var(--btn); color: var(--btn-ink); font-weight: 600; filter: none; }
   .chart-bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
   .chart-bar select { width: auto; flex: 1 1 240px; max-width: 420px; }
   .period { display: flex; gap: 6px; align-items: center; margin-left: auto; }
   .period strong { min-width: 150px; text-align: center; font-variant-numeric: tabular-nums; }
   .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 4px 0 16px; }
-  .tile { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+  .tile { border-radius: 8px; padding: 8px 12px; background: var(--nr-bg); }
   .tile .k { font-size: 12px; color: var(--muted); }
-  .tile .v { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tile .v { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .chart { position: relative; margin: 6px 0 18px; }
-  .chart h3 { font-size: 14px; margin: 0 0 4px; }
+  .chart h3 { font-size: 15px; margin: 0 0 4px; }
   .chart svg { display: block; width: 100%; height: auto; overflow: visible; touch-action: pan-y; }
   .chart .axis { font-size: 11px; fill: var(--muted); font-variant-numeric: tabular-nums; }
   .chart .gridline { stroke: var(--grid); stroke-width: 1; }
@@ -219,12 +261,13 @@
   .chart .cross { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
   .chart .dot { fill: var(--chart); stroke: var(--card); stroke-width: 2; }
   .chart .empty-text { font-size: 13px; fill: var(--muted); }
-  .tip { position: absolute; pointer-events: none; background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 7px; padding: 5px 9px; font-size: 12px; line-height: 1.4; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); white-space: nowrap; z-index: 2; }
+  .tip { position: absolute; pointer-events: none; background: #222; color: #fff; border-radius: 5px; padding: 4px 8px; font-size: 12px; line-height: 1.4; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2); white-space: nowrap; z-index: 2; }
   .tip b { font-variant-numeric: tabular-nums; }
   table.data { width: 100%; border-collapse: collapse; font-size: 13px; }
   table.data th, table.data td { text-align: left; padding: 5px 8px; border-top: 1px solid var(--line); vertical-align: top; }
-  table.data th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  table.data th { color: var(--muted); font-weight: 400; font-size: 12px; }
   table.data td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  table.data tr.sub td { background: var(--soft); }
   table.data tr.sub td:first-child { padding-left: 26px; }
   /* Mapa sieci */
   #map-graph { position: relative; }
@@ -232,7 +275,7 @@
   #map-graph text { font-size: 12px; fill: var(--ink); paint-order: stroke; stroke: var(--card); stroke-width: 3px; stroke-linejoin: round; }
   #map-graph g.node { cursor: pointer; }
   #map-graph g.node:focus { outline: none; }
-  #map-graph g.node:focus-visible circle + circle { stroke: var(--accent); stroke-width: 3; }
+  #map-graph g.node:focus-visible circle + circle { stroke: var(--focus); stroke-width: 3; }
   #map-graph path { transition: opacity 0.12s; }
   .q3 { color: var(--q3); } .q2 { color: var(--q2); } .q1, .q0 { color: var(--q1); } .qn { color: var(--qn); }
   .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--muted); align-items: center; margin-top: 8px; }
@@ -248,8 +291,9 @@
   .radio-card details { margin-top: 10px; }
   .radio-card .wizard { display: grid; gap: 10px; padding-top: 8px; }
   .radio-card .wizard label.choice { display: flex; gap: 8px; align-items: baseline; font-weight: normal; }
-  .radio-card textarea { width: 100%; min-height: 64px; font-family: ui-monospace, monospace; font-size: 12px; }
+  .radio-card textarea { min-height: 64px; font-family: ui-monospace, monospace; font-size: 12px; }
   .fixes { margin: 6px 0 0; padding-left: 20px; font-size: 13px; }
+  .fixes li { margin-bottom: 4px; }
   /* Akcje lokalne */
   .act-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; }
   .act-card h3 { font-size: 15px; margin: 0 0 4px; display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
@@ -258,50 +302,21 @@
   .bind { display: grid; grid-template-columns: minmax(150px, 1.1fr) minmax(150px, 1.4fr) minmax(130px, 1fr) 72px auto; gap: 6px 8px; align-items: center; padding: 4px 0; border-top: 1px solid var(--line); font-size: 13px; }
   .bind:first-of-type { border-top: 0; }
   .bind select, .bind input { padding: 5px 7px; font-size: 13px; }
-  .bind input[type=number] { width: 100%; font: inherit; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
-  .bind.head { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); border-top: 0; }
+  .bind input[type=number] { width: 100%; font: inherit; border-radius: 6px; border: 1px solid var(--field-line); background: var(--field); color: var(--ink); }
+  .bind.head { font-size: 12px; color: var(--muted); border-top: 0; }
   .rule-line { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
   .rule-line:first-child { border-top: 0; }
   .rule-line.off .title { color: var(--muted); }
   .rule-form { display: grid; gap: 10px; padding-top: 8px; }
   .rule-form .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px 12px; align-items: end; }
   .rule-form .field { margin: 0; }
-  .rule-form input[type=number] { font: inherit; width: 100%; padding: 7px 9px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+  .rule-form input[type=number] { font: inherit; width: 100%; padding: 7px 9px; border-radius: 6px; border: 1px solid var(--field-line); background: var(--field); color: var(--ink); }
   .days { display: flex; flex-wrap: wrap; gap: 4px 12px; }
   .days label { font-weight: 400; display: flex; gap: 4px; align-items: center; margin: 0; }
-  .bind.hot { background: color-mix(in srgb, var(--accent) 12%, transparent); border-radius: 6px; }
+  .bind.hot { background: var(--ok-bg); border-radius: 6px; }
   #actions-log .row { grid-template-columns: 120px 90px 1fr; padding: 6px 0; font-size: 13px; }
   #actions-log .bad { color: var(--bad); }
   @media (max-width: 760px) { .bind { grid-template-columns: 1fr 1fr; } .bind.head { display: none; } }
-  .fixes li { margin-bottom: 4px; }
-  @media (max-width: 979px) {
-    .line, .item.child .line { grid-template-columns: 44px 1fr auto; grid-template-areas: "chan info actions" "chan sum actions"; }
-    .line.head { display: none; }
-    .line.head + .item { border-top: 0; }
-    .details { grid-template-columns: 1fr; }
-    #device-filter { max-width: none; }
-  }
-  @media (max-width: 560px) {
-    .line, .item.child .line { grid-template-columns: 44px 1fr; grid-template-areas: "chan info" "chan sum" "actions actions"; }
-    .line .actions { justify-content: flex-start; flex-wrap: wrap; margin-top: 4px; }
-    .line.only-more, .item.child .line.only-more { grid-template-columns: 44px 1fr auto; grid-template-areas: "chan info actions" "chan sum sum"; }
-    .line.only-more .actions { margin-top: 0; }
-    .details { margin-left: 0; }
-  }
-  @media (prefers-reduced-motion: reduce) { .switch .knob, .switch .knob::after { transition: none; } }
-  @media (max-width: 560px) { .row { grid-template-columns: 44px 1fr; } .actions { grid-column: 1 / -1; justify-content: flex-start; } }
-  @media (max-width: 560px) {
-    #actions-log .row { grid-template-columns: auto 1fr; gap: 0 10px; }
-    #actions-log .row > :nth-child(3) { grid-column: 1 / -1; }
-    header { align-items: center; }
-    header .pills { order: 3; flex-basis: 100%; }
-  }
-  @media (max-width: 700px) {
-    /* pasek zakładek przewijany w bok; wygaszone brzegi pokazują, że jest więcej */
-    .tabs { scrollbar-width: none; padding: 0 14px; margin-left: -16px; margin-right: -16px;
-      mask-image: linear-gradient(90deg, transparent 0, #000 16px, #000 calc(100% - 16px), transparent 100%); }
-    .tabs::-webkit-scrollbar { display: none; }
-  }
   /* Aktualizacje urządzeń i okno potwierdzenia (kopia, stan początkowy, tożsamość SUPLA) */
   .ota-row { display: grid; grid-template-columns: minmax(200px, 1.2fr) minmax(180px, 1fr) auto; gap: 6px 14px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
   .ota-row:first-child { border-top: 0; padding-top: 0; }
@@ -309,7 +324,7 @@
   .ota-row .avail { color: var(--on); font-weight: 600; }
   .ota-row .err { color: var(--bad); }
   progress { width: 100%; height: 10px; accent-color: var(--accent); }
-  dialog.confirm { max-width: 560px; width: calc(100% - 32px); border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); padding: 20px; }
+  dialog.confirm { max-width: 560px; width: calc(100% - 32px); border: 0; border-radius: 10px; background: var(--card); color: var(--ink); padding: 20px; box-shadow: var(--shadow); }
   dialog.confirm::backdrop { background: rgba(0, 0, 0, 0.45); }
   dialog.confirm h3 { margin: 0 0 10px; font-size: 17px; }
   dialog.confirm ul { margin: 6px 0 10px; padding-left: 20px; }
@@ -318,6 +333,42 @@
   dialog.confirm .choice { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0; }
   dialog.confirm .choice input { margin-top: 4px; }
   @media (max-width: 700px) { .ota-row { grid-template-columns: 1fr; } }
+  @media (max-width: 979px) {
+    .details { grid-template-columns: 1fr; }
+  }
+  /* Telefon: numer, nazwa i przełącznik w pierwszej linii, stan i przyciski niżej, suwaki na całą szerokość */
+  @media (max-width: 720px) {
+    main { padding: 12px 8px 32px; }
+    section { padding: 12px; }
+    h1 { font-size: 22px; }
+    .line { grid-template-columns: 30px minmax(0, 1fr) auto 48px; grid-template-areas: "chan info info tg" ". sum actions actions"; gap: 2px 10px; }
+    .line.cand { grid-template-columns: 30px minmax(0, 1fr); grid-template-areas: "chan info" ". sum" ". actions"; }
+    .line.cand > .actions { justify-content: flex-start; }
+    .line.head { display: none; }
+    .line .actions { flex-wrap: wrap; }
+    .line.no-sum { grid-template-areas: "chan info info tg" ". actions actions actions"; }
+    .line.cand.no-sum { grid-template-areas: "chan info" ". actions"; }
+    .line.no-sum .actions { justify-content: flex-start; }
+    .ctls { margin-left: 0; gap: 0 20px; }
+    .ctls .sl { flex-basis: 100%; max-width: none; }
+    details.members { margin-left: 40px; }
+    details.members > div { margin-left: -40px; }
+    .details { margin-left: 0; }
+    #device-filter { flex: 1 1 100%; margin-left: 0; }
+    button.dark, button.more { padding: 6px 10px; font-size: 13px; }
+    input[type=text], input[type=password], select, textarea { font-size: 16px; }   /* iOS nie powiększa strony po wejściu w pole */
+    section > form > button.primary, .inline-form > button.primary, section > button.primary { width: 100%; }
+    #commission-button, #zb-join-button { width: 100%; }
+  }
+  @media (prefers-reduced-motion: reduce) { .switch .knob, .switch .knob::after { transition: none; } }
+  @media (max-width: 560px) {
+    .row { grid-template-columns: 44px 1fr; } .actions { grid-column: 1 / -1; justify-content: flex-start; }
+    .line > .actions { grid-area: actions; justify-content: flex-end; }
+    .line.no-sum > .actions, .line.cand > .actions { justify-content: flex-start; }
+    #actions-log .row { grid-template-columns: auto 1fr; gap: 0 10px; }
+    #actions-log .row > :nth-child(3) { grid-column: 1 / -1; }
+    header .pills { order: 3; flex-basis: 100%; }
+  }
 </style>
 </head>
 <body>
@@ -349,8 +400,12 @@
   <section>
     <h2>Kanały SUPLA</h2>
     <div id="supla-conflict"></div>
-    <input type="text" id="device-filter" placeholder="Szukaj: nazwa, model, węzeł, stan…" autocomplete="off" spellcheck="false" aria-label="Filtr listy kanałów" hidden>
+    <div class="toolbar">
+      <div class="chips" id="device-chips" role="group" aria-label="Rodzaj kanałów"></div>
+      <input type="text" id="device-filter" placeholder="Szukaj: nazwa, model, węzeł…" autocomplete="off" spellcheck="false" aria-label="Filtr listy kanałów" hidden>
+    </div>
     <div id="devices"><p class="empty">Wczytywanie…</p></div>
+    <p class="hint" id="devices-hint" hidden>Numer w kółku to numer kanału SUPLA. Przełącznikiem, suwakami i przyciskami rolet sterujesz jak z aplikacji SUPLA.</p>
     <details id="supla-retired" hidden>
       <summary>Usunięte z SUPLA <span class="count" id="supla-retired-count"></span></summary>
       <div id="supla-retired-list"></div>
@@ -1241,40 +1296,125 @@ function timeAgo(seconds) {
   return new Date(seconds * 1000).toLocaleDateString("pl-PL");
 }
 
-function commandButtons(dev) {
-  // Przełącznik i „Znajdź” - zawsze widoczne w wierszu.
-  const buttons = [];
-  if (dev.can_command === false) return buttons;  // licznik i czujniki tylko raportują stan: bez przełącznika i „Znajdź”
-  if (isCover(dev)) {
-    // Roleta: otwórz / stop / zamknij zamiast przełącznika; pozycja suwakiem w szczegółach.
-    for (const [label, command] of [["Otwórz", "open"], ["Stop", "stop"], ["Zamknij", "close"]]) {
-      const button = el("button", null, label);
-      button.disabled = dev.state === "unavailable";
-      button.setAttribute("aria-label", `${label}: ${dev.caption || dev.name}`);
-      button.onclick = () => act(() => post(`/api/devices/${encodeURIComponent(dev.name)}/cover`, { command }));
-      buttons.push(button);
-    }
+const readOnly = () => !lastState.auth;   // panel bez hasła: tylko podgląd, kontrolki wyłączone
+const devUrl = (dev, what) => `/api/devices/${encodeURIComponent(dev.name)}/${what}`;
+const devLabel = (dev) => dev.caption || dev.product || dev.name;
+
+function findButton(dev) {
+  // „Znajdź” pomaga znaleźć konkretne urządzenie: żarówka pulsuje, gniazdko miga diodą.
+  if (dev.can_command === false || !dev.can_identify) return null;
+  const find = el("button", "dark", "Znajdź");
+  find.type = "button";
+  find.title = isGroup(dev) ? "Wszystkie światła grupy dadzą o sobie znać przez 15 s" : "Urządzenie da o sobie znać przez 15 s (żarówka pulsuje, gniazdko miga diodą)";
+  find.setAttribute("aria-label", "Znajdź: " + devLabel(dev));
+  find.disabled = readOnly();
+  find.onclick = () => act(() => post(devUrl(dev, "identify"), {}));
+  return find;
+}
+
+function toggleSwitch(dev, key) {
+  // Jeden przełącznik pokazuje stan i go zmienia; faktyczny stan wraca z urządzenia przy odświeżeniu.
+  // Licznik i czujniki tylko raportują stan, roleta ma przyciski otwórz / stop / zamknij.
+  if (dev.can_command === false || isCover(dev)) return null;
+  const toggle = el("label", "switch");
+  const input = el("input");
+  input.type = "checkbox"; input.setAttribute("role", "switch"); input.id = "tg-" + key;
+  input.checked = dev.state === "on";
+  input.disabled = dev.state === "unavailable" || dev.state === "free" || (dev.detached && !dev.virtual) || readOnly();
+  input.setAttribute("aria-label", (dev.state === "on" ? "Wyłącz: " : "Włącz: ") + devLabel(dev));
+  input.onchange = () => act(() => post(devUrl(dev, "command"), { command: input.checked ? "on" : "off" }));
+  toggle.title = readOnly() ? "Panel bez hasła - tylko podgląd" : dev.state === "unavailable" ? "Urządzenie niedostępne" : (dev.state === "on" ? "Wyłącz" : "Włącz");
+  toggle.append(input, el("span", "knob"));
+  return toggle;
+}
+
+// Suwaki w wierszu: polecenie idzie 250 ms po ostatnim ruchu (przy długim przeciąganiu najpóźniej co 0,7 s),
+// a w trakcie przeciągania i chwilę po nim lista nie jest przebudowywana (render pomija wtedy listę kanałów).
+const sliderSend = {};   // "nazwa/klucz" -> {first, timer}
+let sliderDragging = false;
+let sliderMoved = 0;     // czas ostatniego ruchu dowolnym suwakiem listy
+function sendLater(dev, path, payload, key) {
+  const id = dev.name + "/" + key, now = Date.now();
+  const job = sliderSend[id] || (sliderSend[id] = { first: now, timer: null });
+  clearTimeout(job.timer);
+  const fire = () => {
+    delete sliderSend[id];
+    sliderHold[dev.name] = Date.now();
+    post(devUrl(dev, path), payload).catch((err) => alert(err.message));
+  };
+  if (now - job.first >= 700) fire(); else job.timer = setTimeout(fire, 250);
+}
+const listBusy = () => sliderDragging || Date.now() - sliderMoved < 1500 || Object.keys(sliderSend).length > 0;
+document.addEventListener("pointerdown", (event) => {
+  if (event.target.matches && event.target.matches(".ctls input[type=range]")) sliderDragging = true;
+}, true);
+for (const type of ["pointerup", "pointercancel"]) document.addEventListener(type, () => { sliderDragging = false; }, true);
+
+function slider(dev, key, label, opts) {
+  const id = `sl-${dev.name}-${key}`;
+  const held = Date.now() - (sliderHold[dev.name] || 0) < 4000;
+  const previous = held ? document.getElementById(id) : null;
+  const wrap = el("div", "sl");
+  const input = el("input");
+  input.type = "range"; input.min = opts.min; input.max = opts.max; input.id = id;
+  input.value = previous ? previous.value : opts.value;
+  if (opts.cls) input.className = opts.cls;
+  input.disabled = opts.disabled;
+  const out = el("output", null, opts.text(Number(input.value)));
+  out.setAttribute("for", id);
+  const lab = el("label", null, label); lab.htmlFor = id;
+  if (opts.title) lab.title = opts.title;
+  input.oninput = () => {
+    const value = Number(input.value);
+    out.textContent = opts.text(value);
+    sliderHold[dev.name] = sliderMoved = Date.now();
+    sendLater(dev, opts.path, opts.payload(value), key);
+  };
+  wrap.append(lab, input, out);
+  return wrap;
+}
+
+const isRgb = (dev) => ["light_rgb", "light_rgb_group", "virtual_rgb"].includes(dev.type);
+function lightControls(dev) {
+  // Jasność, biel i (dla świateł kolorowych) barwa - pełny wybór koloru jest w szczegółach.
+  const box = el("div", "ctls");
+  const disabled = dev.state === "unavailable" || readOnly();
+  box.append(slider(dev, "brightness", "Jasność", { min: 1, max: 100, value: dev.brightness ?? 1, text: (v) => v + "%",
+    cls: dev.state === "on" ? "" : "dm", disabled, path: "light", payload: (v) => ({ brightness: v }) }));
+  if (!DIMMER_KINDS.includes(dev.type)) {
+    box.append(slider(dev, "temperature", "Biel", { min: 0, max: 100, value: dev.temperature ?? 0, text: (v) => v + "%",
+      cls: "wt", disabled, path: "light", payload: (v) => ({ temperature: v }), title: "0% = ciepła, 100% = zimna" }));
+  }
+  if (isRgb(dev)) {
+    const hue = Math.round(rgbToHsv(...hexToRgb(dev.color || "#ff0000"))[0]);
+    box.append(slider(dev, "hue", "Kolor", { min: 0, max: 359, value: hue, text: (v) => v + "°", cls: "hue", disabled, path: "light",
+      title: "Barwa przy pełnym nasyceniu; jaśniejsze odcienie i gotowe kolory - w szczegółach",
+      payload: (v) => { const hex = rgbToHex(hsvToRgb(v, 1, 1)); colorHold[dev.name] = { hex, at: Date.now() }; return { color: hex }; } }));
+  }
+  return box;
+}
+
+function coverControls(dev) {
+  // Otwórz / stop / zamknij i pozycja (0 = otwarta, 100 = zamknięta, jak w SUPLA) - pozycja tylko, gdy roleta ją zna.
+  const box = el("div", "ctls");
+  const disabled = dev.state === "unavailable" || readOnly();
+  const buttons = el("div", "cv");
+  for (const [label, command, name] of [["▲ Otwórz", "open", "Otwórz"], ["■ Stop", "stop", "Stop"], ["▼ Zamknij", "close", "Zamknij"]]) {
+    const button = el("button", "dark", label);
+    button.type = "button"; button.disabled = disabled;
+    button.setAttribute("aria-label", `${name}: ${devLabel(dev)}`);
+    button.onclick = () => act(() => post(devUrl(dev, "cover"), { command }));
+    buttons.append(button);
+  }
+  box.append(buttons);
+  if (dev.cover && !dev.cover.can_position) {
+    box.append(el("span", "note", dev.type === "cover_relays" ? "Pozycja po wpisaniu czasów otwierania i zamykania w SUPLA Cloud." : "Bez ustawiania pozycji."));
   } else {
-    // Jeden przełącznik pokazuje stan i go zmienia; faktyczny stan wraca z urządzenia przy odświeżeniu.
-    const toggle = el("label", "switch");
-    const input = el("input");
-    input.type = "checkbox"; input.setAttribute("role", "switch");
-    input.checked = dev.state === "on";
-    input.disabled = dev.state === "unavailable";
-    input.setAttribute("aria-label", (dev.state === "on" ? "Wyłącz: " : "Włącz: ") + (dev.caption || dev.name));
-    input.onchange = () => act(() => post(`/api/devices/${encodeURIComponent(dev.name)}/command`, { command: input.checked ? "on" : "off" }));
-    toggle.title = dev.state === "unavailable" ? "Urządzenie niedostępne" : (dev.state === "on" ? "Wyłącz" : "Włącz");
-    toggle.append(input, el("span", "knob"));
-    buttons.push(toggle);
+    const known = dev.cover && dev.cover.position >= 0 ? dev.cover.position : 0;
+    box.append(slider(dev, "position", "Zamknięcie", { min: 0, max: 100, value: known, text: (v) => v + "%", disabled, path: "cover",
+      payload: (v) => ({ position: v }), title: "0% = otwarta, 100% = zamknięta" }));
   }
-  if (dev.can_identify) {
-    // Pomaga znaleźć konkretne urządzenie: żarówka pulsuje, gniazdko miga diodą.
-    const find = el("button", null, "Znajdź");
-    find.title = isGroup(dev) ? "Wszystkie światła grupy dadzą o sobie znać przez 15 s" : "Urządzenie da o sobie znać przez 15 s (żarówka pulsuje, gniazdko miga diodą)";
-    find.onclick = () => act(() => post(`/api/devices/${encodeURIComponent(dev.name)}/identify`, {}));
-    buttons.push(find);
-  }
-  return buttons;
+  return box;
 }
 
 const colorHold = {};  // nazwa urządzenia -> {hex, at}: ostatnio wybrany kolor (nie nadpisujemy go odświeżeniem)
@@ -1382,75 +1522,61 @@ function colorPicker(dev) {
   return box;
 }
 
-function sliders(dev) {
-  const box = el("div", "sliders");
-  const held = Date.now() - (sliderHold[dev.name] || 0) < 4000;
-  const fields = [["brightness", "Jasność", 1, "%"], ["temperature", "Biel (ciepła-zimna)", 0, ""]];
-  for (const [key, label, min, unit] of DIMMER_KINDS.includes(dev.type) ? fields.slice(0, 1) : fields) {
-    const id = `sl-${dev.name}-${key}`;
-    const previous = held ? document.getElementById(id) : null;
-    const input = el("input");
-    input.type = "range"; input.min = min; input.max = 100; input.id = id;
-    input.value = previous ? previous.value : (dev[key] ?? min);
-    input.disabled = dev.state === "unavailable";
-    const out = el("output", null, input.value + unit);
-    input.oninput = () => { out.textContent = input.value + unit; sliderHold[dev.name] = Date.now(); };
-    input.onchange = () => { sliderHold[dev.name] = Date.now(); post(`/api/devices/${encodeURIComponent(dev.name)}/light`, { [key]: Number(input.value) }).catch((err) => alert(err.message)); };
-    const lab = el("label", null, label); lab.htmlFor = id; lab.style.margin = "0"; lab.style.fontWeight = "400";
-    box.append(lab, input, out);
-  }
-  if (dev.type === "light_rgb" || dev.type === "light_rgb_group" || dev.type === "virtual_rgb") box.append(colorPicker(dev));
-  return box;
+const SENSOR_KINDS = ["leak", "climate", "co2", "pm25", "thermo", "motion", "contact"];
+const countText = (n, one, few, many) => `${n} ${n === 1 ? one : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20)) ? few : many}`;
+function deviceTitle(dev) {
+  return dev.detached && dev.virtual ? "Wolny kanał" : (dev.caption || dev.product || (dev.detached ? "Odłączone urządzenie" : dev.name));
 }
 
-function coverSlider(dev) {
-  // Pozycja rolety: 0 = otwarta, 100 = zamknięta (jak w SUPLA). Tylko gdy urządzenie zna swoją pozycję.
-  const box = el("div", "sliders");
-  if (dev.cover && !dev.cover.can_position) {
-    box.append(el("div", "meta", dev.type === "cover_relays"
-      ? "Pozycję da się ustawić po wpisaniu czasów otwierania i zamykania w SUPLA Cloud - do tego czasu tylko otwórz, zamknij i stop."
-      : "Ta roleta nie obsługuje ustawiania pozycji - tylko otwórz, zamknij i stop."));
-    return box;
-  }
-  const id = `sl-${dev.name}-position`;
-  const held = Date.now() - (sliderHold[dev.name] || 0) < 4000;
-  const previous = held ? document.getElementById(id) : null;
-  const input = el("input");
-  input.type = "range"; input.min = 0; input.max = 100; input.id = id;
-  const known = dev.cover && dev.cover.position >= 0 ? dev.cover.position : 0;
-  input.value = previous ? previous.value : known;
-  input.disabled = dev.state === "unavailable";
-  const out = el("output", null, input.value + "%");
-  input.oninput = () => { out.textContent = input.value + "%"; sliderHold[dev.name] = Date.now(); };
-  input.onchange = () => { sliderHold[dev.name] = Date.now(); post(`/api/devices/${encodeURIComponent(dev.name)}/cover`, { position: Number(input.value) }).catch((err) => alert(err.message)); };
-  const lab = el("label", null, "Zamknięcie"); lab.htmlFor = id; lab.style.margin = "0"; lab.style.fontWeight = "400";
-  lab.title = "0% = otwarta, 100% = zamknięta";
-  box.append(lab, input, out);
-  return box;
+function metaLines(dev) {
+  // Szare linie pod nazwą: rodzaj, węzeł i endpoint, model i firmware, a dla niedostępnych - kiedy ostatnio widziane.
+  if (dev.detached) return [dev.virtual ? "wolny kanał - przejmie go następny kanał wirtualny tego rodzaju"
+    : "kanał bez urządzenia" + (dev.former_node_id ? `, był: ${nodeName(dev.former_node_id)}` : "") + " - podłącz w szczegółach"];
+  if (dev.virtual) return [`${TYPE_LABEL[dev.type]}, bez urządzenia`];
+  if (isGroup(dev)) return [`${TYPE_LABEL[dev.type]}, ${countText(dev.members.length, "żarówka", "żarówki", "żarówek")}` + (dev.supla_channel < 0 ? ", jeszcze bez kanału" : "")];
+  const where = dev.transport === "zigbee" ? `Zigbee ${dev.ieee || ieeeOf(dev.node_id)}` : `węzeł ${dev.node_id}`;
+  const endpoint = dev.type === "cover_relays" ? `ep ${dev.endpoint} i ${dev.endpoint_down}` : `ep ${dev.endpoint}`;
+  const lines = [`${TYPE_LABEL[dev.type] || dev.type}, ${where}, ${endpoint}`];
+  const title = deviceTitle(dev);
+  const model = [dev.vendor, dev.product && dev.product !== title ? dev.product : null].filter(Boolean).join(" ");
+  const second = [model, dev.firmware ? "fw " + dev.firmware : null].filter(Boolean).join(", ");
+  if (second) lines.push(second);
+  if (dev.state === "unavailable") lines.push("ostatnio widziane: " + timeAgo(dev.last_seen));
+  return lines;
 }
 
-function summary(dev) {
-  // Krótki opis w wierszu: najważniejsza wartość dla danego rodzaju urządzenia.
-  const parts = [];
-  if (dev.detached) return dev.virtual ? "przejmie go następny kanał wirtualny tego rodzaju"
-    : "kanał bez urządzenia" + (dev.former_node_id ? ` · był: ${nodeName(dev.former_node_id)}` : "") + " · podłącz urządzenie w szczegółach";
-  if (isGroup(dev)) parts.push(`świateł: ${dev.members.length}, dostępnych: ${dev.members_available}`);
-  if (isLight(dev) && dev.state === "on" && dev.brightness != null) parts.push(`jasność ${dev.brightness}%`);
-  if (dev.virtual) {
-    // Kanał bez urządzenia: zamiast modelu i węzła - rodzaj; stan trzyma bramka, więc nie ma „ostatnio widziane”.
-    parts.push(TYPE_LABEL[dev.type]);
-    return parts.join(" · ");
+const METER_ORDER = ["voltage", "current", "power", "energy", "frequency"];
+function meterShort(values) {
+  // Licznik w kolumnie „Stan”: „236,8 V · 0,104 A · 14,6 W · 1,273 kWh”.
+  return METER_ORDER.map((key) => METER_FIELDS.find((f) => f[0] === key)).filter(([key]) => values[key] != null)
+    .map(([key, , unit, digits]) => `${values[key].toFixed(digits).replace(".", ",")} ${unit}`).join(" · ");
+}
+
+function lightColor(dev) {
+  // Kropka w kolorze światła: kolor dla świateł RGB w trybie koloru, inaczej odcień bieli (0% ciepła, 100% zimna).
+  if (dev.mode === "color" && dev.color) return dev.color;
+  if (DIMMER_KINDS.includes(dev.type)) return "#ffc46b";
+  const t = Math.min(100, Math.max(0, dev.temperature ?? 0)) / 100;
+  return rgbToHex([255, 168, 84].map((warm, i) => Math.round(warm + ([214, 228, 255][i] - warm) * t)));
+}
+
+function richState(dev) {
+  // Kolumna „Stan”: tekst jak w aplikacji SUPLA („świeci 65%, biel 30%”, „włączone”, „offline”).
+  if (dev.detached && !dev.virtual) return { text: "odłączony - offline w SUPLA", cls: "bad" };
+  if (dev.state === "free") return { text: STATE_LABEL.free, cls: "bad" };
+  if (dev.state === "unavailable") return { text: "offline", cls: "bad" };
+  if (isCover(dev)) return { text: stateText(dev) || STATE_LABEL[dev.state] || "" };
+  if (dev.type === "meter") {
+    return { text: dev.meter ? meterShort(dev.meter) : "brak pomiarów", sub: dev.energy && dev.energy.today_wh ? "dziś " + energyText(dev.energy.today_wh) : "" };
   }
-  if (dev.meter) parts.push(meterText(dev.meter));
-  if (dev.energy && dev.energy.today_wh) parts.push("dziś " + energyText(dev.energy.today_wh));
-  if (dev.sensor) parts.push(sensorText(dev));
-  if (!isGroup(dev) && dev.type !== "meter") {
-    // Model, a gdy jest już w tytule (urządzenie bez własnej nazwy) - numer węzła, żeby dało się je odróżnić.
-    const title = dev.caption || dev.product || dev.name;
-    parts.push(dev.product && dev.product !== title ? dev.product : nodeName(dev.node_id));
+  if (dev.sensor) return { text: sensorText(dev) };
+  if (isLight(dev)) {
+    let text = dev.state === "on" ? `świeci ${dev.brightness ?? "?"}%` : "zgaszone";
+    if (dev.state === "on" && !DIMMER_KINDS.includes(dev.type)) text += dev.mode === "color" && dev.color ? ", kolor" : `, biel ${dev.temperature ?? "?"}%`;
+    if (isGroup(dev) && dev.members.length) text += ` (${dev.members_available}/${dev.members.length} online)`;
+    return { text, color: dev.state === "on" ? lightColor(dev) : null };
   }
-  if (dev.state === "unavailable") parts.push("ostatnio widziane: " + timeAgo(dev.last_seen));
-  return parts.join(" · ");
+  return { text: STATE_LABEL[dev.state] || dev.state || "" };
 }
 
 function searchText(dev) {
@@ -1463,9 +1589,11 @@ function searchText(dev) {
 function detailsBox(dev, options) {
   const box = el("div", "details");
   const left = el("div", "controls");
-  if (isLight(dev) && !dev.detached) left.append(sliders(dev));
-  if (isCover(dev)) left.append(coverSlider(dev));
+  // Suwaki stoją w wierszu; w szczegółach tylko dla żarówek pokazanych pod grupą, a koło kolorów dla świateł RGB.
+  if (isLight(dev) && !dev.detached && options.child) left.append(lightControls(dev));
+  if (isRgb(dev) && !dev.detached) left.append(colorPicker(dev));
   const facts = [["Rodzaj", TYPE_LABEL[dev.type]], ["Nazwa techniczna", dev.name]];
+  if (dev.caption_linked) facts.unshift(["Nazwa", dev.caption]);
   if (dev.virtual) facts.push(["Źródło", dev.detached ? "brak - wolny kanał, offline w SUPLA" : "kanał wirtualny, stan zapisany w bramce"]);
   else if (dev.detached) {
     facts.push(["Źródło", "brak - urządzenie odłączone, kanał offline w SUPLA"]);
@@ -1550,12 +1678,6 @@ function detailsBox(dev, options) {
       act(async () => { const r = await post(`/api/devices/${encodeURIComponent(dev.name)}/remove-supla`, { confirm: true }); alert(r.message); });
     };
     tools.append(drop);
-  }
-  if (dev.type === "meter" && dev.supla_channel >= 0) {
-    const chart = el("button", null, "Wykres");
-    chart.title = "Moc i zużycie energii w zakładce Energia";
-    chart.onclick = () => showEnergy(dev.supla_channel);
-    tools.append(chart);
   }
   if (dev.can_reconfigure && !options.placeholder) tools.append(reconfigureButton(dev.node_id));
   if (!isGroup(dev) && !dev.virtual && !dev.detached) tools.append(diagLink(dev.node_id));
@@ -1811,38 +1933,127 @@ function replaceBox(dev) {
 }
 
 function deviceItem(dev, options = {}) {
-  // Zwarty wiersz: numer kanału, nazwa, stan i najważniejsze przyciski; reszta po rozwinięciu.
+  // Wiersz kanału: numer w kółku | nazwa i szare opisy | stan | Znajdź, Szczegóły | przełącznik; pod nim suwaki
+  // albo przyciski rolety. Reszta (ustawienia, nazwa, usuwanie, diagnostyka) po rozwinięciu „Szczegóły”.
   const key = options.key || dev.name;
-  const item = el("div", "item" + (options.child ? " child" : "") + (dev.state === "unavailable" ? " unavailable" : "") + (dev.detached ? " detached" : ""));
+  const sub = options.child && dev.type === "meter";   // licznik pod gniazdkiem
+  const item = el("div", "item" + (options.child ? " child" : "") + (sub ? " sub" : "") + (dev.state === "unavailable" ? " unavailable" : "") + (dev.detached ? " detached" : ""));
   const line = el("div", "line");
-  const chan = el("div", "chan", dev.supla_channel < 0 ? "-" : String(dev.supla_channel));
-  chan.append(el("small", null, "kanał"));
-  const toggleDetails = () => { if (openRows.has(key)) openRows.delete(key); else openRows.add(key); refresh(); };
+  const chan = el("div", "chan");
+  chan.append(el("small", null, "kanał "), dev.supla_channel < 0 ? "-" : String(dev.supla_channel));
+  chan.title = dev.supla_channel < 0 ? "bez kanału SUPLA" : "kanał SUPLA " + dev.supla_channel;
+  const toggleDetails = () => { if (openRows.has(key)) openRows.delete(key); else openRows.add(key); renderDevices(lastState); renderCandidates(lastState); };
   const info = el("div", "info");
-  const title = el("div", "title", dev.detached && dev.virtual ? "Wolny kanał" : (dev.caption || dev.product || (dev.detached ? "Odłączone urządzenie" : dev.name)));
+  const title = el("div", "title", sub ? "↳ licznik energii" : deviceTitle(dev));
+  if (sub) title.title = dev.caption || "";
   if (dev.virtual) title.append(el("span", "badge", "wirtualny"));
   if (dev.detached && !dev.virtual) title.append(el("span", "badge detached", "odłączony"));
-  if (dev.transport === "zigbee") title.append(el("span", "badge zigbee", "Zigbee"));
+  if (dev.transport === "zigbee" && !sub) title.append(el("span", "badge zigbee", "Zigbee"));
   title.onclick = toggleDetails;
-  info.append(title, el("div", "state " + dev.state, stateText(dev)));
-  const sum = el("div", "sum", summary(dev));
+  info.append(title);
+  if (!sub) for (const text of metaLines(dev)) info.append(el("div", "meta", text));
+  const state = richState(dev);
+  const sum = el("div", "sum" + (state.cls ? " " + state.cls : ""));
+  if (state.color) {
+    const dot = el("span", "sw");
+    dot.style.background = state.color; dot.setAttribute("aria-hidden", "true");
+    sum.append(dot);
+  }
+  sum.append(state.text);
+  if (state.sub) sum.append(el("span", "sub", state.sub));
   const actions = el("div", "actions");
-  actions.append(...commandButtons(dev));
+  const find = findButton(dev);
+  if (find) actions.append(find);
+  if (dev.type === "meter" && dev.supla_channel >= 0) {
+    const chart = el("button", "more", "Wykres");
+    chart.type = "button";
+    chart.title = "Moc i zużycie energii w zakładce Energia";
+    chart.onclick = () => showEnergy(dev.supla_channel);
+    actions.append(chart);
+  }
   const open = openRows.has(key);
   const more = el("button", "more", open ? "Zwiń" : "Szczegóły");
+  more.type = "button";
   more.setAttribute("aria-expanded", String(open));
   more.onclick = toggleDetails;
   actions.append(more);
-  if (actions.children.length === 1) line.classList.add("only-more");   // czujnik, licznik: na telefonie przycisk obok nazwy
-  line.append(chan, info, sum, actions);
+  const tg = el("div", "tg");
+  const toggle = toggleSwitch(dev, key);
+  if (toggle) tg.append(toggle);
+  if (!state.text) line.classList.add("no-sum");
+  line.append(chan, info, sum, actions, tg);
   item.append(line);
+  if (!options.child && !dev.detached && dev.can_command !== false) {
+    if (isLight(dev)) item.append(lightControls(dev));
+    else if (isCover(dev)) item.append(coverControls(dev));
+  }
   if (open) item.append(detailsBox(dev, options));
   return item;
 }
 
+const openMembers = new Set();   // grupy z rozwiniętą listą żarówek (lista jest przebudowywana co 2 s)
+function membersBox(group, children, force) {
+  const box = el("details", "members");
+  box.open = force || openMembers.has(group.name);
+  box.ontoggle = () => { if (box.open) openMembers.add(group.name); else if (!force) openMembers.delete(group.name); };
+  const summaryLine = el("summary", null, `Żarówki w grupie (${children.length})`);
+  summaryLine.id = "mb-" + group.name;
+  const inner = el("div");
+  inner.append(...children.map((c) => deviceItem(c.dev, { child: true, key: c.key, canAdd: c.canAdd, placeholder: c.placeholder })));
+  box.append(summaryLine, inner);
+  return box;
+}
+
+// Pigułki filtrów nad listą (wybór zapamiętany w przeglądarce); „Offline” obejmuje też kanały bez urządzenia.
+const CHIPS = [["all", "Wszystkie"], ["lights", "Światła"], ["relays", "Gniazdka i przekaźniki"], ["covers", "Rolety"],
+  ["sensors", "Czujniki"], ["virtual", "Wirtualne"], ["zigbee", "Zigbee"], ["offline", "Offline"]];
+let chosenChip = (() => { try { return localStorage.getItem("m2s-chip") || "all"; } catch (err) { return "all"; } })();
+const isOffline = (dev) => dev.state === "unavailable" || dev.state === "free" || Boolean(dev.detached);
+function chipMatch(dev, chip) {
+  if (chip === "offline") return isOffline(dev);
+  if (chip === "zigbee") return dev.transport === "zigbee";
+  if (chip === "virtual") return Boolean(dev.virtual);
+  if (chip === "lights") return !dev.virtual && isLight(dev);
+  if (chip === "covers") return isCover(dev);
+  if (chip === "relays") return !dev.virtual && (dev.type === "onoff" || dev.type === "meter");
+  if (chip === "sensors") return !dev.virtual && SENSOR_KINDS.includes(dev.type);
+  return true;
+}
+
+function keepFocus(container, build) {
+  // Lista jest przebudowywana co 2 s: element z fokusem (przełącznik, suwak, pigułka) dostaje go z powrotem.
+  const active = document.activeElement;
+  const id = active && active.id && container.contains(active) ? active.id : null;
+  build();
+  const again = id && document.getElementById(id);
+  if (again && again !== document.activeElement) again.focus({ preventScroll: true });
+}
+
+function renderChips(top) {
+  const box = $("device-chips");
+  const counts = Object.fromEntries(CHIPS.map(([chip]) => [chip, top.filter((d) => chipMatch(d, chip)).length]));
+  const shown = CHIPS.filter(([chip]) => chip === "all" || chip === chosenChip || (counts[chip] && (chip !== "zigbee" || counts.zigbee < counts.all)));
+  box.hidden = !top.length;
+  keepFocus(box, () => box.replaceChildren(...shown.map(([chip, label]) => {
+    const button = el("button", chip === "offline" ? "offline" : null, label);
+    button.type = "button"; button.id = "chip-" + chip;
+    button.setAttribute("aria-pressed", String(chip === chosenChip));
+    button.append(el("span", "n", String(counts[chip])));
+    button.onclick = () => {
+      chosenChip = chip;
+      try { localStorage.setItem("m2s-chip", chip); } catch (err) { /* tryb prywatny */ }
+      renderDevices(lastState);
+    };
+    return button;
+  })));
+}
+
 function renderDevices(state) {
   const box = $("devices");
+  const top = state.devices.filter((d) => !d.caption_linked);
   $("device-filter").hidden = state.devices.length < 4;
+  $("devices-hint").hidden = !state.devices.length;
+  renderChips(top);
   if (!state.devices.length) {
     box.replaceChildren(el("p", "empty", state.auto_add
       ? "Brak kanałów. Sparuj urządzenie - pojawi się tu samo."
@@ -1850,10 +2061,11 @@ function renderDevices(state) {
     return;
   }
   const needle = $("device-filter").hidden ? "" : $("device-filter").value.trim().toLowerCase();
-  // Pod urządzeniem stoją kanały zależne: licznik pod gniazdkiem, światła pod swoją grupą.
+  // Pod urządzeniem stoją kanały zależne: licznik pod gniazdkiem, światła pod swoją grupą (rozwijane).
   const meters = state.devices.filter((d) => d.caption_linked);
   const items = [];
-  for (const dev of state.devices.filter((d) => !d.caption_linked)) {
+  for (const dev of top) {
+    if (!chipMatch(dev, chosenChip)) continue;
     let children = [];
     if (isGroup(dev)) {
       children = dev.members.map((m) => m.device
@@ -1862,12 +2074,15 @@ function renderDevices(state) {
     } else {
       children = meters.filter((c) => c.node_id === dev.node_id).map((c) => ({ dev: c, key: c.name }));
     }
-    if (needle && !searchText(dev).includes(needle) && !children.some((c) => searchText(c.dev).includes(needle))) continue;
-    items.push(deviceItem(dev), ...children.map((c) => deviceItem(c.dev, { child: true, key: c.key, canAdd: c.canAdd, placeholder: c.placeholder })));
+    const childMatch = Boolean(needle) && children.some((c) => searchText(c.dev).includes(needle));
+    if (needle && !searchText(dev).includes(needle) && !childMatch) continue;
+    items.push(deviceItem(dev));
+    if (isGroup(dev)) { if (children.length) items.push(membersBox(dev, children, childMatch && !searchText(dev).includes(needle))); }
+    else items.push(...children.map((c) => deviceItem(c.dev, { child: true, key: c.key })));
   }
   const head = el("div", "line head");
-  head.append(el("div", null, "Kanał"), el("div", null, "Nazwa i stan"), el("div", null, "Informacje"), el("div", null, ""));
-  box.replaceChildren(...(items.length ? [head, ...items] : [el("p", "empty", "Żaden kanał nie pasuje do filtra.")]));
+  head.append(el("div", null, "Nr"), el("div", null, "Kanał"), el("div", null, "Stan"), el("div"), el("div"));
+  keepFocus(box, () => box.replaceChildren(...(items.length ? [head, ...items] : [el("p", "empty", "Żaden kanał nie pasuje do filtra.")])));
 }
 
 function renderCandidates(state) {
@@ -1875,24 +2090,26 @@ function renderCandidates(state) {
   const candidates = state.candidates.filter((c) => !c.in_group);
   $("candidates-section").hidden = !candidates.length;
   $("candidates-hint-unsupported").hidden = !candidates.some((c) => !c.supported && !c.manual && !c.remote);
-  $("candidates").replaceChildren(...candidates.map((c) => {
+  keepFocus($("candidates"), () => $("candidates").replaceChildren(...candidates.map((c) => {
     if (c.control) return deviceItem(c.control, { key: "c/" + c.control.name, canAdd: true });
     const item = el("div", "item");
-    const line = el("div", "line");
-    const chan = el("div", "chan", "-");
-    chan.append(el("small", null, "kanał"));
-    line.append(chan);
+    const line = el("div", "line cand");
+    const chan = el("div", "chan");
+    chan.append(el("small", null, "kanał "), "-");
+    chan.title = "bez kanału SUPLA";
     const info = el("div", "info");
     const title = el("div", "title", c.caption || c.product || (c.transport === "zigbee" ? "Urządzenie Zigbee" : "Urządzenie Matter"));
     if (c.transport === "zigbee") title.append(el("span", "badge zigbee", "Zigbee"));
     info.append(title);
-    info.append(el("div", "meta", c.reason || ""));
-    const where = c.endpoint_down != null ? `, endpointy ${c.endpoint} i ${c.endpoint_down}` : (c.endpoint != null ? `, endpoint ${c.endpoint}` : "");
-    const sum = el("div", "sum", [c.type === "cover_relays" ? TYPE_LABEL.cover_relays : null, c.caption ? c.product : null, `${c.vendor || "?"}`, nodeName(c.node_id) + where].filter(Boolean).join(" · "));
+    const where = c.endpoint_down != null ? `, ep ${c.endpoint} i ${c.endpoint_down}` : (c.endpoint != null ? `, ep ${c.endpoint}` : "");
+    info.append(el("div", "meta", [c.type === "cover_relays" ? TYPE_LABEL.cover_relays : null, nodeName(c.node_id) + where].filter(Boolean).join(", ")));
+    info.append(el("div", "meta", [c.vendor || "?", c.caption ? c.product : null].filter(Boolean).join(" ")));
+    const sum = el("div", "sum meta", c.reason || "");
+    if (!c.reason) line.classList.add("no-sum");
     const actions = el("div", "actions");
     if (c.supported || c.manual) {
       const relays = c.type === "cover_relays";
-      const add = el("button", c.supported ? "primary" : null, relays ? "Dodaj jako roletę" : "Dodaj kanał");
+      const add = el("button", c.supported ? "dark" : null, relays ? "Dodaj jako roletę" : "Dodaj kanał");
       const question = relays ? RELAY_COVER_CONFIRM(c) : ADD_CHANNEL_CONFIRM;
       add.onclick = () => { if (confirm(question)) act(() => post("/api/devices", { node_id: c.node_id, endpoint: c.endpoint, type: c.type, endpoint_down: c.endpoint_down })); };
       actions.append(add);
@@ -1916,10 +2133,10 @@ function renderCandidates(state) {
       remove.onclick = () => { if (confirm(zigbee ? REMOVE_ZIGBEE_CONFIRM : REMOVE_NODE_CONFIRM)) act(() => post(`/api/nodes/${encodeURIComponent(c.node_id)}/remove`, {})); };
       actions.append(remove);
     }
-    line.append(info, sum, actions);
+    line.append(chan, info, sum, actions, el("div", "tg"));
     item.append(line);
     return item;
-  }));
+  })));
 }
 
 const TABS = ["kanaly", "grupy", "energia", "mapa", "akcje", "parowanie", "radia", "aktualizacje", "system", "logi"];
@@ -2078,8 +2295,9 @@ function render(state) {
   $("logout").hidden = !state.auth;
   renderPasswordSetup(state);
   // W trakcie wpisywania ustawienia urządzenia nie przebudowujemy listy (pole straciłoby fokus i treść).
+  // Tak samo w trakcie przesuwania suwaka w liście (i chwilę po nim, aż pójdzie polecenie).
   const editing = document.activeElement && document.activeElement.closest && document.activeElement.closest(".dev-settings");
-  if (!editing) {
+  if (!editing && !listBusy()) {
     renderDevices(state);
     renderCandidates(state);
   }
