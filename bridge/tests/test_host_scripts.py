@@ -714,3 +714,66 @@ def test_backup_skips_symlinks_and_sets_owner(tree):
     good = tree.run("restore.sh", str(out), "--force")                 # taka kopia daje się odtworzyć
     assert good.returncode == 0, good.stderr
 
+
+# --- import-esp.sh -----------------------------------------------------------------------------------
+
+
+FAKE_DOCKER_IMPORT = r"""#!/bin/bash
+echo "docker $*" >> "$FAKE_LOG"
+case "$*" in
+  *"import-esp --help"*|*--dry-run*) exit 0 ;;
+  *"import-esp /import/kopia.m2s"*)
+    # Import w kontenerze: pliki w podłączonych katalogach (-v źródło:cel).
+    while [ "$#" -gt 0 ]; do
+      if [ "$1" = -v ]; then
+        src="${2%%:*}"; dst="${2#*:}"; dst="${dst%%:*}"
+        case "$dst" in
+          /m2s/data/esp-import) printf 'MATTER_VENDOR_ID=4939\nMATTER_FABRIC_ID=1\nM2S_IMPORT_NODES=1\nM2S_IMPORT_CHANNELS=1\n' > "$src/import.env" ;;
+          /m2s/data/otbr) echo "$FAKE_DATASET" > "$src/dataset-active.txt" ;;
+        esac
+        shift
+      fi
+      shift
+    done
+    # W trakcie importu ktoś z prawami uid 1000 podmienia config/supla na dowiązanie do katalogu roota.
+    if [ -n "${FAKE_ATTACK_DIR:-}" ]; then rm -rf "$FAKE_ROOT/config/supla"; ln -s "$FAKE_ATTACK_DIR" "$FAKE_ROOT/config/supla"; fi
+    exit 0 ;;
+  *"m2s-bridge nodes"*) echo "node_id=1 dostępny=nie" ;;
+esac
+exit 0
+"""
+
+
+def import_tree(tree: Tree) -> Path:
+    (tree.bin / "docker").write_text(FAKE_DOCKER_IMPORT)
+    tree.write("docker-compose.yml", "# MATTER_VENDOR_ID\n")
+    source = tree.root.parent / "kopia.m2s"
+    source.write_bytes(b"M2S kopia")
+    return source
+
+
+def test_import_esp_runs_unprivileged_with_narrow_mounts(tree):
+    """L7: import nie działa jako root z całym katalogiem projektu - tylko katalogi, które zapisuje."""
+    source = import_tree(tree)
+    r = tree.run("import-esp.sh", "--yes", "--force-empty-check", str(source))
+    assert r.returncode == 1 and "nie przejął danych" in r.stderr, r.stdout + r.stderr  # atrapa kontrolera
+    run = next(line for line in tree.calls().splitlines() if "import-esp /import/kopia.m2s --output-root /m2s" in line)
+    assert "--user" not in run and f"-v {tree.root}:/m2s " not in run
+    for mount in ("config:/m2s/config", "data/matter:/m2s/data/matter", "data/supla:/m2s/data/supla",
+                  "data/esp-import:/m2s/data/esp-import"):
+        assert f"-v {tree.root}/{mount} " in run
+    assert "/kopia.m2s:/import/kopia.m2s:ro" in run and "/otbr:/m2s/data/otbr" in run
+    # Po błędzie stan sprzed importu wraca (atrapa kontrolera nie zgłasza przejęcia fabric).
+    assert tree.text("data/supla/guid_auth.yaml") == GUID_OLD
+    assert tree.text("config/supla/account.json") == '{"server": "svr0.example"}'
+
+
+@needs_userns
+def test_import_esp_rollback_does_not_follow_symlinks(tree, private):
+    """C2: przywracanie plików config/ po nieudanym imporcie pisało jako root przez ścieżkę (cp -a)."""
+    source = import_tree(tree)
+    r = tree.run("import-esp.sh", "--yes", "--force-empty-check", str(source),
+                 env={"FAKE_PRIVATE": str(private), "FAKE_ATTACK_DIR": str(private)})
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert not list(private.iterdir())                                 # nic nie powstało w katalogu roota
+    assert "nie przywrócono config/supla/account.json" in r.stderr

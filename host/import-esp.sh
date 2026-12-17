@@ -24,12 +24,19 @@
 # sieć Thread z kopii (dongle: ot-ctl, pudełko: m2s-bridge radio-dataset --set) -> kontroler Matter
 # i łącznik -> kontrola konfiguracji SUPLA -> supla na końcu. Przy „Channel conflict” supla jest od razu
 # zatrzymywane, a skrypt wypisuje kroki wycofania.
+#
+# Import działa w kontenerze łącznika jako uid 1000, z podłączonymi tylko katalogami, które zapisuje
+# (config/, data/matter, data/supla, data/esp-import) i plikiem kopii do odczytu; dataset Thread zapisuje
+# do katalogu roboczego, a do data/otbr (katalog roota) przenosi go ten skrypt po sprawdzeniu formatu.
+# Pliki w config/ (katalog łącznika) skrypt czyta, zapisuje i usuwa z prawami uid 1000 (host/lib-safe-io.sh).
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$DIR"
 # shellcheck source=host/lib-thread-mode.sh
 . host/lib-thread-mode.sh
+# shellcheck source=host/lib-safe-io.sh
+. host/lib-safe-io.sh
 
 DRY=0; YES=0; WIFI=0; FORCE_EMPTY=0; ROLLBACK=""; FILE=""
 while [ $# -gt 0 ]; do
@@ -98,24 +105,38 @@ apply_dataset() {   # apply_dataset <hex>: sieć Thread z datasetu na donglu (ot
   return 1
 }
 
+config_aside() {   # config_aside <plik w config/> <cel>: treść pliku łącznika do katalogu roota, oryginał usunięty
+  [ -f "config/$1" ] && [ ! -L "config/$1" ] || return 0
+  mkdir -p "$(dirname "$2")"
+  ( umask 077; m2s_bridge_read "config/$1" 16777216 > "$2" ) || return 1
+  m2s_as_bridge rm -f -- "config/$1"
+}
+
 restore_from() {   # restore_from <katalog pre-import>: przywraca stan sprzed importu (bez kopii zapasowej)
-  local safe="$1" failed item
+  local safe="$1" failed item mode
   failed="failed-import-$(date +%Y%m%d-%H%M%S)"
   mkdir -p "$failed/data/otbr" "$failed/config/supla"
   for item in matter supla esp-import; do
     [ -e "data/$item" ] && mv "data/$item" "$failed/data/"
   done
   for item in $CONFIG_FILES; do
-    [ -e "config/$item" ] && mv "config/$item" "$failed/config/$item"
+    config_aside "$item" "$failed/config/$item"
   done
   [ -f data/otbr/dataset-active.txt ] && mv data/otbr/dataset-active.txt "$failed/data/otbr/"
   for item in matter supla; do
     [ -e "$safe/data/$item" ] && mv "$safe/data/$item" "data/"
   done
   for item in $CONFIG_FILES; do
-    [ -e "$safe/config/$item" ] && cp -a "$safe/config/$item" "config/$item"
+    if [ -f "$safe/config/$item" ] && [ ! -L "$safe/config/$item" ]; then
+      mode="$(stat -c %a "$safe/config/$item")"
+      m2s_as_bridge mkdir -p -- "config/$(dirname "$item")" \
+        && m2s_bridge_write "config/$item" "$mode" < "$safe/config/$item" \
+        || echo "UWAGA: nie przywrócono config/$item - kopia: $DIR/$safe/config/$item" >&2
+    fi
   done
-  [ -f "$safe/data/otbr/dataset-active.txt" ] && cp -a "$safe/data/otbr/dataset-active.txt" data/otbr/
+  if [ -f "$safe/data/otbr/dataset-active.txt" ]; then
+    m2s_root_write data/otbr/dataset-active.txt 600 < "$safe/data/otbr/dataset-active.txt" || true
+  fi
   [ -f "$safe/.env" ] && cp -a "$safe/.env" .env
   chmod -R go-rwx "$failed"
   echo "Stan po imporcie przeniesiony do $DIR/$failed (zawiera sekrety)."
@@ -163,10 +184,11 @@ grep -q 'MATTER_VENDOR_ID' docker-compose.yml || die "docker-compose.yml nie prz
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-# Kontener łącznika działa jako uid 1000 - katalog roboczy i kopia (z sekretami) tylko dla tego użytkownika.
+# Kontener łącznika działa jako uid 1000: kopia (z sekretami) tylko dla tego użytkownika. Katalog roboczy
+# zostaje katalogiem roota (0711 - tylko przejście), więc uid 1000 nie podmieni w nim wpisów.
 install -m 0600 -o 1000 -g 1000 "$FILE" "$WORK/kopia.m2s"
-chown 1000:1000 "$WORK"
-chmod 700 "$WORK"
+mkdir -m 0700 "$WORK/root" "$WORK/otbr"
+chmod 711 "$WORK"
 IMPORT_ARGS=()
 [ "$WIFI" = 1 ] && IMPORT_ARGS+=(--with-wifi)
 
@@ -175,8 +197,10 @@ say "Sprawdzam kopię (próba bez zapisu)"
 docker compose run --rm --no-deps -T bridge import-esp --help >/dev/null 2>&1 \
   || die "obraz łącznika nie zna polecenia import-esp - zaktualizuj bramkę (host/update.sh) albo zbuduj obraz (docker compose build bridge)"
 mkdir -p "$WORK/root/config"
-[ -f config/devices.yaml ] && cp config/devices.yaml "$WORK/root/config/"
-chown -R 1000:1000 "$WORK/root"
+chown -h 1000:1000 "$WORK/root"
+# Odczyt jako uid 1000: dowiązanie w config/ nie przeniesie do katalogu roboczego pliku dostępnego tylko dla roota.
+if [ -f config/devices.yaml ]; then m2s_bridge_read config/devices.yaml 16777216 > "$WORK/root/config/devices.yaml"; fi
+chown -R -h 1000:1000 "$WORK/root"
 set +e
 docker compose run --rm --no-deps -T -v "$WORK:/import:ro" bridge \
   import-esp /import/kopia.m2s --output-root /import/root --dry-run "${IMPORT_ARGS[@]}"
@@ -231,14 +255,19 @@ for item in matter supla; do
   [ -e "data/$item" ] && mv "data/$item" "$SAFE/data/"
 done
 for item in $CONFIG_FILES; do
-  [ -e "config/$item" ] || continue
-  if [ "$item" = devices.yaml ]; then cp -a "config/$item" "$SAFE/config/$item"; else mv "config/$item" "$SAFE/config/$item"; fi
+  if [ "$item" = devices.yaml ]; then
+    if [ -f config/devices.yaml ]; then ( umask 077; m2s_bridge_read config/devices.yaml 16777216 > "$SAFE/config/devices.yaml" ); fi
+  else
+    config_aside "$item" "$SAFE/config/$item"
+  fi
 done
 [ -f data/otbr/dataset-active.txt ] && cp -a data/otbr/dataset-active.txt "$SAFE/data/otbr/"
 rm -rf data/esp-import
-mkdir -p data/matter data/supla config/supla data/otbr
-chown 1000:1000 data/matter data/supla config config/supla
-chmod 700 config/supla
+# data/ należy do roota: nowe katalogi nie mogą zostać podmienione, zanim dostaną właściciela uid 1000.
+mkdir -p data/matter data/supla data/esp-import data/otbr
+chown -h 1000:1000 data/matter data/supla data/esp-import config
+m2s_as_bridge mkdir -p config/supla
+m2s_as_bridge chmod 700 config/supla
 echo "Dotychczasowy stan odłożony do $DIR/$SAFE"
 
 fail() {   # błąd po zmianach: przywrócenie stanu sprzed importu i start usług
@@ -254,9 +283,17 @@ fail() {   # błąd po zmianach: przywrócenie stanu sprzed importu i start usł
 
 # --- 4. import ---
 say "Import"
-docker compose run --rm --no-deps -T --user 0:0 -v "$DIR:/m2s" -v "$WORK:/import:ro" bridge \
+# Jako uid 1000 (użytkownik obrazu), tylko z katalogami, które import zapisuje; dataset Thread do $WORK/otbr.
+chown -h 1000:1000 "$WORK/otbr"
+docker compose run --rm --no-deps -T -v "$DIR/config:/m2s/config" -v "$DIR/data/matter:/m2s/data/matter" \
+  -v "$DIR/data/supla:/m2s/data/supla" -v "$DIR/data/esp-import:/m2s/data/esp-import" \
+  -v "$WORK/otbr:/m2s/data/otbr" -v "$WORK/kopia.m2s:/import/kopia.m2s:ro" bridge \
   import-esp /import/kopia.m2s --output-root /m2s --replace "${IMPORT_ARGS[@]}" || fail "import nie powiódł się"
 [ -f data/esp-import/import.env ] || fail "import nie zapisał data/esp-import/import.env"
+IMPORTED_DATASET="$(head -c 4096 "$WORK/otbr/dataset-active.txt" 2>/dev/null | head -1 | tr -d '\r\n ' || true)"
+[[ "$IMPORTED_DATASET" =~ ^[0-9a-fA-F]{20,510}$ ]] || fail "import nie zapisał poprawnego datasetu sieci Thread"
+printf '%s\n' "$IMPORTED_DATASET" | m2s_root_write data/otbr/dataset-active.txt 600 \
+  || fail "nie można zapisać data/otbr/dataset-active.txt (katalog musi należeć do roota)"
 VENDOR="$(sed -n 's/^MATTER_VENDOR_ID=\([0-9]\{1,5\}\)$/\1/p' data/esp-import/import.env)"
 FABRIC="$(sed -n 's/^MATTER_FABRIC_ID=\([0-9]\{1,20\}\)$/\1/p' data/esp-import/import.env)"
 NODES_EXPECTED="$(sed -n 's/^M2S_IMPORT_NODES=\([0-9]*\)$/\1/p' data/esp-import/import.env)"
