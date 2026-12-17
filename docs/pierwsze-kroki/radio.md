@@ -27,6 +27,8 @@ Na tej samej stronie są też:
 - **ESP32-C6, wariant UART** (2026-12-16): płytka z firmware ze strony działa jako radio Thread po USB; border router pracował z nią jako `leader` na odtworzonym datasecie sieci Thread.
 - **ESP32-H2 i wariant dla wbudowanego portu USB** nie były sprawdzane w bramce. Przy wbudowanym porcie USB dongle zgłasza się na hoście jako `/dev/ttyACM0`, a nie `/dev/ttyUSB0`.
 
+Jak przejąć pudełko radiowe w panelu i przenieść na nie sieć Thread: [Pudełko radiowe w sieci](pudelko-radiowe.md).
+
 Kod strony i sposób jej uruchomienia u siebie: [`webflasher/`](https://github.com/enclude/matter2supla-linux-device/blob/main/webflasher/README.md).
 
 ## Własna budowa w Dockerze

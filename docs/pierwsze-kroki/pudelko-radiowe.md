@@ -1,0 +1,130 @@
+# Pudełko radiowe Thread w sieci
+
+Zamiast dongla USB przy serwerze radiem Thread może być **pudełko radiowe**: płytka ESP32-C6 albo ESP32-C5 z własnym firmware routera granicznego Thread, podłączona do domowej sieci Wi-Fi. Pudełko można postawić tam, gdzie radio ma najlepszy zasięg, a serwer nie potrzebuje wtedy żadnego urządzenia USB. Kontener `otbr` nie jest w tym trybie uruchamiany.
+
+!!! warning "Napisane i sprawdzone testami, nieuruchomione z prawdziwym pudełkiem"
+    Obsługa pudełka w łączniku (wykrywanie, przejęcie, przenoszenie sieci, trasa, panel) jest napisana i sprawdzona testami z atrapą pudełka i z prawdziwym mDNS na komputerze. **Z prawdziwym pudełkiem nie była uruchamiana**, a sam firmware pudełka nie był jeszcze uruchomiony na płytce ([stan firmware](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#stan-co-uruchomiono-a-co-tylko-napisano)). Dongle USB pozostaje drogą sprawdzoną na sprzęcie.
+
+```mermaid
+flowchart LR
+  D["Urządzenia Matter<br/>(Thread)"] -- "802.15.4" --> B["Pudełko radiowe<br/>ESP32-C6 / C5<br/>router graniczny Thread"]
+  B -- "Wi-Fi" --> L(("sieć lokalna"))
+  L -- "LAN" --> H["Serwer z Linuksem<br/>kontroler Matter, łącznik,<br/>supla-device<br/>(bez otbr)"]
+  H -- "LAN" --> SUPLA["SUPLA Cloud"]
+```
+
+## Jeden układ, dwa radia - uwaga Espressifa
+
+Pudełko obsługuje Wi-Fi i Thread **jednym układem z jedną anteną**. Espressif opisuje taki wariant jako możliwy, ale niezalecany: w dokumentacji `esp-thread-br` dla ESP32-C5 pisze, że Wi-Fi i Thread nie mogą odbierać pakietów jednocześnie, a użycie jednego układu do obu interfejsów nie jest zalecane. Zalecany przez Espressifa wariant to dwa układy (procesor z Wi-Fi i osobne radio RCP). Jak sprawdzi się to przy kilku-kilkunastu urządzeniach w domu - do zmierzenia; zakładka „Radia” pokazuje liczniki radia (ponowienia, błędy), które pozwalają to ocenić.
+
+## Bluetooth zostaje przy serwerze
+
+Parowanie nowych urządzeń Matter odbywa się przez Bluetooth - **adapter Bluetooth serwera**, jak dotąd. Pudełko radiowe nie pośredniczy w parowaniu. Urządzenie w trybie parowania musi więc być w zasięgu Bluetootha serwera; dopiero po sparowaniu łączy się przez sieć Thread z pudełkiem.
+
+## 1. Wgranie firmware i Wi-Fi
+
+1. Na stronie **<https://matter2supla.zjawa.tech>** wybierz „Pudełko radiowe Thread w sieci Wi-Fi” i wgraj firmware (Chrome, Edge albo Opera na komputerze; płytka podłączona kablem do portu UART).
+2. Zaraz po wgraniu strona zapyta o sieć Wi-Fi (lista sieci, hasło). Pudełko zapisuje dane dopiero po udanym połączeniu. Wi-Fi można też ustawić w zakładce „Konsola” poleceniem `wifi "nazwa sieci" "hasło"`.
+3. Po połączeniu pudełko potrzebuje już tylko zasilania (np. ładowarka USB).
+
+Pudełko musi być w **tej samej sieci lokalnej** co serwer (ta sama podsieć, bez izolacji klientów Wi-Fi w routerze): łącznik znajduje je przez mDNS, a serwer dostaje od niego trasę do sieci Thread komunikatami IPv6 Router Advertisement.
+
+## 2. Przejęcie w panelu
+
+Zakładka **Radia** pokazuje pudełka znalezione w sieci (nazwa, układ, wersja firmware, rola w sieci Thread, siła Wi-Fi, właściciel).
+
+![Zakładka Radia](../img/panel-radia.png)
+
+Kliknij **Przejmij**. Pudełko bez właściciela przyjmuje nowego właściciela przez **15 minut od włączenia zasilania**; potem odpowiada już tylko bramce, która je przejęła. Bramka zapisuje token pudełka w `config/radios.json` (uprawnienia 0600, w kopii zapasowej, nigdy w odpowiedziach panelu ani w dzienniku) i rozpoznaje pudełko po identyfikatorze, nie po adresie IP - zmiana adresu z DHCP niczego nie psuje.
+
+Sytuacje, które panel opisuje:
+
+| Komunikat | Co zrobić |
+| --- | --- |
+| okno przejęcia jest zamknięte | odłącz i podłącz zasilanie pudełka (albo `claim-window` w konsoli) i przejmij je w ciągu 15 minut |
+| pudełko ma innego właściciela | odzyskanie wymaga fizycznego dostępu: podłącz pudełko do komputera, w konsoli wpisz `unclaim` (albo przytrzymaj przycisk, jeśli płytka go ma, albo wgraj firmware z kasowaniem pamięci) i przejmij je ponownie |
+| pudełko odrzuca token tej bramki | ktoś je zresetował i przejął - jak wyżej |
+| pudełko nie ma właściciela (zresetowane) | **Przejmij ponownie** |
+| pudełko zniknęło z sieci | brak odpowiedzi od ponad 2 minut: zasilanie, Wi-Fi, zmiana sieci; bramka próbuje dalej pod ostatnim adresem |
+
+**Zwolnij** zapomina token w bramce; samo pudełko zachowuje właściciela, dopóki nie wpiszesz `unclaim` w jego konsoli.
+
+Gdy w sieci są dwa pudełka, każde jest osobną kartą - przejmujesz to, które chcesz (nazwa zawiera końcówkę adresu MAC, widoczną też w konsoli pudełka).
+
+## 3. Pudełko jako radio Thread
+
+Przy przejętym pudełku rozwiń **„Użyj tego pudełka jako radia Thread”** i wybierz jedną z dróg. Każda zmiana sieci Thread wymaga potwierdzenia, a bramka sama pyta drugi raz, gdy wybór odciąłby już sparowane urządzenia.
+
+### Nowa instalacja: nowa sieć na pudełku
+
+„Nowa sieć Thread na pudełku” - pudełko tworzy sieć (kanał 11-26 do wyboru, domyślnie wybiera pudełko), bramka czeka, aż pudełko zostanie liderem, i przekazuje dataset kontrolerowi Matter. Potem parujesz urządzenia jak zwykle.
+
+### Przeniesienie sieci z dongla USB - bez ponownego parowania
+
+Dla działającej instalacji z donglem. Urządzenia zostają w tej samej sieci (ten sam klucz, kanał i PAN ID), zmienia się tylko router graniczny.
+
+1. W panelu: „Przenieś sieć z dongla USB”. Łącznik czyta dataset z działającego `otbr`, wysyła go do pudełka, czeka, aż pudełko dołączy do sieci, i przekazuje ten sam dataset kontrolerowi. Przez chwilę oba routery graniczne pracują w tej samej sieci - to normalne.
+2. Na serwerze, w katalogu bramki:
+
+    ```bash
+    sudo ./host/use-radio-box.sh
+    ```
+
+    Skrypt sprawdza pudełko i trasę do sieci Thread (`m2s-bridge radio-status`). Gdy wszystko jest w porządku, wyłącza profil `usb-thread` w `.env`, zatrzymuje i usuwa kontener `otbr`. Gdy trasy nie ma, kończy bez zmian i pokazuje poprawkę. Dane `data/otbr` zostają.
+3. Dongle można odłączyć. Powrót do dongla: `sudo ./host/use-radio-box.sh --usb`.
+
+### Sieć, którą pudełko już ma
+
+„Użyj sieci, którą pudełko już ma” - np. po ponownej instalacji serwera, gdy pudełko pracowało już z tą bramką.
+
+### Odtworzenie z kopii zapasowej
+
+„Odtwórz z kopii zapasowej” - wklej dataset z pliku `data/otbr/dataset-active.txt` z kopii. To samo bez panelu: `sudo ./host/use-radio-box.sh --push-dataset` (dataset z działającego `otbr` albo z tego pliku trafia do pudełka zapisanego w `config/radios.json`). Opis: [Kopia zapasowa](../instrukcja/kopia-zapasowa.md#pudełko-radiowe).
+
+## 4. Trasa do sieci Thread na serwerze
+
+To najczęstsza przeszkoda. Pudełko ogłasza w sieci lokalnej trasę do sieci Thread (prefiks OMR, opcja trasy RIO w komunikatach Router Advertisement). Serwer musi tę trasę przyjąć - inaczej kontroler Matter nie dotrze do urządzeń Thread, choć pudełko działa. Sekcja „Trasa do sieci Thread” w zakładce Radia (i polecenie `m2s-bridge radio-status`) sprawdza tablicę tras serwera i podaje poprawkę dla tego, co zarządza siecią:
+
+| Na serwerze | Poprawka | Skąd wiadomo |
+| --- | --- | --- |
+| NetworkManager (Raspberry Pi OS, Ubuntu Desktop) | `sudo nmcli connection modify <połączenie> ipv6.method auto ipv6.ignore-auto-routes no` i `sudo nmcli connection up <połączenie>` | NetworkManager sam obsługuje RA (w jądrze ustawia `accept_ra=0`) i instaluje trasy z opcji RIO od wersji 0.9.10, także od routera, który nie jest bramą domyślną - sprawdzone w źródłach NetworkManagera. Kontroler Matter wymaga NetworkManagera co najmniej 1.42 (wymagania `python-matter-server`); Debian 13 ma 1.52 |
+| systemd-networkd (Ubuntu Server, Debian z networkd) | w pliku `.network` interfejsu `[Network] IPv6AcceptRA=yes` (i bez `UseRoutePrefix=no`), potem `sudo networkctl reload` | sprawdzone w źródłach systemd (obsługa RIO od wersji 235); networkd też ustawia w jądrze `accept_ra=0` |
+| samo jądro (bez obu, także kontener LXC) | `sudo ./host/setup-host.sh --box <interfejs>`: `accept_ra = 2` i `accept_ra_rt_info_max_plen = 64` | dokumentacja jądra (`ip-sysctl`) i kod `ndisc.c`: domyślne `accept_ra_rt_info_max_plen = 0` odrzuca trasy /64 |
+
+Uwagi:
+
+- W trybie pudełka serwer **nie potrzebuje przekazywania pakietów** (`forwarding`); `setup-host.sh --box` go nie ustawia. Jeśli był włączony dla dongla, wyłączy się po ponownym uruchomieniu systemu.
+- Kontener LXC na Proxmoxie: ustawienia `net.ipv6.conf.*` są w przestrzeni sieciowej kontenera i trzeba je ustawić w nim samym (`setup-host.sh --box` w kontenerze), z adresem IPv6 `auto`/SLAAC i zaporą Proxmoxa przepuszczającą mDNS. Sprawdzone tylko w dokumentacji, nie na Proxmoxie.
+- Konkretne polecenia sprawdzone w źródłach i dokumentacji, **na sprzęcie z pudełkiem jeszcze nie**.
+
+## Inne routery graniczne Thread w domu
+
+Sekcja „Inne routery graniczne Thread w sieci” pokazuje urządzenia ogłaszające usługę Thread (`_meshcop._udp`): Apple TV i HomePod, Google Nest, IKEA DIRIGERA, inne bramki OpenThread - z nazwą sieci i oznaczeniem, czy to ta sama sieć co bramka. Bramka z nich nie korzysta; to tylko informacja (np. żeby nie wybrać kanału zajętego przez inną sieć).
+
+## Aktualizacja firmware pudełka
+
+Przycisk **Aktualizuj firmware…** wysyła plik `*-ota.bin` (z wydania albo z własnej budowy) do pudełka. Bramka najpierw sprawdza, czy plik jest firmware pudełka dla tego układu. Pudełko uruchamia się ponownie (sieć Thread znika na ok. minutę); jeśli nowa wersja nie połączy się z Wi-Fi w 10 minut, wraca samo do poprzedniej. Przy wersji firmware panel pokazuje numer API; firmware starszy albo nowszy niż oczekuje bramka jest oznaczony komunikatem.
+
+## Bezpieczeństwo
+
+- API pudełka działa po zwykłym HTTP w sieci lokalnej. Token chroni zmiany (dataset, nowa sieć, OTA, restart) i odczyt datasetu, ale nie jest szyfrowany w drodze - pudełko jest tak bezpieczne jak sieć lokalna, w której stoi.
+- Przez 15 minut po starcie pudełka bez właściciela każdy w sieci lokalnej może je przejąć jako pierwszy. Skutek jest widoczny (bramka dostaje „pudełko ma innego właściciela”), a nowe pudełko nie ma jeszcze sieci Thread. `unclaim` na pudełku z siecią rób, gdy panel jest gotowy do natychmiastowego przejęcia.
+- Fizyczny dostęp do pudełka to pełny dostęp: konsola szeregowa pozwala odczytać klucz sieci Thread i hasło Wi-Fi.
+- Token jest w `config/radios.json` i w kopii zapasowej - chroń kopię jak dotąd.
+
+## Lista kontrolna pierwszego testu na sprzęcie
+
+Do wykonania przy pierwszym uruchomieniu z prawdziwym pudełkiem (poza krokami z [listy firmware](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#pierwszy-test-na-płytce)):
+
+1. Panel, zakładka Radia: pudełko widoczne w ciągu ok. 30 s od podłączenia do Wi-Fi; układ, wersja, rola, Wi-Fi zgodne z konsolą pudełka (`status`).
+2. Przejęcie: „przejęte”, plik `config/radios.json` z uprawnieniami 0600; token nie występuje w `/api/state`, `/api/radios` ani w zakładce Logi.
+3. Restart łącznika (`docker compose restart bridge`): pudełko nadal „przejęte”. Zmiana adresu IP pudełka (np. rezerwacja DHCP): bramka znajduje je pod nowym adresem.
+4. Przejęcie drugą bramką albo po `unclaim` w konsoli: komunikaty z tabeli wyżej.
+5. Nowa sieć na pudełku (instalacja testowa): rola `leader`, dataset w kontrolerze (`server_info`), sparowanie gniazdka przez Bluetooth serwera, sterowanie z SUPLA.
+6. Trasa: `m2s-bridge radio-status` i sekcja w panelu; na Raspberry Pi OS z NetworkManagerem przed poprawką i po niej (`ip -6 route` pokazuje prefiks OMR przez adres `fe80::` pudełka).
+7. Przeniesienie z dongla na działającej instalacji: urządzenia odpowiadają bez ponownego parowania; `host/use-radio-box.sh` zatrzymuje `otbr`; po restarcie serwera `otbr` nie wraca, urządzenia działają; `--usb` przywraca dongle.
+8. Mapa sieci: pudełko jako router graniczny z sąsiadami.
+9. Kopia zapasowa: `data/otbr/dataset-active.txt` z datasetem z pudełka; odtworzenie na czystej instalacji i „Odtwórz z kopii”.
+10. OTA z panelu: nowa wersja, a przy celowo zepsutym Wi-Fi powrót do poprzedniej.
+11. Odłączenie zasilania pudełka na 3 minuty: ostrzeżenie „zniknęło z sieci” w panelu i w dzienniku, po powrocie „znów odpowiada”.
+12. Stabilność: kilka godzin pracy, liczniki radia (ponowienia, błędy CCA) i czasy odpowiedzi gniazdka w porównaniu z donglem USB.

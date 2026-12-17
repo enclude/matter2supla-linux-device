@@ -17,6 +17,7 @@ Zrzuty ekranu pokazują panel na przykładowych danych (skrypt [`docs/img/make_s
 | **Energia** | moc i zużycie energii liczników na wykresach (24 h, dzień, miesiąc, rok): [Wykresy energii](energia.md) |
 | **Mapa sieci** | urządzenia Thread albo Zigbee, ich role i jakość łączy między nimi: [Mapa sieci](mapa-sieci.md) |
 | **Parowanie** | formularz parowania (kod albo zdjęcie kodu QR, nazwa, cel parowania), sieć Wi-Fi dla urządzeń Matter na Wi-Fi, dataset sieci Thread, sieć Zigbee (gdy włączona: stan, kreator, parowanie, kanał radiowy - [Zigbee](zigbee.md)): [niżej](#parowanie-urządzenia) |
+| **Radia** | pudełka radiowe Thread w sieci: przejęcie, wybór radia Thread (nowa sieć, przeniesienie z dongla, kopia), trasa do sieci Thread na serwerze, aktualizacja firmware, inne routery graniczne Thread w domu: [Pudełko radiowe w sieci](../pierwsze-kroki/pudelko-radiowe.md). Wykrzyknik przy zakładce oznacza problem z przejętym pudełkiem (zniknęło z sieci, odrzuca token). Napisane i sprawdzone testami, bez prawdziwego pudełka |
 | **System** | konto SUPLA ([Pierwsze uruchomienie](../pierwsze-kroki/pierwsze-uruchomienie.md#3-wpisz-konto-supla)) i kopie zapasowe ([niżej](#kopie-zapasowe)) |
 | **Logi** | dziennik kontrolera Matter i łącznika: [niżej](#logi) |
 

@@ -121,6 +121,27 @@ W logach `bridge`: „panel dostępny z sieci wymaga hasła” z poleceniem: „
 sudo chown -R 1000:1000 data/matter data/supla data/bridge config
 ```
 
+## Pudełko radiowe: urządzenia Thread niedostępne, choć pudełko działa
+
+Najczęściej serwer nie przyjął trasy do sieci Thread ogłaszanej przez pudełko. Sprawdź sekcję „Trasa do sieci Thread” w zakładce Radia albo:
+
+```bash
+docker compose exec -T bridge m2s-bridge radio-status
+ip -6 route | grep fe80
+```
+
+Prawidłowo w tablicy tras jest prefiks OMR pudełka (`fdxx:…::/64`) przez jego adres `fe80::…`. Poprawka zależy od tego, co zarządza siecią serwera (NetworkManager, systemd-networkd albo samo jądro) - opis: [Pudełko radiowe, trasa](../pierwsze-kroki/pudelko-radiowe.md#4-trasa-do-sieci-thread-na-serwerze). Napisane według źródeł i dokumentacji, niesprawdzone z prawdziwym pudełkiem.
+
+## Pudełko radiowe nie pojawia się w zakładce Radia
+
+- pudełko musi być w tej samej sieci lokalnej (podsieci) co serwer; router Wi-Fi nie może izolować klientów,
+- komunikat „Wykrywanie mDNS nie działa” w zakładce: port 5353 albo multicast zablokowany na serwerze. Łącznik współpracuje z avahi (oba otwierają port 5353 ze współdzieleniem), ale avahi nie może mieć `disallow-other-stacks=yes` w `/etc/avahi/avahi-daemon.conf`,
+- konsola pudełka (strona wgrywania, zakładka „Konsola”, polecenie `status`) pokazuje, czy pudełko ma Wi-Fi i adres.
+
+## Po aktualizacji `otbr` nie startuje albo `docker compose up -d` go pomija
+
+Od wersji z pudełkami radiowymi `otbr` jest w profilu compose `usb-thread`. Instalacje z donglem dostają przy aktualizacji (`host/update.sh`) linię `COMPOSE_PROFILES=usb-thread` w `.env`. Jeśli jej brak (np. pliki projektu zaktualizowane ręcznie), działający kontener `otbr` pracuje dalej, ale po jego usunięciu `docker compose up -d` nie utworzy go ponownie. Dopisz linię ręcznie albo uruchom `sudo ./host/init-thread.sh` - dopisze ją sama, gdy rozpozna dongle.
+
 ## Niesprawdzone wskazówki dla VM
 
 Zapora Proxmox (conntrack) i `multicast_snooping` mostu: [Maszyna wirtualna na Proxmox](../pierwsze-kroki/proxmox-vm.md#zapora-i-multicast).

@@ -11,11 +11,11 @@ Plik `backups/m2s-backup-RRRRMMDD-GGMMSS.tar.gz`:
 | Ścieżka | Zawartość |
 | --- | --- |
 | `data/matter` | tożsamość kontrolera Matter i parowania |
-| `data/otbr` | ustawienia sieci Thread oraz `dataset-active.txt` - dataset zapisany czytelnie, żeby sieć dało się odtworzyć także na innym donglu |
+| `data/otbr` | ustawienia sieci Thread oraz `dataset-active.txt` - dataset zapisany czytelnie, żeby sieć dało się odtworzyć także na innym donglu albo na pudełku radiowym; przy pudełku radiowym (bez `otbr`) dataset odczytuje z pudełka łącznik (`m2s-bridge radio-dataset`) |
 | `data/supla` | GUID / AUTHKEY urządzenia SUPLA |
 | `data/bridge` | historia liczników energii (`energy.db`, [Wykresy energii](energia.md)); gdy łącznik działa, kopia bazy powstaje przez niego (`energy-backup`), bez zatrzymywania |
 | `data/zigbee` | sieć Zigbee, jeśli używana: `zigbee.db` (sieć, urządzenia, grupy; przy radiu ESP z Ziggurat to jedyne miejsce zapisu sieci) i `coordinator_backup.json`; gdy łącznik działa, kopia bazy powstaje przez niego (`zigbee-backup`) ([Zigbee](zigbee.md#kopia-zapasowa)) |
-| `config/` | `devices.yaml` (mapowanie kanałów), `supla/` (konto, wygenerowana konfiguracja, `channels.lock.json`), `wifi.json` (nazwa i hasło sieci Wi-Fi dla urządzeń Matter na Wi-Fi, jeśli zapisane), `virtual-state.json` (stan kanałów wirtualnych), `fingerprints.json` (odciski certyfikatów urządzeń do rozpoznania po ponownym parowaniu), konfiguracja Mosquitto |
+| `config/` | `devices.yaml` (mapowanie kanałów), `supla/` (konto, wygenerowana konfiguracja, `channels.lock.json`), `wifi.json` (nazwa i hasło sieci Wi-Fi dla urządzeń Matter na Wi-Fi, jeśli zapisane), `virtual-state.json` (stan kanałów wirtualnych), `fingerprints.json` (odciski certyfikatów urządzeń do rozpoznania po ponownym parowaniu), `radios.json` (przejęte pudełka radiowe i ich tokeny - bez nich odzyskanie pudełka wymaga dostępu do jego konsoli), konfiguracja Mosquitto |
 | `.env` | ustawienia, w tym hasło panelu |
 
 Kod projektu nie jest kopiowany - pochodzi z repozytorium.
@@ -109,3 +109,13 @@ docker exec otbr ot-ctl ifconfig up && docker exec otbr ot-ctl thread start
 ```
 
 Ta ścieżka nie była sprawdzana z kopią zapasową. Przy przejściu na radio ESP32-C6 (2026-12-16) border router pracował z nowym donglem jako `leader` na odtworzonym datasecie sieci Thread.
+
+### Pudełko radiowe
+
+Przy [pudełku radiowym](../pierwsze-kroki/pudelko-radiowe.md) zamiast dongla kopia zawiera token pudełka (`config/radios.json`) i dataset sieci Thread odczytany z pudełka (`data/otbr/dataset-active.txt`). Po odtworzeniu:
+
+- **to samo pudełko, nadal z siecią:** nic więcej nie trzeba - bramka zna je po identyfikatorze i ma jego token; sprawdzenie: `docker compose exec -T bridge m2s-bridge radio-status`,
+- **pudełko zresetowane albo inne:** przejmij je w panelu (zakładka Radia) i wybierz „Odtwórz z kopii zapasowej”, wklejając zawartość `data/otbr/dataset-active.txt` - albo, gdy pudełko jest już zapisane jako radio Thread, `sudo ./host/use-radio-box.sh --push-dataset`,
+- **zamiast pudełka dongle USB:** `sudo ./host/use-radio-box.sh --usb`, potem polecenia `ot-ctl` z sekcji wyżej.
+
+`restore.sh` rozpoznaje tryb radia z `COMPOSE_PROFILES` w `.env` i wypisuje właściwą podpowiedź. Napisane, nie sprawdzone z prawdziwym pudełkiem.

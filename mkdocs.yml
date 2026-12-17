@@ -79,6 +79,7 @@ nav:
   - Pierwsze kroki:
       - Wybierz sprzęt: pierwsze-kroki/sprzet.md
       - Radio Thread: pierwsze-kroki/radio.md
+      - Pudełko radiowe w sieci: pierwsze-kroki/pudelko-radiowe.md
       - Instalacja na Raspberry Pi: pierwsze-kroki/instalacja.md
       - Maszyna wirtualna na Proxmox: pierwsze-kroki/proxmox-vm.md
       - Pierwsze uruchomienie: pierwsze-kroki/pierwsze-uruchomienie.md

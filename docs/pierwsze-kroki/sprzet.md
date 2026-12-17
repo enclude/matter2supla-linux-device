@@ -36,6 +36,10 @@ flowchart LR
 
 Płytka nie przechowuje żadnych ustawień bramki: sieć Thread, parowania i konto SUPLA są na hoście.
 
+### Albo: pudełko radiowe w sieci (niesprawdzone na sprzęcie)
+
+Zamiast dongla USB radiem Thread może być płytka **ESP32-C6 albo ESP32-C5 z własnym firmware routera granicznego**, połączona z domową siecią Wi-Fi: serwer nie potrzebuje wtedy żadnego urządzenia USB poza Bluetoothem do parowania. To wariant jednoukładowy, który Espressif uznaje za możliwy, ale niezalecany. Łącznik i panel obsługują go, ale **ani firmware, ani obsługa w bramce nie były jeszcze uruchomione z prawdziwym pudełkiem**. Opis: [Pudełko radiowe w sieci](pudelko-radiowe.md).
+
 ## Co jeszcze jest potrzebne
 
 - konto w SUPLA Cloud (albo własny serwer SUPLA) z włączoną rejestracją nowych urządzeń,
