@@ -14,6 +14,10 @@ from .ble_phone import PairingCodeError, parse_pairing_code
 
 MAX_SIDE = 2400  # większe zdjęcia są zmniejszane - kod QR pozostaje czytelny, a dekodowanie szybkie
 Image.MAX_IMAGE_PIXELS = 60_000_000
+# Zdjęcie (POST /api/qr): limity sprawdzane przed rozpakowaniem obrazu, jak przy klatce podglądu.
+PHOTO_MAX_BYTES = 30 * 1024 * 1024
+PHOTO_MAX_PIXELS = 50_000_000    # aparat 50 Mpx; większe (tryb 108/200 Mpx) - za dużo pamięci na RPi
+PHOTO_DECODE_SIDE = 4800         # JPEG rozpakowywany od razu w odcieniach szarości, najwyżej ok. 2x MAX_SIDE
 
 
 TILE_GRID = 4  # drugie podejście: zdjęcie dzielone na zachodzące na siebie wycinki
@@ -65,10 +69,17 @@ class QrError(ValueError):
 
 
 def decode_matter_qr(data: bytes) -> str:
+    if len(data) > PHOTO_MAX_BYTES:
+        raise QrError("za duże zdjęcie (najwyżej 30 MB)")
     try:
-        image = Image.open(io.BytesIO(data))
-        image = ImageOps.exif_transpose(image).convert("RGB")
+        image = Image.open(io.BytesIO(data))   # tylko nagłówek - rozmiar znany przed rozpakowaniem
+        if image.width * image.height > PHOTO_MAX_PIXELS:
+            raise QrError("zdjęcie ma za dużo pikseli - zrób je w zwykłej rozdzielczości aparatu (do 50 Mpx)")
+        image.draft("L", (PHOTO_DECODE_SIDE, PHOTO_DECODE_SIDE))   # JPEG: od razu szarość i mniejsza skala
+        image = ImageOps.exif_transpose(image).convert("L")
     except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as err:
+        if isinstance(err, QrError):
+            raise
         raise QrError("nie udało się odczytać pliku jako zdjęcia") from err
     texts = _read(image)
     for text in texts:

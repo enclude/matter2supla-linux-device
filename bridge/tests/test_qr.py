@@ -80,3 +80,18 @@ def test_matter_code_validates_with_pairing_parser():
     assert matter_code(["WIFI:S:dom;;"]) == (None, True)
     assert matter_code([]) == (None, False)
     assert matter_code(["MT:" + "0" * 600]) == (None, True)
+
+
+def test_photo_pixel_and_size_limits_checked_before_decoding():
+    """R4 L12: zdjęcie ma limit pikseli sprawdzany przed rozpakowaniem (jak klatka) i limit rozmiaru."""
+    from m2s_bridge.qr import PHOTO_MAX_BYTES
+
+    huge = io.BytesIO()
+    Image.new("1", (8000, 7000), 1).save(huge, "PNG")   # 56 Mpx w małym pliku
+    assert len(huge.getvalue()) < 1_000_000
+    with pytest.raises(QrError, match="za dużo pikseli"):
+        decode_matter_qr(huge.getvalue())
+    with pytest.raises(QrError, match="za duże"):
+        decode_matter_qr(b"\xff" * (PHOTO_MAX_BYTES + 1))
+    # duże zdjęcie z aparatu (JPEG) dalej czytelne - rozpakowane od razu w szarości i mniejszej skali
+    assert decode_matter_qr(qr_photo(CODE, canvas=(6000, 4500))) == CODE

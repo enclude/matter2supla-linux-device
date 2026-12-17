@@ -168,6 +168,10 @@ async def test_qr_photo_upload(tmp_path):
         # zdjęcie przyjmuje tylko /api/qr
         r = await client.post("/api/commission", data=b"x", headers={"Content-Type": "image/jpeg"})
         assert r.status == 415
+        # R4 L12: za duże zdjęcie odrzucone przed odczytem treści
+        from m2s_bridge.qr import PHOTO_MAX_BYTES
+        r = await client.post("/api/qr", data=b"\xff" * (PHOTO_MAX_BYTES + 1), headers={"Content-Type": "image/jpeg"})
+        assert r.status == 413
     finally:
         await client.close()
 

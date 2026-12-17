@@ -990,8 +990,20 @@ def create_app(
         return web.json_response({"ok": True})
 
     async def qr(request: web.Request) -> web.Response:
-        photo = await request.read()
-        code = await asyncio.to_thread(decode_matter_qr, photo)
+        """Zdjęcie kodu QR: limit rozmiaru przed odczytem treści i to samo ograniczenie równoległych dekodowań
+        (QR_FRAME_SLOTS, wątki) co przy klatkach podglądu - zdjęcia nie mogą zająć całej pamięci łącznika."""
+        too_big = web.json_response({"error": "za duże zdjęcie (najwyżej 30 MB)"}, status=413)
+        if (request.content_length or 0) > qr_codes.PHOTO_MAX_BYTES:
+            return too_big
+        if frame_slots.locked():
+            return web.json_response({"error": "odczyt innego zdjęcia w toku - spróbuj za chwilę", "busy": True}, status=429)
+        async with frame_slots:
+            photo = bytearray()
+            async for chunk in request.content.iter_chunked(64 * 1024):
+                photo += chunk
+                if len(photo) > qr_codes.PHOTO_MAX_BYTES:
+                    return too_big
+            code = await asyncio.to_thread(decode_matter_qr, bytes(photo))
         return web.json_response({"code": code})
 
     async def qr_frame(request: web.Request) -> web.Response:
