@@ -1,0 +1,64 @@
+# SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Dodatek Zigbee: pudełko radiowe Zigbee po Wi-Fi (radio-firmware/, rodzaj zigbee-rcp - ESP32-C5/C6 z radiem
+# 802.15.4), a nad nim stos radiowy Ziggurat (serwer bez stanu - sieć odtwarza łącznik ze swojej bazy).
+# Bez urządzeń USB przy serwerze. Pudełko trzeba najpierw przejąć w panelu (zakładka Radia) i wybrać
+# „Użyj jako radio Zigbee”. Dodatek to:
+#   zigbee-link - strumień Spinel pudełka (TLS z przypiętym certyfikatem, token z config/radios.json)
+#                 jako gniazdo TCP 127.0.0.1:6638; ten sam obraz i użytkownik co łącznik, config/ tylko do odczytu
+#   ziggurat    - serwer Ziggurat: łączy się z tym gniazdem, łącznik rozmawia z nim przez WebSocket
+# Zamiast docker-compose.zigbee-esp.yml albo docker-compose.zigbee-usb.yml (tylko jeden dodatek Zigbee naraz).
+# Użycie na stałe w .env (dopisz do istniejącej listy, rozdzielając dwukropkiem):
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.zigbee-box.yml
+x-logging: &logging      # jak w docker-compose.yml (kotwice YAML nie przechodzą między plikami)
+  driver: json-file
+  options:
+    max-size: "5m"
+    max-file: "2"
+
+services:
+  zigbee-link:
+    image: ghcr.io/enclude/matter2supla-bridge:${M2S_VERSION:-latest}
+    build: ./bridge
+    container_name: zigbee-link
+    network_mode: host
+    entrypoint: ["m2s-bridge", "radio-link"]
+    command: ["--radios", "/config/radios.json", "--listen", "127.0.0.1:6638"]
+    volumes:
+      - "./config:/config:ro"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+    restart: unless-stopped
+
+  ziggurat:
+    image: ghcr.io/zigpy/ziggurat-addon:0.5.1
+    container_name: ziggurat
+    network_mode: host
+    cap_add: [SYS_NICE]      # priorytet czasu rzeczywistego dla obsługi radia
+    environment:
+      ZIGGURAT_NETWORK_ADDRESS: "tcp://127.0.0.1:6638"
+      ZIGGURAT_LISTEN: "127.0.0.1:9999"      # tylko lokalnie - nie wystawiać do sieci
+    depends_on: [zigbee-link]
+    logging: *logging
+    restart: unless-stopped
+
+  bridge:
+    environment:
+      M2S_ZIGBEE_RADIO: "ziggurat"
+      M2S_ZIGBEE_PATH: "ws://127.0.0.1:9999"
+      M2S_ZIGBEE_CHANNEL: "${M2S_ZIGBEE_CHANNEL:-}"   # kanał nowej sieci; puste = wybór w panelu
+      M2S_ZIGBEE_DATA: "/zigbee"
+      # Dostępność: urządzenie zasilane z sieci milczące M2S_ZIGBEE_PING s (puste = 60, 0 = wyłączone) dostaje
+      # pytanie; po M2S_ZIGBEE_PING_FAILURES (puste = 2) nieudanych z rzędu jest niedostępne (ok. 2 min).
+      # Czas bez znaku życia według biblioteki (s); puste = 600 (zasilane z sieci) i 21600 (na baterii).
+      M2S_ZIGBEE_PING: "${M2S_ZIGBEE_PING:-}"
+      M2S_ZIGBEE_PING_FAILURES: "${M2S_ZIGBEE_PING_FAILURES:-}"
+      M2S_ZIGBEE_MAINS_TIMEOUT: "${M2S_ZIGBEE_MAINS_TIMEOUT:-}"
+      M2S_ZIGBEE_BATTERY_TIMEOUT: "${M2S_ZIGBEE_BATTERY_TIMEOUT:-}"
+    volumes:
+      # Baza sieci zigbee.db (z niej odtwarzana jest sieć - serwer Ziggurat nie ma stanu) i kopia
+      # coordinator_backup.json - sekret (klucz sieci), kopia zapasowa!
+      - "./data/zigbee:/zigbee"

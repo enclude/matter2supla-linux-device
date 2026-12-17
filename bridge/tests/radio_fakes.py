@@ -15,11 +15,17 @@ Zachowanie jak firmware: 503 `busy` także na `GET /api/status`, ścisłe typy p
 pudełka z siecią Thread, `unclaim` kasujące sieć, 500 `storage_failed` przy zatwierdzaniu przejęcia,
 po OTA restart (uptime od zera) i obraz czekający na potwierdzenie zapytaniem z tokenem.
 Uproszczenie: jedno przejęcie wstępne naraz (firmware: do 4, po jednym na klienta - adres IPv4 albo
-sieć /64 IPv6) i 429 `rate_limited` przy przejęciu tylko na żądanie (`claim_rate_limited`)."""
+sieć /64 IPv6) i 429 `rate_limited` przy przejęciu tylko na żądanie (`claim_rate_limited`).
+
+Pudełko Zigbee (`FakeBox(kind="zigbee-rcp")`): TXT `sp`/`link` zamiast roli i sieci Thread, obiekt `rcp`
+w `GET /api/status`; strumień Spinel przez TLS z pierwszą linią `M2S-SPINEL 1 <token>` - `FakeSpinel`
+(echo bajtów, jak main/rcp.c: jeden klient naraz, nowy zastępuje poprzedniego)."""
 
 from __future__ import annotations
 
+import asyncio
 import atexit
+import contextlib
 import hashlib
 import json
 import re
@@ -115,8 +121,9 @@ def ota_image(chip_id: int = 0x0D, project: str = "m2s_thread_br", version: str 
 class FakeBox:
     """Stan pudełka: okno przejęcia, przejęcie wstępne, dataset, rola. Logika jak m2s_claim.c."""
 
-    def __init__(self, box_id: str = BOX_ID, chip: str = "esp32c6", cert: str = "box"):
-        self.id, self.chip = box_id, chip
+    def __init__(self, box_id: str = BOX_ID, chip: str = "esp32c6", cert: str = "box", kind: str = "thread-br"):
+        self.id, self.chip, self.kind = box_id, chip, kind
+        self.spinel: "FakeSpinel | None" = None  # pudełko Zigbee: strumień Spinel (start_spinel)
         self.cert = cert                 # nazwa certyfikatu (certificate()); inna nazwa = inny certyfikat
         self.window_open = True
         self.claimed_hash: bytes | None = None
@@ -287,10 +294,14 @@ class FakeBox:
     def record(self, port: int | None = None, **txt: str) -> dict[str, Any]:
         """Rekord mDNS w postaci, w jakiej MdnsDiscovery podaje go usłudze."""
         props = {
-            b"txtvers": b"1", b"kind": b"thread-br", b"fw": b"v0.6.0-12-gabc1234", b"chip": self.chip.encode(),
+            b"txtvers": b"1", b"kind": self.kind.encode(), b"fw": b"v0.6.0-12-gabc1234", b"chip": self.chip.encode(),
             b"id": self.id.encode(), b"api": b"2", b"proto": b"https", b"port": str(port or self.port).encode(),
             b"claimed": b"1" if self.is_claimed() else b"0", b"role": self.role.encode(),
         }
+        if self.kind == "zigbee-rcp":
+            del props[b"role"]
+            props[b"sp"] = str(self.spinel.port if self.spinel else 6638).encode()
+            props[b"link"] = b"1" if self.spinel and self.spinel.writer else b"0"
         props.update({k.encode(): v.encode() for k, v in txt.items()})
         return {"name": f"Matter2Supla Radio {self.id[6:]}.{radios.SERVICE_TYPE}",
                 "server": f"m2s-radio-{self.id[6:]}.local.", "port": port or self.port,
@@ -310,15 +321,23 @@ class FakeBox:
                           network_name=info.network_name)
         return thread
 
+    def _rcp(self) -> dict[str, Any]:
+        sp = self.spinel
+        return {"port": sp.port if sp else 6638, "listening": sp is not None, "connected": bool(sp and sp.writer),
+                "client": "127.0.0.1" if sp and sp.writer else "", "connected_s": 5 if sp and sp.writer else 0,
+                "sessions": sp.sessions if sp else 0, "rejected": sp.rejected if sp else 0, "overflows": 0,
+                "resets": sp.sessions if sp else 0, "rx_bytes": 0, "tx_bytes": 0, "tx_dropped": 0, "last_end": ""}
+
     async def h_status(self, request: web.Request) -> web.Response:
+        radio = {"rcp": self._rcp()} if self.kind == "zigbee-rcp" else {"thread": self._thread()}
         return web.json_response({
-            "api": 2, "kind": "thread-br", "fw": "v0.6.0-12-gabc1234", "chip": self.chip, "id": self.id,
+            "api": 2, "kind": self.kind, "fw": "v0.6.0-12-gabc1234", "chip": self.chip, "id": self.id,
             "hostname": f"m2s-radio-{self.id[6:]}", "uptime_s": self.uptime_s, "reset_reason": "poweron",
             "claimed": self.is_claimed(), **self._claim_fields(),
             "cert_sha256": self.reported_cert or self.fingerprint,
             "claim_window_s": 600 if self.window_open and not self.is_claimed() else 0,
-            "wifi": {"configured": True, "connected": True, "rssi": -58, "ip": "127.0.0.1"},
-            "thread": self._thread(), "heap": {"free": 120000, "min_free": 90000},
+            "wifi": {"configured": True, "connected": True, "rssi": -58, "ip": "127.0.0.1", "channel": 6},
+            **radio, "heap": {"free": 120000, "min_free": 90000},
             "ota": {"running": "ota_0", "pending_verify": self.ota_pending_verify},
         })
 
@@ -570,3 +589,74 @@ class TcpRelay:
 
     def record(self) -> dict[str, Any]:
         return self.box.record(port=self.port)
+
+
+class FakeSpinel:
+    """Strumień Spinel pudełka Zigbee (main/rcp.c): TLS z certyfikatem pudełka, pierwsza linia z tokenem
+    właściciela, odpowiedź `OK <wersja>` albo `ERR <kod>`, potem echo bajtów (atrapa radia)."""
+
+    def __init__(self, box: FakeBox):
+        self.box = box
+        self.server: Any = None
+        self.writer: Any = None
+        self.sessions = 0
+        self.rejected = 0
+        self.hellos: list[bytes] = []
+        self.received = b""
+
+    async def start(self) -> None:
+        self.server = await asyncio.start_server(self._client, "127.0.0.1", 0, ssl=server_context(self.box.cert))
+        self.box.spinel = self
+
+    async def stop(self) -> None:
+        if self.writer is not None:
+            self.writer.close()
+        if self.server is not None:
+            self.server.close()
+            await self.server.wait_closed()
+
+    @property
+    def port(self) -> int:
+        return self.server.sockets[0].getsockname()[1]
+
+    async def _client(self, reader: Any, writer: Any) -> None:
+        try:
+            line = await asyncio.wait_for(reader.readline(), 5)
+        except (asyncio.TimeoutError, ConnectionError, OSError):
+            writer.close()
+            return
+        if not line:  # klient rozłączył się bez pierwszej linii (np. po złym certyfikacie)
+            writer.close()
+            return
+        self.hellos.append(line)
+        match = re.fullmatch(rb"M2S-SPINEL 1 ([0-9a-f]{64})\r?\n", line)
+        error = None
+        if match is None:
+            error = "bad_request"
+        elif self.box.claimed_hash is None:
+            error = "unclaimed"
+        elif self.box._hash(match.group(1).decode()) != self.box.claimed_hash:
+            error = "unauthorized"
+        if error:
+            self.rejected += 1
+            writer.write(f"ERR {error}\n".encode())
+            with contextlib.suppress(ConnectionError, OSError):
+                await writer.drain()
+            writer.close()
+            return
+        if self.writer is not None:
+            self.writer.close()  # nowy klient zastępuje poprzedniego
+        self.writer = writer
+        self.sessions += 1
+        writer.write(b"OK v0.6.0-zb\n")
+        try:
+            while data := await reader.read(4096):
+                self.received += data
+                writer.write(data)
+                await writer.drain()
+        except (ConnectionError, OSError):
+            pass
+        finally:
+            if self.writer is writer:
+                self.writer = None
+            writer.close()

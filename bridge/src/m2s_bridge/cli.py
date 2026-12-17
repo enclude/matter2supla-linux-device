@@ -317,6 +317,12 @@ def build_parser() -> argparse.ArgumentParser:
     serial_cmd.add_argument("--listen", default="127.0.0.1:6638", help="host:port (domyślnie 127.0.0.1:6638)")
     serial_cmd.add_argument("--no-reset", action="store_true", help="bez impulsu resetu radia po otwarciu portu")
 
+    link_cmd = sub.add_parser(
+        "radio-link", help="pudełko radiowe Zigbee (strumień Spinel przez TLS) jako gniazdo TCP dla serwera Ziggurat"
+    )
+    link_cmd.add_argument("--radios", default="/config/radios.json", help="plik pudełek łącznika (tylko odczyt)")
+    link_cmd.add_argument("--listen", default="127.0.0.1:6638", help="host:port (domyślnie 127.0.0.1:6638)")
+
     radio_ds = sub.add_parser(
         "radio-dataset", help="dataset Thread pudełka radiowego: wypisz (dla host/backup.sh) albo wyślij (--set)"
     )
@@ -414,6 +420,10 @@ def main(argv: list[str] | None = None) -> int:
             from .serial_tcp import main as serial_main
 
             return serial_main(args.device, args.baudrate, args.listen, not args.no_reset)
+        elif command == "radio-link":
+            from .box_link import main as link_main
+
+            return link_main(args.radios, args.listen)
         elif command in ("radio-dataset", "radio-status"):
             from .radios import RadioError
 
