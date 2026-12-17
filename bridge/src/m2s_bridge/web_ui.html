@@ -38,12 +38,12 @@
   .pill.ok { color: var(--on); border-color: currentColor; }
   .pill.bad { color: var(--bad); border-color: currentColor; }
   section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin-bottom: 16px; }
-  .tabs { display: flex; gap: 4px; overflow-x: auto; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
+  .tabs { position: relative; display: flex; gap: 4px; overflow-x: auto; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
   .tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 12px; font-size: 14px; color: var(--muted); white-space: nowrap; }
   .tabs button[aria-selected=true] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
   .tabs .count { font-size: 11px; font-weight: 600; color: var(--muted); margin-left: 2px; }
   .tabs .count.alert { color: var(--warn); }
-  .notice { border-radius: 8px; padding: 10px 12px; margin-bottom: 16px; white-space: pre-wrap; }
+  .notice { border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; white-space: pre-wrap; font-size: 14px; line-height: 1.45; }
   .notice.warn { background: var(--warn-bg); color: var(--warn); }
   .notice.bad { background: var(--bad-bg); color: var(--bad); }
   .notice.ok { background: transparent; border: 1px solid var(--on); color: var(--on); }
@@ -78,15 +78,32 @@
   button, a.button { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 7px; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; }
   button:hover:not(:disabled), a.button:hover { border-color: var(--accent); }
   button.danger { color: var(--bad); border-color: currentColor; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  button.primary, a.button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
   button:disabled { opacity: 0.45; cursor: default; }
-  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
   input[type=text], input[type=password], select { font: inherit; width: 100%; padding: 8px 10px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
   .field { margin-bottom: 12px; }
   .check { display: flex; gap: 8px; align-items: flex-start; font-weight: 400; font-size: 13px; }
   .check input { margin-top: 4px; }
   .hint { font-size: 12px; color: var(--muted); margin: 4px 0 0; }
+  .lead { font-size: 13px; color: var(--muted); margin: -6px 0 12px; }   /* jedno zdanie pod nagłówkiem sekcji */
+  section h3 { font-size: 14px; margin: 18px 0 8px; }
+  /* „Więcej” - objaśnienie zwinięte pod polem albo sekcją */
+  details.more { margin-top: 4px; border-top: 0; padding-top: 0; }
+  details.more > summary { font-weight: 400; font-size: 12px; color: var(--muted); }
+  details.more > summary:hover { color: var(--ink); }
+  details.more > div, details.more > p { margin-top: 4px; font-size: 12px; color: var(--muted); }
+  #radios-brs, #map-table, #energy-table-box > div { overflow-x: auto; }
+  details.options { margin: 0 0 12px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+  details.options > summary { font-weight: 400; }
+  details.options[open] > summary { margin-bottom: 4px; }
+  #commission-options-summary { color: var(--muted); }
+  #ble-mode:not(:empty) { margin: 0 0 10px; }
+  #commission-button, #zb-join-button { padding: 8px 22px; font-size: 14px; }
+  #zigbee-state { margin-bottom: 12px; }
+  #zb-join-options-summary { color: var(--muted); }
+  .join-list { font-size: 13px; }
   .empty { color: var(--muted); margin: 0; }
   .qr-live { margin-top: 10px; }
   .qr-live-view { position: relative; max-width: 420px; border-radius: 10px; overflow: hidden; background: #000; }
@@ -116,7 +133,7 @@
   details > div { margin-top: 12px; }
   #group-form { margin-top: 16px; }
   .logbar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 12px; }
-  .logbar select, .logbar input[type=text] { width: auto; flex: 1 1 260px; max-width: 460px; }
+  .logbar select, .logbar input[type=text] { width: auto; min-width: 0; flex: 1 1 260px; max-width: 460px; }
   .logbar .check { margin: 0; align-items: center; }
   .logbar .check input { margin-top: 0; }
   #log-view { margin: 0; height: 68vh; overflow: auto; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; }
@@ -134,6 +151,7 @@
   .line .title { cursor: pointer; }
   .line .title:hover { text-decoration: underline; }
   .line .state { font-size: 13px; }
+  .line .state::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; margin-right: 5px; vertical-align: 1px; }
   .line .sum { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
   .line .actions { align-items: center; flex-wrap: nowrap; }
   .line.head { padding: 0 8px 8px; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--line); }
@@ -265,6 +283,18 @@
   }
   @media (prefers-reduced-motion: reduce) { .switch .knob, .switch .knob::after { transition: none; } }
   @media (max-width: 560px) { .row { grid-template-columns: 44px 1fr; } .actions { grid-column: 1 / -1; justify-content: flex-start; } }
+  @media (max-width: 560px) {
+    #actions-log .row { grid-template-columns: auto 1fr; gap: 0 10px; }
+    #actions-log .row > :nth-child(3) { grid-column: 1 / -1; }
+    header { align-items: center; }
+    header .pills { order: 3; flex-basis: 100%; }
+  }
+  @media (max-width: 700px) {
+    /* pasek zakładek przewijany w bok; wygaszone brzegi pokazują, że jest więcej */
+    .tabs { scrollbar-width: none; padding: 0 14px; margin-left: -16px; margin-right: -16px;
+      mask-image: linear-gradient(90deg, transparent 0, #000 16px, #000 calc(100% - 16px), transparent 100%); }
+    .tabs::-webkit-scrollbar { display: none; }
+  }
   /* Aktualizacje urządzeń i okno potwierdzenia (kopia, stan początkowy, tożsamość SUPLA) */
   .ota-row { display: grid; grid-template-columns: minmax(200px, 1.2fr) minmax(180px, 1fr) auto; gap: 6px 14px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
   .ota-row:first-child { border-top: 0; padding-top: 0; }
@@ -463,22 +493,22 @@
   </div>
 
   <div class="tab" id="tab-parowanie" role="tabpanel" hidden>
-  <div class="notice warn" id="pairing-account-notice" hidden>Konto SUPLA nie jest jeszcze skonfigurowane. Urządzenia można parować, ale kanały pojawią się w SUPLA dopiero po wpisaniu konta w zakładce <a href="#system">System</a>.</div>
+  <div class="notice warn" id="pairing-account-notice" hidden>Brak konta SUPLA - kanały pojawią się w SUPLA po wpisaniu konta w zakładce <a href="#system">System</a>.</div>
   <section>
     <h2>Parowanie urządzenia</h2>
     <form id="commission-form">
       <div class="field">
         <label for="code">Kod parowania</label>
-        <input type="text" id="code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="MT:… albo kod numeryczny" required>
-        <p class="hint">Kod z naklejki urządzenia albo wygenerowany w aplikacji IKEA przy udostępnianiu.</p>
+        <input type="text" id="code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="MT:… albo kod numeryczny" required
+          title="Kod z naklejki urządzenia albo z aplikacji, z której udostępniasz urządzenie">
       </div>
       <div class="field">
         <div class="actions" style="justify-content:flex-start">
-          <button type="button" id="qr-live-button" hidden>Skanuj kod aparatem</button>
-          <button type="button" id="qr-camera-button">Zrób zdjęcie kodu QR</button>
-          <button type="button" id="qr-gallery-button">Wybierz zdjęcie z galerii</button>
+          <button type="button" id="qr-live-button" hidden>Skanuj kod</button>
+          <button type="button" id="qr-camera-button" title="Zdjęcie kodu QR aparatem telefonu">Zdjęcie kodu</button>
+          <button type="button" id="qr-gallery-button" title="Zdjęcie kodu QR z galerii">Z galerii</button>
         </div>
-        <p class="hint" id="qr-live-unavailable" hidden>Skanowanie kodu na żywo aparatem działa tylko w panelu otwartym przez https:// - tutaj zrób zdjęcie kodu albo wpisz kod ręcznie.</p>
+        <p class="hint" id="qr-live-unavailable" hidden>Skanowanie na żywo działa tylko po https:// - zrób zdjęcie kodu albo wpisz go.</p>
         <div class="qr-live" id="qr-live" hidden>
           <div class="qr-live-view"><video id="qr-live-video" playsinline muted autoplay></video><div class="aim"></div></div>
           <p class="hint" id="qr-live-hint" aria-live="polite"></p>
@@ -491,25 +521,31 @@
         <input type="file" id="qr-gallery" accept="image/*" hidden>
         <div id="qr-status"></div>
       </div>
-      <div class="field">
-        <label for="commission-name">Nazwa (opcjonalnie)</label>
-        <input type="text" id="commission-name" maxlength="100" autocomplete="off" placeholder="np. Lampa salon">
-        <p class="hint">Nazwa lokalna nowych kanałów i zarazem ich nazwa początkowa w SUPLA (przy pierwszej rejestracji kanału). Gniazdko z licznikiem: „Lampa salon” i „Lampa salon - licznik”; kolejne przekaźniki urządzenia dostają numer, czujniki kilku rodzajów dopisek rodzaju. Światło do grupy albo bez kanału dostaje tę nazwę w panelu. Puste pole: nazwa z modelu urządzenia.</p>
-      </div>
-      <div class="field">
-        <label class="check"><input type="checkbox" id="network-only">
-          <span>Urządzenie jest już w sieci (udostępnione z innej aplikacji) - paruj bez Bluetootha</span></label>
-      </div>
-      <div class="field" id="ble-field">
-        <p class="hint" id="ble-mode"></p>
-        <label class="check" id="ble-filter-label" hidden><input type="checkbox" id="ble-filter">
-          <span>Na liście pokaż tylko urządzenia ogłaszające usługę Matter (FFF6) - jeśli lista jest pusta, odznacz</span></label>
-      </div>
-      <div class="field">
-        <label for="commission-target">Po sparowaniu</label>
-        <select id="commission-target"><option value="channel">Osobny kanał SUPLA</option></select>
-        <p class="hint">Kanał SUPLA jest trwały. Światło, które ma działać tylko w grupie, wskaż tutaj przed parowaniem - inaczej dostanie też własny kanał. Tak samo podwójny przekaźnik sterujący roletą: „Roleta na dwóch przekaźnikach” daje jeden kanał rolety (niższy endpoint = góra) zamiast dwóch kanałów przekaźników. „Zastąp urządzenie w kanale…” podpina nowe urządzenie pod istniejące kanały (np. w miejsce zepsutego) - rodzaj musi się zgadzać, inaczej urządzenie zostaje bez kanału. Urządzenie zresetowane i sparowane ponownie łącznik rozpoznaje sam (po certyfikacie urządzenia) i oddaje mu jego dawne kanały.</p>
-      </div>
+      <details id="commission-options" class="options">
+        <summary>Opcje: <span id="commission-options-summary">osobny kanał SUPLA</span></summary>
+        <div>
+          <div class="field">
+            <label for="commission-name">Nazwa (opcjonalnie)</label>
+            <input type="text" id="commission-name" maxlength="100" autocomplete="off" placeholder="np. Lampa salon">
+            <p class="hint">Nazwa kanałów w panelu i początkowa w SUPLA. Puste pole - nazwa z modelu. <a href="https://enclude.github.io/matter2supla-linux-device/pierwsze-kroki/parowanie/#pole-nazwa" target="_blank" rel="noopener">Więcej</a></p>
+          </div>
+          <div class="field">
+            <label for="commission-target">Po sparowaniu</label>
+            <select id="commission-target"><option value="channel">Osobny kanał SUPLA</option></select>
+            <p class="hint">Kanału SUPLA nie zmienisz później - światło do grupy wskaż przed parowaniem.</p>
+            <details class="more"><summary>Więcej</summary>
+              <p>„Roleta na dwóch przekaźnikach” daje jeden kanał rolety (niższy endpoint = góra) zamiast dwóch przekaźników. „Zastąp urządzenie w kanale…” podpina nowe urządzenie pod istniejące kanały - rodzaj musi się zgadzać. Urządzenie zresetowane i sparowane ponownie łącznik rozpoznaje sam i oddaje mu dawne kanały.</p>
+            </details>
+          </div>
+          <div class="field">
+            <label class="check"><input type="checkbox" id="network-only">
+              <span>Urządzenie jest już w sieci (udostępnione z innej aplikacji) - paruj bez Bluetootha</span></label>
+            <label class="check" id="ble-filter-label" hidden><input type="checkbox" id="ble-filter">
+              <span>Pokaż tylko urządzenia z usługą Matter (gdy lista jest pusta - odznacz)</span></label>
+          </div>
+        </div>
+      </details>
+      <p class="hint" id="ble-mode"></p>
       <button class="primary" id="commission-button">Sparuj</button>
       <p class="hint" id="commission-hint"></p>
     </form>
@@ -524,7 +560,7 @@
           <button type="button" id="ble-probe">Próba Bluetooth</button>
         </div>
         <div id="ble-probe-status"></div>
-        <p class="hint">Próba otwiera okno wyboru urządzenia Bluetooth tej przeglądarki, łączy się z wybranym urządzeniem i sprawdza usługę Matter - bez parowania i bez udziału kontrolera. Wynik trafia też do dziennika łącznika (zakładka „Logi”). Najlepiej wybrać urządzenie Matter w trybie parowania.</p>
+        <p class="hint">Próba łączy się z wybranym urządzeniem i sprawdza usługę Matter, bez parowania. Wynik trafia też do zakładki „Logi”.</p>
       </div>
     </details>
 
@@ -540,7 +576,7 @@
           <div class="field">
             <label for="wifi-password">Hasło</label>
             <input type="password" id="wifi-password" maxlength="64" autocomplete="new-password">
-            <p class="hint" id="wifi-password-hint">Hasło nie jest nigdy pokazywane ani odsyłane przez panel.</p>
+            <p class="hint" id="wifi-password-hint">Panel nigdy nie pokazuje hasła.</p>
           </div>
           <div class="actions" style="justify-content:flex-start">
             <button>Zapisz sieć Wi-Fi</button>
@@ -548,7 +584,7 @@
           </div>
         </form>
         <div id="wifi-status"></div>
-        <p class="hint">Potrzebne tylko dla urządzeń Matter na Wi-Fi (np. Sonoff MINI-RBS): kontroler przekazuje im nazwę i hasło przez Bluetooth w trakcie parowania. Sieć musi działać w paśmie 2,4 GHz, a urządzenie po połączeniu musi być w tej samej podsieci co ten serwer. Urządzenia Wi-Fi nie korzystają z radia Thread; parowanie nadal wymaga Bluetootha w serwerze.</p>
+        <p class="hint">Tylko dla urządzeń Matter na Wi-Fi: sieć 2,4 GHz w tej samej podsieci co serwer. Parowanie nadal przez Bluetooth.</p>
       </div>
     </details>
 
@@ -560,7 +596,7 @@
           <div class="field">
             <label for="dataset">Dataset (hex)</label>
             <input type="password" id="dataset" autocomplete="off" required>
-            <p class="hint">Wynik polecenia <code>docker exec otbr ot-ctl dataset active -x</code>. Potrzebny tylko przy parowaniu bezpośrednim przez Bluetooth.</p>
+            <p class="hint">Wynik <code>docker exec otbr ot-ctl dataset active -x</code>.</p>
           </div>
           <button>Zapisz dataset</button>
         </form>
@@ -605,20 +641,25 @@
     </div>
     <div id="zigbee-join" hidden>
       <form id="zb-join-form">
-        <div class="field">
-          <label for="zb-join-name">Nazwa (opcjonalnie)</label>
-          <input type="text" id="zb-join-name" maxlength="100" autocomplete="off" placeholder="np. Lampa salon">
-          <p class="hint">Jak przy parowaniu Matter: nazwa lokalna i początkowa nazwa kanałów w SUPLA. Gdy w oknie parowania dołączy kilka urządzeń, kolejne dostają numer.</p>
-        </div>
-        <div class="field">
-          <label for="zb-join-target">Po sparowaniu</label>
-          <select id="zb-join-target"></select>
-        </div>
+        <details id="zb-join-options" class="options">
+          <summary>Opcje: <span id="zb-join-options-summary">osobny kanał SUPLA</span></summary>
+          <div>
+            <div class="field">
+              <label for="zb-join-name">Nazwa (opcjonalnie)</label>
+              <input type="text" id="zb-join-name" maxlength="100" autocomplete="off" placeholder="np. Lampa salon">
+              <p class="hint">Kilka urządzeń w jednym oknie dostaje kolejne numery.</p>
+            </div>
+            <div class="field">
+              <label for="zb-join-target">Po sparowaniu</label>
+              <select id="zb-join-target"></select>
+            </div>
+          </div>
+        </details>
         <div class="actions" style="justify-content:flex-start">
           <button class="primary" id="zb-join-button">Otwórz sieć na 60 s</button>
           <button type="button" id="zb-join-stop" hidden>Zamknij sieć</button>
         </div>
-        <p class="hint">Urządzenie Zigbee wprowadza się w tryb parowania zgodnie z jego instrukcją (zwykle przytrzymanie przycisku albo kilkukrotne włączenie i wyłączenie zasilania). Rozpoznanie urządzenia trwa zwykle kilkanaście sekund.</p>
+        <p class="hint">Tryb parowania urządzenia - według jego instrukcji. Rozpoznanie trwa kilkanaście sekund.</p>
       </form>
       <div id="zb-join-status"></div>
       <div id="zb-joining"></div>
@@ -626,7 +667,7 @@
     <details id="zigbee-radio" hidden>
       <summary>Kanał radiowy i zakłócenia</summary>
       <div>
-        <p class="hint">Skan mierzy zakłócenia na kanałach 11-26 (kilka sekund, sieć działa dalej). Niższa wartość = ciszej. Silne Wi-Fi albo mikrofalówka w pobliżu powodują błędy nadawania („kanał zakłócony”) - wtedy warto przenieść sieć na cichszy kanał.</p>
+        <p class="hint">Skan zakłóceń kanałów 11-26 (kilka sekund, sieć działa dalej); niższa wartość = ciszej. Przy błędach „kanał zakłócony” przenieś sieć na cichszy kanał.</p>
         <div class="actions" style="justify-content:flex-start">
           <button type="button" id="zb-scan">Skanuj zakłócenia</button>
           <select id="zb-channel" aria-label="Nowy kanał"></select>
@@ -1039,7 +1080,7 @@ const nodeName = (nodeId) => (ieeeOf(nodeId) ? `Zigbee ${ieeeOf(nodeId)}` : `wę
 const isLight = (dev) => LIGHT_KINDS.includes(dev.type) || isGroup(dev);
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-const STATE_LABEL = { on: "włączone", off: "wyłączone", measuring: "pomiar", ready: "dostępna", unavailable: "niedostępne", free: "wolny kanał (offline)" };
+const STATE_LABEL = { on: "włączone", off: "wyłączone", measuring: "dostępne", ready: "dostępna", unavailable: "niedostępne", free: "wolny kanał (offline)" };
 const METER_FIELDS = [["power", "moc", "W", 1], ["voltage", "napięcie", "V", 1], ["current", "prąd", "A", 3], ["energy", "energia", "kWh", 3], ["frequency", "częstotliwość", "Hz", 2]];
 
 function meterText(values) {
@@ -1889,7 +1930,15 @@ function showTab(name, remember) {
   if (!TABS.includes(name)) name = TABS[0];
   for (const tab of TABS) $("tab-" + tab).hidden = tab !== name;
   document.body.dataset.tab = name;
-  for (const button of document.querySelectorAll(".tabs button")) button.setAttribute("aria-selected", String(button.dataset.tab === name));
+  for (const button of document.querySelectorAll(".tabs button")) {
+    const selected = button.dataset.tab === name;
+    button.setAttribute("aria-selected", String(selected));
+    if (selected) {
+      // Na telefonie pasek zakładek przewija się w bok - wybrana zakładka ma być widoczna.
+      const bar = button.parentElement;
+      if (bar.scrollWidth > bar.clientWidth) bar.scrollLeft = button.offsetLeft - (bar.clientWidth - button.offsetWidth) / 2;
+    }
+  }
   if (remember && location.hash.slice(1) !== name) history.replaceState(null, "", "#" + name);
   if (name !== "parowanie") qrLiveStop();   // aparat nie działa w tle innej zakładki
   if (name === "energia") energyLoad();
@@ -1989,14 +2038,13 @@ function renderVersion(state) {
   $("version").replaceChildren(...footer);
   const box = $("update-notice");
   if (!v.update_available) { box.replaceChildren(); return; }
-  const note = el("div", "notice ok", `Dostępna wersja ${v.latest} (zainstalowana: ${v.current}). `);
+  const note = el("div", "notice ok", `Dostępna wersja ${v.latest} (masz ${v.current}). `);
   if (v.url && v.url.startsWith("https://")) {
     const link = el("a", null, "Opis wydania");
     link.href = v.url; link.target = "_blank"; link.rel = "noopener noreferrer";
     note.append(link, ". ");
   }
-  note.append("Aktualizację uruchamia się ręcznie na hoście, w katalogu projektu: ", el("code", null, "sudo ./host/update.sh"),
-    " - nic nie aktualizuje się samo.");
+  note.append("Aktualizacja ręcznie na hoście: ", el("code", null, "sudo ./host/update.sh"));
   box.replaceChildren(note);
 }
 
@@ -2044,8 +2092,9 @@ function render(state) {
   notice($("commission-status"), c.error ? "bad" : "ok", c.error ? "Parowanie nie powiodło się: " + c.error : (c.message || state.identity_message));
   const anyBle = state.server.bluetooth || state.server.ble_proxy;
   $("commission-hint").textContent = anyBle ? "" :
-    "Bluetooth w kontrolerze jest wyłączony - dostępne tylko parowanie urządzeń będących już w sieci.";
+    "Kontroler nie ma Bluetootha - można parować tylko urządzenia, które są już w sieci.";
   if (!anyBle && !$("network-only").dataset.touched) $("network-only").checked = true;
+  commissionOptionsSummary();
   renderBleMode(state);
   renderTls(state.tls);
   $("dataset-state").textContent = state.server.thread_dataset_set ? "Dataset jest zapisany w kontrolerze." : "Dataset nie jest jeszcze ustawiony.";
@@ -2334,6 +2383,7 @@ function renderRadios(data) {
 const ZB_STATE = { setup: "czeka na wybór sieci", starting: "uruchamianie radia…", running: "działa", error: "błąd radia - ponowna próba w tle", stopped: "zatrzymana" };
 const ZB_JOIN = { joining: "dołącza…", interview: "rozpoznawanie (interview)…", ready: "gotowe", configured: "dołączyło, rozpoznanie niepełne", removed: "usunięte" };
 let zbChannelsFilled = false;
+let zbFactsOpen = false;
 
 function renderZigbee(z) {
   const on = !!(z && z.enabled);
@@ -2358,7 +2408,15 @@ function renderZigbee(z) {
   if (z.busy) facts.push(["W toku", z.busy]);
   const list = el("dl", "facts");
   for (const [k, v] of facts) list.append(el("dt", null, k), el("dd", null, v));
-  const parts = [list];
+  let parts = [list];
+  if (z.state === "running" && z.network && !z.busy) {
+    // Działająca sieć: jeden wiersz stanu, reszta po rozwinięciu (zachowuje stan rozwinięcia przy odświeżeniu).
+    const more = el("details", "more");
+    more.open = !!zbFactsOpen;
+    more.ontoggle = () => { zbFactsOpen = more.open; };
+    more.append(el("summary", null, "Szczegóły sieci"), list);
+    parts = [el("div", "meta", `Działa · kanał ${z.network.channel} · urządzeń: ${z.devices ?? 0}`), more];
+  }
   if (z.error) parts.unshift(el("div", "notice bad", z.error));
   if (z.backup_error) parts.push(el("div", "notice warn", "Kopia sieci Zigbee nie powiodła się: " + z.backup_error));
   $("zigbee-state").replaceChildren(...parts);
@@ -2377,7 +2435,7 @@ function renderZigbee(z) {
   });
   const listBox = el("ul", "join-list");
   listBox.append(...rows);
-  $("zb-joining").replaceChildren(...(rows.length ? [el("div", "meta", "Ostatnio dołączające urządzenia:"), listBox] : []));
+  $("zb-joining").replaceChildren(...(rows.length ? [el("div", "meta", "Ostatnio dołączały:"), listBox] : []));
   if (z.energy) {
     const grid = el("div", "channels");
     for (const [ch, value] of Object.entries(z.energy.channels)) {
@@ -2432,6 +2490,25 @@ $("zb-move").onclick = () => {
   if (!confirm(`Przenieść sieć Zigbee na kanał ${channel}? Urządzenia dostaną polecenie zmiany kanału; uśpione urządzenia na baterii mogą wrócić dopiero po obudzeniu, a część - wymagać ponownego parowania.`)) return;
   act(() => post("/api/zigbee/channel", { channel }), $("zb-radio-status"));
 };
+
+function optionsSummary(selectId, nameId, extra) {
+  const select = $(selectId);
+  const option = select.options[select.selectedIndex];
+  const parts = [option ? option.textContent : "Osobny kanał SUPLA"];
+  const name = $(nameId).value.trim();
+  if (name) parts.push(`„${name}”`);
+  if (extra) parts.push(extra);
+  return parts.join(", ");
+}
+function commissionOptionsSummary() {
+  // Zwinięte opcje parowania: w nagłówku widać, co się stanie po sparowaniu.
+  $("commission-options-summary").textContent = optionsSummary("commission-target", "commission-name", $("network-only").checked ? "bez Bluetootha" : "");
+  $("zb-join-options-summary").textContent = optionsSummary("zb-join-target", "zb-join-name");
+}
+for (const id of ["commission-target", "commission-name", "network-only", "zb-join-target", "zb-join-name"]) {
+  $(id).addEventListener("input", commissionOptionsSummary);
+  $(id).addEventListener("change", commissionOptionsSummary);
+}
 
 function renderVirtual(state) {
   // Licznik i blokada przycisku po osiągnięciu limitu; błąd zapisu pliku stanu jako ostrzeżenie.
@@ -2800,11 +2877,11 @@ function renderBleMode(state) {
   const s = bleSupport();
   let text;
   if (state.server.ble_proxy) {
-    if (!s.secure) text = "Bluetooth: telefon - ale ta strona nie jest otwarta po HTTPS, a przeglądarka udostępnia Bluetooth tylko na bezpiecznych stronach. Otwórz panel pod adresem https://… (zakładka System: HTTPS i certyfikat).";
-    else if (!s.bluetooth) text = "Bluetooth: telefon - ale ta przeglądarka nie ma Web Bluetooth (np. iPhone, Firefox). Otwórz panel w Chrome na Androidzie.";
-    else text = "Bluetooth: ten telefon. Po „Sparuj” wybierz urządzenie z listy (często „Nieznane urządzenie” albo bez nazwy - to, które właśnie włączyłeś do prądu). Trzymaj telefon blisko urządzenia, nie wygaszaj ekranu i nie przełączaj aplikacji do końca parowania.";
+    if (!s.secure) text = "Bluetooth: telefon - wymaga panelu otwartego po https:// (System, HTTPS i certyfikat).";
+    else if (!s.bluetooth) text = "Bluetooth: telefon - ta przeglądarka nie ma Web Bluetooth (np. iPhone, Firefox). Użyj Chrome na Androidzie.";
+    else text = "Bluetooth: ten telefon. Po „Sparuj” wybierz urządzenie z listy (często „Nieznane urządzenie”). Trzymaj telefon blisko i nie wygaszaj ekranu do końca parowania.";
   } else {
-    text = state.server.bluetooth ? "Bluetooth: serwer (adapter Bluetooth hosta). Parowanie przez Bluetooth telefonu wymaga trybu pośrednika w kontrolerze (docker-compose.ble-proxy.yml)." : "";
+    text = state.server.bluetooth ? "Bluetooth: serwer." : "";
   }
   $("ble-mode").textContent = text;
   $("ble-filter-label").hidden = !(state.server.ble_proxy && s.secure && s.bluetooth);
