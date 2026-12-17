@@ -64,6 +64,9 @@ Skrypt uruchamia wyłącznie użytkownik - nie ma timera ani wywołania z panelu
 !!! note "Po aktualizacji do wersji z odtworzeniem kopii w panelu"
     Uruchom raz `sudo ./host/post-update.sh` - odświeża jednostki systemd (z zachowaniem harmonogramu kopii) i dodaje obsługę odtworzenia i stanu początkowego z panelu ([Kopia zapasowa](kopia-zapasowa.md#odtworzenie-z-panelu)). Kolejne aktualizacje robią to same: `host/update.sh` po udanej aktualizacji uruchamia `host/post-update.sh` z nowej wersji.
 
+!!! note "Po aktualizacji do wersji z poprawkami bezpieczeństwa skryptów hosta (grudzień 2026)"
+    `host/update.sh` uruchamia na końcu `host/post-update.sh` z nowej wersji, a ten ponownie instaluje jednostki systemd (nowy `ExecStopPost` kopii ręcznej bez zapisu roota przez `config/`), ustawia właściciela `backups/` i `backups-update/` na `root:1000` (0750, kopie 0640) oraz `data/` i `data/otbr` na roota. Jeśli aktualizacja szła inaczej (np. `git pull`), uruchom raz `sudo ./host/post-update.sh`. Skrypty hosta potrzebują polecenia `setpriv` (pakiet `util-linux`, w Debianie i Raspberry Pi OS instalowany zawsze).
+
 !!! note "Po aktualizacji z wersji 0.4.0 lub starszej"
     Uruchom raz `sudo ./host/install-backup-timer.sh` - instaluje jednostki systemd potrzebne przyciskowi „Zrób kopię teraz” w panelu ([Kopia zapasowa](kopia-zapasowa.md#kopia-ręczna-z-panelu)). Harmonogram codziennych kopii zostaje bez zmian.
 

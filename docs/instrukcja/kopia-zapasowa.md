@@ -82,7 +82,7 @@ Kopia leżąca na tej samej karcie SD nie chroni przed jej awarią. Możliwości
 - **panel WWW**, sekcja „Kopie zapasowe” → „Pobierz” - połączenie nie jest szyfrowane, więc tylko w zaufanej sieci;
 
   ![Panel WWW - kopie zapasowe](../img/panel-kopie.png)
-- skopiowanie pliku z katalogu `backups/` własnym sposobem (np. `scp`). Katalog ma uprawnienia 700 i należy do uid 1000.
+- skopiowanie pliku z katalogu `backups/` własnym sposobem (np. `scp`). Katalog należy do roota, grupa 1000 (łącznik) może go tylko czytać: katalog 0750, kopie 0640. Do kopiowania potrzebny jest `root` albo członkostwo w grupie o gid 1000.
 
 ## Odtworzenie z panelu
 
@@ -101,7 +101,7 @@ Co się dzieje po potwierdzeniu:
 
 1. Łącznik sprawdza archiwum bez rozpakowania (niżej, „Kontrola archiwum”). Wysyłany plik zapisuje strumieniowo do `config/restore-upload.tar.gz`, z limitem 512 MB (zmienna `M2S_RESTORE_MAX_MB` w środowisku łącznika) i kontrolą wolnego miejsca. Naraz można wysyłać jeden plik.
 2. Łącznik zapisuje zlecenie w `config/maintenance-request`, a jednostka `m2s-maintenance.path` uruchamia na hoście `host/maintenance.sh`.
-3. Host sprawdza zlecenie i archiwum jeszcze raz, robi kopię obecnego stanu do `backups-update/` (`m2s-reset-…`), zatrzymuje usługi, odtwarza kopię (`restore.sh --force --keep-env --start`) i uruchamia usługi. Wysłany plik przenosi wcześniej do `backups/m2s-upload-….tar.gz` (usuwa się sam po 3 dniach, jak kopie ręczne).
+3. Host sprawdza zlecenie, kopiuje archiwum (z prawami łącznika, uid 1000) do własnego katalogu roboczego, do którego łącznik nie ma dostępu, i dalej pracuje wyłącznie na tej kopii: sprawdza ją, robi kopię obecnego stanu do `backups-update/` (`m2s-reset-…`) i odtwarza ją (`restore.sh --force --keep-env --start`). Wysłany plik usuwa z `config/`, a sprawdzoną kopię zapisuje w `backups/m2s-upload-….tar.gz` (usuwa się sama po 3 dniach, jak kopie ręczne). Zmiana pliku w `config/` albo w katalogu kopii po kontroli nie ma już wpływu na to, co zostanie odtworzone.
 4. Panel przez kilka minut jest niedostępny. Po powrocie pokazuje wynik z `config/maintenance-result.json`; szczegóły są w `config/maintenance.log` na hoście.
 
 Odtworzenie z panelu zostawia plik `.env` tego hosta (interfejs sieci, hasło panelu, profile Compose) i zalogowane sesje. `.env` z kopii trafia do katalogu `pre-restore-…/.env.z-kopii`. Z konsoli (bez `--keep-env`) `.env` jest odtwarzany jak dotąd.
@@ -122,10 +122,12 @@ Każde zlecenie ma też `requested=<czas uniksowy>`. `host/maintenance.sh` czyta
 
 - wiersz nie pasuje do `klucz=[A-Za-z0-9._-]` albo klucz jest spoza listy,
 - nazwa kopii nie pasuje do wzorca `m2s-(backup|manual|reset|upload)-RRRRMMDD-GGMMSS.tar.gz`,
-- kopii nie ma w `backups/` albo `backups-update/`, jest dowiązaniem albo wskazuje poza katalog kopii,
+- kopii nie ma w `backups/` albo `backups-update/`, jest dowiązaniem albo wskazuje poza katalog kopii, albo nie da się jej odczytać z prawami łącznika (uid 1000),
 - zlecenie jest starsze niż godzina.
 
 Żadna wartość ze zlecenia nie jest wykonywana jako polecenie ani używana jako ścieżka. Zlecenie jest usuwane przed wykonaniem, więc wykonuje się raz.
+
+Skrypty hosta działają jako `root`, a `config/` może zmieniać łącznik. Dlatego wszystkie pliki w `config/` (zlecenie, wynik, dziennik `maintenance.log`, wynik kopii ręcznej `backup-result`) host czyta i zapisuje z prawami łącznika (`setpriv`, uid 1000, pakiet `util-linux`) - dowiązanie podłożone w `config/` nie pozwala nadpisać ani odczytać pliku spoza zasięgu łącznika. Przy zapisach w `data/`, `backups/` i `backups-update/` root nie zmienia właściciela ani praw ścieżek, które łącznik mógłby podmienić.
 
 ### Kontrola archiwum
 
@@ -139,6 +141,8 @@ Każde zlecenie ma też `requested=<czas uniksowy>`. `host/maintenance.sh` czyta
 - archiwum musi mieć katalogi `data/` i `config/`.
 
 Z archiwum nic nie jest uruchamiane.
+
+`restore.sh` rozpakowuje archiwum najpierw do własnego katalogu roboczego (w katalogu bramki, dostęp tylko dla roota) i przed przeniesieniem czegokolwiek na miejsce sprawdza rozpakowane drzewo jeszcze raz: tylko zwykłe pliki i katalogi, bez bitów setuid/setgid/sticky, bez twardych dowiązań, tylko `data/`, `config/` i `.env`. Właściciele są ustawiani według stałych reguł, nie z archiwum: `data/` i `data/otbr` - root, `data/matter`, `data/supla`, `data/bridge`, `data/zigbee` i `config/` - uid 1000, `.env` - root, 0600.
 
 ## Odtworzenie na innym urządzeniu
 
@@ -163,7 +167,7 @@ Z archiwum nic nie jest uruchamiane.
 ### Zachowanie `restore.sh`
 
 ```bash
-sudo ./host/restore.sh <kopia.tar.gz> [--force] [--keep-env] [--identity-only] [--start] [--no-check]
+sudo ./host/restore.sh <kopia.tar.gz> [--force] [--keep-env] [--identity-only] [--start]
 ```
 
 | Opcja | Znaczenie |
@@ -172,10 +176,9 @@ sudo ./host/restore.sh <kopia.tar.gz> [--force] [--keep-env] [--identity-only] [
 | `--keep-env` | zostaw `.env` tego hosta; `.env` z kopii trafia do `pre-restore-…/.env.z-kopii` |
 | `--identity-only` | odtwórz tylko tożsamość SUPLA (`data/supla/guid_auth.yaml`), patrz [Ochrona tożsamości SUPLA](#ochrona-tożsamości-supla) |
 | `--start` | po odtworzeniu `docker compose up -d` |
-| `--no-check` | pomiń kontrolę archiwum - tylko dla własnych, zaufanych plików |
 
-- Najpierw sprawdza archiwum (jak wyżej, „Kontrola archiwum”). Odrzucona kopia niczego nie zmienia.
-- Przed rozpakowaniem zatrzymuje stos (`docker compose down`) i przenosi dotychczasowy stan (`data/`, kopię `config/` i `.env`) do katalogu `pre-restore-RRRRMMDD-GGMMSS/` - można do niego wrócić ręcznie.
+- Najpierw kopiuje archiwum do swojego katalogu roboczego i sprawdza tę kopię (jak wyżej, „Kontrola archiwum”), potem rozpakowuje ją tam i sprawdza rozpakowane drzewo. Odrzucona kopia niczego nie zmienia. Dawna opcja `--no-check` jest ignorowana - kontroli nie da się wyłączyć.
+- Przed przeniesieniem odtworzonych plików zatrzymuje stos (`docker compose down`) i przenosi dotychczasowy stan (`data/`, kopię `config/` i `.env`) do katalogu `pre-restore-RRRRMMDD-GGMMSS/` - można do niego wrócić ręcznie.
 - Usuwa z `config/` pliki spoza kopii (np. reguły dodane po jej zrobieniu). Zostają tylko: `mosquitto/`, `devices.example.yaml`, `web-sessions.json`, `host-units` i pliki obsługi zleceń panelu. Tych plików nie nadpisuje też rozpakowanie.
 - Zakłada `data/bridge` i `data/zigbee` z właścicielem uid 1000, jeśli kopia ich nie ma.
 
