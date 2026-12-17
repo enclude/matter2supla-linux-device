@@ -15,6 +15,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 #include "freertos/semphr.h"
+#include "m2s_util.h"
 
 #define TAG "m2s_wifi"
 #define BIT_GOT_IP BIT0
@@ -102,8 +103,12 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 static void apply_config(const char *ssid, const char *pass)
 {
     wifi_config_t cfg = {0};
-    strlcpy((char *)cfg.sta.ssid, ssid, sizeof(cfg.sta.ssid));
-    strlcpy((char *)cfg.sta.password, pass, sizeof(cfg.sta.password));
+    // Pełne 32 bajty nazwy i 64 znaki klucza PSK - pola bez wymogu zera na końcu (strlcpy obcinał ostatni znak).
+    if (!m2s_copy_field(cfg.sta.ssid, sizeof(cfg.sta.ssid), ssid) ||
+        !m2s_copy_field(cfg.sta.password, sizeof(cfg.sta.password), pass)) {
+        ESP_LOGE(TAG, "za długa nazwa sieci albo hasło Wi-Fi");
+        return;
+    }
     // Z hasłem nie łączymy się z sieciami słabszymi niż WPA2 (ochrona przed podstawionym AP).
     cfg.sta.threshold.authmode = pass[0] ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
     cfg.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;

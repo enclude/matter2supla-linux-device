@@ -49,6 +49,20 @@ int m2s_hex_decode(const char *in, size_t in_len, uint8_t *out, size_t out_cap)
     return (int)(in_len / 2);
 }
 
+bool m2s_copy_field(uint8_t *dst, size_t cap, const char *src)
+{
+    memset(dst, 0, cap);
+    size_t len = 0;
+    while (len <= cap && src[len]) {
+        len++;
+    }
+    if (len > cap) {
+        return false;
+    }
+    memcpy(dst, src, len);
+    return true;
+}
+
 bool m2s_ct_equal(const uint8_t *a, const uint8_t *b, size_t len)
 {
     uint8_t diff = 0;

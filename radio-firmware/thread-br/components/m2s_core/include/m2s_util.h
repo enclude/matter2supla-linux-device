@@ -21,6 +21,13 @@ bool m2s_hex_encode(const uint8_t *in, size_t len, char *out, size_t out_cap);
  */
 int m2s_hex_decode(const char *in, size_t in_len, uint8_t *out, size_t out_cap);
 
+/**
+ * Kopiuje tekst do pola o stałej długości bez wymogu zera na końcu (jak `ssid[32]` i `password[64]`
+ * w wifi_sta_config_t: nazwa sieci ma do 32 bajtów, klucz PSK 64 znaki). Reszta pola wyzerowana.
+ * Zwraca false (pole wyzerowane), gdy tekst się nie mieści - bez obcinania.
+ */
+bool m2s_copy_field(uint8_t *dst, size_t cap, const char *src);
+
 /** Porównanie w stałym czasie (nie zdradza czasem, ile bajtów się zgadza). */
 bool m2s_ct_equal(const uint8_t *a, const uint8_t *b, size_t len);
 

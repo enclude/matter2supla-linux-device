@@ -192,6 +192,24 @@ static void test_hex(void)
     CHECK(m2s_hex_decode("", 0, back, sizeof(back)) == 0);
 }
 
+static void test_copy_field(void)
+{
+    // Nazwa sieci z 32 bajtów i klucz PSK z 64 znaków mieszczą się w całości (strlcpy obcinał ostatni znak).
+    uint8_t ssid[32], pass[64];
+    char name[33], psk[65];
+    memset(name, 'n', 32);
+    name[32] = 0;
+    memset(psk, 'a', 64);
+    psk[64] = 0;
+    CHECK(m2s_copy_field(ssid, sizeof(ssid), name) && memcmp(ssid, name, 32) == 0);
+    CHECK(m2s_copy_field(pass, sizeof(pass), psk) && memcmp(pass, psk, 64) == 0);
+    CHECK(m2s_copy_field(ssid, sizeof(ssid), "Dom") && memcmp(ssid, "Dom\0\0", 5) == 0 && ssid[31] == 0);
+    char longer[34];
+    memset(longer, 'x', 33);
+    longer[33] = 0;
+    CHECK(!m2s_copy_field(ssid, sizeof(ssid), longer) && ssid[0] == 0);
+}
+
 static void test_args(void)
 {
     char l1[] = "wifi \"Moja Sieć\" \"ha\\\"slo z spacją\"";
@@ -914,6 +932,7 @@ int main(void)
     test_improv_not_improv();
     test_improv_build();
     test_hex();
+    test_copy_field();
     test_args();
     test_bearer();
     test_claim();
