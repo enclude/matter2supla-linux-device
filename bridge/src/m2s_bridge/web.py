@@ -128,7 +128,9 @@ class LoginLimiter:
       (`success`) - przerwane połączenie albo wyjątek nie omija limitu.
     - Razem: więcej niż `GLOBAL_LIMIT` nieudanych prób w `GLOBAL_WINDOW_SEC` z dowolnych adresów nie blokuje
       logowania (ktokolwiek mógłby wtedy odciąć właściciela), tylko je spowalnia: próby idą po jednej,
-      co `GLOBAL_DELAY_SEC` (`overloaded`). Zalogowane sesje działają bez zmian.
+      co `GLOBAL_DELAY_SEC` (`throttle`). Czekać może najwyżej `MAX_WAITING` prób i jedna z danego adresu -
+      reszta dostaje od razu 429 (bez kolejki bez końca, w której każda próba omijałaby blokadę adresu).
+      Zalogowane sesje działają bez zmian.
 
     Adres to adres połączenia TCP (`request.remote`), nie nagłówek `X-Forwarded-For` - nagłówek może
     wpisać każdy. Za odwrotnym pośrednikiem wszystkie próby mają jego adres; wtedy działa to jak limit
@@ -142,6 +144,7 @@ class LoginLimiter:
     GLOBAL_LIMIT = 50
     GLOBAL_WINDOW_SEC = 600.0
     GLOBAL_DELAY_SEC = 2.0
+    MAX_WAITING = 4
     MAX_EXPONENT = 16   # 30 s * 2**16 i tak przekracza MAX_SEC; bez limitu 2**n przepełnia float
 
     def __init__(self, clock: Any = time.monotonic):
@@ -149,6 +152,7 @@ class LoginLimiter:
         self._by_address: dict[str, list[float]] = {}   # klucz -> [nieudane próby, zablokowany do, ostatnia próba]
         self._recent: list[float] = []                  # czasy nieudanych prób (wszystkie adresy)
         self.slow_lock = asyncio.Lock()                 # przy przeciążeniu próby idą po jednej
+        self._waiting: set[str] = set()                 # klucze adresów z próbą w kolejce
 
     def retry_after(self, address: str | None) -> float:
         """Ile sekund do końca blokady adresu (0 = można próbować)."""
@@ -159,6 +163,27 @@ class LoginLimiter:
         now = self._clock()
         self._recent = [t for t in self._recent if now - t < self.GLOBAL_WINDOW_SEC]
         return len(self._recent) > self.GLOBAL_LIMIT
+
+    def failures(self, address: str | None) -> float:
+        entry = self._by_address.get(address_key(address))
+        return entry[0] if entry else 0.0
+
+    async def throttle(self, address: str | None) -> bool:
+        """Po `attempt`: przy przeciążeniu czeka na swoją kolej. False - odrzucić od razu (429): kolejka pełna,
+        adres ma już próbę w kolejce albo w czasie czekania inne próby z tego adresu założyły blokadę."""
+        if not self.overloaded():
+            return True
+        key = address_key(address)
+        if key in self._waiting or len(self._waiting) >= self.MAX_WAITING:
+            return False
+        seen = self.failures(address)
+        self._waiting.add(key)
+        try:
+            async with self.slow_lock:
+                await asyncio.sleep(self.GLOBAL_DELAY_SEC)
+        finally:
+            self._waiting.discard(key)
+        return not (self.failures(address) > seen and self.retry_after(address) > 0)
 
     def attempt(self, address: str | None) -> None:
         """Próba logowania przed sprawdzeniem hasła: liczona jak nieudana do czasu `success`."""
@@ -367,10 +392,10 @@ def create_app(
         assert password
         if "Authorization" not in request.headers or limiter.retry_after(request.remote) > 0:
             return False
-        if limiter.overloaded():
-            async with limiter.slow_lock:
-                await asyncio.sleep(limiter.GLOBAL_DELAY_SEC)
-        limiter.attempt(request.remote)
+        limiter.attempt(request.remote)   # liczona przed czekaniem w kolejce
+        if not await limiter.throttle(request.remote):
+            raise web.HTTPTooManyRequests(text='{"error": "za dużo prób logowania - spróbuj za chwilę"}',
+                                          content_type="application/json", headers={"Retry-After": "10"})
         if _authorized(request, password):
             limiter.success(request.remote)
             return True
@@ -468,10 +493,11 @@ def create_app(
             page = login_page(f"Za dużo nieudanych prób logowania. Spróbuj ponownie za ok. {minutes} min.", status=429)
             page.headers["Retry-After"] = str(int(wait) + 1)
             return page
-        if limiter.overloaded():
-            async with limiter.slow_lock:
-                await asyncio.sleep(limiter.GLOBAL_DELAY_SEC)
-        limiter.attempt(request.remote)   # liczona przed odczytem treści: przerwane żądanie też się liczy
+        limiter.attempt(request.remote)   # liczona przed kolejką i odczytem treści: przerwane żądanie też się liczy
+        if not await limiter.throttle(request.remote):
+            page = login_page("Za dużo prób logowania naraz. Spróbuj ponownie za chwilę.", status=429)
+            page.headers["Retry-After"] = "10"
+            return page
         form = await request.post()
         given = str(form.get("password", ""))
         if not hmac.compare_digest(given.encode(), password.encode()):

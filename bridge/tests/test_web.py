@@ -555,3 +555,25 @@ async def test_sensitive_actions_need_password(tmp_path):
             assert r.status == 403 and "hasła" in (await r.json())["error"], path
     finally:
         await client.close()
+
+
+async def test_login_queue_under_overload_is_bounded(monkeypatch):
+    """MEDIUM-3: przy przeciążeniu jeden adres nie ustawia w kolejce dowolnie wielu prób, z których każda omijałaby
+    jego blokadę; kolejka ma limit, a reszta dostaje od razu 429."""
+    now = [1000.0]
+    limiter = LoginLimiter(clock=lambda: now[0])
+    monkeypatch.setattr(LoginLimiter, "GLOBAL_DELAY_SEC", 0.05)
+    for i in range(LoginLimiter.GLOBAL_LIMIT + 1):
+        limiter.failure(f"10.1.{i // 250}.{i % 250}")
+    assert limiter.overloaded()
+
+    async def one(address):
+        limiter.attempt(address)
+        return await limiter.throttle(address)
+
+    same = await asyncio.gather(*(one("192.0.2.50") for _ in range(20)))
+    assert same.count(True) <= 1                                        # jeden adres - jedna próba w kolejce
+    many = await asyncio.gather(*(one(f"198.51.100.{i}") for i in range(20)))
+    assert many.count(True) <= LoginLimiter.MAX_WAITING
+    assert limiter.retry_after("192.0.2.50") > 0                        # odrzucone próby też się liczą
+    assert not limiter._waiting
