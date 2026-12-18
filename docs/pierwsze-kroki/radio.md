@@ -22,7 +22,9 @@ Na tej samej stronie są też:
 - zakładka **„Konsola”** - podgląd tego, co wypisuje płytka, polecenia dla pudełka radiowego, wysłanie zapisu autorom i podgląd na żywo,
 - strona **`/dev`** (odnośnik „dla rozwijających” w stopce) - wersja rozwojowa z gałęzi `main` obok wydania, wszystkie pliki z sumami i zestaw diagnostyczny pudełka.
 
-Pudełko Zigbee po Wi-Fi zostało wycofane ze strony 2026-12-18 ([Zigbee](../instrukcja/zigbee.md#pudełko-zigbee-w-sieci-wi-fi)).
+- **„Radio Zigbee” - „Pudełko Zigbee Wi-Fi”** - koordynator Zigbee na płytce ESP32-C5 albo C6, w Wi-Fi albo przy USB; sieć Zigbee działa na płytce ([Zigbee](../instrukcja/zigbee.md#pudełko-zigbee-z-koordynatorem)).
+
+Starsze pudełko Zigbee z samym radiem (`zigbee-rcp`) zostało wycofane ze strony 2026-12-18 ([Zigbee](../instrukcja/zigbee.md#wycofane-pudełko-z-samym-radiem-zigbee-rcp)).
 
 Skąd strona bierze firmware: wydanie to pliki dołączone do wydania na GitHubie (budowane w GitHub Actions), a wersja rozwojowa jest budowana na serwerze strony z każdej zmiany firmware w `main`. Dopóki żadne wydanie nie zawiera firmware, strona główna pokazuje wersję rozwojową. Obrazy nie są podpisane.
 

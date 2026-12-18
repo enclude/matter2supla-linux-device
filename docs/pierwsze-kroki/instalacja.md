@@ -37,7 +37,7 @@ Opcje dla `install.sh` (`curl ... | sudo bash -s -- OPCJE`): `--edge` (gałąź 
 | Panel WWW: w sieci lokalnej (HTTPS) czy tylko na tym urządzeniu | w sieci lokalnej |
 | Hasło panelu: wylosować czy wpisać | wylosować; pokazane raz, na końcu, tylko na terminalu |
 | Radio Thread: pudełko w sieci Wi-Fi, dongle USB z `ot_rcp`, na razie bez radia | dongle, jeśli jest wykryty, w przeciwnym razie pudełko |
-| Zigbee: bez, dongle USB (ZBDongle-P `znp`, ZBDongle-E `ezsp`), płytka ESP z `ot_rcp` przy USB (pudełko Zigbee w Wi-Fi tylko w instalacji, która już go używa - [wycofane 2026-12-18](../instrukcja/zigbee.md#pudełko-zigbee-w-sieci-wi-fi)) | bez (dongle, jeśli wykryty po nazwie produktu) |
+| Zigbee: bez, [pudełko Zigbee z koordynatorem](../instrukcja/zigbee.md#pudełko-zigbee-z-koordynatorem) w Wi-Fi albo przy USB, dongle USB (ZBDongle-P `znp`, ZBDongle-E `ezsp`), płytka ESP z `ot_rcp` przy USB (pudełko z samym radiem tylko w instalacji, która już go używa - [wycofane 2026-12-18](../instrukcja/zigbee.md#wycofane-pudełko-z-samym-radiem-zigbee-rcp)) | pudełko z koordynatorem, jeśli jest przy kablu; inaczej bez (dongle, jeśli wykryty po nazwie produktu) |
 | Wi-Fi dla pudełek (tylko gdy pudełko jest przy kablu): nazwa i hasło albo sieć zapisana dla urządzeń Matter over Wi-Fi | - |
 | Sieć Thread na pudełku: nowa albo przeniesiona z dongla | nowa (przy przejściu z dongla - przeniesiona) |
 | Bluetooth do parowania: telefon, adapter tego komputera, bez | telefon przy panelu w LAN |

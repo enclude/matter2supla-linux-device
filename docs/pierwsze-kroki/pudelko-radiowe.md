@@ -37,7 +37,7 @@ Zamiast punktów 1.2 i 2 pudełko z wgranym firmware można podłączyć kablem 
 2. pyta o sieć Wi-Fi (nazwa, hasło bez echa) albo proponuje sieć zapisaną dla urządzeń Matter over Wi-Fi; wysyła ją do konsoli pudełka poleceniem `wifi` i czeka na „Wi-Fi połączone i zapisane”. Dane sieci trafiają tylko do pudełka - skrypt ich nie zapisuje, nie ma ich w argumentach procesów ani w dzienniku;
 3. odczytuje kablem odcisk certyfikatu TLS pudełka (wiersz `Certyfikat TLS (SHA-256)`);
 4. po starcie usług czeka, aż łącznik zobaczy pudełko w sieci (mDNS), i przejmuje je przez panel z tym odciskiem. Jeśli okno przejęcia jest zamknięte, otwiera je kablem (`claim-window`);
-5. w kreatorze: tworzy na pudełku nową sieć Thread albo przenosi na nie sieć z dongla USB (potem wyłącza `otbr` przez `host/use-radio-box.sh`); już używane pudełko Zigbee (wycofane, [niżej](#pudełko-zigbee)) włącza jako radio Zigbee.
+5. w kreatorze: tworzy na pudełku nową sieć Thread albo przenosi na nie sieć z dongla USB (potem wyłącza `otbr` przez `host/use-radio-box.sh`); pudełko Zigbee (z koordynatorem albo już używane z samym radiem, [niżej](#pudełko-zigbee)) włącza jako radio Zigbee.
 
 **Dlaczego odcisk z kabla:** przy przejęciu w panelu bramka ufa certyfikatowi, który zobaczy pod adresem z mDNS - i porównanie z konsolą jest opcjonalne (ramka niżej). Odcisk odczytany kablem z samego pudełka jest pewny (kabel to fizyczny dostęp do tego konkretnego urządzenia), więc skrypt robi to porównanie zawsze: jeśli łącznik widzi w sieci inny certyfikat niż ten z kabla, skrypt odmawia przejęcia (kod 5, „pudełko w sieci przedstawia się INNYM certyfikatem”) i niczego pudełku nie wysyła, a łącznik sam sprawdza zgodność jeszcze raz przy przejęciu. Pudełko przejęte z odciskiem z konsoli jest zapisane jako sprawdzone, co pozwala od razu przenieść na nie sieć Thread z dongla.
 
@@ -158,16 +158,27 @@ Firmware może być zbudowany z **podpisem obrazów**: wtedy pudełko przyjmuje 
 
 ## Pudełko Zigbee
 
-!!! warning "Wycofane z kreatora i strony wgrywania 2026-12-18"
-    Przez Wi-Fi pudełko Zigbee steruje urządzeniami zasilanymi z sieci, ale urządzeń na baterii nie da się przez nie sparować, łącze zrywało się przy parowaniu, a aktualizacja pudełka w trakcie pracy radia nie przechodziła. Do parowania i urządzeń na baterii potrzebne jest radio przy USB (płytka ESP z `ot_rcp` albo dongle - [Zigbee](../instrukcja/zigbee.md#radio)). Istniejące instalacje działają dalej dla urządzeń zasilanych z sieci; opis niżej zostaje dla nich (`host/radio-box.sh --zigbee`, zakładka **Radia**). Nowe pudełko Zigbee jest w przygotowaniu.
+Ten sam szkielet pudełka (Wi-Fi, HTTPS z przypiętym certyfikatem, mDNS, przejęcie z odciskiem, aktualizacja z anty-rollbackiem) ma rodzaj **`zigbee-ncp`** (pliki `m2s-zigbee-ncp-<układ>.bin`): płytka jest **koordynatorem Zigbee** - stos Zigbee Espressifa na płytce prowadzi sieć, a bramka dostaje przez Wi-Fi gotowe wiadomości urządzeń. Pełny opis, włączenie i ponowne parowanie: [Zigbee](../instrukcja/zigbee.md#pudełko-zigbee-z-koordynatorem). Pierwsze uruchomienie na ESP32-C5 2026-12-18. Różnice w zakładce **Radia**:
 
-Ten sam firmware w rodzaju `zigbee-rcp` (pliki `m2s-zigbee-rcp-<układ>.bin`) robi z płytki **radio Zigbee w sieci Wi-Fi**: pudełko jest tylko radiem 802.15.4, a stos i sieć Zigbee zostają na serwerze, jak przy płytce przy USB. Wgranie, Wi-Fi, przejęcie z odciskiem, aktualizacja i bezpieczeństwo - jak wyżej. Różnice w zakładce **Radia**:
+- zamiast roli w sieci Thread pudełko pokazuje sieć Zigbee (kanał, PAN ID, liczba sąsiadów) i stan połączenia z łącznikiem,
+- przycisk **Użyj jako radio Zigbee** (i **Przestań używać jako radia Zigbee**) zamiast kreatora sieci Thread; bramka używa jednego pudełka Zigbee naraz,
+- pudełka z siecią Zigbee nie da się przejąć - najpierw `unclaim yes` w konsoli (kasuje sieć; bramka wgra swoją kopię),
+- aktualizacja przyjmuje tylko plik `m2s-zigbee-ncp-<układ>-ota.bin`. Przejście z pudełka z samym radiem na koordynator: wgranie kablem i ponowne przejęcie (obraz scalony kasuje Wi-Fi, przejęcie i certyfikat); bramka z pamiętanym pudełkiem sama zauważa nowy rodzaj, gdy zgłosi go przypięta sesja.
+
+Pudełko Zigbee i pudełko Thread to dwie osobne płytki.
+
+### Wycofane: pudełko z samym radiem (`zigbee-rcp`)
+
+!!! warning "Wycofane z kreatora i strony wgrywania 2026-12-18"
+    Przez Wi-Fi pudełko z samym radiem steruje urządzeniami zasilanymi z sieci, ale urządzeń na baterii nie da się przez nie sparować, łącze zrywało się przy parowaniu, a aktualizacja pudełka w trakcie pracy radia nie przechodziła. Zastępuje je pudełko z koordynatorem (wyżej). Istniejące instalacje działają dalej dla urządzeń zasilanych z sieci; opis niżej zostaje dla nich.
+
+Firmware w rodzaju `zigbee-rcp` (pliki `m2s-zigbee-rcp-<układ>.bin`) robi z płytki **radio Zigbee w sieci Wi-Fi**: pudełko jest tylko radiem 802.15.4, a stos i sieć Zigbee zostają na serwerze, jak przy płytce przy USB. Wgranie, Wi-Fi, przejęcie z odciskiem, aktualizacja i bezpieczeństwo - jak wyżej. Różnice w zakładce **Radia**:
 
 - zamiast roli w sieci Thread pudełko pokazuje stan strumienia radia (połączony klient, liczba sesji, resetów radia) i kanał Wi-Fi,
 - przycisk **Użyj jako radio Zigbee** (i **Przestań używać jako radia Zigbee**) zamiast kreatora sieci Thread; bramka używa jednego pudełka Zigbee naraz,
 - aktualizacja przyjmuje tylko plik `m2s-zigbee-rcp-<układ>-ota.bin` - plik pudełka Thread zostanie odrzucony (i odwrotnie).
 
-Po wybraniu pudełka trzeba jeszcze włączyć dodatek `docker-compose.zigbee-box.yml` - opis w [Zigbee](../instrukcja/zigbee.md#pudełko-zigbee-w-sieci-wi-fi). Pudełko Zigbee i pudełko Thread to dwie osobne płytki.
+Po wybraniu pudełka trzeba jeszcze włączyć dodatek `docker-compose.zigbee-box.yml` - opis w [Zigbee](../instrukcja/zigbee.md#wycofane-pudełko-z-samym-radiem-zigbee-rcp).
 
 ## Bezpieczeństwo
 
