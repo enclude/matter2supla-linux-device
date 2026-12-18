@@ -130,6 +130,19 @@ static const char *s_drop_why;
 static volatile uint8_t s_net_state;  // 0 brak sieci, 1 uruchamianie/tworzenie, 2 działa
 static uint8_t s_permit_left;
 static bool s_form_pending;
+// PAN ID sieci z kopii: stos przy tworzeniu sieci losuje własny (nie ma ustawienia „użyj tego PAN ID”),
+// więc zadany PAN ID jest zapisany w NVS i ustawiany po utworzeniu sieci i przy każdym starcie.
+static bool s_pan_fixed;
+static uint16_t s_pan;
+// Licznik ramek NWK: stos 2.1.1 nie zapisuje licznika ustawionego przez ezb_nwk_set_frame_counter (po
+// restarcie wraca do własnego, np. 1024), a urządzenia odrzucają ramki z licznikiem niższym niż ostatnio
+// widziany. Pudełko zapisuje więc licznik samo (NVS, co FC_SAVE_STEP ramek, sprawdzane co FC_CHECK_MS)
+// i po starcie ustawia co najmniej zapisany + FC_MARGIN.
+#define FC_SAVE_STEP 256
+#define FC_MARGIN 2048
+#define FC_CHECK_MS 30000
+static uint32_t s_fc_saved;
+static bool s_fc_known;
 static m2s_zncp_form_t s_form;
 
 static mbedtls_ssl_config s_conf;
@@ -300,6 +313,42 @@ static void nvs_form_clear(void)
     }
 }
 
+static void save_fc(uint32_t fc)
+{
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
+        if (nvs_set_u32(h, "fc", fc) == ESP_OK && nvs_commit(h) == ESP_OK) {
+            s_fc_saved = fc;
+            s_fc_known = true;
+        }
+        nvs_close(h);
+    }
+}
+
+/** Po starcie i po utworzeniu sieci (zadanie stosu): licznik ramek nie niższy niż zapisany. */
+static void apply_fc(uint32_t at_least)
+{
+    uint32_t want = at_least;
+    if (s_fc_known && s_fc_saved + FC_MARGIN > want) {
+        want = s_fc_saved + FC_MARGIN;
+    }
+    uint32_t now = ezb_nwk_get_frame_counter();
+    if (now < want) {
+        ESP_LOGI(TAG, "licznik ramek NWK %lu -> %lu", (unsigned long)now, (unsigned long)want);
+        ezb_nwk_set_frame_counter(want);
+        now = want;
+    }
+    save_fc(now);
+}
+
+static void apply_pan(void)
+{
+    if (s_pan_fixed && ezb_nwk_get_panid() != s_pan) {
+        ESP_LOGI(TAG, "PAN ID 0x%04x -> 0x%04x (z kopii sieci)", ezb_nwk_get_panid(), s_pan);
+        ezb_nwk_set_panid(s_pan);
+    }
+}
+
 static void log_network(const char *what)
 {
     ezb_extpanid_t xp;
@@ -334,6 +383,8 @@ static bool app_signal(const ezb_app_signal_t *sig)
             break;
         }
         if (!ezb_bdb_is_factory_new()) {
+            apply_pan();
+            apply_fc(0);
             log_network("sieć Zigbee wczytana");
             set_net_state(2);
         } else if (s_form_pending) {
@@ -355,9 +406,8 @@ static bool app_signal(const ezb_app_signal_t *sig)
         }
         if (s_form_pending) {
             // Licznik ramek z kopii (wyższy niż stary, inaczej urządzenia odrzucą nasze ramki).
-            if (ezb_nwk_get_frame_counter() < s_form.frame_counter) {
-                ezb_nwk_set_frame_counter(s_form.frame_counter);
-            }
+            s_fc_known = false;  // nowa sieć: liczy się licznik z kopii, nie zapisany dla starej
+            apply_fc(s_form.frame_counter);
             ezb_nwk_set_update_id(s_form.update_id);
             ezb_extpanid_t xp;
             ezb_nwk_get_extended_panid(&xp);
@@ -370,6 +420,7 @@ static bool app_signal(const ezb_app_signal_t *sig)
             memset(&s_form, 0, sizeof(s_form));
             nvs_form_clear();
         }
+        apply_pan();
         log_network("sieć Zigbee utworzona");
         set_net_state(2);
         break;
@@ -622,6 +673,9 @@ static void do_form(const req_t *r)
             has_ieee |= f.ieee[i] != 0;
         }
         if (e == ESP_OK) {
+            e = nvs_set_u16(h, "pan", f.pan_id);
+        }
+        if (e == ESP_OK) {
             e = has_ieee ? nvs_set_blob(h, "ieee", f.ieee, 8) : nvs_erase_key(h, "ieee");
             if (e == ESP_ERR_NVS_NOT_FOUND) {
                 e = ESP_OK;
@@ -654,7 +708,12 @@ static void do_reset(const req_t *r)
     vTaskDelay(pdMS_TO_TICKS(300));
     if (mode == 1) {
         ESP_LOGW(TAG, "kasowanie sieci Zigbee na polecenie łącznika");
-        nvs_form_clear();
+        nvs_handle_t h;
+        if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
+            nvs_erase_all(h);  // parametry sieci, PAN ID i adres IEEE z kopii
+            nvs_commit(h);
+            nvs_close(h);
+        }
         esp_zigbee_factory_reset();
     }
     esp_restart();
@@ -867,6 +926,8 @@ static void handle_request(req_t *r)
     esp_zigbee_lock_release();
 }
 
+static int64_t s_fc_check_ms;
+
 static void request_task(void *arg)
 {
     for (;;) {
@@ -876,7 +937,15 @@ static void request_task(void *arg)
             free(r);
         } else if (esp_zigbee_lock_acquire(pdMS_TO_TICKS(STACK_LOCK_MS))) {
             expire_pending();
+            uint32_t fc = s_net_state == 2 ? ezb_nwk_get_frame_counter() : 0;
             esp_zigbee_lock_release();
+            int64_t now = box_now_ms();
+            if (fc && now - s_fc_check_ms >= FC_CHECK_MS) {
+                s_fc_check_ms = now;
+                if (!s_fc_known || fc >= s_fc_saved + FC_SAVE_STEP) {
+                    save_fc(fc);
+                }
+            }
         }
     }
 }
@@ -1386,6 +1455,8 @@ static void load_form_params(void)
     if (nvs_get_blob(h, "form", blob, &len) == ESP_OK && m2s_zncp_parse_form(blob, len, &s_form)) {
         s_form_pending = true;
     }
+    s_pan_fixed = nvs_get_u16(h, "pan", &s_pan) == ESP_OK && s_pan != 0xFFFF;
+    s_fc_known = nvs_get_u32(h, "fc", &s_fc_saved) == ESP_OK;
     memset(blob, 0, sizeof(blob));
     nvs_close(h);
 }
