@@ -130,6 +130,17 @@ Pudełko **przechowuje sieć** (klucz sieci, PAN ID, tablice) w partycji `zb_nvs
 
 Przejęcie sieci z innego radia sprawdzone na płytce (2026-12-18): sieć z kopii bramki (Ziggurat, kanał 12) wgrana poleceniem FORM, żarówka Adeo ZBEK-5 (router) bez ponownego parowania widziana jako sąsiad po ok. 60 s, raporty atrybutów (OnOff, jasność, barwa) przychodzą, polecenia ZCL z potwierdzeniem APS w ok. 210-250 ms przez port szeregowy 115200.
 
+### Zmierzone na sprzęcie (ESP32-C5, 2026-12-18)
+
+ESP32-C5HR8 (16 MB flash, 8 MB PSRAM, mostek CH340) przy Raspberry Pi bramki testowej, firmware z `main` (wersja `dev`), sieć Zigbee na kanale 12 z jedną żarówką Adeo ZBEK-5 (router), Wi-Fi 2,4 GHz na kanale 11 (RSSI ok. -55 dBm).
+
+- **Port szeregowy (bramka 1):** polecenia do żarówki (włącz, wyłącz, jasność, biel) 18 z 18, mediana 271 ms, p95 529 ms, najkrócej 242 ms; raporty atrybutów i sprawdzanie dostępności działają.
+- **Koegzystencja Wi-Fi:** przy średnim priorytecie 802.15.4 (`coex 4 2 2`, domyślnie w `zigbee-rcp`) płytka nie łączyła się z Wi-Fi wcale (powód rozłączenia 2 - wygasłe uwierzytelnienie, potem 201); `4 4 4` i `4 3 3` - połączenie od razu. Średni priorytet ustawiony już po połączeniu: ping z serwera 8% strat, średnio 122 ms; niski przez cały czas: 0 ze 120 strat, średnio 64 ms, a polecenia Zigbee bez zmian. Firmware ustawia `IDLE/LOW/LOW` po starcie stosu (polecenie `coex` w konsoli dalej zmienia to do restartu).
+- **TLS przez Wi-Fi:** łącznik połączony z pudełkiem po przełączeniu dodatku, rodzaj pudełka w `config/radios.json` zmieniony sam (`zigbee-rcp` -> `zigbee-ncp`).
+- **OTA z panelu przy aktywnej sesji:** wysłanie i zapis 25 s, restart, ponowne połączenie łącznika po ok. 35 s od restartu, stan żarówki odczytany ponownie.
+- **Restart pudełka (otwarcie portu na płytce z CH340):** łącznik zauważył brak odpowiedzi, połączył się ponownie i odświeżył stan bez restartu Zigbee i bez offline kanału.
+- **Zawieszone sesje TLS:** dwa razy w ciągu ok. 30 min po świeżym starcie łącznika pudełko nie odpowiedziało na PING przez 10 s (bez restartu pudełka); od tego czasu łącznik łączy się wtedy ponownie ze wznowieniem zdarzeń (30 s, „bez luki w zdarzeniach”), bez offline kanałów. Przyczyna po stronie pudełka nieustalona - konsola nie była wtedy podłączona.
+
 ### Protokół M2S-ZNCP (wersja 1)
 
 **Ramka** (little-endian, w obie strony, na obu łączach tak samo):
