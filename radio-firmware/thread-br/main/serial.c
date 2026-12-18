@@ -234,7 +234,10 @@ static void cmd_help(void)
            "  wifi-forget                  usuwa dane Wi-Fi\n"
            "  wifi-ps none|min             oszczędzanie energii Wi-Fi (do restartu)\n"
            "  wifi-band 2g|5g|auto         pasmo Wi-Fi na ESP32-C5 (do restartu)\n"
-           "  coex IDLE TXRX TXRX_AT       priorytety koegzystencji 802.15.4, 1-4 (do restartu)\n"
+           "  coex IDLE TXRX TXRX_AT       priorytety koegzystencji 802.15.4, 1-4 (wraca po 120 s / utracie Wi-Fi)\n"
+           "  join-boost SEK [TXRX]        priorytet 802.15.4 przy otwartej sieci i SEK po dołączeniu (domyślnie 20 2, 0 wył.)\n"
+           "  radio-stat [clear]           statystyka 802.15.4 (w tym przerwania przez Wi-Fi)\n"
+           "  radio-rec                    ostatnie ramki i przerwania 802.15.4\n"
            "  unclaim yes                  zwalnia pudełko: kasuje sieć Zigbee i token, restart z oknem przejęcia\n"
            "  claim-window                 otwiera okno przejęcia (pudełko bez właściciela i bez sieci)\n"
            "  reboot                       restart\n"
@@ -436,8 +439,18 @@ static void handle_line(char *line)
         }
     } else if (!strcmp(cmd, "coex")) {
         if (argc < 4 || !BOX_SET_COEX(atoi(argv[1]), atoi(argv[2]), atoi(argv[3]))) {
-            printf("Użycie: coex IDLE TXRX TXRX_AT (1 wysoki, 2 średni, 3 niski, 4 bez priorytetu; domyślnie 4 2 2)\n");
+            printf("Użycie: coex IDLE TXRX TXRX_AT (1 wysoki, 2 średni, 3 niski, 4 bez priorytetu)\n");
         }
+#if CONFIG_M2S_BOX_ZIGBEE_NCP
+    } else if (!strcmp(cmd, "join-boost")) {
+        if (argc < 2 || !zncp_set_join_boost(atoi(argv[1]), argc > 2 ? atoi(argv[2]) : 2)) {
+            printf("Użycie: join-boost SEKUNDY [TXRX] (0 wyłącza; TXRX 1 wysoki, 2 średni; domyślnie 20 2)\n");
+        }
+    } else if (!strcmp(cmd, "radio-stat")) {
+        zncp_radio_stat(argc > 1 && !strcmp(argv[1], "clear"));
+    } else if (!strcmp(cmd, "radio-rec")) {
+        zncp_radio_record();
+#endif
     } else if (!strcmp(cmd, "unclaim")) {
         if (argc > 1 && !strcmp(argv[1], "yes")) {
             auth_release();  // restart (pudełko zigbee-ncp: przy błędzie wraca)

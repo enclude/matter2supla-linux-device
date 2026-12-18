@@ -83,6 +83,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         ESP_LOGW(TAG, "brak połączenia z Wi-Fi (powód %d) - radio Zigbee czeka na serwer", ev->reason);
 #elif CONFIG_M2S_BOX_ZIGBEE_NCP
         ESP_LOGW(TAG, "brak połączenia z Wi-Fi (powód %d) - sieć Zigbee działa dalej", ev->reason);
+        zncp_wifi_down();
 #else
         ESP_LOGW(TAG, "brak połączenia z Wi-Fi (powód %d) - Thread działa dalej", ev->reason);
 #endif

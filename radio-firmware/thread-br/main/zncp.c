@@ -33,6 +33,7 @@
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_system.h"
+#include "esp_timer.h"
 #include "esp_vfs_eventfd.h"
 #include "esp_zigbee.h"
 #include "ezbee/aps.h"
@@ -41,7 +42,15 @@
 #include "ezbee/core.h"
 #include "ezbee/nwk.h"
 #include "ezbee/secur.h"
+#if __has_include("ezbee/secur_keys.h")
+// esp-zigbee-lib 2.1.x: tablica kluczy urządzeń i tablica grup APS. W 2.0.x ich nie ma (próbna kompilacja
+// na 2.0.5 - ostatniej, której centrum zaufania ponawia klucz sieci przy powtórnym skojarzeniu,
+// esp-zigbee-sdk #951): bez zapisu i odczytu kluczy, grupy tylko potwierdzane.
 #include "ezbee/secur_keys.h"
+#define M2S_ZB_HAS_KEYS_API 1
+#else
+#define M2S_ZB_HAS_KEYS_API 0
+#endif
 #include "ezbee/zdo.h"
 #include "ezbee/zha.h"
 #include "freertos/FreeRTOS.h"
@@ -220,6 +229,150 @@ static void emit_event(uint8_t ev, const uint8_t *p, size_t len)
 static void put_ieee(m2s_wr_t *w, const ezb_extaddr_t *a)
 {
     m2s_wr_bytes(w, a->u8, 8);
+}
+
+// ---------------- koegzystencja 802.15.4 z Wi-Fi ----------------
+//
+// Jeden tor radiowy 2,4 GHz: Wi-Fi i 802.15.4 dzielą go w czasie według priorytetów (ESP-IDF, coexist.rst).
+// Zwykły odbiór 802.15.4 ma priorytet `txrx`, potwierdzenia MAC stały średni, `txrx_at` dotyczy tylko
+// nadawania/odbioru o zadanym czasie (Zigbee go nie używa). Zmierzone na ESP32-C5 (2026-12-18): `txrx`
+// wysoki na stałe odcina Wi-Fi (pudełko znika z sieci), średni przed połączeniem nie daje się połączyć.
+// Przy niskim połowa nadań 802.15.4 przerywana przez Wi-Fi (radio-stat: tx_coex_break 11 z 20 w minutę),
+// a ramka do uśpionego urządzenia (odpowiedź skojarzenia, klucz sieci) musi wyjść zaraz po jego zapytaniu -
+// pilot IKEA E1743 nie mógł dołączyć. Przy średnim 1 z 6, Wi-Fi bez strat (ping 60/60).
+// Dlatego: domyślnie niski; średni, gdy sieć jest otwarta, i przez `join-boost` sekund po skojarzeniu
+// urządzenia - tylko przy połączonym Wi-Fi. Ręczna zmiana z konsoli wraca sama po COEX_OVERRIDE_SEC,
+// a każda inna niż domyślna po utracie Wi-Fi - zły eksperyment nie odetnie pudełka na stałe.
+#if CONFIG_ESP_COEX_SW_COEXIST_ENABLE
+#define COEX_OVERRIDE_SEC 120
+static const esp_ieee802154_coex_config_t COEX_DEFAULT = {
+    .idle = IEEE802154_IDLE, .txrx = IEEE802154_LOW, .txrx_at = IEEE802154_LOW};
+static esp_timer_handle_t s_override_timer;  // koniec ręcznej zmiany z konsoli
+static esp_timer_handle_t s_join_timer;      // koniec okna po skojarzeniu urządzenia
+static bool s_override;                      // ręczna zmiana z konsoli
+static esp_ieee802154_coex_config_t s_override_cfg;
+static bool s_permit_boost;                  // sieć otwarta
+static bool s_join_boost;                    // świeżo skojarzone urządzenie
+static bool s_boost_on;                      // podwyższenie w tej chwili działa
+static uint8_t s_boost_txrx = IEEE802154_MIDDLE;
+static uint16_t s_boost_sec = 20;            // 0 = bez podwyższania
+
+static void coex_update(const char *why)
+{
+    esp_ieee802154_coex_config_t c = COEX_DEFAULT;
+    bool boost = false;
+    if (s_override) {
+        c = s_override_cfg;
+    } else if (s_boost_sec && wifi_is_connected() && (s_permit_boost || s_join_boost)) {
+        c.txrx = s_boost_txrx;
+        boost = true;
+    }
+    esp_ieee802154_coex_config_t cur = esp_ieee802154_get_coex_config();
+    if (cur.idle == c.idle && cur.txrx == c.txrx && cur.txrx_at == c.txrx_at) {
+        return;
+    }
+#if CONFIG_IEEE802154_TXRX_STATISTIC
+    if (boost && !s_boost_on) {
+        esp_ieee802154_txrx_statistic_clear();
+    } else if (!boost && s_boost_on) {
+        esp_ieee802154_txrx_statistic_print();  // ramki i przerwania przez Wi-Fi w czasie parowania
+    }
+#endif
+    s_boost_on = boost;
+    esp_ieee802154_set_coex_config(c);
+    ESP_LOGI(TAG, "koegzystencja 802.15.4: idle %d, txrx %d, txrx_at %d (%s)", c.idle, c.txrx, c.txrx_at, why);
+}
+
+static void override_timer_cb(void *arg)
+{
+    s_override = false;
+    coex_update("koniec czasu ręcznej zmiany");
+}
+
+static void join_timer_cb(void *arg)
+{
+    s_join_boost = false;
+    coex_update("koniec okna dołączania");
+}
+
+static void timer_start(esp_timer_handle_t *t, esp_timer_cb_t cb, const char *name, uint32_t sec)
+{
+    if (!*t) {
+        const esp_timer_create_args_t a = {.callback = cb, .name = name};
+        if (esp_timer_create(&a, t) != ESP_OK) {
+            return;
+        }
+    }
+    esp_timer_stop(*t);
+    esp_timer_start_once(*t, (uint64_t)sec * 1000000ULL);
+}
+
+static void coex_permit(bool open)
+{
+    s_permit_boost = open;
+    coex_update(open ? "sieć otwarta" : "sieć zamknięta");
+}
+
+static void coex_join(uint16_t nwk)
+{
+    if (!s_boost_sec) {
+        return;
+    }
+    s_join_boost = true;
+    timer_start(&s_join_timer, join_timer_cb, "m2s_coex_join", s_boost_sec);
+    char why[32];
+    snprintf(why, sizeof(why), "dołącza 0x%04x", nwk);
+    coex_update(why);
+}
+#endif
+
+void zncp_wifi_down(void)
+{
+#if CONFIG_ESP_COEX_SW_COEXIST_ENABLE
+    // Bez Wi-Fi zawsze domyślnie (średni priorytet 802.15.4 nie daje się połączyć); po odzyskaniu Wi-Fi
+    // podwyższenie wraca z najbliższym otwarciem sieci albo dołączeniem.
+    s_override = false;
+    s_permit_boost = false;
+    s_join_boost = false;
+    coex_update("utrata Wi-Fi");
+#endif
+}
+
+bool zncp_set_join_boost(int sec, int txrx)
+{
+#if CONFIG_ESP_COEX_SW_COEXIST_ENABLE
+    if (sec < 0 || sec > 120 || txrx < IEEE802154_HIGH || txrx > IEEE802154_LOW) {
+        return false;
+    }
+    s_boost_sec = sec;
+    s_boost_txrx = txrx;
+    ESP_LOGI(TAG, "podwyższenie przy parowaniu: %s, txrx %d (do restartu)", sec ? "włączone" : "wyłączone", txrx);
+    coex_update("zmiana ustawienia");
+    return true;
+#else
+    return false;
+#endif
+}
+
+void zncp_radio_stat(bool clear)
+{
+#if CONFIG_IEEE802154_TXRX_STATISTIC
+    esp_ieee802154_txrx_statistic_print();
+    if (clear) {
+        esp_ieee802154_txrx_statistic_clear();
+    }
+#else
+    printf("Statystyka 802.15.4 niedostępna w tej kompilacji\n");
+#endif
+}
+
+void zncp_radio_record(void)
+{
+#if CONFIG_IEEE802154_RECORD
+    esp_ieee802154_record_print();
+#else
+    printf("Zapis zdarzeń 802.15.4 niedostępny w tej kompilacji\n");
+#endif
 }
 
 // ---------------- stos: wywołania zwrotne ----------------
@@ -443,6 +596,11 @@ static bool app_signal(const ezb_app_signal_t *sig)
         emit_event(M2S_ZNCP_EV_JOIN, p, w.len);
         ESP_LOGI(TAG, "urządzenie 0x%04x (rodzic 0x%04x): stan %u, decyzja %u", u->short_addr, u->parent_short,
                  u->status, u->tc_action);
+#if CONFIG_ESP_COEX_SW_COEXIST_ENABLE
+        if (u->tc_action == EZB_ZDO_TC_ACTION_ACCEPT && u->status != 2) {
+            coex_join(u->short_addr);
+        }
+#endif
         break;
     }
     case EZB_ZDO_SIGNAL_LEAVE_INDICATION: {
@@ -469,6 +627,9 @@ static bool app_signal(const ezb_app_signal_t *sig)
         uint8_t d = *(const uint8_t *)params;
         s_permit_left = d;
         emit_event(M2S_ZNCP_EV_PERMIT, &d, 1);
+#if CONFIG_ESP_COEX_SW_COEXIST_ENABLE
+        coex_permit(d != 0);
+#endif
         if (d) {
             ESP_LOGI(TAG, "sieć otwarta na %u s", d);
         } else {
@@ -733,6 +894,7 @@ static void do_keys(const req_t *r)
     size_t count_at = w.len;
     m2s_wr_u8(&w, 0);  // liczba wpisów w tej odpowiedzi
     m2s_wr_u8(&w, 0);  // 1 = są dalsze
+#if M2S_ZB_HAS_KEYS_API
     ezb_secur_device_key_pair_set_iterator_t it = {0};
     ezb_secur_device_key_pair_info_t k;
     int idx = 0, n = 0;
@@ -753,6 +915,11 @@ static void do_keys(const req_t *r)
         n++;
     }
     memset(&k, 0, sizeof(k));
+#else
+    int n = 0;
+    bool more = false;
+    (void)start;
+#endif
     p[count_at] = (uint8_t)n;
     p[count_at + 1] = more;
     respond(r->link, r->cmd, r->id, p, w.len);
@@ -761,6 +928,10 @@ static void do_keys(const req_t *r)
 
 static void do_key_set(const req_t *r)
 {
+#if !M2S_ZB_HAS_KEYS_API
+    respond_status(r->link, r->cmd, r->id, M2S_ZNCP_E_STACK);
+    return;
+#else
     m2s_rd_t rd;
     m2s_rd_init(&rd, r->payload, r->len);
     ezb_secur_device_key_pair_info_t k = {0};
@@ -778,6 +949,7 @@ static void do_key_set(const req_t *r)
     ezb_err_t e = ezb_secur_set_device_key_pair(&k);
     memset(&k, 0, sizeof(k));
     respond_status(r->link, r->cmd, r->id, e == EZB_ERR_NONE ? M2S_ZNCP_OK : M2S_ZNCP_E_STACK);
+#endif
 }
 
 static void do_neighbors(const req_t *r)
@@ -833,7 +1005,9 @@ static void do_leave_device(const req_t *r)
     req.field.remove_children = 0;
     req.field.rejoin = 0;
     ezb_err_t e = ezb_zdo_nwk_mgmt_leave_req(&req);
+#if M2S_ZB_HAS_KEYS_API
     ezb_secur_remove_device_key_pair(&ieee);
+#endif
     respond_status(r->link, r->cmd, r->id, e == EZB_ERR_NONE ? M2S_ZNCP_OK : M2S_ZNCP_E_STACK);
 }
 
@@ -903,7 +1077,12 @@ static void handle_request(req_t *r)
             respond_status(r->link, r->cmd, r->id, M2S_ZNCP_E_INVALID);
             break;
         }
+#if M2S_ZB_HAS_KEYS_API
         ezb_err_t e = add ? ezb_aps_group_table_add(group, ep) : ezb_aps_group_table_remove(group, ep);
+#else
+        ESP_LOGW(TAG, "grupa 0x%04x: tablica grup niedostępna w tej wersji stosu - pominięte", group);
+        ezb_err_t e = EZB_ERR_NONE;
+#endif
         respond_status(r->link, r->cmd, r->id,
                        e == EZB_ERR_NONE || (!add && e == EZB_ERR_NOT_FOUND) ? M2S_ZNCP_OK
                        : e == EZB_ERR_NO_MEM                                ? M2S_ZNCP_E_NO_MEM
@@ -1503,7 +1682,9 @@ static void stack_task(void *arg)
         .address_table_size = 128,
         .neighbor_table_size = 64,
         .aps_key_pair_set_size = 128,
+#if M2S_ZB_HAS_KEYS_API
         .aps_group_table_size = 32,
+#endif
     };
     if (ezb_config_memory(&mem) != EZB_ERR_NONE) {
         ESP_LOGW(TAG, "ustawienie rozmiarów tablic stosu nieudane - domyślne");
@@ -1540,8 +1721,7 @@ static void stack_task(void *arg)
     // z niskim (domyślnym w ESP-IDF) Wi-Fi łączy się od razu, 0 utraconych z 120, średnio 64 ms. Stos Zigbee
     // na układzie sam ponawia nadanie (CSMA i potwierdzenia MAC), więc niski priorytet zostaje.
     esp_coex_wifi_i154_enable();
-    esp_ieee802154_coex_config_t c = {.idle = IEEE802154_IDLE, .txrx = IEEE802154_LOW, .txrx_at = IEEE802154_LOW};
-    esp_ieee802154_set_coex_config(c);
+    esp_ieee802154_set_coex_config(COEX_DEFAULT);
 #endif
     esp_zigbee_launch_mainloop();
     ESP_LOGE(TAG, "pętla stosu Zigbee zakończona - restart");
@@ -1682,8 +1862,14 @@ bool zncp_set_coex(int idle, int txrx, int txrx_at)
         return false;
     }
     esp_ieee802154_coex_config_t c = {.idle = idle, .txrx = txrx, .txrx_at = txrx_at};
-    esp_ieee802154_set_coex_config(c);
-    ESP_LOGI(TAG, "koegzystencja 802.15.4: idle %d, txrx %d, txrx_at %d", idle, txrx, txrx_at);
+    s_override = !(c.idle == COEX_DEFAULT.idle && c.txrx == COEX_DEFAULT.txrx && c.txrx_at == COEX_DEFAULT.txrx_at);
+    s_override_cfg = c;
+    if (s_override) {
+        timer_start(&s_override_timer, override_timer_cb, "m2s_coex", COEX_OVERRIDE_SEC);
+    } else if (s_override_timer) {
+        esp_timer_stop(s_override_timer);
+    }
+    coex_update(s_override ? "ręcznie, wraca samo po 120 s albo po utracie Wi-Fi" : "ręcznie");
     return true;
 #else
     return false;
