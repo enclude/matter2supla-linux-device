@@ -161,7 +161,7 @@ Biblioteka `zha` sama też sprawdza urządzenia zasilane z sieci, ale ostrożnie
 sudo docker compose restart zigbee-serial ziggurat bridge
 ```
 
-Przy prawdziwej awarii prądu wszystkich urządzeń próby są nieszkodliwe (kilka sekund ponownego łączenia z radiem). Napisane i sprawdzone testami; samo ponowne połączenie łącznika z serwerem Ziggurat na sprzęcie - opis w [planie prac](../dla-rozwijajacych/plan-esp-import-zigbee.md#stan-realizacji). Najczęstszą przyczynę - skrypt hosta otwierający port radia w użyciu - usunięto ([Rozwiązywanie problemów](rozwiazywanie-problemow.md#zigbee-przestaje-dzialac-po-uruchomieniu-skryptu-pudelka-albo-kreatora)).
+Przy prawdziwej awarii prądu wszystkich urządzeń próby są nieszkodliwe (kilka sekund ponownego łączenia z radiem). Napisane i sprawdzone testami; samo ponowne połączenie łącznika z serwerem Ziggurat na sprzęcie - opis w [planie prac](../dla-rozwijajacych/plan-esp-import-zigbee.md#stan-realizacji). Najczęstszą przyczynę - skrypt hosta otwierający port radia w użyciu - usunięto ([Rozwiązywanie problemów](rozwiazywanie-problemow.md#zigbee-przestaje-działać-po-uruchomieniu-skryptu-pudełka-albo-kreatora)).
 
 Grupa świateł jest dostępna, dopóki odpowiada choć jedno jej światło (tak samo jak dla Matter); polecenie grupy trafia tylko do dostępnych świateł. Ramka do natywnej grupy Zigbee nie ma potwierdzenia, więc nie wykrywa niedostępnych członków - robi to sprawdzanie każdego światła z osobna.
 
