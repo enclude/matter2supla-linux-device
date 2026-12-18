@@ -29,9 +29,12 @@ pull_or_build() {
   fi
 }
 
+# --remove-orphans: po zmianie dodatku w COMPOSE_FILE (np. zigbee-esp -> zigbee-box przez install.sh) kontener
+# usługi z poprzedniego dodatku zostałby jako sierota - zigbee-serial trzymałby port płytki. Kontenera z wyłączonego
+# profilu (otbr bez usb-thread) compose nie traktuje jak sieroty i go nie usuwa.
 if [ "$(ensure_thread_profile)" = box ]; then
   pull_or_build
-  docker compose up -d
+  docker compose up -d --remove-orphans
   echo "Radio Thread: pudełko w sieci (bez dongla USB i bez kontenera otbr)."
   if docker compose exec -T bridge m2s-bridge radio-status 2>/dev/null | m2s_term_text; then
     exit 0
@@ -78,7 +81,7 @@ case "$STATE" in leader|router|child) ;; *) echo "Sieć Thread nie wystartowała
 
 DATASET="$(otctl dataset active -x | head -1)"
 pull_or_build
-docker compose up -d
+docker compose up -d --remove-orphans
 echo -n "Czekam na kontroler Matter"
 for _ in $(seq 1 40); do
   # Dataset (sekret sieci) przez standardowe wejście, nie w argumentach (widocznych w /proc/*/cmdline).

@@ -300,6 +300,14 @@ def test_factory_reset_drop_identity_and_new_thread(tree):
     assert "compose up -d" not in tree.calls()
 
 
+def test_init_thread_box_mode_removes_orphans_of_old_addon(tree):
+    """Zmiana dodatku Zigbee (zigbee-esp -> zigbee-box przez install.sh) nie zostawia sieroty zigbee-serial
+    trzymającej port płytki - sprawdzone na sprzęcie 2026-12-18."""
+    r = tree.run("init-thread.sh")
+    assert r.returncode == 0, r.stderr + r.stdout
+    assert "compose up -d --remove-orphans" in tree.calls()
+
+
 def test_factory_reset_usb_mode_starts_border_router(tmp_path):
     tree = Tree(tmp_path / "m2s", mode="usb")
     r = tree.run("factory-reset.sh", "--yes", "--start")
