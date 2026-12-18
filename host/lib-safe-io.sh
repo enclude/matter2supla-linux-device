@@ -1,4 +1,4 @@
-# shellcheck shell=bash
+# shellcheck shell=bash disable=SC1111   # polskie cudzysłowy „…” w komunikatach są zamierzone
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Wspólne funkcje skryptów host/* uruchamianych jako root: układ katalogu projektu i bezpieczna wymiana
@@ -155,6 +155,29 @@ m2s_env_get() {   # m2s_env_get <klucz> [plik]: wartość z .env odczytana jak p
 
 m2s_maintenance_enabled() {   # zlecenia odtworzenia i stanu początkowego z panelu: tylko przy jawnym M2S_HOST_MAINTENANCE=1
   [ "$(m2s_env_get M2S_HOST_MAINTENANCE 2>/dev/null)" = 1 ]
+}
+
+m2s_panel_update_enabled() {   # aktualizacja bramki zlecana z panelu: tylko przy jawnym M2S_PANEL_UPDATE=1
+  [ "$(m2s_env_get M2S_PANEL_UPDATE 2>/dev/null)" = 1 ]
+}
+
+m2s_host_lock() {   # m2s_host_lock [sekundy]: jedna praca roota naraz (aktualizacja, kopia, odtworzenie, stan początkowy)
+  # Blokada flock na logs/host.lock (katalog tylko dla roota) trzymana do końca procesu. Skrypty uruchamiane przez
+  # skrypt, który ją już ma (update.sh -> backup.sh, maintenance.sh -> restore.sh), dziedziczą deskryptor
+  # i zmienną M2S_HOST_LOCK_HELD - nie czekają same na siebie. Bez argumentu: od razu błąd, gdy zajęta.
+  local wait="${1:-0}" real
+  real="$(cd "$DIR" && pwd -P)" || return 1
+  [ "${M2S_HOST_LOCK_HELD:-}" = "$real" ] && return 0
+  command -v flock >/dev/null || { echo "brak polecenia flock (pakiet util-linux)" >&2; return 1; }
+  m2s_root_only_dir "$real/logs" || return 1
+  exec {M2S_HOST_LOCK_FD}>>"$real/logs/host.lock" || return 1
+  local -a mode=(-n)
+  [ "$wait" -gt 0 ] 2>/dev/null && mode=(-w "$wait")
+  if ! flock "${mode[@]}" "$M2S_HOST_LOCK_FD"; then
+    echo "trwa inna praca na hoście (aktualizacja, kopia zapasowa, odtworzenie albo stan początkowy) - spróbuj za kilka minut" >&2
+    return 1
+  fi
+  export M2S_HOST_LOCK_HELD="$real"
 }
 
 m2s_safe_text() {   # m2s_safe_text <tekst> [długość]: tekst z archiwum/zlecenia do komunikatu - bez znaków spoza listy

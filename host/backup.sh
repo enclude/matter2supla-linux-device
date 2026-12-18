@@ -62,6 +62,8 @@ if [ "${1:-}" = --finish ]; then
   m2s_bridge_rm config/backup-request || true
   exit 0
 fi
+# Jedna praca roota naraz: kopia w trakcie aktualizacji albo odtworzenia czeka (najwyżej M2S_LOCK_WAIT s).
+m2s_host_lock "${M2S_LOCK_WAIT:-1800}" || exit 1
 
 # Kopia ręczna (zlecana z panelu, czyli przez łącznik) zatrzymuje kontroler i supla-device: najwyżej raz
 # na M2S_MANUAL_GAP_MIN minut, liczone przez hosta - także gdy poprzednia się nie udała.
@@ -133,7 +135,7 @@ fi
 # i pliki baz zastąpione spójną kopią.
 SKIP=(data/matter/logs data/bridge/zigbee-ota config/backup-request config/backup-result config/maintenance-request
       config/maintenance-result.json config/maintenance.log 'config/restore-upload.tar.gz*' config/host-units
-      config/backup-status
+      config/backup-status config/update-request config/update-status.json config/update.log
       'config/.m2s-tmp-*' "${SKIP_DB[@]}")
 PRUNE=()
 for path in "${SKIP[@]}"; do PRUNE+=(-path "$path" -o); done

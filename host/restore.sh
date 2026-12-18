@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC1111   # polskie cudzysłowy „…” w komunikatach są zamierzone
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Odtworzenie instalacji z kopii zapasowej - także na innym urządzeniu.
@@ -68,6 +69,7 @@ cd "$DIR"
 # shellcheck source=host/lib-safe-io.sh
 . host/lib-safe-io.sh
 m2s_require_safe_layout
+m2s_host_lock || exit 1   # nie w trakcie aktualizacji, kopii ani stanu początkowego
 case "$ARCHIVE" in "$DIR"/backups-upload/*) UPLOADED=1 ;; *) UPLOADED=0 ;; esac
 [[ "${ARCHIVE##*/}" == m2s-upload-* ]] && UPLOADED=1
 if [ "$UPLOADED" = 1 ] && [ "$UNTRUSTED" != 1 ]; then
@@ -196,7 +198,8 @@ fi
 # Z dotychczasowego config/ przechodzą do nowego tylko ustawienia tego hosta (lista jak w maintenance.py,
 # CONFIG_KEEP) i pliki obsługi zleceń panelu; reszta config/ pochodzi z kopii (po odtworzeniu nie zostają
 # np. reguły dodane po jej zrobieniu).
-CONFIG_KEEP=(web-sessions.json web-password.json host-units maintenance-request maintenance-result.json maintenance.log backup-status)
+CONFIG_KEEP=(web-sessions.json web-password.json host-units maintenance-request maintenance-result.json maintenance.log backup-status
+             update-request update-status.json update.log)
 EXCLUDE=()
 for keep in "${CONFIG_KEEP[@]}"; do EXCLUDE+=("--exclude=config/$keep"); done
 

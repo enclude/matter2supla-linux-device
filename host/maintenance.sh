@@ -85,6 +85,9 @@ m2s_bridge_rm "$REQUEST"   # zlecenie wykonuje się raz, także po błędzie
 if ! m2s_maintenance_enabled; then
   fail "zlecenia z panelu są wyłączone na tym hoście (włączenie: M2S_HOST_MAINTENANCE=1 w .env)"
 fi
+if ! m2s_host_lock 2>/dev/null; then
+  fail "trwa inna praca na hoście (aktualizacja, kopia zapasowa) - zleć ponownie za kilka minut"
+fi
 # Dziennik w katalogu roota (dziennik systemd też go dostaje); panel widzi tylko oczyszczoną kopię końca.
 m2s_root_only_dir "$LOGDIR" || fail "katalog dziennika $LOGDIR nie należy wyłącznie do roota"
 exec > >(tee -a -- "$LOGFILE") 2>&1
