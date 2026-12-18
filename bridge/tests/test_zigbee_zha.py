@@ -93,7 +93,8 @@ def test_gateway_configuration_object(tmp_path):
     from zha.application.const import RadioType
 
     for radio in zm.RADIO_TYPES:
-        assert RadioType[radio]
+        if radio != "m2s-ncp":   # własne radio: brama z zncp_radio.gateway_class(), nie z listy zha
+            assert RadioType[radio]
         settings = zm.settings_from_env({"M2S_ZIGBEE_RADIO": radio})
         data = zb.build_zha_data(settings, tmp_path, 20)
         coordinator = data.config.coordinator_configuration

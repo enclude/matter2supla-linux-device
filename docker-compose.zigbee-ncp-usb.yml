@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Dodatek Zigbee: płytka ESP32-C5/C6 z firmware pudełka Zigbee z koordynatorem (radio-firmware/, rodzaj
+# zigbee-ncp) podłączona przez USB. Stos Zigbee pracuje na płytce, łącznik rozmawia z nią protokołem
+# M2S-ZNCP przez port szeregowy konsoli (115200). Bez dodatkowych kontenerów.
+# Ta sama płytka może pracować przez Wi-Fi (docker-compose.zigbee-ncp.yml) - sieć jest zapisana na płytce.
+# Stała nazwa portu: ZIGBEE_DEVICE w .env (np. /dev/serial/by-id/...), domyślnie /dev/zigbee (reguła udev).
+# Uwaga: na płytkach z mostkiem CH340 otwarcie portu restartuje płytkę (linie DTR/RTS) - sieć wraca sama.
+# Zamiast pozostałych dodatków Zigbee (tylko jeden naraz). Użycie na stałe w .env:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.zigbee-ncp-usb.yml
+services:
+  bridge:
+    environment:
+      M2S_ZIGBEE_RADIO: "m2s-ncp"
+      M2S_ZIGBEE_PATH: "/dev/zigbee"
+      M2S_ZIGBEE_BAUDRATE: "115200"
+      M2S_ZIGBEE_CHANNEL: "${M2S_ZIGBEE_CHANNEL:-}"   # kanał nowej sieci; puste = wybór w panelu
+      M2S_ZIGBEE_DATA: "/zigbee"
+      # Dostępność: urządzenie zasilane z sieci milczące M2S_ZIGBEE_PING s (puste = 60, 0 = wyłączone) dostaje
+      # pytanie; po M2S_ZIGBEE_PING_FAILURES (puste = 2) nieudanych z rzędu jest niedostępne (ok. 2 min).
+      # Czas bez znaku życia według biblioteki (s); puste = 600 (zasilane z sieci) i 21600 (na baterii).
+      M2S_ZIGBEE_PING: "${M2S_ZIGBEE_PING:-}"
+      M2S_ZIGBEE_PING_FAILURES: "${M2S_ZIGBEE_PING_FAILURES:-}"
+      M2S_ZIGBEE_MAINS_TIMEOUT: "${M2S_ZIGBEE_MAINS_TIMEOUT:-}"
+      M2S_ZIGBEE_BATTERY_TIMEOUT: "${M2S_ZIGBEE_BATTERY_TIMEOUT:-}"
+    devices:
+      - "${ZIGBEE_DEVICE:-/dev/zigbee}:/dev/zigbee"
+    group_add:
+      - "dialout"          # dostęp do portu szeregowego dla użytkownika m2s (uid 1000)
+    volumes:
+      # Baza sieci zigbee.db i kopia sieci coordinator_backup.json - sekret (klucz sieci), kopia zapasowa!
+      - "./data/zigbee:/zigbee"

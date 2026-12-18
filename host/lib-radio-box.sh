@@ -57,7 +57,7 @@ m2s_configured_ports() {   # wiersze KLUCZ=ścieżka: porty radiowe, których u�
     case "$key" in
       RCP_DEVICE) [[ ",$profiles," == *,usb-thread,* ]] || continue; default=/dev/thread-rcp ;;
       ZIGBEE_RCP_DEVICE) [[ "$files" == *zigbee-esp* ]] || continue; default=/dev/zigbee-rcp ;;
-      ZIGBEE_DEVICE) [[ "$files" == *zigbee-usb* ]] || continue; default=/dev/zigbee ;;
+      ZIGBEE_DEVICE) [[ "$files" == *zigbee-usb* || "$files" == *zigbee-ncp-usb* ]] || continue; default=/dev/zigbee ;;
     esac
     value="$(m2s_env_get "$key" 2>/dev/null || true)"
     printf '%s=%s\n' "$key" "${value:-$default}"
