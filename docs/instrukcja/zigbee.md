@@ -9,14 +9,14 @@ Zigbee jest dodatkiem: bez niego bramka działa jak dotąd, a gdy radio Zigbee n
 
 ## Radio
 
-Do wyboru są trzy rodzaje radia: dwa podłącza się do hosta przez USB, trzecie to pudełko w sieci Wi-Fi. Radio Zigbee to zawsze **osobne urządzenie** - radia Thread (dongla `/dev/thread-rcp` ani pudełka Thread) nie da się użyć jednocześnie do Zigbee.
+Do wyboru są radia podłączane do hosta przez USB: dongle albo płytka ESP z `ot_rcp`. Pudełko Zigbee w sieci Wi-Fi jest wycofane z kreatora i strony wgrywania (2026-12-18, [niżej](#pudełko-zigbee-w-sieci-wi-fi)). Radio Zigbee to zawsze **osobne urządzenie** - radia Thread (dongla `/dev/thread-rcp` ani pudełka Thread) nie da się użyć jednocześnie do Zigbee.
 
 | Radio | Dodatek | Stan |
 | --- | --- | --- |
 | dongle **Sonoff ZBDongle-P** (CC2652P, Z-Stack), radio `znp` | `docker-compose.zigbee-usb.yml` | wybór dla przechodzących z Zigbee2MQTT (ten sam dongle, przejęcie sieci); niesprawdzone z łącznikiem |
 | dongle z układem Silicon Labs (np. ZBDongle-E), radio `ezsp` | `docker-compose.zigbee-usb.yml` z `M2S_ZIGBEE_RADIO=ezsp` | biblioteka jest w obrazie; niesprawdzone |
 | druga płytka **ESP32-C5 albo ESP32-C6** z tym samym firmware `ot_rcp` co radio Thread, stos radiowy [Ziggurat](https://github.com/zigpy/ziggurat) | `docker-compose.zigbee-esp.yml` | z łącznikiem sprawdzone na ESP32-C5 (2026-12-17): sieć, skan, otwarcie sieci, restart, parowanie i sterowanie żarówki |
-| **pudełko Zigbee** - płytka ESP32-C5 albo ESP32-C6 z firmware pudełka radiowego w rodzaju `zigbee-rcp`, w sieci Wi-Fi, stos Ziggurat na serwerze | `docker-compose.zigbee-box.yml` | sprawdzone na ESP32-C5 (od 2026-12-18 radio Zigbee bramki testowej); polecenia 2-3 razy wolniejsze niż przez USB - [niżej](#pudełko-zigbee-w-sieci-wi-fi) |
+| **pudełko Zigbee** - płytka ESP32-C5 albo ESP32-C6 z firmware pudełka radiowego w rodzaju `zigbee-rcp`, w sieci Wi-Fi, stos Ziggurat na serwerze | `docker-compose.zigbee-box.yml` | **wycofane z kreatora i strony wgrywania 2026-12-18**: urządzenia zasilane z sieci działają (polecenia 2-3 razy wolniejsze niż przez USB), urządzeń na baterii nie da się sparować - [niżej](#pudełko-zigbee-w-sieci-wi-fi) |
 
 Wariant z płytką ESP dodaje do stosu dwie małe usługi:
 
@@ -27,9 +27,12 @@ Firmware płytki wgrywa się tak samo jak dla radia Thread: [Radio Thread](../pi
 
 ### Pudełko Zigbee w sieci Wi-Fi
 
+!!! warning "Wycofane z kreatora i strony wgrywania 2026-12-18"
+    Na sprzęcie pudełko steruje urządzeniami zasilanymi z sieci (mediana ok. 330 ms), ale pilota IKEA E1743 (urządzenie na baterii) nie dało się sparować, dołączanie przez routery się nie udaje (Ziggurat), łącze zrywało się kilka razy na pół godziny parowania, a aktualizacja pudełka przy aktywnej sesji radia nie przeszła w żadnej z trzech prób. **Urządzenia na baterii i parowanie wymagają radia przy USB** (`ot_rcp` po USB albo dongle). Istniejące instalacje z pudełkiem działają dalej dla urządzeń zasilanych z sieci - opis niżej zostaje dla nich; kreator pokazuje pudełko tylko tam, gdzie jest już używane, a `install.sh --zigbee=box` działa z ostrzeżeniem. Pliki firmware (także `-ota`) są dalej budowane i leżą na [liście plików strony wgrywania](https://matter2supla.zjawa.tech/dev). Nowe pudełko Zigbee jest w przygotowaniu.
+
 Płytka ESP32-C5 albo ESP32-C6 z firmware pudełka radiowego zbudowanym jako rodzaj `zigbee-rcp` (pliki `m2s-zigbee-rcp-<układ>.bin`) jest radiem 802.15.4 dla Ziggurat, dostępnym przez Wi-Fi zamiast kabla. Wi-Fi, przejęcie w zakładce **Radia** z odciskiem certyfikatu i aktualizacja firmware działają jak przy [pudełku Thread](../pierwsze-kroki/pudelko-radiowe.md#pudełko-zigbee). Sieć Zigbee, urządzenia i klucz sieci zostają na serwerze, więc przejście z płytki przy USB na pudełko (i z powrotem) **nie wymaga ponownego parowania** - pod warunkiem, że to ta sama płytka albo sieć jest przenoszona z kopii (adres koordynatora wynika z płytki).
 
-1. Wgraj firmware `m2s-zigbee-rcp-<układ>.bin` (esptool od adresu 0 albo strona wgrywania). Jeśli płytka była radiem przy USB, zatrzymaj najpierw `zigbee-serial` i `ziggurat` (`docker compose stop zigbee-serial ziggurat`).
+1. Wgraj firmware `m2s-zigbee-rcp-<układ>.bin` (esptool od adresu 0; plik z listy na stronie `/dev` strony wgrywania). Jeśli płytka była radiem przy USB, zatrzymaj najpierw `zigbee-serial` i `ziggurat` (`docker compose stop zigbee-serial ziggurat`).
 2. Z płytką przy kablu: `sudo ./host/radio-box.sh --wifi=matter --zigbee --yes` - Wi-Fi z `config/wifi.json`, przejęcie z odciskiem odczytanym kablem i wybór jako radio Zigbee (albo ręcznie: Wi-Fi z konsoli, zakładka **Radia**, **Użyj jako radio Zigbee**).
 3. `sudo ./host/install.sh --zigbee=box` - zamienia dodatek w `COMPOSE_FILE` na `docker-compose.zigbee-box.yml` i uruchamia usługi (bez kontenera `zigbee-serial`).
 4. Wpisy płytki przy USB nie są już potrzebne: `ZIGBEE_RCP_DEVICE`, `ZIGBEE_RCP_BAUDRATE` w `.env` i reguła udev `/dev/zigbee-rcp` (albo `/dev/thread-rcp`, jeśli była). Od tej chwili pudełku wystarcza zasilacz USB.

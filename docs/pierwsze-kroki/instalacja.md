@@ -37,7 +37,7 @@ Opcje dla `install.sh` (`curl ... | sudo bash -s -- OPCJE`): `--edge` (gałąź 
 | Panel WWW: w sieci lokalnej (HTTPS) czy tylko na tym urządzeniu | w sieci lokalnej |
 | Hasło panelu: wylosować czy wpisać | wylosować; pokazane raz, na końcu, tylko na terminalu |
 | Radio Thread: pudełko w sieci Wi-Fi, dongle USB z `ot_rcp`, na razie bez radia | dongle, jeśli jest wykryty, w przeciwnym razie pudełko |
-| Zigbee: bez, dongle USB (ZBDongle-P `znp`, ZBDongle-E `ezsp`), płytka ESP z `ot_rcp` przy USB, pudełko Zigbee w Wi-Fi | bez (dongle, jeśli wykryty po nazwie produktu) |
+| Zigbee: bez, dongle USB (ZBDongle-P `znp`, ZBDongle-E `ezsp`), płytka ESP z `ot_rcp` przy USB (pudełko Zigbee w Wi-Fi tylko w instalacji, która już go używa - [wycofane 2026-12-18](../instrukcja/zigbee.md#pudełko-zigbee-w-sieci-wi-fi)) | bez (dongle, jeśli wykryty po nazwie produktu) |
 | Wi-Fi dla pudełek (tylko gdy pudełko jest przy kablu): nazwa i hasło albo sieć zapisana dla urządzeń Matter over Wi-Fi | - |
 | Sieć Thread na pudełku: nowa albo przeniesiona z dongla | nowa (przy przejściu z dongla - przeniesiona) |
 | Bluetooth do parowania: telefon, adapter tego komputera, bez | telefon przy panelu w LAN |
@@ -60,7 +60,7 @@ Każdą odpowiedź można podać opcją; z `--yes` reszta to wartości wykryte i
 sudo ./host/wizard.sh --yes --iface=eth0 --thread=box --bluetooth=phone --secrets-stdin < sekrety.txt
 ```
 
-Pełna lista: `sudo ./host/wizard.sh --help` - m.in. `--panel=lan|local`, `--password=generate|keep`, `--thread=box|usb|none`, `--thread-port=`, `--box-port=`, `--box-wifi=ask|matter|keep|skip`, `--box-thread=new|move|none`, `--no-adopt`, `--zigbee=none|usb|esp|box`, `--zigbee-port=`, `--zigbee-radio=znp|ezsp`, `--bluetooth=phone|host|none`, `--backup=GG:MM|off`, `--host-maintenance=on|off`, `--panel-update=on|off`, `--update-check=on|off`, `--channel-deletion=auto|on|off`, `--log=`.
+Pełna lista: `sudo ./host/wizard.sh --help` - m.in. `--panel=lan|local`, `--password=generate|keep`, `--thread=box|usb|none`, `--thread-port=`, `--box-port=`, `--box-wifi=ask|matter|keep|skip`, `--box-thread=new|move|none`, `--no-adopt`, `--zigbee=none|usb|esp`, `--zigbee-port=`, `--zigbee-radio=znp|ezsp`, `--bluetooth=phone|host|none`, `--backup=GG:MM|off`, `--host-maintenance=on|off`, `--panel-update=on|off`, `--update-check=on|off`, `--channel-deletion=auto|on|off`, `--log=`.
 
 ### Silnik instalacji: `host/install.sh`
 
@@ -72,7 +72,7 @@ sudo ./host/install.sh --lan [interfejs]
 
 - `--lan`: panel WWW dostępny z sieci lokalnej, z wylosowanym hasłem (zapisanym w `.env`); bez tej opcji panel działa tylko na samym urządzeniu;
 - `interfejs`: interfejs LAN; domyślnie ten, przez który wychodzi trasa domyślna;
-- opcje kreatora: `--thread=usb|box`, `--thread-device=PORT`, `--zigbee=usb|esp|box|none`, `--zigbee-device=PORT`, `--zigbee-radio=znp|ezsp`, `--bluetooth=host|phone|none`, `--backup=GG:MM|off`, `--host-maintenance=on|off`, `--panel-update=on|off`, `--update-check=on|off`, `--channel-deletion=auto|on|off`, `--secrets-stdin` (hasło panelu i konto SUPLA). Każda zmienia tylko swoje ustawienie; bez nich istniejąca konfiguracja zostaje.
+- opcje kreatora: `--thread=usb|box`, `--thread-device=PORT`, `--zigbee=usb|esp|none` (`box` - wycofane pudełko Zigbee po Wi-Fi - działa w istniejących instalacjach z ostrzeżeniem), `--zigbee-device=PORT`, `--zigbee-radio=znp|ezsp`, `--bluetooth=host|phone|none`, `--backup=GG:MM|off`, `--host-maintenance=on|off`, `--panel-update=on|off`, `--update-check=on|off`, `--channel-deletion=auto|on|off`, `--secrets-stdin` (hasło panelu i konto SUPLA). Każda zmienia tylko swoje ustawienie; bez nich istniejąca konfiguracja zostaje.
 
 Skrypt wykonuje punkty 2 oraz 4-10 tej instrukcji i włącza codzienną kopię zapasową. Jest bezpieczny do ponownego uruchomienia: `config/devices.yaml` nie zmienia, w istniejącym `.env` dopisuje najwyżej brakujące ustawienia (`M2S_VERSION`, `COMPOSE_PROFILES`, hasło panelu przy `--lan`) i te podane opcjami, a sieci Thread, która już istnieje, nie tworzy od nowa. Radio wybiera sam: dongle, gdy podłączony jest dokładnie jeden adapter szeregowy USB (albo istnieje `/dev/thread-rcp`), w przeciwnym razie pudełko radiowe w sieci ([Pudełko radiowe](pudelko-radiowe.md)); wybór wymusza `--thread=usb` albo `--thread=box`. Z `--thread-device` zapisuje podany port (np. `/dev/serial/by-id/...`) jako `RCP_DEVICE` zamiast tworzyć regułę udev.
 
