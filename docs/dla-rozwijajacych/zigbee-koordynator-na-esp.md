@@ -152,3 +152,26 @@ Plan:
 - Stabilność Z2S na jednym C6 w praktyce (forum SUPLA) - nie czytano.
 - Zużycie RAM na C6 (budowa próbna) i limity sieci w 2.x (dzieci, rozmiar tablic).
 - Licencja części Zigbee Z2S - ewentualnie zapytać autora, jeśli chcielibyśmy coś przejąć.
+
+## 8. Import z kopii Z2S (rozpoznanie 2026-12-18)
+
+Pytanie właściciela: czy osoba przechodząca z Z2S (Zigbee2Supla) może przenieść do nas z kopii Z2S samą bramkę i radio - tożsamość sieci Zigbee i listę sparowanych urządzeń, tak żeby urządzenia nie wymagały ponownego parowania - bez kanałów, grup i akcji. Oznaczenia: **[S]** sprawdzone w źródle (ścieżki w repozytorium Z2S_Library, commit z 2026-12-18), **[W]** wniosek.
+
+**Werdykt: wykonalne tylko konwersją na samym układzie, praca średnia (ok. 1-2 dni), nie do sprawdzenia bez prawdziwej kopii. Nie zaimplementowano** - poniżej opis rozwiązania na później.
+
+Co Z2S daje jako kopię:
+
+- Tylko surowe zrzuty całych partycji, bez JSON i bez eksportu: przyciski `NVS`, `LittleFS (spiffs)`, `ZigBee (zb_storage)` i „Backup All” w Update Center [S] (`docs/user-guide/backup-identity.md`); serwer przesyła `esp_partition_read_raw` całej partycji (`GET /partition?label=<nazwa>`, `examples/Z2S_Gateway/z2s_web_gui.cpp`) [S]; pliki `<host>_<label>_backup.bin` (`examples/Z2S_Gateway/web/z2s_backup.js`) [S].
+- Stos to ZBOSS 1.x: rdzeń Arduino 3.3.6 przypina `esp-zboss-lib` 1.6.4 i `esp-zigbee-lib` 1.6.8 ([idf_component.yml arduino-esp32 3.3.6](https://raw.githubusercontent.com/espressif/arduino-esp32/3.3.6/idf_component.yml)) [S]. Partycja `zb_storage` ma na C6 16 KB (`partitions/custom_zigbee_zczr.csv`), w wariancie z koprocesorem 16 albo 64 KB (`src/GeminiProtocol.cpp`) [S].
+- Klucz sieci, PAN, rozszerzony PAN, kanał, liczniki ramek, tablica adresów, sąsiedzi i klucze APS są wyłącznie w NVRAM ZBOSS (`zb_storage`) [W]. Adres IEEE koordynatora to adres fabryczny układu (Z2S go nie ustawia, `src/Z2S_configure.cpp`) [S].
+- Format NVRAM ZBOSS nie jest publicznie opisany (publiczne nagłówki `esp-zboss-lib` mają tylko listę typów zbiorów) [S], a licencja `esp-zboss-lib` (pkt 4) zakazuje: „Any software provided in binary form under this license must not be reverse engineered, decompiled, modified and/or disassembled” ([licencja 1.6.4](https://components-file.espressif.com/components/espressif/esp-zboss-lib/1.6.4/license.txt)) [S]. Własny parser tego formatu odpada.
+- Lista urządzeń jest osobno, w LittleFS (`/z2s_gateway/device_%03d_v3.z2s` + mapa `devices_index_table_v3.z2s`, rekord 120 B z adresem IEEE, adresem krótkim, liczbą punktów końcowych, zasilaniem i nazwą lokalną, bez kluczy - `src/Z2S_StorageManager.h`) [S]. Czytanie tego formatu jest dozwolone (czytamy format, nie kopiujemy kodu - część Zigbee Z2S nie ma licencji).
+- Prawdziwej kopii z Z2S nie udało się zdobyć (brak w repozytorium, zgłoszeniach i wydaniach). Jedyna publiczna próbka NVRAM 1.x to `zb_storage.legacy.bin` z przykładu Espressifa.
+
+Droga, która nie wymaga inżynierii wstecznej: `esp-zigbee-sdk` 2.x ma funkcję `esp_zigbee_nvram_migrate()` (`esp_zigbee.h`, przykład `examples/nvram_migration`, licencja Apache-2.0), która przenosi NVRAM 1.x z partycji FAT `zb_storage` do NVS stosu 2.x, z opcjonalnym adresem IEEE [S]. Z jej użyciem import wyglądałby tak (do zrobienia, gdy pojawi się prawdziwa kopia do próby):
+
+1. Pudełko `zigbee-ncp` dostaje partycję `zb_storage` (`data, fat`, 64 KB) i polecenie protokołu „wgraj obraz zb_storage” (tylko przez uwierzytelnione TLS, limit rozmiaru), po nim restart.
+2. Przed `esp_zigbee_init()` firmware woła `esp_zigbee_nvram_migrate()` z adresem IEEE dawnego koordynatora (urządzenia IAS i R21 pamiętają adres centrum zaufania), zapisuje znacznik „zmigrowano” i czyści partycję.
+3. Łącznik odczytuje parametry sieci zwykłym poleceniem informacji o sieci (zigpy zapisuje kopię u siebie), a listę IEEE/NWK (i nazwy) z obrazu LittleFS dopisuje do bazy zigpy do ponownego rozpoznania; kanały, grupy i akcje pomija.
+
+Ryzyka: nie wiadomo, czy migracja Espressifa przyjmie NVRAM z ZBOSS 1.6.4 i obraz 64 KB z koprocesora; zakres konwersji znamy tylko z dokumentacji Espressifa (parametry sieci, raporty, grupy, powiązania). Jeśli migracja zawiedzie, pozostaje ponowne parowanie - samymi publicznymi funkcjami nie da się odtworzyć sieci bez klucza, którego Z2S nie pokazuje w czytelnej postaci.
