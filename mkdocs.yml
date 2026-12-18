@@ -111,5 +111,6 @@ nav:
       - "Plan: funkcje z ESP, import kopii, Zigbee": dla-rozwijajacych/plan-esp-import-zigbee.md
       - "Zigbee: ustalenia": dla-rozwijajacych/zigbee-ustalenia.md
       - "Zigbee: koordynator na ESP32 (studium)": dla-rozwijajacych/zigbee-koordynator-na-esp.md
+      - "Zigbee: koordynator na ESP32 (plan)": dla-rozwijajacych/plan-zigbee-koordynator-esp.md
       - "Bluetooth telefonu: protokół": dla-rozwijajacych/ble-przez-telefon.md
   - Wgrywanie firmware z przeglądarki: https://matter2supla.zjawa.tech
