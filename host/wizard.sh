@@ -21,7 +21,8 @@
 #   --box-wifi=ask|matter|keep|skip  Wi-Fi pudełka: nowe dane, sieć urządzeń Matter over Wi-Fi, bez zmian, pomiń
 #   --box-thread=new|move|none  sieć Thread na pudełku: nowa, przeniesiona z dongla USB, bez zmian
 #   --no-adopt             nie przejmuj pudełka automatycznie (tylko Wi-Fi; przejęcie w panelu)
-#   --zigbee=none|usb|esp  Zigbee: bez, dongle USB, płytka ESP z ot_rcp przy USB
+#   --zigbee=none|ncp|ncp-usb|usb|esp  Zigbee: bez, pudełko Zigbee z koordynatorem w Wi-Fi, ta sama płytka
+#                          przy USB, dongle USB, płytka ESP z ot_rcp przy USB
 #   --zigbee-port=PORT     port radia Zigbee (dongla albo płytki ESP)
 #   --zigbee-radio=znp|ezsp  rodzaj dongla Zigbee (domyślnie z nazwy produktu)
 #   --bluetooth=phone|host|none  parowanie: telefon, adapter tego komputera, bez Bluetootha
@@ -76,7 +77,7 @@ for arg in "$@"; do
       case "$arg" in --thread-port=*) THREAD_PORT="$value" ;; --box-port=*) BOX_PORT="$value" ;; *) ZIGBEE_PORT="$value" ;; esac ;;
     --box-wifi=ask|--box-wifi=matter|--box-wifi=keep|--box-wifi=skip) BOX_WIFI="$value" ;;
     --box-thread=new|--box-thread=move|--box-thread=none) BOX_THREAD="$value" ;;
-    --zigbee=none|--zigbee=usb|--zigbee=esp|--zigbee=box) ZIGBEE="$value" ;;
+    --zigbee=none|--zigbee=usb|--zigbee=esp|--zigbee=box|--zigbee=ncp|--zigbee=ncp-usb) ZIGBEE="$value" ;;
     --zigbee-radio=znp|--zigbee-radio=ezsp) ZIGBEE_RADIO="$value" ;;
     --bluetooth=phone|--bluetooth=host|--bluetooth=none) BLUETOOTH="$value" ;;
     --backup=off) BACKUP=off ;;
@@ -305,7 +306,8 @@ ports_with() {   # ports_with <firmware|rodzaj>: porty z danym firmware albo rod
 if command -v python3 >/dev/null 2>&1; then scan_radios; else out "(brak python3 - wykrywanie płytek po instalacji pakietów: uruchom kreator ponownie)"; fi
 mapfile -t RCP_PORTS < <(ports_with ot_rcp)
 mapfile -t THREAD_BOXES < <(ports_with thread-br)
-mapfile -t ZIGBEE_BOXES < <(ports_with zigbee-rcp)
+mapfile -t ZIGBEE_BOXES < <(ports_with zigbee-ncp)
+mapfile -t ZIGBEE_RCP_BOXES < <(ports_with zigbee-rcp)
 
 if [ -z "$THREAD" ]; then
   if [ "$EXISTING" = 1 ]; then
@@ -371,7 +373,8 @@ if [ "$THREAD" = box ]; then
     while yesno "Sprawdzić porty ponownie?" n; do
       scan_radios
       mapfile -t THREAD_BOXES < <(ports_with thread-br)
-      mapfile -t ZIGBEE_BOXES < <(ports_with zigbee-rcp)
+      mapfile -t ZIGBEE_BOXES < <(ports_with zigbee-ncp)
+      mapfile -t ZIGBEE_RCP_BOXES < <(ports_with zigbee-rcp)
       if [ "${#THREAD_BOXES[@]}" -gt 0 ]; then choose_port BOX_THREAD_PORT "Które pudełko ustawić?" "${THREAD_BOXES[@]}"; break; fi
     done
   fi
@@ -382,10 +385,12 @@ section "4. Zigbee"
 if [ -z "$ZIGBEE" ]; then
   ZIGBEE=none
   case "$CUR_COMPOSE" in
+    *zigbee-ncp-usb*) ZIGBEE=ncp-usb ;; *zigbee-ncp*) ZIGBEE=ncp ;;
     *zigbee-usb*) ZIGBEE=usb ;; *zigbee-esp*) ZIGBEE=esp ;; *zigbee-box*) ZIGBEE=box ;;
   esac
   mapfile -t ZB_DONGLES < <(ports_with zigbee-znp; ports_with zigbee-ezsp)
   [ "$EXISTING" = 0 ] && [ "${#ZB_DONGLES[@]}" -gt 0 ] && ZIGBEE=usb
+  [ "$EXISTING" = 0 ] && [ "${#ZIGBEE_BOXES[@]}" -gt 0 ] && ZIGBEE=ncp
   if [ "$TTY" = 1 ]; then
     # Pudełko Zigbee po Wi-Fi (zigbee-rcp) wycofane z kreatora 2026-12-18 - w menu tylko, gdy ta instalacja
     # już go używa (działa dalej dla urządzeń zasilanych z sieci).
@@ -393,6 +398,8 @@ if [ -z "$ZIGBEE" ]; then
     [ "$ZIGBEE" = box ] && ZB_KEEP_BOX=(box "pudełko Zigbee w sieci Wi-Fi - bez zmian (wycofane; urządzenia na baterii i parowanie tylko z radiem przy USB)")
     choose ZIGBEE "Urządzenia Zigbee (przejęcie sieci z Zigbee2MQTT robi się potem w panelu):" "$ZIGBEE" \
       none "bez Zigbee" \
+      ncp "pudełko Zigbee z koordynatorem w sieci Wi-Fi (ESP32-C5/C6) - bez urządzeń USB przy serwerze" \
+      ncp-usb "płytka z firmware pudełka Zigbee z koordynatorem przy USB" \
       usb "dongle USB (Sonoff ZBDongle-P albo ZBDongle-E)" \
       esp "płytka ESP32-C5/C6/H2 z ot_rcp przy USB (Ziggurat, eksperymentalne)" \
       "${ZB_KEEP_BOX[@]}"
@@ -420,9 +427,23 @@ case "$ZIGBEE" in
   esp)
     if [ -z "$ZIGBEE_PORT" ]; then
       mapfile -t CANDIDATES < <(for p in "${M2S_PORTS[@]}"; do
-        [ "${M2S_PORT_KIND[$p]}" = esp ] && [ "$p" != "$THREAD_PORT" ] && [ "${M2S_PORT_FW[$p]}" != thread-br ] && [ "${M2S_PORT_FW[$p]}" != zigbee-rcp ] && echo "$p"; done)
+        [ "${M2S_PORT_KIND[$p]}" = esp ] && [ "$p" != "$THREAD_PORT" ] && [ "${M2S_PORT_FW[$p]}" != thread-br ] && [ "${M2S_PORT_FW[$p]}" != zigbee-rcp ] && [ "${M2S_PORT_FW[$p]}" != zigbee-ncp ] && echo "$p"; done)
       [ "${#CANDIDATES[@]}" -gt 0 ] || { echo "Nie widzę drugiej płytki ESP z ot_rcp dla Zigbee - podłącz ją albo podaj --zigbee-port." >&2; exit 2; }
       choose_port ZIGBEE_PORT "Który port to płytka Zigbee?" "${CANDIDATES[@]}"
+    fi
+    ZIGBEE_DEVICE="$(m2s_port_path "$ZIGBEE_PORT")"
+    [ "$(readlink -f "$ZIGBEE_DEVICE")" != "$(readlink -f "${THREAD_DEVICE:-/nonexistent}")" ] || { echo "Radio Zigbee i Thread to ten sam port." >&2; exit 2; }
+    ;;
+  ncp)
+    if [ "${#ZIGBEE_BOXES[@]}" -gt 0 ]; then
+      choose_port BOX_ZIGBEE_PORT "Które pudełko Zigbee ustawić?" "${ZIGBEE_BOXES[@]}"
+    else
+      out "Pudełko Zigbee z koordynatorem przy kablu nie zostało znalezione - przejmiesz je później (sudo ./host/radio-box.sh albo panel)."
+    fi ;;
+  ncp-usb)
+    if [ -z "$ZIGBEE_PORT" ]; then
+      [ "${#ZIGBEE_BOXES[@]}" -gt 0 ] || { echo "Nie widzę płytki z firmware pudełka Zigbee z koordynatorem - podłącz ją albo podaj --zigbee-port." >&2; exit 2; }
+      choose_port ZIGBEE_PORT "Który port to płytka Zigbee?" "${ZIGBEE_BOXES[@]}"
     fi
     ZIGBEE_DEVICE="$(m2s_port_path "$ZIGBEE_PORT")"
     [ "$(readlink -f "$ZIGBEE_DEVICE")" != "$(readlink -f "${THREAD_DEVICE:-/nonexistent}")" ] || { echo "Radio Zigbee i Thread to ten sam port." >&2; exit 2; }
@@ -431,8 +452,8 @@ case "$ZIGBEE" in
     out "Pudełko Zigbee po Wi-Fi jest wycofane (2026-12-18): urządzenia na baterii nie dają się przez nie sparować,"
     out "a łącze zrywa się przy parowaniu. Urządzenia zasilane z sieci działają dalej; do parowania - radio przy USB."
     out "Opis: $DOCS/instrukcja/zigbee/"
-    if [ "${#ZIGBEE_BOXES[@]}" -gt 0 ]; then
-      choose_port BOX_ZIGBEE_PORT "Które pudełko Zigbee ustawić?" "${ZIGBEE_BOXES[@]}"
+    if [ "${#ZIGBEE_RCP_BOXES[@]}" -gt 0 ]; then
+      choose_port BOX_ZIGBEE_PORT "Które pudełko Zigbee ustawić?" "${ZIGBEE_RCP_BOXES[@]}"
     else
       out "Pudełko Zigbee przy kablu nie zostało znalezione - przejmiesz je później (sudo ./host/radio-box.sh albo panel)."
     fi ;;
@@ -597,7 +618,7 @@ SUMMARY=(
   "Panel:             $([ "$PANEL" = lan ] && echo "w sieci lokalnej, HTTPS" || echo "tylko na tym urządzeniu")"
   "Hasło panelu:      $(case "$PASSWORD_MODE" in keep) echo "bez zmian" ;; generate) echo "wylosowane (pokażę na końcu)" ;; *) echo "własne" ;; esac)"
   "Radio Thread:      $(describe_thread)"
-  "Zigbee:            $(case "$ZIGBEE" in none) echo bez ;; usb) echo "dongle USB ${ZIGBEE_DEVICE:-/dev/zigbee} (${ZIGBEE_RADIO:-znp})" ;; esp) echo "płytka ESP $ZIGBEE_DEVICE" ;; box) echo "pudełko Zigbee w sieci Wi-Fi${BOX_ZIGBEE_PORT:+ (${BOX_ID[$BOX_ZIGBEE_PORT]})}" ;; esac)"
+  "Zigbee:            $(case "$ZIGBEE" in none) echo bez ;; usb) echo "dongle USB ${ZIGBEE_DEVICE:-/dev/zigbee} (${ZIGBEE_RADIO:-znp})" ;; esp) echo "płytka ESP $ZIGBEE_DEVICE" ;; ncp-usb) echo "płytka z koordynatorem Zigbee $ZIGBEE_DEVICE" ;; ncp) echo "pudełko Zigbee z koordynatorem w sieci Wi-Fi${BOX_ZIGBEE_PORT:+ (${BOX_ID[$BOX_ZIGBEE_PORT]})}" ;; box) echo "pudełko Zigbee w sieci Wi-Fi${BOX_ZIGBEE_PORT:+ (${BOX_ID[$BOX_ZIGBEE_PORT]})}" ;; esac)"
   "Bluetooth:         $(case "$BLUETOOTH" in phone) echo "telefon" ;; host) echo "adapter tego komputera" ;; *) echo "bez" ;; esac)"
   "Konto SUPLA:       $(if [ -n "$SUPLA_SERVER" ]; then echo "$SUPLA_SERVER, e-mail podany"; elif [ "$HAS_ACCOUNT" = 1 ]; then echo "bez zmian"; else echo "później w panelu"; fi)"
   "Kopia zapasowa:    $(case "${BACKUP:-}" in off) echo "bez harmonogramu" ;; '') [ "$TIMER_INSTALLED" = 1 ] && echo "bez zmian" || echo "codziennie 03:30" ;; *) echo "codziennie $BACKUP" ;; esac)"
@@ -717,6 +738,9 @@ NEXT=("Dalej:")
 [ -n "$SUPLA_SERVER" ] || [ "$HAS_ACCOUNT" = 1 ] || NEXT+=("  - w panelu wpisz konto SUPLA (serwer i e-mail)")
 if [ "$THREAD" = box ] && { [ -z "$BOX_THREAD_PORT" ] || [ "$ADOPT" = 0 ] || [ "$PANEL_OK" = 0 ]; }; then
   NEXT+=("  - pudełko radiowe: podłącz je kablem i uruchom sudo $DIR/host/radio-box.sh (albo zakładka Radia w panelu)")
+fi
+if [ "$ZIGBEE" = ncp ] && { [ -z "$BOX_ZIGBEE_PORT" ] || [ "$ADOPT" = 0 ] || [ "$PANEL_OK" = 0 ]; }; then
+  NEXT+=("  - pudełko Zigbee: przejmij je w panelu (zakładka Radia) i wybierz „Użyj jako radio Zigbee” (albo sudo $DIR/host/radio-box.sh --zigbee)")
 fi
 NEXT+=("  - sparuj pierwsze urządzenie: zakładka Parowanie ($DOCS/pierwsze-kroki/parowanie/)"
        "Dokumentacja: $DOCS/")

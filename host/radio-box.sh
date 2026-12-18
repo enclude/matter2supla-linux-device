@@ -5,24 +5,24 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Pudełko radiowe podłączone kablem USB do serwera bramki: Wi-Fi z konsoli pudełka, przejęcie przez bramkę
 # z odciskiem certyfikatu odczytanym kablem (zamiast zaufania przy pierwszym kontakcie), potem nowa sieć
-# Thread na pudełku. Dla kolejnego pudełka po instalacji (pierwsze ustawia
+# Thread na pudełku albo wybór pudełka Zigbee jako radia Zigbee bramki. Dla kolejnego pudełka po instalacji (pierwsze ustawia
 # kreator host/wizard.sh). Firmware nie jest wgrywany - płytkę z innym firmware wgrywa się stroną
 # https://matter2supla.zjawa.tech.
 #
 # Użycie: sudo ./host/radio-box.sh [--port=PORT] [--wifi=ask|matter|keep] [--thread=new|none]
-#                                  [--no-adopt] [--yes]
+#                                  [--zigbee|--no-zigbee] [--no-adopt] [--yes]
 #   --port=PORT    port pudełka (domyślnie: jedyne wykryte pudełko)
 #   --wifi=...     ask - zapytaj o sieć (domyślnie, gdy pudełko nie jest w Wi-Fi), matter - sieć zapisana dla urządzeń
 #                  Matter over Wi-Fi (config/wifi.json), keep - bez zmian
 #   --thread=...   pudełko Thread: new - nowa sieć Thread na pudełku (gdy bramka nie ma jeszcze radia Thread), none - nic
 #                  (przeniesienie sieci z dongla USB: panel, zakładka Radia, potem host/use-radio-box.sh)
+#   --zigbee       pudełko Zigbee z koordynatorem: użyj go jako radia Zigbee bramki (--no-zigbee: nie)
 #   --no-adopt     tylko Wi-Fi (przejęcie w panelu)
 #   --yes          bez pytań (Wi-Fi wtedy tylko przez --wifi=matter albo standardowe wejście: dwa wiersze, nazwa i hasło)
 # Kody wyjścia: 0 gotowe, 1 błąd, 2 złe opcje albo brak pudełka, 3 brak terminala bez --yes.
 #
-# Pudełko Zigbee po Wi-Fi (zigbee-rcp) jest wycofane z kreatora i strony wgrywania (2026-12-18), ale już
-# używane pudełka obsługuje się dalej: --zigbee / --no-zigbee - pudełko jako radio Zigbee bramki (dodatek
-# docker-compose.zigbee-box.yml) albo nie.
+# Pudełko Zigbee po Wi-Fi z samym radiem (zigbee-rcp) jest wycofane z kreatora i strony wgrywania (2026-12-18),
+# ale już używane pudełka obsługuje się dalej tak samo (--zigbee: dodatek docker-compose.zigbee-box.yml).
 set -euo pipefail
 
 [ "$(id -u)" -eq 0 ] || { echo "Uruchom przez sudo" >&2; exit 1; }
@@ -73,7 +73,7 @@ if [ -z "$PORT" ]; then
   done
   BOXES=()
   for p in "${M2S_PORTS[@]}"; do
-    case "${M2S_PORT_FW[$p]}" in thread-br|zigbee-rcp) BOXES+=("$p") ;; esac
+    case "${M2S_PORT_FW[$p]}" in thread-br|zigbee-ncp|zigbee-rcp) BOXES+=("$p") ;; esac
   done
   if [ "${#BOXES[@]}" -eq 0 ]; then
     echo "Nie znalazłem pudełka radiowego przy kablu USB. Porty:" >&2
@@ -155,6 +155,18 @@ if [ "$KIND" = thread-br ]; then
     m2s_panel "$PW" panel-thread "$ID" new >/dev/null || exit 1
   else
     say "Sieć Thread: wybierz w panelu (zakładka Radia) - nowa, przeniesiona z dongla albo z kopii bramki."
+  fi
+elif [ "$KIND" = zigbee-ncp ]; then
+  if [ -z "$ZIGBEE" ]; then
+    ZIGBEE=0
+    [ "$TTY" = 1 ] && yesno "Używać tego pudełka jako radia Zigbee bramki?" t && ZIGBEE=1
+  fi
+  if [ "$ZIGBEE" = 1 ]; then
+    m2s_panel "$PW" panel-zigbee "$ID" >/dev/null || exit 1
+    case "$(m2s_env_get COMPOSE_FILE 2>/dev/null || true)" in
+      *docker-compose.zigbee-ncp.yml*) say "Sieć Zigbee: pudełko dostanie ją z kopii bramki (albo utworzysz nową w panelu, zakładka Zigbee)." ;;
+      *) say "Włącz jeszcze dodatek pudełka Zigbee z koordynatorem: sudo ./host/install.sh --zigbee=ncp (albo kreator)." ;;
+    esac
   fi
 elif [ "$KIND" = zigbee-rcp ]; then
   say "Pudełko Zigbee po Wi-Fi jest wycofane: działa z urządzeniami zasilanymi z sieci, ale urządzeń na baterii"

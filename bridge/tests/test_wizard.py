@@ -177,11 +177,13 @@ class FakeBox(threading.Thread):
             pass
 
     def status(self) -> None:
-        name = "Thread BR" if self.kind == "thread-br" else "Zigbee RCP"
+        name = {"thread-br": "Thread BR", "zigbee-ncp": "Zigbee NCP"}.get(self.kind, "Zigbee RCP")
         ip = "192.0.2.50" if self.wifi == "połączone" else "0.0.0.0"
         pretty = ":".join(self.fp[i:i + 2] for i in range(0, 64, 2)).upper()
+        radio = ("Zigbee: brak sieci (utworzy ją łącznik)" if self.kind == "zigbee-ncp"
+                 else "Thread: rola disabled, sieć (brak), kanał 0, ext PAN 0, router graniczny nie")
         self.send(f"> status\r\nMatter2Supla {name} v0.6.0-3-gabc (esp32c6), id {BOX_ID}, m2s-radio-d4e5f6.local\r\n"
-                  f"Wi-Fi: {self.wifi} {ip}, RSSI -60\r\nThread: rola disabled, sieć (brak), kanał 0, ext PAN 0, router graniczny nie\r\n"
+                  f"Wi-Fi: {self.wifi} {ip}, RSSI -60\r\n{radio}\r\n"
                   f"Właściciel: brak, okno przejęcia: 30 s\r\nOTA: numer bezpieczeństwa 1, najwyższy potwierdzony 1, obrazy bez podpisu\r\n"
                   f"Certyfikat TLS (SHA-256): {pretty}\r\nAPI HTTPS: działa\r\n")
 
@@ -786,7 +788,8 @@ def test_wizard_interactive_box_wifi_and_adoption(env):
     assert WIFI_PASSWORD not in out and WIFI_PASSWORD not in env.everything_logged()
     assert "AB:AB:AB" in out and "pudełko" in env.log.read_text().lower()
     assert env.env_file()["COMPOSE_PROFILES"] == ""
-    assert "dongle USB (Sonoff" in out and "pudełko Zigbee" not in out   # pudełko Zigbee wycofane z menu (2026-12-18)
+    assert "dongle USB (Sonoff" in out and "pudełko Zigbee z koordynatorem" in out
+    assert "pudełko Zigbee w sieci Wi-Fi - bez zmian" not in out   # pudełko z samym radiem wycofane z menu (2026-12-18)
 
 
 def test_wizard_refuses_adoption_when_network_certificate_differs(env):
@@ -875,10 +878,10 @@ def test_zigbee_box_withdrawn_from_help_but_existing_install_keeps_it(env):
     """Pudełko Zigbee po Wi-Fi (zigbee-rcp) wycofane 2026-12-18: nie ma go w pomocy kreatora ani radio-box.sh,
     install.sh --zigbee=box działa z ostrzeżeniem, a ponowny kreator nie zmienia instalacji, która go używa."""
     help_wizard = run_plain(env, wizard(env), "--help")
-    assert help_wizard.returncode == 0 and "--zigbee=none|usb|esp " in help_wizard.stdout
+    assert help_wizard.returncode == 0 and "--zigbee=none|ncp|ncp-usb|usb|esp " in help_wizard.stdout
     assert "|box" not in help_wizard.stdout.split("--zigbee=", 1)[1].split("\n", 1)[0]
     help_box = run_plain(env, env.root / "host/radio-box.sh", "--help")
-    assert help_box.returncode == 0 and "--zigbee" not in help_box.stdout
+    assert help_box.returncode == 0 and "zigbee-rcp" not in help_box.stdout and "z koordynatorem" in help_box.stdout
     r = run_plain(env, env.root / "host/install.sh", "--thread=box", "--zigbee=box", "eth0")
     assert r.returncode == 0, r.stdout + r.stderr
     assert "wycofane" in r.stderr and "--zigbee=usb albo --zigbee=esp" in r.stderr
@@ -917,6 +920,50 @@ def test_radio_box_script_adopts_box_with_cable_fingerprint(env):
     assert panel.posts("/adopt") == [{"console_fingerprint": FP, "cert_sha256": FP}]
     assert panel.posts("/thread") == [{"mode": "new"}]
     assert box.claim_windows == 1      # okno przejęcia (30 s) odnowione z konsoli przed przejęciem
+
+
+def test_radio_box_script_adopts_ncp_box_as_zigbee_radio(env):
+    box = FakeBox(kind="zigbee-ncp", wifi="połączone")
+    panel = FakePanel(env)
+    try:
+        assert run_plain(env, env.root / "host/install.sh", "--lan", "--thread=box", "--zigbee=ncp", "eth0").returncode == 0
+        assert env.env_file()["COMPOSE_FILE"].endswith(":docker-compose.zigbee-ncp.yml")
+        env.add_port("ttyUSB0", box.path, "1a86:55d3", "USB Single Serial")
+        r = run_plain(env, env.root / "host/radio-box.sh", "--yes", "--wifi=keep", "--zigbee",
+                      extra={"M2S_PANEL_URL": panel.url})
+    finally:
+        panel.close()
+        box.close()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert panel.posts("/adopt") == [{"console_fingerprint": FP, "cert_sha256": FP}]
+    assert panel.posts("/zigbee") == [{"use": True}] and panel.posts("/thread") == []
+    assert "kopii bramki" in r.stdout and "wycofane" not in r.stdout
+
+
+def test_wizard_picks_ncp_box_on_cable_for_zigbee(env):
+    """Nowa instalacja z pudełkiem Thread i pudełkiem Zigbee z koordynatorem przy kablu: kreator bez pytań
+    wybiera dodatek docker-compose.zigbee-ncp.yml i wskazuje pudełko jako radio Zigbee."""
+    box = FakeBox(kind="zigbee-ncp", wifi="połączone")
+    panel = FakePanel(env)
+    try:
+        env.add_port("ttyUSB0", box.path, "1a86:55d3", "USB Single Serial")
+        r = run_plain(env, wizard(env), "--yes", "--thread=none", "--box-wifi=keep", extra={"M2S_PANEL_URL": panel.url})
+    finally:
+        panel.close()
+        box.close()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert env.env_file()["COMPOSE_FILE"].endswith(":docker-compose.zigbee-ncp.yml")
+    assert panel.posts("/zigbee") == [{"use": True}]
+
+
+def test_install_ncp_usb_uses_given_port(env):
+    port = env.base / "tty-c5"
+    port.write_text("")
+    r = run_plain(env, env.root / "host/install.sh", "--thread=box", "--zigbee=ncp-usb", f"--zigbee-device={port}", "eth0")
+    assert r.returncode == 0, r.stdout + r.stderr
+    values = env.env_file()
+    assert values["COMPOSE_FILE"].endswith(":docker-compose.zigbee-ncp-usb.yml") and values["ZIGBEE_DEVICE"] == str(port)
+    assert "Płytka Zigbee z koordynatorem" in r.stdout
 
 
 # --- install.sh (pobranie) ---------------------------------------------------------------------------------------

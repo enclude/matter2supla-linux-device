@@ -9,9 +9,12 @@
 # w katalogu domowym albo innym katalogu zwykłego użytkownika jest odrzucana z instrukcją przeniesienia.
 #
 # Użycie (w katalogu projektu, z podłączonym donglem albo z pudełkiem radiowym w sieci):
-#   sudo ./host/install.sh [--lan] [--thread=usb|box] [--zigbee=usb|esp] [interfejs]
+#   sudo ./host/install.sh [--lan] [--thread=usb|box] [--zigbee=ncp|ncp-usb|usb|esp] [interfejs]
 #     --lan       panel WWW dostępny z sieci lokalnej (https://<adres>:8099), z wylosowanym hasłem
 #                 (bez tej opcji panel działa tylko na tym urządzeniu: 127.0.0.1:8099)
+#     --zigbee=ncp  także Zigbee z pudełkiem Zigbee z koordynatorem w Wi-Fi (ESP32-C5/C6, wybór w panelu)
+#     --zigbee=ncp-usb  także Zigbee z płytką ESP z firmware pudełka Zigbee z koordynatorem przy USB
+#                 (port: --zigbee-device albo reguła udev /dev/zigbee)
 #     --zigbee=usb  także Zigbee z donglem USB (Sonoff ZBDongle-P) - reguła udev /dev/zigbee po nazwie produktu
 #     --zigbee=esp  także Zigbee z drugą płytką ESP (ot_rcp + Ziggurat) - wymaga gotowych reguł udev
 #                 /dev/thread-rcp i /dev/zigbee-rcp (host/99-zigbee.rules.example: płytki po gnieździe USB)
@@ -48,7 +51,7 @@ for arg in "$@"; do
   case "$arg" in
     --lan) LAN=1 ;;
     --thread=usb|--thread=box) THREAD="${arg#--thread=}" ;;
-    --zigbee=usb|--zigbee=esp|--zigbee=box|--zigbee=none) ZIGBEE="${arg#--zigbee=}" ;;
+    --zigbee=usb|--zigbee=esp|--zigbee=box|--zigbee=ncp|--zigbee=ncp-usb|--zigbee=none) ZIGBEE="${arg#--zigbee=}" ;;
     --thread-device=*) THREAD_DEVICE="${arg#*=}" ;;
     --zigbee-device=*) ZIGBEE_DEVICE="${arg#*=}" ;;
     --zigbee-radio=znp|--zigbee-radio=ezsp) ZIGBEE_RADIO="${arg#*=}" ;;
@@ -68,7 +71,7 @@ done
 for path in "$THREAD_DEVICE" "$ZIGBEE_DEVICE"; do
   if [ -n "$path" ] && { ! [[ "$path" =~ ^/[A-Za-z0-9._:/+@=-]+$ ]] || [[ "$path" == *..* ]]; }; then bad_value "$path"; fi
 done
-[ -z "$ZIGBEE_DEVICE" ] || [ "$ZIGBEE" = usb ] || [ "$ZIGBEE" = esp ] || { echo "--zigbee-device wymaga --zigbee=usb albo --zigbee=esp" >&2; exit 2; }
+[ -z "$ZIGBEE_DEVICE" ] || [ "$ZIGBEE" = usb ] || [ "$ZIGBEE" = esp ] || [ "$ZIGBEE" = ncp-usb ] || { echo "--zigbee-device wymaga --zigbee=usb, esp albo ncp-usb" >&2; exit 2; }
 NEW_PASSWORD=""; NEW_SUPLA_SERVER=""; NEW_SUPLA_MAIL=""
 if [ "$SECRETS" = 1 ]; then
   # Wiersze KLUCZ=wartość. Treści wierszy nie wypisujemy (to sekrety); dalej standardowe wejście z /dev/null.
@@ -149,7 +152,7 @@ if [ -f .env ]; then
   THREAD="$CURRENT_MODE"
 fi
 if [ -z "$THREAD" ]; then
-  ZIGBEE_PORT="$(readlink -f /dev/zigbee 2>/dev/null || true)"
+  ZIGBEE_PORT="$(readlink -f "${ZIGBEE_DEVICE:-/dev/zigbee}" 2>/dev/null || true)"
   if [ -e /dev/thread-rcp ] || { ls /dev/ttyUSB* /dev/ttyACM* 2>/dev/null || true; } | grep -vxF "${ZIGBEE_PORT:-/brak}" | grep -q .; then
     THREAD=usb
   else
@@ -195,12 +198,19 @@ if [ "$ZIGBEE" = esp ]; then
   fi
   echo "Płytka Zigbee: $ZIGBEE_PORT_PATH -> $(readlink -f "$ZIGBEE_PORT_PATH")"
 fi
+if [ "$ZIGBEE" = ncp-usb ]; then
+  port_must_exist "${ZIGBEE_DEVICE:-/dev/zigbee}"
+  echo "Płytka Zigbee z koordynatorem: ${ZIGBEE_DEVICE:-/dev/zigbee} -> $(readlink -f "${ZIGBEE_DEVICE:-/dev/zigbee}")"
+fi
+if [ "$ZIGBEE" = ncp ]; then
+  echo "Radio Zigbee: pudełko Zigbee z koordynatorem w sieci Wi-Fi (przejęcie i wybór w panelu, zakładka Radia)."
+fi
 if [ "$ZIGBEE" = box ]; then
   # Pudełko Zigbee po Wi-Fi (zigbee-rcp) wycofane z kreatora i strony wgrywania 2026-12-18; opcja działa dalej
   # dla istniejących instalacji, ale nie jest już oferowana.
   echo "UWAGA: --zigbee=box (pudełko Zigbee po Wi-Fi) jest wycofane: urządzenia na baterii nie dają się przez nie" >&2
   echo "sparować, a łącze zrywa się przy parowaniu. Urządzenia zasilane z sieci działają dalej; do parowania i urządzeń" >&2
-  echo "na baterii radio przy USB (--zigbee=usb albo --zigbee=esp). Opis: https://enclude.github.io/matter2supla-linux-device/instrukcja/zigbee/" >&2
+  echo "na baterii pudełko Zigbee z koordynatorem (--zigbee=ncp) albo radio przy USB (--zigbee=usb albo --zigbee=esp). Opis: https://enclude.github.io/matter2supla-linux-device/instrukcja/zigbee/" >&2
   echo "Radio Zigbee: pudełko w sieci Wi-Fi (wybór w panelu, zakładka Radia)."
 fi
 if [ "$THREAD" = box ]; then
@@ -281,7 +291,7 @@ compose_files() {   # bieżąca lista COMPOSE_FILE z .env po zmianach z opcji --
     host) out="$out:docker-compose.bluetooth.yml" ;;
     phone) out="$out:docker-compose.ble-proxy.yml" ;;
   esac
-  case "$ZIGBEE" in usb|esp|box) out="$out:docker-compose.zigbee-$ZIGBEE.yml" ;; esac
+  case "$ZIGBEE" in usb|esp|box|ncp|ncp-usb) out="$out:docker-compose.zigbee-$ZIGBEE.yml" ;; esac
   echo "$out"
 }
 random_password() { head -c 18 /dev/urandom | base64 | tr -d '/+=' | cut -c1-20; }
@@ -328,7 +338,7 @@ else
 fi
 # Zmiany z opcji (kreator): tylko podane ustawienia, reszta .env bez zmian.
 [ -n "$THREAD_DEVICE" ] && env_set RCP_DEVICE "$THREAD_DEVICE"
-[ "$ZIGBEE" = usb ] && [ -n "$ZIGBEE_DEVICE" ] && env_set ZIGBEE_DEVICE "$ZIGBEE_DEVICE"
+{ [ "$ZIGBEE" = usb ] || [ "$ZIGBEE" = ncp-usb ]; } && [ -n "$ZIGBEE_DEVICE" ] && env_set ZIGBEE_DEVICE "$ZIGBEE_DEVICE"
 [ "$ZIGBEE" = esp ] && [ -n "$ZIGBEE_DEVICE" ] && env_set ZIGBEE_RCP_DEVICE "$ZIGBEE_DEVICE"
 [ -n "$ZIGBEE_RADIO" ] && env_set M2S_ZIGBEE_RADIO "$ZIGBEE_RADIO"
 if [ -n "$NEW_PASSWORD" ]; then env_set M2S_WEB_PASSWORD "$NEW_PASSWORD"; echo "Plik .env: hasło panelu zapisane (M2S_WEB_PASSWORD)."; fi

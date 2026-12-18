@@ -367,10 +367,12 @@ class _suppress:
         return kind is not None and issubclass(kind, OSError)
 
 
-FIRST = re.compile(r"Matter2Supla (Thread BR|Zigbee RCP) (\S+) \((\S+)\), id ([0-9a-f]{12}), (\S+?)\.local")
+FIRST = re.compile(r"Matter2Supla (Thread BR|Zigbee RCP|Zigbee NCP) (\S+) \((\S+)\), id ([0-9a-f]{12}), (\S+?)\.local")
+FIRMWARE = {"Thread BR": "thread-br", "Zigbee RCP": "zigbee-rcp", "Zigbee NCP": "zigbee-ncp"}
 WIFI = re.compile(r"^Wi-Fi: (nieustawione|połączone|brak połączenia)\s*([0-9.]*)")
 OWNER = re.compile(r"^Właściciel: (tak|brak), okno przejęcia: (-?\d+) s")
 THREAD = re.compile(r"^Thread: rola (\S+), sieć (.*), kanał (\d+)")
+ZIGBEE = re.compile(r"^Zigbee: (sieć działa|tworzenie sieci|brak sieci)")
 CERT = re.compile(r"^Certyfikat TLS \(SHA-256\): ((?:[0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2})\s*$")
 
 
@@ -381,7 +383,7 @@ def read_status(port: Port, timeout: float = 4.0) -> dict[str, object] | None:
     found: dict[str, object] = {}
     for line in port.lines(timeout):
         if (m := FIRST.search(line)):
-            found = {"firmware": "thread-br" if m.group(1) == "Thread BR" else "zigbee-rcp", "version": m.group(2),
+            found = {"firmware": FIRMWARE[m.group(1)], "version": m.group(2),
                      "chip": m.group(3), "id": m.group(4), "hostname": m.group(5)}
         elif not found:
             continue
@@ -393,6 +395,8 @@ def read_status(port: Port, timeout: float = 4.0) -> dict[str, object] | None:
             found.update(claimed=m.group(1) == "tak", window=max(0, int(m.group(2))))
         elif (m := THREAD.match(line)):
             found.update(role=m.group(1), network=m.group(2) != "(brak)")
+        elif (m := ZIGBEE.match(line)):
+            found.update(network=m.group(1) != "brak sieci")
         elif (m := CERT.match(line)):
             found["fingerprint"] = m.group(1).replace(":", "").lower()
         elif line.startswith("Certyfikat TLS:"):
