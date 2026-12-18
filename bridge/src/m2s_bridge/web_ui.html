@@ -2675,6 +2675,14 @@ function radioFacts(b) {
     facts.push(["Połączenie z serwerem", r.connected === true ? `połączone${r.client ? " z " + r.client : ""}${r.connected_s != null ? " od " + Math.floor(r.connected_s / 60) + " min" : ""}` : r.connected === false ? "brak" : "?"]);
     if (r.sessions != null) facts.push(["Sesje / odrzucone / resety radia", `${r.sessions} / ${r.rejected ?? "?"} / ${r.resets ?? "?"}`]);
     if (r.last_end) facts.push(["Ostatnie rozłączenie", r.last_end]);
+  } else if (b.zncp) {
+    const z = b.zncp;
+    facts.push(["Rodzaj", "koordynator Zigbee"]);
+    facts.push(["Sieć Zigbee", z.network === "up" ? `działa${z.channel ? " · kanał " + z.channel : ""}${z.panid != null ? " · PAN ID 0x" + z.panid.toString(16).padStart(4, "0") : ""}` : z.network === "forming" ? "tworzenie" : z.network === "none" ? "brak - bramka wgra ją z kopii" : "?"]);
+    if (z.neighbors != null) facts.push(["Sąsiedzi / dzieci", `${z.neighbors} / ${z.children ?? "?"}`]);
+    facts.push(["Połączenie z bramką", z.connected === true ? `połączone${z.link === "serial" ? " przez USB" : z.client ? " z " + z.client : ""}${z.connected_s != null ? " od " + Math.floor(z.connected_s / 60) + " min" : ""}` : z.connected === false ? "brak" : "?"]);
+    if (z.sessions != null) facts.push(["Sesje / odrzucone / utracone zdarzenia", `${z.sessions} / ${z.rejected ?? "?"} / ${z.events_lost ?? "?"}`]);
+    if (z.last_end) facts.push(["Ostatnie rozłączenie", z.last_end]);
   } else if (b.supported) {
     facts.push(["Rola w sieci Thread", RADIO_ROLE[b.role] || b.role || "?"]);
     if (b.network_name || b.channel) facts.push(["Sieć Thread", `${b.network_name || "?"}${b.channel ? " · kanał " + b.channel : ""}`]);
@@ -2756,8 +2764,8 @@ function radioCard(b, data) {
   for (const note of b.notes || []) card.append(el("div", "notice warn", note));
   // Pudełko Zigbee po Wi-Fi (zigbee-rcp) wycofane 2026-12-18: już używane działa dalej, nowego panel nie proponuje przejąć.
   if (b.rcp) card.append(el("div", "notice warn", b.ours
-    ? "Pudełko Zigbee po Wi-Fi jest wycofane: urządzenia zasilane z sieci działają dalej, ale urządzeń na baterii nie da się przez nie sparować. Do parowania - radio Zigbee przy USB."
-    : "Pudełko Zigbee po Wi-Fi jest wycofane - panel nie proponuje jego przejęcia (urządzeń na baterii nie da się przez nie sparować). Wcześniej używane pudełko przejmiesz ponownie przez kabel USB: sudo ./host/radio-box.sh."));
+    ? "To pudełko Zigbee (samo radio, rodzaj zigbee-rcp) jest wycofane: urządzenia zasilane z sieci działają dalej, ale urządzeń na baterii nie da się przez nie sparować. Wgraj na nie firmware pudełka Zigbee z koordynatorem (strona wgrywania) - sieć przejdzie z kopii bramki."
+    : "To pudełko Zigbee (samo radio, rodzaj zigbee-rcp) jest wycofane - panel nie proponuje jego przejęcia. Wgraj na nie firmware pudełka Zigbee z koordynatorem (strona wgrywania)."));
   if (b.problem) card.append(el("div", "notice bad", RADIO_PROBLEM[b.problem] || b.problem));
   const moved = b.address_change;
   if (moved && moved.state === "unverified") {
@@ -2791,7 +2799,7 @@ function radioCard(b, data) {
     const diag = el("a", "button", "Diagnostyka");
     diag.href = `/api/radios/${b.id}/diagnostics`; diag.setAttribute("download", "");
     diag.title = "Pobierz tablice sąsiadów, dzieci i routerów oraz liczniki radia (JSON, bez klucza sieci)";
-    diag.hidden = !!b.rcp;
+    diag.hidden = !!(b.rcp || b.zncp);
     const ota = el("button", null, "Aktualizuj firmware…"); ota.type = "button";
     const file = el("input"); file.type = "file"; file.accept = ".bin,application/octet-stream"; file.hidden = true;
     ota.onclick = () => file.click();
@@ -2799,7 +2807,7 @@ function radioCard(b, data) {
       const image = file.files[0];
       file.value = "";
       if (!image) return;
-      if (!confirm(`Wgrać „${image.name}” na „${b.name}”? Pudełko uruchomi się ponownie (sieć ${b.rcp ? "Zigbee" : "Thread"} zniknie na ok. minutę). Jeśli nowa wersja nie połączy się z Wi-Fi w 10 minut, pudełko wróci samo do poprzedniej.`)) return;
+      if (!confirm(`Wgrać „${image.name}” na „${b.name}”? Pudełko uruchomi się ponownie (sieć ${b.rcp || b.zncp ? "Zigbee" : "Thread"} zniknie na ok. minutę). Jeśli nowa wersja nie połączy się z Wi-Fi w 10 minut, pudełko wróci samo do poprzedniej.`)) return;
       radioAct(statusBox, async () => {
         const response = await fetch(`/api/radios/${b.id}/ota`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: image });
         const data = await response.json().catch(() => ({}));
@@ -2814,25 +2822,30 @@ function radioCard(b, data) {
     };
     const release = el("button", null, "Zwolnij"); release.type = "button";
     release.onclick = () => {
-      const releaseText = b.rcp
+      const releaseText = b.zncp
+        ? `Zapomnieć „${b.name}” w tej bramce?${b.zigbee_radio ? " To radio Zigbee bramki - sieć działa dalej na pudełku, ale bramka przestanie nią sterować." : ""} Pudełko zachowa właściciela, dopóki nie wpiszesz unclaim yes w jego konsoli albo nie przytrzymasz jego przycisku przez 5 s.\n\nUwaga: zwolnienie pudełka w ten sposób KASUJE jego sieć Zigbee. Bramka ma jej kopię i po ponownym przejęciu wgra ją bez parowania urządzeń od nowa.`
+        : b.rcp
         ? `Zapomnieć „${b.name}” w tej bramce?${b.zigbee_radio ? " To radio Zigbee bramki - sieć Zigbee przestanie działać, dopóki nie wybierzesz innego radia." : ""} Pudełko zachowa właściciela, dopóki nie wpiszesz unclaim yes w jego konsoli albo nie przytrzymasz jego przycisku przez 5 s. Sieć Zigbee zostaje w bramce.`
         : `Zapomnieć „${b.name}” w tej bramce?${b.thread_radio ? " To radio Thread bramki - urządzenia działają dalej, ale bramka przestanie widzieć jego stan." : ""} Pudełko zachowa właściciela, dopóki nie wpiszesz unclaim yes w jego konsoli albo nie przytrzymasz jego przycisku przez 5 s.\n\nUwaga: zwolnienie pudełka w ten sposób KASUJE jego sieć Thread. Jeśli było jedynym routerem granicznym, urządzenia Thread zostaną bez sieci, dopóki bramka nie przejmie pudełka ponownie i nie wgra sieci z kopii (bramka trzyma kopię w config/radios.json).`;
       if (!confirm(releaseText)) return;
       radioAct(statusBox, async () => (await radioPost(`/api/radios/${b.id}/release`, {})).message);
     };
     actions.append(diag, ota, file, reboot, release);
-    if (b.rcp && !b.problem) {
+    if ((b.rcp || b.zncp) && !b.problem) {
       const zb = el("button", b.zigbee_radio ? null : "primary", b.zigbee_radio ? "Przestań używać jako radia Zigbee" : "Użyj jako radio Zigbee");
       zb.type = "button";
       zb.onclick = () => {
-        if (!b.zigbee_radio && !confirm(`Używać „${b.name}” jako radia Zigbee bramki? Sieć i sparowane urządzenia zostają (są w bazie bramki). Na serwerze w .env musi być dodatek docker-compose.zigbee-box.yml zamiast zigbee-esp albo zigbee-usb.\n\nUwaga: pudełko Zigbee po Wi-Fi jest wycofane - urządzeń na baterii nie da się przez nie sparować.`)) return;
+        const question = b.zncp
+          ? `Używać „${b.name}” jako radia Zigbee bramki? Sparowane urządzenia zostają - pudełko bez sieci dostanie ją z kopii bramki. Na serwerze w .env musi być dodatek docker-compose.zigbee-ncp.yml zamiast innego dodatku Zigbee (sudo ./host/install.sh --zigbee=ncp).`
+          : `Używać „${b.name}” jako radia Zigbee bramki? Sieć i sparowane urządzenia zostają (są w bazie bramki). Na serwerze w .env musi być dodatek docker-compose.zigbee-box.yml zamiast zigbee-esp albo zigbee-usb.\n\nUwaga: pudełko Zigbee po Wi-Fi (samo radio) jest wycofane - urządzeń na baterii nie da się przez nie sparować.`;
+        if (!b.zigbee_radio && !confirm(question)) return;
         radioAct(statusBox, async () => (await radioPost(`/api/radios/${b.id}/zigbee`, { use: !b.zigbee_radio })).message);
       };
       actions.append(zb);
     }
   }
   card.append(actions, statusBox);
-  if (b.ours && b.supported && !b.rcp && !b.thread_radio && !b.problem) card.append(radioWizardBox(b, statusBox, b.has_dataset ? null : data.saved_network));
+  if (b.ours && b.supported && !b.rcp && !b.zncp && !b.thread_radio && !b.problem) card.append(radioWizardBox(b, statusBox, b.has_dataset ? null : data.saved_network));
   if (b.counters) {
     const c = b.counters;
     const d = el("details");

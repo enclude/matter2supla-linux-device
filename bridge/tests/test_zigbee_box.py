@@ -260,3 +260,119 @@ async def test_web_zigbee_route(tmp_path, zbox):
     finally:
         await client.close()
     assert PANEL_AUTH
+
+
+# --- pudełko z koordynatorem (zigbee-ncp) ---
+
+@pytest.fixture
+async def ncpbox():
+    """Pudełko `zigbee-ncp` z łączem M2S-ZNCP przez TLS; po tokenie sesję prowadzi atrapa z zncp_fakes.py."""
+    import zncp_fakes
+
+    fake = FakeBox(kind="zigbee-ncp", chip="esp32c5")
+    fake.ncp = zncp_fakes.FakeBox()
+    await fake.start()
+
+    async def session(reader, writer):
+        link = zncp_fakes.FakeLink(fake.ncp)
+        if fake.ncp.link is not None:
+            fake.ncp.link.close()
+        fake.ncp.link = link
+        fake.ncp.links += 1
+
+        async def to_client():
+            while data := await link.read():
+                writer.write(data)
+                await writer.drain()
+
+        out = asyncio.ensure_future(to_client())
+        try:
+            while data := await reader.read(4096):
+                link.write(data)
+        finally:
+            link.close()
+            out.cancel()
+
+    server = FakeSpinel(fake, prefix=b"M2S-ZNCP", session=session)
+    await server.start()
+    yield fake
+    await server.stop()
+    await fake.stop()
+
+
+def test_parse_ncp_record():
+    rec = FakeBox(kind="zigbee-ncp").record(port=443, zp="7001", link="1", net="1")
+    advert = radios.parse_box_record(rec)
+    assert advert.kind == "zigbee-ncp" and advert.zncp_port == 7001 and advert.link is True
+    assert advert.zigbee_net is True and advert.network_name is None   # `net` to stan sieci, nie nazwa
+    advert = radios.parse_box_record(FakeBox(kind="zigbee-ncp").record(port=443, zp="0", net="x"))
+    assert advert.zncp_port is None and advert.zigbee_net is None
+
+
+async def test_ncp_box_adopt_view_select_and_release(tmp_path, ncpbox):
+    svc = await adopted(tmp_path, ncpbox)
+    ncpbox.zigbee_net = True   # bramka wgrała sieć po przejęciu
+    stored = svc.store.radios[BOX_ID]
+    assert stored.kind == "zigbee-ncp" and stored.zncp_port == ncpbox.spinel.port
+    await svc.poll_once()
+    item = svc.view()["boxes"][0]
+    assert item["supported"] and item["rcp"] is None and item["network_name"] is None
+    assert item["zncp"]["port"] == ncpbox.spinel.port and item["zncp"]["network"] == "up"
+    assert item["zncp"]["channel"] == 12 and item["zncp"]["connected"] is False
+    with pytest.raises(radios.RadioError, match="routerem granicznym"):
+        await svc.prepare_thread(BOX_ID, "new")
+    text = svc.set_zigbee_radio(BOX_ID)
+    assert "docker-compose.zigbee-ncp.yml" in text and "--zigbee=ncp" in text
+    saved = json.loads((tmp_path / "radios.json").read_text())
+    assert saved["zigbee_radio"] == BOX_ID and saved["radios"][0]["zncp_port"] == ncpbox.spinel.port
+    assert service(tmp_path).store.radios[BOX_ID].zncp_port == ncpbox.spinel.port   # po restarcie łącznika
+    text = await svc.release(BOX_ID)
+    assert "kasuje sieć Zigbee" in text and "sieć działa dalej" in text
+
+
+async def test_ncp_box_ota_checks_kind(tmp_path, ncpbox):
+    svc = await adopted(tmp_path, ncpbox)
+    with pytest.raises(radios.RadioError, match="rodzaju „zigbee-rcp”"):
+        await svc.ota(BOX_ID, ota_image(chip_id=0x17, project="m2s_zigbee_rcp"))
+    assert "Wgrano firmware" in await svc.ota(BOX_ID, ota_image(chip_id=0x17, project="m2s_zigbee_ncp"))
+
+
+async def test_ncp_box_with_network_cannot_be_claimed_over_network(tmp_path, ncpbox):
+    ncpbox.zigbee_net = True   # sieć Zigbee na pudełku bez właściciela (np. wgrana z konsoli)
+    svc = service(tmp_path)
+    svc.on_record(radios.SERVICE_TYPE, ncpbox.record()["name"], ncpbox.record())
+    with pytest.raises(radios.RadioError, match="ma sieć Zigbee.*unclaim yes"):
+        await svc.adopt(BOX_ID)
+    assert BOX_ID not in svc.store.radios
+
+
+async def test_ncp_link_over_tls_with_pinned_certificate(tmp_path, ncpbox):
+    """Radio `m2s-ncp`: `box://` czyta wybór z radios.json, łączy się przez TLS z przypiętym odciskiem,
+    wysyła `M2S-ZNCP 1 <token>` i rozmawia protokołem M2S-ZNCP (HELLO, NET_INFO, zdarzenie)."""
+    from m2s_bridge import zncp
+
+    svc = await adopted(tmp_path, ncpbox)
+    svc.set_zigbee_radio(BOX_ID)
+    token = svc.store.radios[BOX_ID].token
+    events = []
+    client = zncp.NcpClient(zncp.link_factory(f"box://{tmp_path / 'radios.json'}"), on_event=events.append)
+    try:
+        hello = await asyncio.wait_for(client.start(), 10)
+        assert ncpbox.spinel.hellos == [f"M2S-ZNCP 1 {token}\n".encode()]
+        assert hello.boot_id == ncpbox.ncp.boot_id
+        info = await client.net_info()
+        assert info.state == zncp.NET_NONE
+        ncpbox.ncp.event(zncp.EV_PERMIT, bytes([30]))
+        async with asyncio.timeout(5):
+            while not events:
+                await asyncio.sleep(0.01)
+        assert events[0].kind == zncp.EV_PERMIT
+    finally:
+        await client.close()
+    # Inny certyfikat pod tym adresem: token nie wychodzi.
+    data = json.loads((tmp_path / "radios.json").read_text())
+    data["radios"][0]["cert_sha256"] = "0" * 64
+    (tmp_path / "radios.json").write_text(json.dumps(data))
+    with pytest.raises(box_link.LinkError, match="inny certyfikat"):
+        await zncp.link_factory(f"box://{tmp_path / 'radios.json'}")()
+    assert len(ncpbox.spinel.hellos) == 1

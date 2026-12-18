@@ -36,10 +36,11 @@ z dziennika pokazywanego w panelu.
 Moduł widzi też inne routery graniczne Thread w sieci lokalnej (`_meshcop._udp`: Apple, Google,
 DIRIGERA, `otbr`) - tylko do informacji w panelu.
 
-Rodzaje pudełek (`SUPPORTED_KINDS`): `thread-br` (router graniczny Thread) i `zigbee-rcp` (samo radio
-802.15.4 dla serwera Ziggurat: strumień Spinel przez TLS na porcie z TXT `sp`, uwierzytelniony tym samym
-tokenem; po stronie serwera łączy się z nim `m2s-bridge radio-link`, `box_link.py`). Pudełko Zigbee
-wybrane jako radio Zigbee bramki to `zigbee_radio` w `radios.json`. Inne rodzaje są pokazywane jako
+Rodzaje pudełek (`SUPPORTED_KINDS`): `thread-br` (router graniczny Thread), `zigbee-ncp` (koordynator
+Zigbee na układzie: protokół M2S-ZNCP przez TLS na porcie z TXT `zp`, uwierzytelniony tym samym tokenem;
+łączy się z nim radio `m2s-ncp` łącznika, `zncp.py`) i wycofany `zigbee-rcp` (samo radio 802.15.4 dla
+serwera Ziggurat: strumień Spinel na porcie z TXT `sp`; łączy się z nim `m2s-bridge radio-link`,
+`box_link.py`). Pudełko Zigbee wybrane jako radio Zigbee bramki to `zigbee_radio` w `radios.json`. Inne rodzaje są pokazywane jako
 „nieobsługiwane w tej wersji”.
 """
 
@@ -67,14 +68,19 @@ SERVICE_TYPE = "_m2s-radio._tcp.local."
 MESHCOP_TYPE = "_meshcop._udp.local."
 KIND_THREAD = "thread-br"
 KIND_ZIGBEE = "zigbee-rcp"
-SUPPORTED_KINDS = (KIND_THREAD, KIND_ZIGBEE)
+KIND_ZIGBEE_NCP = "zigbee-ncp"
+ZIGBEE_KINDS = (KIND_ZIGBEE, KIND_ZIGBEE_NCP)
+SUPPORTED_KINDS = (KIND_THREAD, KIND_ZIGBEE, KIND_ZIGBEE_NCP)
 API_VERSION = 2      # wersja kontraktu, którą zna ten łącznik
 MIN_API_VERSION = 2  # API 1 = HTTP bez certyfikatu: pudełko trzeba zaktualizować
 DEFAULT_PORT = 443
 FILE_NAME = "radios.json"
 FIRMWARE_PROJECT = "m2s_thread_br"
-FIRMWARE_PROJECTS = {KIND_THREAD: FIRMWARE_PROJECT, KIND_ZIGBEE: "m2s_zigbee_rcp"}  # nazwa projektu w obrazie OTA
+FIRMWARE_PROJECTS = {KIND_THREAD: FIRMWARE_PROJECT, KIND_ZIGBEE: "m2s_zigbee_rcp",   # nazwa projektu w obrazie OTA
+                     KIND_ZIGBEE_NCP: "m2s_zigbee_ncp"}
 DEFAULT_SPINEL_PORT = 6638  # strumień Spinel pudełka Zigbee (TLS), gdy ogłoszenie nie podaje `sp`
+DEFAULT_ZNCP_PORT = 6639    # protokół M2S-ZNCP pudełka z koordynatorem (TLS), gdy ogłoszenie nie podaje `zp`
+ADDON_FILES = {KIND_ZIGBEE: "docker-compose.zigbee-box.yml", KIND_ZIGBEE_NCP: "docker-compose.zigbee-ncp.yml"}
 ATTACHED_ROLES = ("child", "router", "leader")
 
 STATUS_POLL_SEC = 60.0      # pudełko ma 1-2 sesje TLS: odczyt stanu raz na minutę w jednym połączeniu
@@ -411,6 +417,8 @@ class BoxAdvert:
     https: bool = False  # TXT `proto=https`: API przez HTTPS z certyfikatem pudełka (API 2)
     spinel_port: int | None = None  # pudełko Zigbee: TXT `sp` - port strumienia Spinel (TLS)
     link: bool | None = None        # pudełko Zigbee: TXT `link` - czy serwer jest połączony ze strumieniem
+    zncp_port: int | None = None    # pudełko z koordynatorem: TXT `zp` - port protokołu M2S-ZNCP (TLS)
+    zigbee_net: bool | None = None  # pudełko z koordynatorem: TXT `net` - czy sieć Zigbee działa
 
 
 def parse_box_record(record: dict[str, Any], now: float | None = None) -> BoxAdvert | None:
@@ -424,18 +432,21 @@ def parse_box_record(record: dict[str, Any], now: float | None = None) -> BoxAdv
         port = DEFAULT_PORT
     ext = _text(props.get("xp")).lower() or None
     spinel = _int_or_none(props.get("sp"))
+    zncp = _int_or_none(props.get("zp"))
     link = _text(props.get("link"))
+    kind = _short(props.get("kind")) or "unknown"
+    net = _text(props.get("net"))
     return BoxAdvert(
         instance=instance_of(str(record.get("name") or ""), SERVICE_TYPE)[:MAX_TEXT],
         id=box_id,
-        kind=_short(props.get("kind")) or "unknown",
+        kind=kind,
         fw=_short(props.get("fw")),
         chip=_short(props.get("chip")),
         api=_int_or_none(props.get("api")),
         port=port,
         claimed=_text(props.get("claimed")) == "1",
         role=_short(props.get("role")) or "unknown",
-        network_name=_short(props.get("net")) or None,
+        network_name=None if kind == KIND_ZIGBEE_NCP else _short(props.get("net")) or None,
         ext_panid=ext if ext and re.fullmatch(r"[0-9a-f]{16}", ext) else None,
         channel=_int_or_none(props.get("ch")),
         addresses=_sorted_addresses(record.get("addresses") or []),
@@ -444,6 +455,8 @@ def parse_box_record(record: dict[str, Any], now: float | None = None) -> BoxAdv
         https=_text(props.get("proto")) == "https",
         spinel_port=spinel if spinel is not None and 0 < spinel < 65536 else None,
         link=None if link not in ("0", "1") else link == "1",
+        zncp_port=zncp if zncp is not None and 0 < zncp < 65536 else None,
+        zigbee_net=None if kind != KIND_ZIGBEE_NCP or net not in ("0", "1") else net == "1",
     )
 
 
@@ -499,6 +512,7 @@ class StoredRadio:
     adopted_at: float = 0.0
     cert_sha256: str = ""   # przypięty odcisk certyfikatu pudełka; pusty = przejęte bez HTTPS (nie wysyłamy tokenu)
     spinel_port: int = 0    # pudełko Zigbee: port strumienia Spinel (0 = DEFAULT_SPINEL_PORT)
+    zncp_port: int = 0      # pudełko z koordynatorem: port M2S-ZNCP (0 = DEFAULT_ZNCP_PORT)
     console_verified: bool = False  # odcisk przepisany z konsoli pudełka przy przejęciu
 
 
@@ -534,9 +548,10 @@ class RadioStore:
                     confirmed=bool(item.get("confirmed", True)), adopted_at=float(item.get("adopted_at", 0)),
                     cert_sha256=normalize_fingerprint(item.get("cert_sha256")) or "",
                     spinel_port=int(item.get("spinel_port", 0)),
+                    zncp_port=int(item.get("zncp_port", 0)),
                     console_verified=item.get("console_verified") is True,
                 )
-                if not 0 <= radio.spinel_port < 65536:
+                if not 0 <= radio.spinel_port < 65536 or not 0 <= radio.zncp_port < 65536:
                     raise ValueError("niepoprawny port")
                 if not ID_RE.fullmatch(radio.id) or not TOKEN_RE.fullmatch(radio.token):
                     raise ValueError("niepoprawny wpis")
@@ -1207,7 +1222,7 @@ class RadioService:
             return None
         self.status[box_id], self.status_at[box_id] = status, now
         self.status_error.pop(box_id, None)
-        self._note_spinel_port(box_id)
+        self._note_link_port(box_id)
         if self.problems.get(box_id) in ("missing", "no_https", "cert_changed"):
             await self._set_problem(box_id, None)
         return status
@@ -1390,6 +1405,10 @@ class RadioService:
                     raise RadioError(f"{advert.instance} ma innego właściciela. {RESET_HELP}") from None
                 if err.code == "claim_window_closed":
                     raise RadioError(f"{advert.instance}: okno przejęcia jest zamknięte. {WINDOW_HELP}") from None
+                if err.code == "has_network" and advert.kind == KIND_ZIGBEE_NCP:
+                    raise RadioError(f"{advert.instance}: pudełko ma sieć Zigbee, więc nie da się go przejąć przez "
+                                     "sieć - wpisz unclaim yes w jego konsoli szeregowej (to skasuje sieć Zigbee "
+                                     "pudełka; bramka wgra ją potem ze swojej kopii) i przejmij je ponownie.") from None
                 if err.code == "has_network":
                     raise RadioError(f"{advert.instance}: {ERRORS['has_network']}.") from None
                 raise
@@ -1398,7 +1417,7 @@ class RadioService:
             radio = StoredRadio(
                 id=box_id, token=token, name=advert.instance, address=address, port=port, chip=advert.chip,
                 kind=advert.kind, confirmed=False, adopted_at=time.time(), cert_sha256=seen,
-                spinel_port=advert.spinel_port or 0, console_verified=verified,
+                spinel_port=advert.spinel_port or 0, zncp_port=advert.zncp_port or 0, console_verified=verified,
             )
             self.store.put(radio)
             self.moved.pop(box_id, None)
@@ -1419,7 +1438,7 @@ class RadioService:
             text = (f"{advert.instance} przejęte. Certyfikat pudełka (odcisk SHA-256 {fingerprint_pretty(seen)}) "
                     "jest przypięty: bramka nie wyśle tokenu urządzeniu z innym certyfikatem. Token jest zapisany "
                     f"w bramce (config/{FILE_NAME}, w kopii zapasowej).")
-            if advert.kind == KIND_ZIGBEE:
+            if advert.kind in ZIGBEE_KINDS:
                 text += " Żeby używać go jako radia Zigbee, wybierz „Użyj jako radio Zigbee”."
             elif self.store.thread_dataset and advert.ext_panid is None:
                 text += (" Bramka ma kopię sieci Thread, którą wcześniej wgrała na pudełko "
@@ -1455,6 +1474,14 @@ class RadioService:
         self.diagnostics.pop(box_id, None)
         self.moved.pop(box_id, None)
         log.info("pudełko radiowe %s zwolnione w łączniku", name)
+        if kind == KIND_ZIGBEE_NCP:
+            text = (f"{name}: bramka zapomniała token. Pudełko nadal uznaje stary token - żeby przejęła je inna "
+                    "bramka, wpisz unclaim yes w jego konsoli szeregowej albo przytrzymaj jego przycisk przez 5 s. "
+                    "Uwaga: to kasuje sieć Zigbee pudełka; bramka ma jej kopię i wgra ją po ponownym przejęciu "
+                    "(urządzenia nie wymagają ponownego parowania).")
+            if was_zigbee:
+                text += " To było radio Zigbee bramki - sieć działa dalej na pudełku, ale bramka nie steruje nią."
+            return text
         if kind == KIND_ZIGBEE:
             text = (f"{name}: bramka zapomniała token. Pudełko nadal uznaje stary token - żeby przejęła je inna "
                     "bramka, wpisz unclaim yes w jego konsoli szeregowej albo przytrzymaj jego przycisk przez 5 s. "
@@ -1703,23 +1730,27 @@ class RadioService:
     # --- radio Zigbee ---
 
     def set_zigbee_radio(self, box_id: str | None) -> str:
-        """Pudełko Zigbee jako radio Zigbee bramki (None = żadne). `m2s-bridge radio-link` czyta wybór
-        z `radios.json` przy każdym połączeniu serwera Ziggurat i zrywa trwające po zmianie."""
+        """Pudełko Zigbee jako radio Zigbee bramki (None = żadne). Wybór z `radios.json` czyta przy każdym
+        połączeniu radio `m2s-ncp` (pudełko z koordynatorem) albo `m2s-bridge radio-link` (zigbee-rcp)."""
         if box_id is None:
             self.store.zigbee_radio = None
             self.store.save()
             return "Żadne pudełko nie jest radiem Zigbee bramki."
         stored = self._stored(box_id)
-        if stored.kind != KIND_ZIGBEE:
-            raise RadioError("to pudełko nie jest radiem Zigbee (rodzaj „zigbee-rcp”)")
+        if stored.kind not in ZIGBEE_KINDS:
+            raise RadioError("to pudełko nie jest radiem Zigbee (rodzaj „zigbee-ncp”)")
         if not stored.cert_sha256:
             raise RadioError(LEGACY_HELP)
         self.store.zigbee_radio = box_id
         self.store.save()
         name = self.name_of(box_id)
         log.info("pudełko radiowe %s jest radiem Zigbee bramki", name)
+        if stored.kind == KIND_ZIGBEE_NCP:
+            return (f"{name} jest radiem Zigbee bramki. Sieć Zigbee działa przez nie, gdy w .env jest dodatek "
+                    f"{ADDON_FILES[KIND_ZIGBEE_NCP]} zamiast innego dodatku Zigbee (sudo ./host/install.sh "
+                    "--zigbee=ncp). Pudełko bez sieci dostanie sieć z kopii bramki - sparowane urządzenia zostają.")
         return (f"{name} jest radiem Zigbee bramki. Sieć Zigbee działa przez nie, gdy w .env jest dodatek "
-                "docker-compose.zigbee-box.yml (zamiast zigbee-esp albo zigbee-usb); sieć i sparowane urządzenia "
+                f"{ADDON_FILES[KIND_ZIGBEE]} (zamiast zigbee-esp albo zigbee-usb); sieć i sparowane urządzenia "
                 "zostają, bo są w bazie bramki.")
 
     def spinel_port_of(self, box_id: str) -> int:
@@ -1730,14 +1761,24 @@ class RadioService:
         return port or (advert.spinel_port if advert else None) or (stored.spinel_port if stored else 0) \
             or DEFAULT_SPINEL_PORT
 
-    def _note_spinel_port(self, box_id: str) -> None:
-        """Port strumienia Spinel zgłoszony przez pudełko trafia do `radios.json` (czyta go radio-link)."""
+    def zncp_port_of(self, box_id: str) -> int:
         stored = self.store.radios.get(box_id)
-        if stored is None or stored.kind != KIND_ZIGBEE:
+        advert = self.boxes.get(box_id)
+        zigbee = (self.status.get(box_id) or {}).get("zigbee") or {}
+        port = zigbee.get("port") if isinstance(zigbee.get("port"), int) and 0 < zigbee["port"] < 65536 else None
+        return port or (advert.zncp_port if advert else None) or (stored.zncp_port if stored else 0) \
+            or DEFAULT_ZNCP_PORT
+
+    def _note_link_port(self, box_id: str) -> None:
+        """Port łącza zgłoszony przez pudełko Zigbee trafia do `radios.json` (czyta go radio `m2s-ncp`
+        albo radio-link)."""
+        stored = self.store.radios.get(box_id)
+        if stored is None or stored.kind not in ZIGBEE_KINDS:
             return
-        port = self.spinel_port_of(box_id)
-        if stored.spinel_port != port:
-            stored.spinel_port = port
+        field = "zncp_port" if stored.kind == KIND_ZIGBEE_NCP else "spinel_port"
+        port = self.zncp_port_of(box_id) if stored.kind == KIND_ZIGBEE_NCP else self.spinel_port_of(box_id)
+        if getattr(stored, field) != port:
+            setattr(stored, field, port)
             try:
                 self.store.save()
             except (OSError, RadioError) as err:
@@ -1784,6 +1825,7 @@ class RadioService:
         status = self.status.get(box_id) or {}
         thread = status.get("thread") or {}
         rcp = status.get("rcp") or {}
+        zigbee = status.get("zigbee") or {}
         wifi = status.get("wifi") or {}
         pinned_box = stored is not None and bool(stored.cert_sha256)
         if pinned_box:
@@ -1853,6 +1895,25 @@ class RadioService:
                 "resets": rcp.get("resets"),
                 "overflows": rcp.get("overflows"),
                 "last_end": rcp.get("last_end") or None,
+            },
+            "zncp": None if kind != KIND_ZIGBEE_NCP else {
+                "port": self.zncp_port_of(box_id),
+                "connected": zigbee.get("connected") if "connected" in zigbee else (advert.link if advert else None),
+                "client": zigbee.get("client") or None,
+                "link": zigbee.get("link") or None,
+                "connected_s": zigbee.get("connected_s"),
+                "sessions": zigbee.get("sessions"),
+                "rejected": zigbee.get("rejected"),
+                "events_lost": zigbee.get("events_lost"),
+                "send_failed": zigbee.get("send_failed"),
+                "last_end": zigbee.get("last_end") or None,
+                "network": zigbee.get("network") or (
+                    None if advert is None or advert.zigbee_net is None else "up" if advert.zigbee_net else "none"),
+                "permit_s": zigbee.get("permit_s"),
+                "channel": zigbee.get("channel"),
+                "panid": zigbee.get("panid"),
+                "neighbors": zigbee.get("neighbors"),
+                "children": zigbee.get("children"),
             },
             "uptime_s": status.get("uptime_s"),
             "reset_reason": status.get("reset_reason"),

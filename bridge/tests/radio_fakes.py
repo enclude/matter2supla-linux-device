@@ -19,7 +19,11 @@ sieć /64 IPv6) i 429 `rate_limited` przy przejęciu tylko na żądanie (`claim_
 
 Pudełko Zigbee (`FakeBox(kind="zigbee-rcp")`): TXT `sp`/`link` zamiast roli i sieci Thread, obiekt `rcp`
 w `GET /api/status`; strumień Spinel przez TLS z pierwszą linią `M2S-SPINEL 1 <token>` - `FakeSpinel`
-(echo bajtów, jak main/rcp.c: jeden klient naraz, nowy zastępuje poprzedniego)."""
+(echo bajtów, jak main/rcp.c: jeden klient naraz, nowy zastępuje poprzedniego).
+
+Pudełko Zigbee z koordynatorem (`FakeBox(kind="zigbee-ncp")`): TXT `zp`/`link`/`net`, obiekt `zigbee` w `GET
+/api/status`; łącze to `FakeSpinel(box, prefix=b"M2S-ZNCP", session=...)` - ta sama obsługa TLS i tokenu
+(main/zncp.c), a po `OK` sesję prowadzi podana funkcja (np. most do atrapy z zncp_fakes.py)."""
 
 from __future__ import annotations
 
@@ -123,7 +127,8 @@ class FakeBox:
 
     def __init__(self, box_id: str = BOX_ID, chip: str = "esp32c6", cert: str = "box", kind: str = "thread-br"):
         self.id, self.chip, self.kind = box_id, chip, kind
-        self.spinel: "FakeSpinel | None" = None  # pudełko Zigbee: strumień Spinel (start_spinel)
+        self.spinel: "FakeSpinel | None" = None  # pudełko Zigbee: strumień Spinel albo łącze M2S-ZNCP
+        self.zigbee_net = False          # pudełko z koordynatorem: sieć Zigbee działa
         self.cert = cert                 # nazwa certyfikatu (certificate()); inna nazwa = inny certyfikat
         self.window_open = True
         self.claimed_hash: bytes | None = None
@@ -302,6 +307,11 @@ class FakeBox:
             del props[b"role"]
             props[b"sp"] = str(self.spinel.port if self.spinel else 6638).encode()
             props[b"link"] = b"1" if self.spinel and self.spinel.writer else b"0"
+        elif self.kind == "zigbee-ncp":
+            del props[b"role"]
+            props[b"zp"] = str(self.spinel.port if self.spinel else 6639).encode()
+            props[b"link"] = b"1" if self.spinel and self.spinel.writer else b"0"
+            props[b"net"] = b"1" if self.zigbee_net else b"0"
         props.update({k.encode(): v.encode() for k, v in txt.items()})
         return {"name": f"Matter2Supla Radio {self.id[6:]}.{radios.SERVICE_TYPE}",
                 "server": f"m2s-radio-{self.id[6:]}.local.", "port": port or self.port,
@@ -328,8 +338,21 @@ class FakeBox:
                 "sessions": sp.sessions if sp else 0, "rejected": sp.rejected if sp else 0, "overflows": 0,
                 "resets": sp.sessions if sp else 0, "rx_bytes": 0, "tx_bytes": 0, "tx_dropped": 0, "last_end": ""}
 
+    def _zncp(self) -> dict[str, Any]:
+        sp = self.spinel
+        z = {"port": sp.port if sp else 6639, "listening": sp is not None, "connected": bool(sp and sp.writer),
+             "client": "127.0.0.1" if sp and sp.writer else "", "link": "tls" if sp and sp.writer else "",
+             "connected_s": 5 if sp and sp.writer else 0, "sessions": sp.sessions if sp else 0,
+             "rejected": sp.rejected if sp else 0, "events": 3, "events_lost": 0, "event_buffer": 65536,
+             "aps_rx": 10, "aps_tx": 4, "send_failed": 0, "last_end": "",
+             "network": "up" if self.zigbee_net else "none", "permit_s": 0}
+        if self.zigbee_net:
+            z.update(channel=12, panid=0x1A62, ext_panid="dddddddddddddddd", neighbors=1, children=0)
+        return z
+
     async def h_status(self, request: web.Request) -> web.Response:
-        radio = {"rcp": self._rcp()} if self.kind == "zigbee-rcp" else {"thread": self._thread()}
+        radio = ({"rcp": self._rcp()} if self.kind == "zigbee-rcp" else {"zigbee": self._zncp()}
+                 if self.kind == "zigbee-ncp" else {"thread": self._thread()})
         return web.json_response({
             "api": 2, "kind": self.kind, "fw": "v0.6.0-12-gabc1234", "chip": self.chip, "id": self.id,
             "hostname": f"m2s-radio-{self.id[6:]}", "uptime_s": self.uptime_s, "reset_reason": "poweron",
@@ -357,7 +380,7 @@ class FakeBox:
         self._expire()
         if self.claimed_hash is not None:
             return self.error(409, "already_claimed")
-        if self.dataset:
+        if self.dataset or (self.kind == "zigbee-ncp" and self.zigbee_net):
             return self.error(409, "has_network")
         if self.claim_rate_limited:
             return self.error(429, "rate_limited")
@@ -595,8 +618,10 @@ class FakeSpinel:
     """Strumień Spinel pudełka Zigbee (main/rcp.c): TLS z certyfikatem pudełka, pierwsza linia z tokenem
     właściciela, odpowiedź `OK <wersja>` albo `ERR <kod>`, potem echo bajtów (atrapa radia)."""
 
-    def __init__(self, box: FakeBox):
+    def __init__(self, box: FakeBox, prefix: bytes = b"M2S-SPINEL", session: Any = None):
         self.box = box
+        self.prefix = prefix
+        self.session = session          # async (reader, writer) po `OK`; None = echo bajtów
         self.server: Any = None
         self.writer: Any = None
         self.sessions = 0
@@ -629,7 +654,7 @@ class FakeSpinel:
             writer.close()
             return
         self.hellos.append(line)
-        match = re.fullmatch(rb"M2S-SPINEL 1 ([0-9a-f]{64})\r?\n", line)
+        match = re.fullmatch(re.escape(self.prefix) + rb" 1 ([0-9a-f]{64})\r?\n", line)
         error = None
         if match is None:
             error = "bad_request"
@@ -650,6 +675,9 @@ class FakeSpinel:
         self.sessions += 1
         writer.write(b"OK v0.6.0-zb\n")
         try:
+            if self.session is not None:
+                await self.session(reader, writer)
+                return
             while data := await reader.read(4096):
                 self.received += data
                 writer.write(data)
