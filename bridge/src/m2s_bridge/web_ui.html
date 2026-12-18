@@ -193,7 +193,9 @@
   .chips button[aria-pressed=true] .n { color: inherit; opacity: 0.75; }
   .chips button[aria-pressed=true] .tr-dot.matter { background: var(--matter-text); }
   .chips button.offline:not([aria-pressed=true]) { color: var(--bad); }
-  #device-filter { flex: 0 1 260px; margin-left: auto; padding: 5px 10px; border-radius: 14px; font-size: 13px; }
+  #device-filter, #zb-dev-filter { flex: 0 1 260px; margin-left: auto; padding: 5px 10px; border-radius: 14px; font-size: 13px; }
+  .line .meta a { cursor: pointer; }
+  .item.zb-dev .chan { min-width: 30px; font-size: 11px; }
   .item { border-top: 1px solid var(--line); padding: 7px 4px; }
   .item:hover { background: var(--soft); }
   .line { display: grid; grid-template-columns: 30px minmax(0, 1.3fr) minmax(0, 1fr) 190px 52px; grid-template-areas: "chan info sum actions tg"; gap: 2px 12px; align-items: center; }
@@ -393,7 +395,7 @@
     details.members { margin-left: 40px; }
     details.members > div { margin-left: -40px; }
     .details { margin-left: 0; }
-    #device-filter { flex: 1 1 100%; margin-left: 0; }
+    #device-filter, #zb-dev-filter { flex: 1 1 100%; margin-left: 0; }
     button.dark, button.more { padding: 6px 10px; font-size: 13px; }
     input[type=text], input[type=password], select, textarea { font-size: 16px; }   /* iOS nie powiększa strony po wejściu w pole */
     section > form > button.primary, .inline-form > button.primary, section > button.primary { width: 100%; }
@@ -811,6 +813,16 @@
       </div>
     </details>
     <div id="zigbee-failures"></div>
+  </section>
+
+  <section id="zigbee-devices-section" hidden>
+    <h2>Urządzenia Zigbee <span class="count" id="zb-dev-count"></span></h2>
+    <p class="lead">Wszystkie urządzenia sparowane w sieci Zigbee - także bez kanału SUPLA (z powodem).</p>
+    <div class="toolbar">
+      <input type="text" id="zb-dev-filter" placeholder="Szukaj: nazwa, model, adres…" autocomplete="off" spellcheck="false" aria-label="Filtr listy urządzeń Zigbee" hidden>
+    </div>
+    <div id="zb-devices"><p class="empty">Wczytywanie…</p></div>
+    <p class="hint" id="zb-devices-hint" hidden>Numer w kółku to kanał SUPLA urządzenia (przy kilku - numery albo pierwszy i liczba pozostałych), „-” - bez własnego kanału. Kanały urządzeń zmienia się w zakładce Kanały; tutaj są też urządzenia, których tam nie ma: nieobsługiwane, nierozpoznane do końca i piloty.</p>
   </section>
   </div>
 
@@ -2027,6 +2039,7 @@ function deviceItem(dev, options = {}) {
   const key = options.key || dev.name;
   const sub = options.child && dev.type === "meter";   // licznik pod gniazdkiem
   const item = el("div", "item" + (options.child ? " child" : "") + (sub ? " sub" : "") + (dev.state === "unavailable" ? " unavailable" : "") + (dev.detached ? " detached" : ""));
+  item.dataset.key = key;   // przejście do wiersza z innej zakładki (showChannel)
   const line = el("div", "line");
   const chan = el("div", "chan");
   chan.append(el("small", null, "kanał "), dev.supla_channel < 0 ? "-" : String(dev.supla_channel));
@@ -2280,6 +2293,19 @@ function showTab(name, remember) {
   if (name === "mapa") mapLoad(false);
   if (name === "akcje") actionsLoad(true);
   if (name === "aktualizacje") otaLoad();
+  if (name === "parowanie" && lastState.zigbee) zbDevicesLoad(lastState.zigbee);
+}
+
+function showChannel(name) {
+  // Wiersz kanału (albo grupy) w zakładce Kanały: rozwinięty, widoczny mimo filtra, przewinięty na środek.
+  showTab("kanaly", true);
+  const dev = lastState.devices.find((d) => d.name === name);
+  if (dev && !chipMatch(dev, chosenChip)) chosenChip = "all";
+  $("device-filter").value = "";
+  openRows.add(name);
+  renderDevices(lastState);
+  const row = [...document.querySelectorAll("#devices .item")].find((item) => item.dataset.key === name);
+  if (row) row.scrollIntoView({ block: "center" });
 }
 
 function renderCounts(state) {
@@ -2959,6 +2985,7 @@ function renderZigbee(z) {
   const listBox = el("ul", "join-list");
   listBox.append(...rows);
   $("zb-joining").replaceChildren(...(rows.length ? [el("div", "meta", "Ostatnio dołączały:"), listBox] : []));
+  zbDevicesLoad(z);
   if (z.energy) {
     const grid = el("div", "channels");
     for (const [ch, value] of Object.entries(z.energy.channels)) {
@@ -2978,6 +3005,190 @@ function renderZigbee(z) {
     d.append(ul);
   }
 }
+
+// --- Zigbee: lista wszystkich urządzeń w sieci (GET /api/zigbee/devices) ------------------------------
+const zbDev = { data: null, busy: false, error: null };
+const zbOpen = new Set();   // rozwinięte wiersze (lista jest przebudowywana co 2 s)
+const ZB_INTERVIEW = { joining: "dołącza", interview: "trwa rozpoznawanie (interview)", configured: "dołączyło, rozpoznanie niepełne", ready: "rozpoznane" };
+
+function zbDevicesLoad(z) {
+  // Pobierane tylko przy widocznej zakładce Parowanie i działającej sieci (przy każdym odświeżeniu stanu).
+  const running = z && z.enabled && z.state === "running";
+  $("zigbee-devices-section").hidden = !running;
+  if (!running || $("tab-parowanie").hidden || zbDev.busy) return;
+  zbDev.busy = true;
+  fetch("/api/zigbee/devices").then(async (response) => {
+    if (response.status === 401) { location.href = "/login"; return; }
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "błąd " + response.status);
+    zbDev.data = data; zbDev.error = null;
+  }).catch((err) => { zbDev.error = err.message; }).finally(() => { zbDev.busy = false; zbDevicesRender(); });
+}
+
+const zbTitle = (d) => d.name || d.model || "Urządzenie Zigbee";
+const zbRole = (d) => [ZIGBEE_ROLE[d.logical_type] || d.logical_type, POWER_SOURCE[d.power_source]].filter(Boolean).join(" · ");
+function zbInterview(d) {
+  if (d.initialized) return "rozpoznane";
+  return d.join_status && d.join_status !== "ready" ? ZB_INTERVIEW[d.join_status] || d.join_status
+    : "rozpoznanie niepełne - spróbuj „Rozpoznaj ponownie” (urządzenie na baterii obudź tuż przed)";
+}
+function zbAvailability(d) {
+  // Dostępność według łącznika: jego pytania (urządzenia zasilane z sieci) mają pierwszeństwo przed zha.
+  const h = d.health || {};
+  if (h.returning) return { text: "wraca - odczyt stanu", cls: "" };
+  if (d.available) return { text: "dostępne" };
+  if (h.offline) return { text: "offline - nie odpowiada na pytania bramki", cls: "bad" };
+  return { text: d.power_source === "Battery" ? "offline - brak komunikatów od urządzenia" : "offline", cls: "bad" };
+}
+function zbChannelLinks(items, label) {
+  // „kanał 3 „Lampa”” jako odnośnik do wiersza w zakładce Kanały.
+  const box = el("span");
+  items.forEach((c, i) => {
+    if (i) box.append(", ");
+    const link = el("a", null, (c.supla_channel >= 0 ? `${label} ${c.supla_channel} ` : `${label} bez kanału `) + `„${c.caption}”`);
+    link.href = "#kanaly";
+    link.onclick = (event) => { event.preventDefault(); showChannel(c.name); };
+    box.append(link);
+  });
+  return box;
+}
+function zbSearchText(d) {
+  return [zbTitle(d), d.model, d.manufacturer, d.ieee, d.nwk, zbRole(d), d.no_channel_reason, d.remote ? "pilot" : "",
+    ...d.channels.map((c) => `kanał ${c.supla_channel} ${c.caption}`), ...d.groups.map((g) => `grupa ${g.caption}`),
+    d.channels.length || d.groups.length ? "" : "bez kanału", zbAvailability(d).text].filter(Boolean).join(" ").toLowerCase();
+}
+
+function zbDetails(d) {
+  const box = el("div", "details");
+  const left = el("div", "controls");
+  const facts = [["Urządzenie", [d.manufacturer, d.model].filter(Boolean).join(" · ") || "?"]];
+  if (d.firmware) facts.push(["Firmware", d.firmware]);
+  facts.push(["Zigbee", `adres ${d.ieee}`]);
+  facts.push(["Sieć Zigbee", [d.nwk ? `adres sieciowy ${d.nwk}` : null, d.lqi != null ? `LQI ${d.lqi}` : null, d.rssi != null ? `RSSI ${d.rssi} dBm` : null].filter(Boolean).join(" · ") || "?"]);
+  facts.push(["Rola i zasilanie", zbRole(d) || "?"]);
+  if (d.quirk) facts.push(["Quirk (zha-quirks)", String(d.quirk).split(".").pop()]);
+  facts.push(["Rozpoznanie", zbInterview(d)]);
+  const avail = zbAvailability(d).text;
+  facts.push(["Dostępność", d.zha_available === d.available ? avail : `${avail} (biblioteka zha: ${d.zha_available ? "dostępne" : "niedostępne"})`]);
+  facts.push(["Sprawdzanie", d.pinged ? "bramka pyta urządzenie po minucie ciszy" : d.power_source === "Battery"
+    ? "na baterii - tylko komunikaty od urządzenia" : "bez pytań bramki"]);
+  facts.push(["Ostatnio widziane", d.last_seen ? timeAgo(d.last_seen) : "brak danych od startu łącznika"]);
+  if (d.endpoints.length) facts.push(["Endpointy", d.endpoints.join(", ")]);
+  const list = el("dl", "facts");
+  for (const [term, value] of facts) list.append(el("dt", null, term), el("dd", null, value));
+  const channels = el("dl", "facts");
+  const linksRow = (term, links) => { const dd = el("dd"); dd.append(links); channels.append(el("dt", null, term), dd); };
+  if (d.channels.length) linksRow("Kanały SUPLA", zbChannelLinks(d.channels, "kanał"));
+  if (d.groups.length) linksRow("Grupy", zbChannelLinks(d.groups, "grupa na kanale"));
+  if (d.remote) channels.append(el("dt", null, "Pilot"), el("dd", null, "przyciski przypisuje się w zakładce Akcje"));
+  if (!d.channels.length && !d.groups.length && d.no_channel_reason) channels.append(el("dt", null, "Bez kanału"), el("dd", null, d.no_channel_reason));
+  const tools = el("div", "actions");
+  for (const p of d.pending) {
+    if (!p.can_add) continue;
+    const add = el("button", null, `Dodaj kanał: ${TYPE_LABEL[p.type] || p.type}, ep ${p.endpoint}`);
+    add.title = p.reason;
+    add.disabled = readOnly();
+    add.onclick = () => { if (confirm(ADD_CHANNEL_CONFIRM)) act(() => post("/api/devices", { node_id: d.node_id, endpoint: p.endpoint, type: p.type })); };
+    tools.append(add);
+  }
+  if (d.can_rename) {
+    const rename = el("button", null, "Zmień nazwę");
+    rename.disabled = readOnly();
+    rename.onclick = () => {
+      const caption = prompt(RENAME_PROMPT, d.name || "");
+      if (caption !== null) act(() => post("/api/names", { node_id: d.node_id, endpoint: 0, caption }));
+    };
+    tools.append(rename);
+  }
+  tools.append(reconfigureButton(d.node_id), diagLink(d.node_id));
+  const remove = el("button", "danger", "Usuń z sieci Zigbee");
+  remove.disabled = readOnly() || !d.can_remove;
+  if (!d.can_remove) remove.title = "Urządzenie obsługuje kanał SUPLA albo jest w grupie - najpierw odłącz je w zakładce Kanały";
+  remove.onclick = () => { if (confirm(REMOVE_ZIGBEE_CONFIRM)) act(() => post(`/api/nodes/${encodeURIComponent(d.node_id)}/remove`, {})); };
+  tools.append(remove);
+  left.append(channels, tools);
+  const pending = d.pending.filter((p) => p.endpoint != null && (d.channels.length || d.groups.length));
+  if (pending.length) {
+    const rest = el("dl", "facts");
+    for (const p of pending) rest.append(el("dt", null, `ep ${p.endpoint}` + (p.type ? `, ${TYPE_LABEL[p.type] || p.type}` : "")), el("dd", null, p.reason));
+    left.append(el("div", "meta", "Endpointy bez kanału:"), rest);
+  }
+  const right = el("div");
+  right.append(list);
+  box.append(left, right);
+  return box;
+}
+
+function zbDeviceItem(d) {
+  // Wiersz jak w zakładce Kanały: numer kanału | nazwa i szare opisy | dostępność | Znajdź, Szczegóły.
+  const avail = zbAvailability(d);
+  const item = el("div", "item zb-dev" + (avail.cls === "bad" ? " unavailable" : ""));
+  item.dataset.ieee = d.ieee;
+  const line = el("div", "line cand");
+  const numbers = d.channels.map((c) => c.supla_channel);
+  const chan = el("div", "chan");
+  chan.append(el("small", null, "kanał "), !numbers.length ? "-" : numbers.length <= 2 ? numbers.join(",") : `${numbers[0]}+${numbers.length - 1}`);
+  chan.title = numbers.length ? "kanały SUPLA " + numbers.join(", ") : "bez własnego kanału SUPLA";
+  const toggle = () => { if (zbOpen.has(d.ieee)) zbOpen.delete(d.ieee); else zbOpen.add(d.ieee); zbDevicesRender(); };
+  const info = el("div", "info");
+  const title = el("div", "title", zbTitle(d));
+  title.onclick = toggle;
+  if (d.remote) title.append(el("span", "badge", "pilot"));
+  if (!d.initialized) title.append(el("span", "badge detached", "nierozpoznane"));
+  info.append(title);
+  info.append(el("div", "meta", [zbRole(d), `Zigbee ${d.ieee}`].filter(Boolean).join(" · ")));
+  const model = [d.manufacturer, d.model && d.model !== zbTitle(d) ? d.model : null].filter(Boolean).join(" ");
+  const second = [model, d.firmware ? "fw " + d.firmware : null].filter(Boolean).join(", ");
+  if (second) info.append(el("div", "meta", second));
+  const where = el("div", "meta");
+  if (d.channels.length) where.append(zbChannelLinks(d.channels, "kanał"));
+  if (d.groups.length) { if (d.channels.length) where.append(" · "); where.append(zbChannelLinks(d.groups, "grupa na kanale")); }
+  if (!d.channels.length && !d.groups.length) where.append("bez kanału: " + (d.no_channel_reason || "-"));
+  info.append(where);
+  const sum = el("div", "sum" + (avail.cls ? " " + avail.cls : ""), avail.text);
+  sum.append(el("span", "sub", [d.lqi != null ? `LQI ${d.lqi}` : null, "widziane " + timeAgo(d.last_seen)].filter(Boolean).join(" · ")));
+  const actions = el("div", "actions");
+  if (d.identify) {
+    const find = el("button", "dark", "Znajdź");
+    find.type = "button";
+    find.title = "Urządzenie da o sobie znać przez 15 s (żarówka pulsuje, gniazdko miga diodą)";
+    find.setAttribute("aria-label", "Znajdź: " + zbTitle(d));
+    find.disabled = readOnly();
+    find.onclick = () => act(() => post(`/api/devices/${encodeURIComponent(d.identify)}/identify`, {}));
+    actions.append(find);
+  }
+  const open = zbOpen.has(d.ieee);
+  const more = el("button", "more", open ? "Zwiń" : "Szczegóły");
+  more.type = "button";
+  more.setAttribute("aria-expanded", String(open));
+  more.onclick = toggle;
+  actions.append(more);
+  line.append(chan, info, sum, actions, el("div", "tg"));
+  item.append(line);
+  if (open) item.append(zbDetails(d));
+  return item;
+}
+
+function zbDevicesRender() {
+  const box = $("zb-devices");
+  const data = zbDev.data;
+  if (zbDev.error && !data) { box.replaceChildren(el("div", "notice bad", "Nie udało się pobrać listy: " + zbDev.error)); return; }
+  if (!data) return;
+  const devices = data.devices || [];
+  $("zb-dev-count").textContent = devices.length ? String(devices.length) : "";
+  $("zb-dev-filter").hidden = devices.length < 4;
+  $("zb-devices-hint").hidden = !devices.length;
+  if (!devices.length) {
+    box.replaceChildren(el("p", "empty", data.running ? "Brak urządzeń w sieci Zigbee - otwórz sieć i sparuj urządzenie." : "Sieć Zigbee nie działa."));
+    return;
+  }
+  const needle = $("zb-dev-filter").hidden ? "" : $("zb-dev-filter").value.trim().toLowerCase();
+  const items = devices.filter((d) => !needle || zbSearchText(d).includes(needle)).map(zbDeviceItem);
+  const head = el("div", "line cand head");
+  head.append(el("div", null, "Nr"), el("div", null, "Urządzenie"), el("div", null, "Stan"), el("div"), el("div"));
+  keepFocus(box, () => box.replaceChildren(...(items.length ? [head, ...items] : [el("p", "empty", "Żadne urządzenie nie pasuje do filtra.")])));
+}
+$("zb-dev-filter").addEventListener("input", () => zbDevicesRender());
 
 function readFile(input) {
   const file = input.files[0];
