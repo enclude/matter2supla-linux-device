@@ -374,6 +374,11 @@ class ControllerApplication(zigpy.application.ControllerApplication):
             ieee, nwk, parent = _eui(data["ieee"]), t.NWK(data["nwk"]), t.NWK(data["parent"])
             if data["status"] == 2:  # odszedł
                 self.handle_leave(nwk=nwk, ieee=ieee)
+            elif data["tc_action"] != 0:
+                # Centrum zaufania odrzuciło albo pominęło dołączenie (np. powtórne skojarzenie w trakcie
+                # trwającego) - dla zigpy to nie jest nowe dołączenie, inaczej zaczyna wywiad od nowa.
+                log.debug("pudełko Zigbee: dołączenie 0x%04x pominięte przez centrum zaufania (decyzja %s)",
+                          nwk, data["tc_action"])
             else:
                 self._handle_device_joined(nwk, ieee, parent)
         elif event.kind == zncp.EV_ANNCE:

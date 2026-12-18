@@ -159,6 +159,10 @@ async def test_join_and_leave_events(box, tmp_path, monkeypatch):
         box.event(zncp.EV_JOIN, BULB.serialize() + struct.pack("<HHBB", 0x1234, 0, 1, 0))
         await asyncio.sleep(0.1)
         assert joins == [(0x1234, BULB)]
+        # powtórne skojarzenie pominięte przez centrum zaufania (decyzja 2) - nie jest nowym dołączeniem
+        box.event(zncp.EV_JOIN, BULB.serialize() + struct.pack("<HHBB", 0x1234, 0, 1, 2))
+        await asyncio.sleep(0.1)
+        assert joins == [(0x1234, BULB)]
         box.event(zncp.EV_ANNCE, BULB.serialize() + struct.pack("<HB", 0x1234, 0x8E))
         await asyncio.sleep(0.1)
         assert len(joins) == 2
