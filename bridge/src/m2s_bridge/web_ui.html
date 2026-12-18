@@ -179,6 +179,8 @@
   .logbar select, .logbar input[type=text] { width: auto; min-width: 0; flex: 1 1 260px; max-width: 460px; }
   .logbar .check { margin: 0; align-items: center; }
   .logbar .check input { margin-top: 0; }
+  #gw-log { margin: 8px 0 0; max-height: 320px; overflow: auto; padding: 10px 12px; border-radius: 8px; background: #111; color: #ddd; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; }
+  #gw-history .row { grid-template-columns: 1fr; padding: 6px 0; }
   #log-view { margin: 0; height: 68vh; overflow: auto; padding: 10px 12px; border-radius: 8px; background: #111; color: #ddd; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; }
 
   /* Kanały: pigułki filtrów z liczbą, wiersz Nr | Kanał | Stan | przyciski | przełącznik, suwaki w wierszu */
@@ -834,6 +836,19 @@
   </div>
 
   <div class="tab" id="tab-aktualizacje" role="tabpanel" hidden>
+  <section id="gw-section">
+    <h2>Wersja bramki</h2>
+    <p class="lead" id="gw-info"></p>
+    <div class="actions" style="justify-content:flex-start; flex-wrap:wrap; margin-bottom:12px">
+      <button type="button" id="gw-update" class="primary">Aktualizuj…</button>
+      <button type="button" id="gw-check">Sprawdź teraz</button>
+    </div>
+    <div id="gw-hint"></div>
+    <div id="gw-status"></div>
+    <details class="more"><summary>Więcej</summary><p>„Aktualizuj” instaluje wyłącznie najnowsze wydanie z oficjalnego repozytorium projektu - host sam sprawdza na GitHubie, które to jest. Najpierw robi kopię zapasową stanu (lista kopii: zakładka System, „sprzed aktualizacji”), potem podmienia pliki projektu i obrazy łącznika i supla-device i przez ok. minutę sprawdza, czy usługi działają. Gdy coś zawiedzie, sam wraca do poprzedniej wersji. Obrazy kontrolera Matter, border routera i brokera MQTT nie są aktualizowane. Na hoście to samo robi <code>sudo ./host/update.sh</code>.</p></details>
+    <details class="more" id="gw-log-box"><summary>Dziennik ostatniej aktualizacji</summary><pre id="gw-log"></pre></details>
+    <div id="gw-history"></div>
+  </section>
   <section>
     <h2>Aktualizacje urządzeń</h2>
     <p class="lead">Firmware urządzeń Matter i Zigbee. Aktualizacja rusza tylko po „Aktualizuj”, naraz jedna w każdej sieci.</p>
@@ -2364,9 +2379,144 @@ function renderVersion(state) {
     link.href = v.url; link.target = "_blank"; link.rel = "noopener noreferrer";
     note.append(link, ". ");
   }
-  note.append("Aktualizacja ręcznie na hoście: ", el("code", null, "sudo ./host/update.sh"));
+  const gw = state.gateway_update || {};
+  if (gw.supported) {
+    const go = el("button", null, "Aktualizuj…");
+    go.type = "button";
+    go.onclick = () => { showTab("aktualizacje", true); if (lastState.gateway_update && lastState.gateway_update.can_update) startGatewayUpdate(); };
+    note.append(go);
+  } else {
+    note.append("Aktualizacja na hoście: ", el("code", null, "sudo ./host/update.sh"),
+      gw.disabled ? " (przycisk w panelu: M2S_PANEL_UPDATE=1 w .env)" : "");
+  }
   box.replaceChildren(note);
 }
+
+// --- Aktualizacja bramki (gateway_update.py, host/panel-update.sh) ------------------------------
+const GW_STATE = { ok: "zaktualizowano", error: "nie powiodła się - nic nie zmieniono", rolled_back: "nie powiodła się - wycofano", running: "w toku" };
+let gwPageVersion = null;   // wersja łącznika przy wczytaniu strony - po aktualizacji podpowiadamy odświeżenie
+let gwLost = false;         // łącznik zniknął w trakcie aktualizacji (restart usług)
+
+function gwWhen(t) { return t ? new Date(t * 1000).toLocaleString("pl-PL") : ""; }
+
+function gwEntryText(e) {
+  const jump = `${e.from || "?"} → ${e.to || "?"}`;
+  let text = `${gwWhen(e.finished || e.started)}: ${jump}, ${GW_STATE[e.state] || e.state}`;
+  if (e.message && e.state !== "ok") text += ` - ${e.message}`;
+  return text;
+}
+
+function renderGatewayUpdate(state) {
+  const gw = state.gateway_update;
+  if (!gw) return;
+  gwLost = false;
+  const v = state.version || {};
+  if (gwPageVersion === null) gwPageVersion = v.current || "";
+  const info = [`Zainstalowana: ${gw.current || "?"}`];
+  info.push(gw.latest ? `najnowsze wydanie: ${gw.latest}` : "najnowsze wydanie: nie sprawdzono");
+  if (gw.available) info.push("dostępna aktualizacja");
+  $("gw-info").textContent = info.join(" · ");
+  const button = $("gw-update");
+  button.disabled = !gw.can_update || busy;
+  button.textContent = gw.available && gw.latest ? `Aktualizuj do ${gw.latest}…` : "Aktualizuj…";
+  // Wyjaśnienie, gdy przycisk nie działa; polecenie dla hosta, gdy trzeba coś na nim włączyć.
+  const hint = $("gw-hint");
+  if (gw.can_update || !gw.reason || gw.reason === "zainstalowana wersja jest aktualna" || gw.running || gw.pending) {
+    hint.replaceChildren();
+  } else {
+    const box = el("div", "notice", gw.reason + ". ");
+    if (gw.disabled) {
+      box.append("Włączenie na hoście, w katalogu projektu: ", el("code", null, "echo 'M2S_PANEL_UPDATE=1' | sudo tee -a .env && sudo ./host/install-backup-timer.sh --refresh"), ".");
+    } else if (!gw.supported && state.auth) {
+      box.append("Na hoście, w katalogu projektu: ", el("code", null, "sudo ./host/post-update.sh"), " (wymaga harmonogramu kopii: ", el("code", null, "sudo ./host/install-backup-timer.sh"), "), a do tego ", el("code", null, "M2S_PANEL_UPDATE=1"), " w .env. Bez tego: ", el("code", null, "sudo ./host/update.sh"), ".");
+    } else if (!gw.release) {
+      box.append("Na hoście: ", el("code", null, "sudo ./host/update.sh"), ".");
+    }
+    hint.replaceChildren(box);
+  }
+  const status = $("gw-status");
+  const last = gw.last;
+  const refused = gw.refused;
+  if (gw.pending && gw.stale) {
+    notice(status, "warn", "Host nie podjął zlecenia aktualizacji. Sprawdź na hoście: systemctl status m2s-update.path.");
+  } else if (gw.pending) {
+    notice(status, "ok", "Zlecenie przekazane hostowi - za chwilę zacznie się aktualizacja.");
+  } else if (gw.running && last) {
+    notice(status, "ok", `Aktualizacja ${last.from || "?"} → ${last.to || "?"} w toku: ${last.phase || "przygotowanie"}. Panel zniknie na mniej więcej minutę i wróci sam - nie zamykaj strony.`);
+  } else if (refused && refused.time >= ((last && (last.finished || last.started)) || 0)) {
+    notice(status, "bad", `Host odrzucił zlecenie (${gwWhen(refused.time)}): ${refused.message}`);
+  } else if (last && last.state === "ok") {
+    const box = el("div", "notice ok", `Zaktualizowano ${last.from || "?"} → ${last.to || "?"} (${gwWhen(last.finished)}).` +
+      (last.backup ? ` Kopia sprzed aktualizacji: ${last.backup}.` : ""));
+    if (gwPageVersion && v.current && v.current !== gwPageVersion) {
+      const reload = el("button", null, "Odśwież stronę");
+      reload.type = "button";
+      reload.onclick = () => location.reload();
+      box.append(" Panel jest już w nowej wersji. ", reload);
+    }
+    status.replaceChildren(box);
+  } else if (last && (last.state === "rolled_back" || last.state === "error")) {
+    const text = last.state === "rolled_back"
+      ? `Aktualizacja do ${last.to || "?"} nie powiodła się (${gwWhen(last.finished)}) - host wrócił do wersji ${last.from || "?"}. Przyczyna: ${last.message}`
+      : `Aktualizacja do ${last.to || "?"} nie powiodła się (${gwWhen(last.finished)}): ${last.message}`;
+    notice(status, "bad", text + (last.backup ? ` Kopia sprzed aktualizacji: ${last.backup}.` : ""));
+  } else {
+    notice(status, "ok", null);
+  }
+  const history = (gw.history || []).slice(0, 5);
+  $("gw-history").replaceChildren(...(history.length ? [el("h3", null, "Ostatnie aktualizacje bramki")] : []),
+    ...history.map((e) => {
+      const row = el("div", "row");
+      row.append(el("div", e.state === "ok" ? "meta" : "meta warn", gwEntryText(e)));
+      return row;
+    }));
+  $("gw-log-box").hidden = !last;
+}
+
+function renderGatewayLost() {
+  // Łącznik nie odpowiada: w trakcie aktualizacji to zwykły restart usług, nie awaria.
+  const gw = lastState && lastState.gateway_update;
+  if (!gw || !(gw.pending || gw.running) || gwLost) return;
+  gwLost = true;
+  notice($("gw-status"), "ok", "Aktualizacja w toku - łącznik uruchamia się ponownie. Panel wróci sam, zwykle w ciągu minuty.");
+}
+
+async function startGatewayUpdate() {
+  const gw = lastState.gateway_update || {};
+  const v = lastState.version || {};
+  const intro = textBlock(`Bramka zostanie zaktualizowana z wersji ${gw.current} do ${gw.latest}.`);
+  if (v.url && v.url.startsWith("https://")) {
+    const link = el("a", null, "Opis wydania");
+    link.href = v.url; link.target = "_blank"; link.rel = "noopener noreferrer";
+    intro.append(" ", link, ".");
+  }
+  const answer = await confirmDialog({
+    title: `Zaktualizować bramkę do ${gw.latest}?`, okLabel: "Aktualizuj",
+    body: [
+      intro,
+      listBlock([
+        "Najpierw host zrobi kopię zapasową stanu (kontroler Matter i supla-device staną na kilkanaście sekund).",
+        "Potem pobierze nowe obrazy i uruchomi usługi ponownie: panel, sterowanie z SUPLA i urządzenia będą niedostępne przez około minutę (z pobieraniem obrazów - do kilku minut).",
+        `Gdy nowa wersja nie wstanie poprawnie, host sam wróci do wersji ${gw.current}.`,
+        "Parowania, sieć Thread i Zigbee, kanały i tożsamość SUPLA zostają bez zmian.",
+      ]),
+      textBlock("Nie wyłączaj zasilania bramki w trakcie. Panel pokaże postęp i wynik."),
+    ],
+  });
+  if (!answer) return;
+  act(() => post("/api/update/start", { target: gw.latest }), $("gw-status"));
+}
+
+$("gw-update").onclick = () => startGatewayUpdate();
+$("gw-check").onclick = () => act(() => post("/api/update/check", {}), null);   // wynik w wierszu wersji, błąd w oknie
+$("gw-log-box").addEventListener("toggle", async () => {
+  if (!$("gw-log-box").open) return;
+  try {
+    const response = await fetch("/api/update/log");
+    const data = await response.json();
+    $("gw-log").textContent = data.text || "Dziennik jest pusty.";
+  } catch (err) { $("gw-log").textContent = "Nie udało się wczytać dziennika: " + err.message; }
+});
 
 function statusPill(text, ok, kind) {
   // Pigułka stanu w nagłówku: kolor mówi o stanie (czerwona = problem), kropka w barwie znaku - o rodzaju radia.
@@ -2401,6 +2551,7 @@ function render(state) {
   renderIdentity(state);
   renderSuplaChannels(state);
   renderVersion(state);
+  renderGatewayUpdate(state);
   const account = Boolean(state.supla.server && state.supla.mail);
   $("pairing-account-notice").hidden = account;
   if (firstState) {
@@ -2916,6 +3067,7 @@ async function refresh() {
     render(await response.json());
   } catch (err) {
     $("pills").replaceChildren(el("span", "pill bad", "Brak połączenia z łącznikiem"));
+    renderGatewayLost();
   }
 }
 

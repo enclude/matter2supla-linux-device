@@ -28,6 +28,7 @@ from aiohttp import web
 
 from . import dev_report, logs
 from .ble_phone import HEARTBEAT_SEC, BlePhoneRelay, PairingCodeError, ble_url, parse_pairing_code
+from . import gateway_update as gu
 from . import maintenance as mt
 from .config import ConfigError, WebConfig, ieee_of, is_zigbee
 from .manager import Manager, ManagerError
@@ -63,6 +64,7 @@ RESTORE_UPLOAD_PATH = "/api/maintenance/upload"
 UPLOAD_CHUNK = 256 * 1024
 UPLOAD_FREE_MARGIN = 200 * 1024 * 1024   # tyle miejsca musi zostać na dysku po zapisaniu kopii
 LOOPBACK_HOSTS = ("127.0.0.1", "::1", "localhost")
+UPDATE_CHECK_GAP_SEC = 60    # „Sprawdź teraz” (wersja bramki): najwyżej jedno zapytanie do GitHuba na minutę
 NEW_IDENTITY_WORD = "NOWA"   # słowo potwierdzenia nowej tożsamości SUPLA (nowe urządzenie w SUPLA Cloud)
 # Certyfikat urzędu bramki (tylko publiczny certyfikat, bez klucza) - do pobrania także przed logowaniem:
 # telefon instaluje go, zanim ktokolwiek wpisze hasło na stronie z ostrzeżeniem przeglądarki.
@@ -524,6 +526,7 @@ def create_app(
     ble_relay = BlePhoneRelay(ble_url(manager.config.matter.url))
     dev_live = dev_report.LiveSessions()
     dev_debug: dict[str, Any] = {"until": None, "handle": None}
+    update_checked = {"at": -1e9}
 
     def backup_folder(source: str) -> Path | None:
         return {"backups": backup_dir, "update": update_dir}.get(source)
@@ -622,7 +625,7 @@ def create_app(
         except ConfirmRequired as err:
             # Zmiana sieci Thread wymaga potwierdzenia: panel pyta i ponawia z `force`.
             return web.json_response({"error": str(err), "confirm": True}, status=409)
-        except (ManagerError, QrError, RadioError, mt.MaintenanceError, PairingCodeError) as err:
+        except (ManagerError, QrError, RadioError, mt.MaintenanceError, gu.UpdateError, PairingCodeError) as err:
             return web.json_response({"error": str(err)}, status=400)
         except (ConfigError, ValueError, KeyError, TypeError) as err:
             return web.json_response({"error": f"błędne dane: {err}"}, status=400)
@@ -688,6 +691,7 @@ def create_app(
         data["backups"] = list_backups(backup_dir, update_dir, config_dir)
         data["backup_request"] = backup_request_state(config_dir)
         data["maintenance"] = {**mt.request_state(config_dir), "upload_limit": upload_limit}
+        data["gateway_update"] = gu.view(config_dir, manager.updates.info(), auth.configured)
         data["tls"] = {**(tls.info() if tls is not None else {"mode": "off", "active": False}),
                        "secure": request.secure}
         data["ble_phone"] = ble_relay.view()
@@ -1255,6 +1259,28 @@ def create_app(
                     "zostaje" if keep_identity else "usuwana", "zostaje" if keep_thread else "usuwana")
         return web.json_response({"ok": True})
 
+    # --- aktualizacja bramki (gateway_update.py, host/panel-update.sh) ------------------------------------
+
+    async def gateway_update_start(request: web.Request) -> web.Response:
+        data = await body(request)
+        gu.request_update(config_dir, manager.updates.info(), data.get("target"), auth.configured)
+        log.warning("panel: zlecono aktualizację bramki %s -> %s", manager.updates.current, data.get("target"))
+        return web.json_response({"ok": True})
+
+    async def gateway_update_check(request: web.Request) -> web.Response:
+        """„Sprawdź teraz”: jedno zapytanie o najnowsze wydanie (najwyżej raz na minutę)."""
+        await body(request)
+        now = time.monotonic()
+        if now - update_checked["at"] < UPDATE_CHECK_GAP_SEC:
+            raise ManagerError("sprawdzanie najwyżej raz na minutę")
+        update_checked["at"] = now
+        if not await manager.updates.check():
+            raise ManagerError("nie udało się odczytać najnowszego wydania z GitHuba (sieć albo limit zapytań) - spróbuj później")
+        return web.json_response({"ok": True, "version": manager.updates.info()})
+
+    async def gateway_update_log(request: web.Request) -> web.Response:
+        return web.json_response({"text": gu.read_log(config_dir)}, headers={"Cache-Control": "no-store"})
+
     async def log_view(request: web.Request) -> web.Response:
         source = request.query.get("source", "bridge")
         if source not in ("bridge", "matter"):
@@ -1639,6 +1665,7 @@ def create_app(
             web.post("/api/radios/{box_id}/thread", radio_thread),
             web.post("/api/radios/{box_id}/zigbee", radio_zigbee),
             web.get("/api/backups/{name}", backup_download),
+            web.get("/api/update/log", gateway_update_log),
             web.get("/api/actions", actions_get),
             web.post("/api/remotes/{node_id}/bindings", remote_bindings),
             web.post("/api/remotes/{node_id}/name", remote_name),
@@ -1663,6 +1690,8 @@ def create_app(
             web.post("/api/maintenance/restore", maintenance_restore),
             web.post(RESTORE_UPLOAD_PATH, maintenance_upload),
             web.post("/api/maintenance/factory", maintenance_factory),
+            web.post("/api/update/start", gateway_update_start),
+            web.post("/api/update/check", gateway_update_check),
             web.post("/api/qr", qr),
             web.post(QR_FRAME_PATH, qr_frame),
             web.post("/api/qr/check", qr_check),
