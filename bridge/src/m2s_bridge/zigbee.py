@@ -1277,6 +1277,30 @@ class ZigbeeService:
     def snapshots(self) -> list[dict[str, Any]]:
         return [self._snap(d) for d in self._devices()]
 
+    def devices_overview(self) -> list[dict[str, Any]]:
+        """Wszystkie urządzenia w sieci (bez koordynatora) dla listy w panelu - także nierozpoznane do końca.
+
+        Bez wartości atrybutów i bez zapytań do urządzeń; dostępność według zha i według łącznika osobno."""
+        result = []
+        for device in self._devices():
+            ieee = str(device.ieee)
+            snapshot = snapshot_of(device)
+            health = self._health.get(ieee)
+            joining = self.joining.get(ieee)
+            nwk = snapshot["nwk"]
+            result.append({
+                **{k: v for k, v in snapshot.items() if k not in ("endpoints", "nwk")},
+                "nwk": f"0x{nwk:04x}" if isinstance(nwk, int) else None,
+                "endpoints": sorted(int(e) for e in snapshot["endpoints"]),
+                "zha_available": snapshot["available"],
+                "available": snapshot["available"] and not self._down(ieee),
+                "health": None if health is None else {
+                    "failures": health.failures, "offline": health.offline, "returning": health.returning},
+                "pinged": self.settings.ping_sec > 0 and self._pingable(device),
+                "join_status": joining["status"] if joining else None,
+            })
+        return result
+
     def device_info(self, node_id: int) -> dict[str, Any] | None:
         """Opis urządzenia dla panelu (jak „About” w Zigbee2MQTT) - bez zapytań do urządzenia; None poza siecią."""
         try:

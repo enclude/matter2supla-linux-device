@@ -2174,6 +2174,87 @@ class Manager:
         }
         return view
 
+    def zigbee_devices_view(self) -> dict[str, Any]:
+        """Lista wszystkich urządzeń sieci Zigbee dla panelu - także bez kanału SUPLA (z powodem) i nierozpoznanych."""
+        service = self.zigbee
+        if service is None or not service.enabled:
+            return {"enabled": False, "running": False, "devices": []}
+        if not service.running:
+            return {"enabled": True, "running": False, "state": service.state, "devices": []}
+        candidates: dict[int, list[dict[str, Any]]] = {}
+        for c in self.candidates():
+            if is_zigbee(c["node_id"]):
+                candidates.setdefault(c["node_id"], []).append(c)
+        channels: dict[int, list[dict[str, Any]]] = {}
+        groups: dict[int, list[dict[str, Any]]] = {}
+        for dev in sorted(self.config.devices, key=lambda d: d.supla_channel):
+            if dev.type in GROUP_TYPES:
+                for node_id, endpoint in dev.members:
+                    groups.setdefault(node_id, []).append({
+                        "name": dev.name, "caption": dev.caption or dev.name, "endpoint": endpoint,
+                        "supla_channel": dev.supla_channel,
+                    })
+            elif dev.has_node and not dev.detached and dev.supla_channel != NO_CHANNEL and is_zigbee(dev.node_id):
+                channels.setdefault(dev.node_id, []).append({
+                    "name": dev.name, "caption": dev.caption or dev.name, "type": dev.type, "endpoint": dev.endpoint,
+                    "supla_channel": dev.supla_channel,
+                })
+        identify = {}
+        for dev in list(self.config.devices) + list(self._extras):
+            if dev.has_node and is_zigbee(dev.node_id) and dev.node_id not in identify and self.core.can_identify(dev):
+                identify[dev.node_id] = dev.name
+        auto = self.config.auto_add
+        rows = []
+        for item in service.devices_overview():
+            key = zigbee_key(item["ieee"])
+            own = channels.get(key, [])
+            remote = self.remotes.find(key)
+            name = (
+                next((c["caption"] for c in own if c["type"] != "meter"), None) if own
+                else self._local_name(key, 0) or (remote.name if remote is not None and remote.name else None)
+                or next((n[2] for n in self.config.names if n[0] == key), None)
+            )
+            pending = []  # endpointy bez kanału: powód i czy da się dodać kanał przyciskiem
+            for c in candidates.get(key, []):
+                if c.get("in_group") or c.get("type") == relay_cover.RELAY_COVER_TYPE:
+                    continue  # grupa jest osobno; roleta z dwóch przekaźników - tylko z zakładki Kanały
+                reason = c.get("reason") or (
+                    "obsługiwane, kanał jeszcze niedodany" + (" (powstanie sam)" if auto else " - dodaj kanał"))
+                pending.append({
+                    "endpoint": c.get("endpoint"), "type": c.get("type"), "reason": reason,
+                    "can_add": bool(c.get("endpoint") is not None and (c.get("supported") or c.get("manual"))),
+                    "remote": bool(c.get("remote")),
+                })
+            # Dlaczego urządzenie nie ma kanału (None - ma kanał albo jest w grupie; pozostałe endpointy w `pending`).
+            if own or groups.get(key):
+                why = None
+            elif not item["initialized"]:
+                why = "rozpoznanie niedokończone - kanał powstanie po pełnym rozpoznaniu urządzenia"
+            elif self._zigbee_held(key):
+                why = "czeka na wybór z okna parowania"
+            elif key not in self.core.nodes:
+                why = "jeszcze nieprzekazane do łącznika"
+            elif pending:
+                why = "; ".join(dict.fromkeys(p["reason"] for p in pending))
+            else:
+                why = "bez kanału SUPLA"
+            rows.append({
+                **item,
+                "node_id": str(key),
+                "name": name,
+                "channels": own,
+                "groups": groups.get(key, []),
+                "pending": pending,
+                "no_channel_reason": why,
+                "remote": remote is not None,
+                "identify": identify.get(key),
+                "can_rename": not own and key in self.core.nodes,
+                "can_remove": not self._in_use(key),
+                "can_reconfigure": True,
+            })
+        rows.sort(key=lambda r: ((r["name"] or r["model"] or "").lower(), r["ieee"]))
+        return {"enabled": True, "running": True, "state": service.state, "auto_add": auto, "devices": rows}
+
     async def zigbee_setup_new(self, channel: int) -> None:
         try:
             await self._zigbee_service().setup_new(channel)

@@ -1362,6 +1362,10 @@ def create_app(
         await manager.zigbee_change_channel(channel)
         return web.json_response({"ok": True})
 
+    async def zigbee_devices(request: web.Request) -> web.Response:
+        """Wszystkie urządzenia sieci Zigbee (także bez kanału SUPLA) - tylko odczyt."""
+        return web.json_response(manager.zigbee_devices_view(), headers={"Cache-Control": "no-store"})
+
     async def zigbee_map_get(request: web.Request) -> web.Response:
         data = await manager.zigbee_map_view(refresh=False)
         return web.json_response(data, headers={"Cache-Control": "no-store"})
@@ -1634,6 +1638,7 @@ def create_app(
             web.get("/api/energy/{channel}", energy_view),
             web.get("/api/thread-map", thread_map_get),
             web.post("/api/thread-map/refresh", thread_map_refresh),
+            web.get("/api/zigbee/devices", zigbee_devices),
             web.get("/api/zigbee-map", zigbee_map_get),
             web.post("/api/zigbee-map/refresh", zigbee_map_refresh),
             web.post("/api/zigbee/permit", zigbee_permit),

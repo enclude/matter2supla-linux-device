@@ -270,3 +270,57 @@ async def test_zigbee_device_view_settings_info_and_reconfigure(tmp_path):
     message = await manager.zigbee_reconfigure(zigbee_key(BULB_IEEE))
     assert "zakończone" in message and gateway.reinterviewed == [BULB_IEEE]
     await finish(task)
+
+
+async def test_zigbee_device_list_with_and_without_channels(tmp_path):
+    """Lista wszystkich urządzeń Zigbee: kanały, światło bez kanału, nieobsługiwane i nierozpoznane do końca."""
+    other = {**bulb_snapshot(BULB2_IEEE), "model": "Mystery", "logical_type": "EndDevice", "power_source": "Battery",
+             "endpoints": {"1": {"profile": 260, "device_type": 0x0007, "in": {"0": {}, "1": {"33": 150}}, "out": []}}}
+    fresh = {**contact_snapshot(), "ieee": "00:11:22:33:44:55:66:09", "model": None, "initialized": False}
+    gateway = FakeGateway([plug_snapshot(), other, fresh])
+    manager, service, task = await make(tmp_path, gateway)
+    await manager.start_zigbee_join(60, "none", "Lampka")
+    await join(gateway, bulb_snapshot())
+    client = await web_client(manager)
+    try:
+        data = await (await client.get("/api/zigbee/devices")).json()
+        assert data["running"] and len(data["devices"]) == 4  # bez koordynatora
+        rows = {d["ieee"]: d for d in data["devices"]}
+        plug = rows[PLUG_IEEE]
+        assert [(c["supla_channel"], c["type"]) for c in plug["channels"]] == [(0, "onoff"), (1, "meter")]
+        assert plug["no_channel_reason"] is None and not plug["can_remove"] and not plug["can_rename"]
+        assert plug["nwk"] == "0x1a2b" and plug["lqi"] == 200 and plug["logical_type"] == "Router"
+        assert plug["available"] and plug["firmware"] == "1.2.3" and plug["node_id"] == str(PLUG_KEY)
+        bulb = rows[BULB_IEEE]
+        assert bulb["name"] == "Lampka" and bulb["channels"] == [] and bulb["can_remove"] and bulb["can_rename"]
+        assert bulb["no_channel_reason"] == "bez kanału SUPLA (wybór w panelu)"
+        assert bulb["pending"] == [{"endpoint": 1, "type": "light_cct", "reason": "bez kanału SUPLA (wybór w panelu)",
+                                    "can_add": True, "remote": False}]
+        assert bulb["identify"]  # światło bez kanału jest sterowane z panelu - „Znajdź” przez jego nazwę
+        assert rows[BULB2_IEEE]["no_channel_reason"] == "typ urządzenia jeszcze nieobsługiwany"
+        assert rows[BULB2_IEEE]["power_source"] == "Battery" and not rows[BULB2_IEEE]["pending"][0]["can_add"]
+        assert rows[fresh["ieee"]]["no_channel_reason"].startswith("rozpoznanie niedokończone")
+        assert not rows[fresh["ieee"]]["initialized"] and not rows[fresh["ieee"]]["can_rename"]
+        assert "key" not in json.dumps(data)
+        # dostępność według łącznika (brak odpowiedzi na pytania) ma pierwszeństwo przed zha
+        service._health_of(PLUG_IEEE).offline = True
+        plug = next(d for d in (await (await client.get("/api/zigbee/devices")).json())["devices"] if d["ieee"] == PLUG_IEEE)
+        assert plug["zha_available"] and not plug["available"] and plug["health"]["offline"]
+    finally:
+        await client.close()
+        await finish(task)
+
+
+async def test_zigbee_device_list_without_zigbee(tmp_path):
+    manager = Manager(parse_config({}), tmp_path / "devices.yaml", tmp_path / "supla.yaml", "s", "m")
+    client = await web_client(manager)
+    try:
+        assert await (await client.get("/api/zigbee/devices")).json() == {"enabled": False, "running": False, "devices": []}
+        anonymous = TestClient(TestServer(create_app(manager, PANEL_PASSWORD)))
+        await anonymous.start_server()
+        try:
+            assert (await anonymous.get("/api/zigbee/devices")).status == 401
+        finally:
+            await anonymous.close()
+    finally:
+        await client.close()
