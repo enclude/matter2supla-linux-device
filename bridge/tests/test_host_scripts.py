@@ -26,7 +26,7 @@ import yaml
 REPO = Path(__file__).resolve().parents[2]
 HOST_SCRIPTS = ("restore.sh", "factory-reset.sh", "maintenance.sh", "backup.sh", "lib-archive.sh", "lib-safe-io.sh",
                 "lib-thread-mode.sh", "init-thread.sh", "install-backup-timer.sh", "post-update.sh", "import-esp.sh",
-                "lib-safe-io.py", "install.sh", "update.sh", "use-radio-box.sh")
+                "lib-safe-io.py", "install.sh", "update.sh", "use-radio-box.sh", "panel-update.sh")
 DATASET = "0e080000000000010000000300000f35060004001fffe0"
 GUID_OLD = "guid: 9FAFB7C79E37098E3736C5AAABAEAAA0\nauthkey: 00112233445566778899AABBCCDDEEFF\n"
 GUID_ARCHIVE = "guid: 0123456789ABCDEF0123456789ABCDEF\nauthkey: 00112233445566778899AABBCCDDEEFF\n"
@@ -462,7 +462,7 @@ def test_install_units_and_refresh(tree):
     assert r.returncode == 0, r.stderr
     assert "PathExists=" + str(tree.root / "config/maintenance-request") in (units / "m2s-maintenance.path").read_text()
     assert "maintenance.sh --finish" in (units / "m2s-maintenance.service").read_text()
-    assert tree.text("config/host-units") == "backup=1\nmaintenance=1\n"
+    assert tree.text("config/host-units") == "backup=1\nmaintenance=1\nupdate=0\n"
     (tree.root / "config/host-units").unlink()
     r = tree.run("post-update.sh", env=env)
     assert r.returncode == 0, r.stderr
@@ -1200,7 +1200,7 @@ def test_maintenance_is_opt_in(tree):
     assert "WYŁĄCZONE" in r.stdout and not (units / "m2s-maintenance.path").exists()
     assert "disable --now m2s-maintenance.path" in tree.calls()
     assert (units / "m2s-backup-manual.path").exists()
-    assert tree.text("config/host-units") == "backup=1\nmaintenance=0\n"
+    assert tree.text("config/host-units") == "backup=1\nmaintenance=0\nupdate=0\n"
     request(tree, action="factory", keep_identity="1", keep_thread="1")
     r = tree.run("maintenance.sh")
     assert r.returncode == 1 and "wyłączone" in result(tree)["message"]
@@ -1494,3 +1494,349 @@ def test_compose_zigbee_helpers_without_kernel_privileges(addon):
         assert "no-new-privileges:true" in service.get("security_opt", []), name
         if service.get("devices"):
             assert "dialout" in service.get("group_add", []), name
+
+
+# --- aktualizacja z panelu (panel-update.sh, update.sh --expect) --------------------------------------
+
+# Atrapa host/update.sh dla panel-update.sh: zapisuje argumenty, wypisuje FAKE_UPDATE_OUT, kończy kodem FAKE_UPDATE_RC.
+# FAKE_UPDATE_CLOBBER=1 - jak prawdziwa aktualizacja podmienia pliki projektu, także panel-update.sh i pomocnika.
+FAKE_UPDATE = """#!/bin/bash
+echo "update.sh $*" >> "$FAKE_LOG"
+printf '%b' "${FAKE_UPDATE_OUT:-}"
+[ -z "${FAKE_UPDATE_SLEEP:-}" ] || sleep "$FAKE_UPDATE_SLEEP"
+printf '%b' "${FAKE_UPDATE_OUT2:-}"
+if [ "${FAKE_UPDATE_CLOBBER:-}" = 1 ]; then
+  d="$(cd "$(dirname "$0")" && pwd)"
+  printf '#!/bin/bash\necho ZEPSUTE; exit 99\n' > "$d/panel-update.sh"
+  printf 'raise SystemExit(99)\n' > "$d/lib-safe-io.py"
+fi
+exit "${FAKE_UPDATE_RC:-0}"
+"""
+
+UPDATE_OK = ("== 1/6 Wersje\nZainstalowana:      0.6.0\nDocelowa:           0.7.0\n== 3/6 Kopia zapasowa do /x/backups-update\n"
+             "Kopia stanu: /x/backups-update/m2s-backup-20261218-101010.tar.gz\n== 6/6 Sprawdzenie\nAktualizacja zakończona.\n")
+
+
+def panel_tree(tree: Tree, enabled: bool = True) -> Tree:
+    (tree.root / "host/update.sh").write_text(FAKE_UPDATE)
+    env = tree.text(".env") + "M2S_VERSION=0.6.0\n"
+    if enabled:
+        env += "M2S_PANEL_UPDATE=1\n"
+    tree.write(".env", env)
+    return tree
+
+
+def update_request(tree: Tree, *lines: str, target: str = "0.7.0", requested: int | None = None) -> None:
+    body = lines or ("action=update", f"target={target}", f"requested={int(time.time()) if requested is None else requested}")
+    tree.write("config/update-request", "\n".join(body) + "\n")
+
+
+def update_status(tree: Tree) -> dict:
+    return json.loads(tree.text("config/update-status.json"))
+
+
+def run_panel_update(tree: Tree, *args: str, **env: str) -> subprocess.CompletedProcess:
+    return tree.run("panel-update.sh", *args, env={"FAKE_UPDATE_OUT": UPDATE_OK, **env})
+
+
+def test_panel_update_runs_update_with_expect_only(tree):
+    """Zlecenie z panelu = update.sh --yes --expect=<wersja z panelu>, nic więcej; wynik i historia dla panelu."""
+    panel_tree(tree)
+    update_request(tree)
+    r = run_panel_update(tree)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert [line for line in tree.calls().splitlines() if line.startswith("update.sh")] == ["update.sh --yes --expect=0.7.0"]
+    status = update_status(tree)
+    last = status["last"]
+    assert last["state"] == "ok" and last["from"] == "0.6.0" and last["to"] == "0.7.0"
+    assert last["backup"] == "m2s-backup-20261218-101010.tar.gz" and last["finished"] >= last["started"] > 0
+    assert len(status["history"]) == 1 and status["refused"] is None
+    assert not (tree.root / "config/update-request").exists()
+    assert "Aktualizacja zakończona" in tree.text("config/update.log") and "Aktualizacja zakończona" in tree.text("logs/panel-update.log")
+    assert oct((tree.root / "logs").stat().st_mode & 0o777) == "0o700"
+    assert not list(tree.root.glob(".m2s-panel-update.*"))            # kopia robocza skryptu sprzątnięta
+    assert "lib-safe-io.py config write update-status.json 644" in tree.calls()   # zapis w config/ przez pomocnika
+
+
+def test_panel_update_rate_limited_by_host(tree):
+    """Druga próba w ciągu 15 minut (także po nieudanej) - odrzucona przez hosta; wynik poprzedniej zostaje."""
+    panel_tree(tree)
+    update_request(tree)
+    assert run_panel_update(tree, FAKE_UPDATE_RC="1").returncode == 1
+    update_request(tree)
+    r = run_panel_update(tree)
+    assert r.returncode == 1
+    assert tree.calls().count("update.sh --yes") == 1
+    status = update_status(tree)
+    assert "raz na 15 minut" in status["refused"]["message"] and status["last"]["state"] == "error"
+    assert len(status["history"]) == 1
+
+
+def test_panel_update_disabled_by_default(tree):
+    panel_tree(tree, enabled=False)
+    update_request(tree)
+    r = run_panel_update(tree)
+    assert r.returncode == 1 and "update.sh" not in tree.calls()
+    assert "M2S_PANEL_UPDATE=1" in update_status(tree)["refused"]["message"]
+    assert not (tree.root / "config/update-request").exists()
+
+
+@pytest.mark.parametrize("lines", [
+    ("action=update", "target=0.7.0;reboot", "requested=NOW"),
+    ("action=update", "target=../../x", "requested=NOW"),
+    ("action=update", "target=v0.7.0", "requested=NOW"),
+    ("action=update", "requested=NOW"),
+    ("action=restore", "target=0.7.0", "requested=NOW"),
+    ("action=update", "target=0.7.0", "requested=NOW", "url=https://example.invalid/x.git"),
+    ("action=update", "target=0.7.0", "requested=NOW", "target=0.8.0"),
+    ("action=update", "target=0.7.0", "requested=NOW", "$(touch /tmp/m2s-przejete)"),
+    ("action=update", "target=0.7.0", "requested=1"),                     # przeterminowane
+    ("action=update", "target=0.7.0", "requested=FUTURE"),                # z przyszłości
+])
+def test_panel_update_rejects_bad_requests(tree, lines):
+    panel_tree(tree)
+    now = int(time.time())
+    update_request(tree, *(line.replace("NOW", str(now)).replace("FUTURE", str(now + 7200)) for line in lines))
+    r = run_panel_update(tree)
+    assert r.returncode == 1 and "update.sh" not in tree.calls(), r.stdout + r.stderr
+    assert update_status(tree)["refused"]["message"]
+    assert not (tree.root / "logs/panel-update.last").exists()          # odrzucenie nie zużywa limitu prób
+    assert not Path("/tmp/m2s-przejete").exists()
+
+
+def test_panel_update_rolled_back_and_error_reasons(tree):
+    panel_tree(tree)
+    update_request(tree)
+    out = ("== 1/6 Wersje\nZainstalowana:      0.6.0\n== 6/6 Sprawdzenie\nUsługa bridge zgłasza wersję „0.6.0” zamiast „0.7.0”.\n\n"
+           "== Aktualizacja nie powiodła się - przywracam poprzedni stan\nKopia stanu sprzed aktualizacji:  /x/m2s-backup-20261218-101010.tar.gz\n")
+    r = run_panel_update(tree, FAKE_UPDATE_OUT=out, FAKE_UPDATE_RC="1")
+    assert r.returncode == 1
+    last = update_status(tree)["last"]
+    assert last["state"] == "rolled_back" and "zgłasza wersję" in last["message"] and "przywrócono wersję 0.6.0" in last["message"]
+    assert last["backup"] == "m2s-backup-20261218-101010.tar.gz"
+    (tree.root / "logs/panel-update.last").unlink()
+    update_request(tree)
+    out = 'Zainstalowana:      0.6.0\nBŁĄD: najnowsze wydanie to 0.7.1, a panel zlecił 0.7.0 - "odśwież" \\ panel\x1b[31m\n'
+    r = run_panel_update(tree, FAKE_UPDATE_OUT=out, FAKE_UPDATE_RC="1")
+    status = update_status(tree)                                          # poprawny JSON mimo cudzysłowów i ESC
+    assert status["last"]["state"] == "error" and "najnowsze wydanie to 0.7.1" in status["last"]["message"]
+    assert "\x1b" not in status["last"]["message"] and "nic nie zostało zmienione" in status["last"]["message"]
+    assert [e["state"] for e in status["history"]] == ["error", "rolled_back"]
+
+
+def test_panel_update_long_message_stays_valid_json(tree):
+    panel_tree(tree)
+    update_request(tree)
+    out = "BŁĄD: " + 'ż"\\' * 400 + "\n"
+    run_panel_update(tree, FAKE_UPDATE_OUT=out, FAKE_UPDATE_RC="1")
+    assert len(update_status(tree)["last"]["message"]) <= 400
+
+
+def test_panel_update_works_from_staged_copy(tree):
+    """Aktualizacja podmienia host/panel-update.sh i host/lib-safe-io.py - skrypt działa z kopii i kończy pracę."""
+    panel_tree(tree)
+    update_request(tree)
+    r = run_panel_update(tree, FAKE_UPDATE_CLOBBER="1")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert update_status(tree)["last"]["state"] == "ok"
+    assert "ZEPSUTE" not in r.stdout + r.stderr
+
+
+def test_panel_update_progress_visible_while_running(tree):
+    panel_tree(tree)
+    update_request(tree)
+    env = {**os.environ, "PATH": f"{tree.bin}:{os.environ['PATH']}", "FAKE_LOG": str(tree.log), "FAKE_PY": sys.executable,
+           "FAKE_UPDATE_OUT": "== 1/6 Wersje\n== 3/6 Kopia zapasowa do /x\n", "FAKE_UPDATE_SLEEP": "5",
+           "FAKE_UPDATE_OUT2": "== 6/6 Sprawdzenie\n"}
+    proc = subprocess.Popen(["bash", str(tree.root / "host/panel-update.sh")], env=env, stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        seen = None
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            try:
+                last = update_status(tree)["last"]
+            except (OSError, ValueError):
+                last = None
+            if last and last["state"] == "running" and last["phase"].startswith("3/6"):
+                seen = last
+                break
+            time.sleep(0.3)
+        assert seen and seen["to"] == "0.7.0" and seen["finished"] is None
+    finally:
+        proc.wait(timeout=60)
+    assert update_status(tree)["last"]["state"] == "ok"
+
+
+def test_panel_update_refused_while_host_busy(tree):
+    """Blokada wspólna z kopią, odtworzeniem i stanem początkowym: zajęta - odmowa bez zużycia limitu prób."""
+    import fcntl
+
+    panel_tree(tree)
+    (tree.root / "logs").mkdir(mode=0o700, exist_ok=True)
+    update_request(tree)
+    with open(tree.root / "logs/host.lock", "a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        r = run_panel_update(tree)
+        assert r.returncode == 1 and "update.sh" not in tree.calls()
+        assert "inna praca" in update_status(tree)["refused"]["message"]
+        r = tree.run("restore.sh", str(archive(tree.root / "backups" / "m2s-backup-20261217-033000.tar.gz", BACKUP_FILES)), "--force")
+        assert r.returncode == 1 and "inna praca" in r.stderr
+        r = tree.run("backup.sh", env={"M2S_LOCK_WAIT": "1"})
+        assert r.returncode == 1 and "inna praca" in r.stderr
+    assert not (tree.root / "logs/panel-update.last").exists()
+    update_request(tree)
+    assert run_panel_update(tree).returncode == 0
+
+
+def test_panel_update_finish_marks_interrupted_attempt(tree):
+    panel_tree(tree)
+    (tree.root / "logs").mkdir(mode=0o700, exist_ok=True)
+    started = int(time.time()) - 100
+    tree.write("logs/panel-update.state", f"P_STATE=running\nP_FROM=0.6.0\nP_TO=0.7.0\nP_STARTED={started}\nP_REQUESTED={started}\n"
+                                          "P_EVIL=$(touch /tmp/m2s-przejete)\n")
+    update_request(tree)
+    r = run_panel_update(tree, "--finish", SERVICE_RESULT="timeout")
+    assert r.returncode == 0, r.stderr
+    last = update_status(tree)["last"]
+    assert last["state"] == "error" and "przerwane" in last["message"] and "timeout" in last["message"]
+    assert last["started"] == started and last["to"] == "0.7.0"
+    assert not (tree.root / "config/update-request").exists() and not (tree.root / "logs/panel-update.state").exists()
+    assert not Path("/tmp/m2s-przejete").exists()
+    # bez próby w toku --finish niczego nie dopisuje
+    r = run_panel_update(tree, "--finish", SERVICE_RESULT="success")
+    assert r.returncode == 0 and len(update_status(tree)["history"]) == 1
+
+
+def test_panel_update_does_not_follow_symlinks_in_config(tree, private):
+    panel_tree(tree)
+    target = victim(private, "status.json")
+    (tree.root / "config/update-status.json").symlink_to(target)
+    (tree.root / "config/update.log").symlink_to(victim(private, "log"))
+    update_request(tree)
+    r = run_panel_update(tree)
+    assert r.returncode == 0, r.stderr
+    assert target.read_text() == "PLIK ROOTA\n" and (private / "log").read_text() == "PLIK ROOTA\n"
+    assert not (tree.root / "config/update-status.json").is_symlink() and update_status(tree)["last"]["state"] == "ok"
+    # zlecenie podłożone jako dowiązanie nie jest czytane ani wykonywane
+    request = victim(private, "zlecenie", "action=update\ntarget=0.7.0\nrequested=%d\n" % int(time.time()))
+    (tree.root / "logs/panel-update.last").unlink()
+    (tree.root / "config/update-request").symlink_to(request)
+    r = run_panel_update(tree)
+    assert tree.calls().count("update.sh --yes") == 1
+
+
+def test_install_units_for_panel_update(tree):
+    """m2s-update.path tylko przy M2S_PANEL_UPDATE=1, niezależnie od M2S_HOST_MAINTENANCE; host-units dla panelu."""
+    units = tree.root.parent / "systemd"
+    units.mkdir()
+    env = {"M2S_SYSTEMD_DIR": str(units)}
+    tree.write(".env", ENV_BASE + "M2S_PANEL_UPDATE=1\n")
+    r = tree.run("install-backup-timer.sh", "daily", "14", env=env)
+    assert r.returncode == 0, r.stderr
+    service = (units / "m2s-update.service").read_text()
+    assert "ExecStart=" + str(tree.root / "host/panel-update.sh") in service and "panel-update.sh --finish" in service
+    assert "KillMode=mixed" in service and "StartLimitIntervalSec=0" in service
+    assert "PathExists=" + str(tree.root / "config/update-request") in (units / "m2s-update.path").read_text()
+    assert not (units / "m2s-maintenance.path").exists()
+    assert tree.text("config/host-units") == "backup=1\nmaintenance=0\nupdate=1\n"
+    assert "enable --now m2s-update.path" in tree.calls()
+    tree.write(".env", ENV_BASE)                                          # wyłączenie: jednostki znikają
+    r = tree.run("post-update.sh", env=env)
+    assert r.returncode == 0, r.stderr
+    assert not (units / "m2s-update.path").exists() and not (units / "m2s-update.service").exists()
+    assert tree.text("config/host-units") == "backup=1\nmaintenance=0\nupdate=0\n"
+    assert "Aktualizacja z panelu: wyłączona" in r.stdout
+
+
+@pytest.mark.parametrize("line,enabled", [
+    ("M2S_PANEL_UPDATE=1", True), ('M2S_PANEL_UPDATE="1"  # tak', True), ("M2S_PANEL_UPDATE=0", False),
+    ("M2S_PANEL_UPDATE=yes", False), ("#M2S_PANEL_UPDATE=1", False), ("M2S_HOST_MAINTENANCE=1", False), ("", False),
+])
+def test_panel_update_switch_parsing(tree, line, enabled):
+    tree.write(".env", ENV_BASE + line + "\n")
+    assert (lib(tree, "m2s_panel_update_enabled").returncode == 0) == enabled
+
+
+# Atrapy dla update.sh --expect: kontener łącznika zgłasza FAKE_CURRENT, API GitHuba - FAKE_LATEST.
+FAKE_DOCKER_UPDATE = """#!/bin/bash
+echo "docker $*" >> "$FAKE_LOG"
+case "$*" in
+  "compose ps -a -q bridge"|"compose ps -a -q supla") echo kontener ;;
+  "exec kontener printenv M2S_BUILD_VERSION") echo "$FAKE_CURRENT" ;;
+esac
+exit 0
+"""
+FAKE_CURL = """#!/bin/bash
+echo "curl $*" >> "$FAKE_LOG"
+case "$*" in
+  *api.github.com*) printf '{"tag_name": "v%s", "html_url": "https://github.com/x"}' "$FAKE_LATEST" ;;
+  *) exit 22 ;;
+esac
+"""
+
+
+def expect_tree(tree: Tree) -> Tree:
+    shutil.copyfile(REPO / "host/update.sh", tree.root / "host/update.sh")
+    (tree.bin / "docker").write_text(FAKE_DOCKER_UPDATE)
+    (tree.bin / "curl").write_text(FAKE_CURL)
+    (tree.bin / "curl").chmod(0o755)
+    tree.write("docker-compose.yml", "services: {}\n")
+    return tree
+
+
+@pytest.mark.parametrize(("current", "latest", "expect", "message"), [
+    ("0.6.0", "0.7.1", "0.7.0", "najnowsze wydanie to 0.7.1, a panel zlecił 0.7.0"),
+    ("edge", "0.7.0", "0.7.0", "nie jest wydaniem"),
+    ("nieznana", "0.7.0", "0.7.0", "nie jest wydaniem"),
+    ("0.7.0", "0.7.0", "0.7.0", "nie jest nowsza"),
+    ("0.8.0", "0.7.0", "0.7.0", "nie jest nowsza"),
+])
+def test_update_expect_refuses_anything_but_newer_latest(tree, current, latest, expect, message):
+    """update.sh --expect (zlecenie z panelu): tylko najnowsze wydanie i tylko w górę; inaczej błąd bez zmian."""
+    expect_tree(tree)
+    r = tree.run("update.sh", "--yes", f"--expect={expect}", env={"FAKE_CURRENT": current, "FAKE_LATEST": latest})
+    assert r.returncode == 1 and message in r.stderr, r.stdout + r.stderr
+    calls = tree.calls()
+    assert "compose pull" not in calls and "compose up" not in calls and "backup" not in calls
+    assert tree.text(".env").count("M2S_VERSION") == 0
+
+
+@pytest.mark.parametrize("args", [("--expect=0.7.0", "0.7.0"), ("--expect=0.7.0", "--without-backup"),
+                                  ("--expect=0.7.0", "--check"), ("--expect=v0.7.0",), ("--expect=0.7.0;id",)])
+def test_update_expect_takes_no_other_target_or_options(tree, args):
+    expect_tree(tree)
+    r = tree.run("update.sh", "--yes", *args, env={"FAKE_CURRENT": "0.6.0", "FAKE_LATEST": "0.7.0"})
+    assert r.returncode == 1 and "docker" not in tree.calls() and "curl" not in tree.calls()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="potrzebny git")
+def test_update_expect_fetches_tags_only_from_official_repository(tree):
+    """W repozytorium git zlecenie z panelu pobiera tagi z adresu wpisanego w skrypt, nie z remote w .git/config."""
+    expect_tree(tree)
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+    git = lambda *a: subprocess.run(["git", "-C", str(tree.root), *a], env=env, check=True, capture_output=True)  # noqa: E731
+    git("init", "-q")
+    git("remote", "add", "origin", "https://example.invalid/obcy.git")
+    git("add", "docker-compose.yml")
+    git("commit", "-qm", "x")
+    fake_git = tree.bin / "git"
+    fake_git.write_text('#!/bin/bash\ncase " $* " in *" fetch "*) echo "git $*" >> "$FAKE_LOG"; exit 1 ;; esac\nexec /usr/bin/git "$@"\n')
+    fake_git.chmod(0o755)
+    r = tree.run("update.sh", "--yes", "--expect=0.7.0", env={"FAKE_CURRENT": "0.6.0", "FAKE_LATEST": "0.7.0"})
+    assert r.returncode == 1 and "git fetch z https://github.com/enclude/matter2supla-linux-device.git" in r.stderr
+    fetch = next(line for line in tree.calls().splitlines() if line.startswith("git ") and " fetch " in f" {line} ")
+    assert "https://github.com/enclude/matter2supla-linux-device.git" in fetch and "example.invalid" not in fetch
+    assert "compose up" not in tree.calls()
+
+
+def test_update_refuses_while_host_busy(tree):
+    import fcntl
+
+    expect_tree(tree)
+    (tree.root / "logs").mkdir(mode=0o700, exist_ok=True)
+    with open(tree.root / "logs/host.lock", "a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        r = tree.run("update.sh", "--yes", "--expect=0.7.0", env={"FAKE_CURRENT": "0.6.0", "FAKE_LATEST": "0.7.0"})
+    assert r.returncode == 1 and "inna praca" in r.stderr and "curl" not in tree.calls()

@@ -8,6 +8,8 @@
 # Odtworzenie kopii i stan początkowy z panelu (plik config/maintenance-request uruchamia host/maintenance.sh,
 # jednostki m2s-maintenance.path i .service) są instalowane tylko przy M2S_HOST_MAINTENANCE=1 w .env -
 # hasło panelu dawałoby inaczej uprawnienia roota. Bez tego jednostki są wyłączane i usuwane.
+# Aktualizacja bramki z panelu (plik config/update-request uruchamia host/panel-update.sh, jednostki
+# m2s-update.path i .service) ma osobny wyłącznik: M2S_PANEL_UPDATE=1 w .env - tak samo instalowana albo usuwana.
 # Plik config/host-units mówi panelowi, które jednostki są zainstalowane.
 #
 # Użycie: sudo ./host/install-backup-timer.sh [daily|weekly] [liczba-kopii] [GG:MM]
@@ -24,6 +26,9 @@ m2s_require_safe_layout
 # Zlecenia z panelu (odtworzenie, stan początkowy): włączane jawnie, M2S_HOST_MAINTENANCE=1 w .env.
 MAINTENANCE=0
 m2s_maintenance_enabled && MAINTENANCE=1
+# Aktualizacja do najnowszego wydania z panelu: osobno, M2S_PANEL_UPDATE=1 w .env.
+PANEL_UPDATE=0
+m2s_panel_update_enabled && PANEL_UPDATE=1
 SYSTEMD="${M2S_SYSTEMD_DIR:-/etc/systemd/system}"
 if [ "${1:-}" = --refresh ]; then
   [ -f "$SYSTEMD/m2s-backup.timer" ] || { echo "Kopia zapasowa z harmonogramem nie jest zainstalowana - pomijam."; exit 0; }
@@ -149,10 +154,43 @@ PathExists=$DIR/config/maintenance-request
 [Install]
 WantedBy=multi-user.target
 UNIT
-# Stare zlecenia nie mogą niczego wyzwolić przy instalacji.
+cat > "$SYSTEMD/m2s-update.service" <<UNIT
+[Unit]
+Description=Matter2Supla - aktualizacja do najnowszego wydania zlecona z panelu
+After=docker.service
+Requires=docker.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+WorkingDirectory=$DIR
+TimeoutStartSec=60min
+# Zatrzymanie: sygnał tylko do skryptu, który przekazuje go host/update.sh - ten wycofuje zmiany.
+KillMode=mixed
+TimeoutStopSec=15min
+# Skrypt podmienia pliki projektu, także siebie - działa z kopii w katalogu roboczym (patrz jego opis).
+ExecStart=$DIR/host/panel-update.sh
+# Zdjęcie zlecenia i przerwana próba w historii dla panelu także wtedy, gdy skrypt został przerwany.
+ExecStopPost=$DIR/host/panel-update.sh --finish
+UNIT
+cat > "$SYSTEMD/m2s-update.path" <<UNIT
+[Unit]
+Description=Matter2Supla - zlecenie aktualizacji z panelu
+
+[Path]
+PathExists=$DIR/config/update-request
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+# Stare zlecenia nie mogą niczego wyzwolić przy instalacji. Zlecenie aktualizacji zostaje, gdy aktualizacja właśnie
+# trwa (ten skrypt uruchamia wtedy host/post-update.sh z nowej wersji) - skrypt zdjął je zresztą na początku.
 mkdir -p "$DIR/config"
-m2s_bridge_rm "$DIR/config/backup-request" "$DIR/config/maintenance-request" || true
-printf 'backup=1\nmaintenance=%s\n' "$MAINTENANCE" | m2s_bridge_write "$DIR/config/host-units" 644 \
+m2s_bridge_rm "$DIR/config/backup-request" "$DIR/config/maintenance-request" "$DIR/config/update-request" || true
+printf 'backup=1\nmaintenance=%s\nupdate=%s\n' "$MAINTENANCE" "$PANEL_UPDATE" | m2s_bridge_write "$DIR/config/host-units" 644 \
   || echo "UWAGA: nie zapisano config/host-units (panel nie pokaże przycisków kopii i odtworzenia)" >&2
 systemctl daemon-reload
 systemctl enable --now m2s-backup.timer m2s-backup-prune.timer m2s-backup-manual.path
@@ -164,5 +202,14 @@ else
   systemctl daemon-reload
   echo "Zlecenia odtworzenia i stanu początkowego z panelu: wyłączone (włączenie: M2S_HOST_MAINTENANCE=1 w .env," \
        "potem sudo ./host/install-backup-timer.sh --refresh)."
+fi
+if [ "$PANEL_UPDATE" = 1 ]; then
+  systemctl enable --now m2s-update.path
+else
+  # Bez „stop” usługi: gdy ten skrypt działa w ramach aktualizacji z panelu, zatrzymałby ją w połowie.
+  systemctl disable --now m2s-update.path 2>/dev/null || true
+  rm -f "$SYSTEMD/m2s-update.path" "$SYSTEMD/m2s-update.service"
+  systemctl daemon-reload
+  echo "Aktualizacja z panelu: wyłączona (włączenie: M2S_PANEL_UPDATE=1 w .env, potem sudo ./host/install-backup-timer.sh --refresh)."
 fi
 systemctl list-timers m2s-backup.timer --no-pager | head -3

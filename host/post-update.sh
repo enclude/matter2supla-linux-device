@@ -11,6 +11,8 @@
 #   - kopie wysłane z panelu (m2s-upload-*) przeniesione z backups/ do backups-upload/ (tylko root)
 #   - odtworzenie i stan początkowy z panelu są od tej wersji domyślnie wyłączone: jednostka
 #     m2s-maintenance.path jest wyłączana, chyba że .env ma jawnie M2S_HOST_MAINTENANCE=1
+#   - aktualizacja z panelu (m2s-update.path, host/panel-update.sh) jest instalowana tylko przy jawnym
+#     M2S_PANEL_UPDATE=1 w .env - aktualizacja niczego nie włącza sama
 #   - konfiguracja brokera jest w mosquitto/ (katalog roota): dawne config/mosquitto i
 #     config/devices.example.yaml (katalog łącznika) są usuwane
 #   - instalacje z donglem USB sprzed profili compose dostają COMPOSE_PROFILES=usb-thread w .env (bez tego

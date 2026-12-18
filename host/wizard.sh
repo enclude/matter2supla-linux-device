@@ -27,6 +27,7 @@
 #   --bluetooth=phone|host|none  parowanie: telefon, adapter tego komputera, bez Bluetootha
 #   --backup=GG:MM|off     godzina codziennej kopii zapasowej (domyślnie 03:30)
 #   --host-maintenance=on|off  odtwarzanie i stan początkowy z panelu (domyślnie off)
+#   --panel-update=on|off  przycisk „Aktualizuj” w panelu (domyślnie: on w nowej instalacji, w istniejącej bez zmian)
 #   --update-check=on|off  informacja o nowych wydaniach w panelu (domyślnie on)
 #   --channel-deletion=auto|on|off  usuwanie kanałów w SUPLA Cloud (domyślnie auto)
 #   --secrets-stdin        sekrety ze standardowego wejścia, wiersze KLUCZ=wartość: M2S_WEB_PASSWORD,
@@ -56,7 +57,7 @@ FLASHER="https://matter2supla.zjawa.tech"
 # --- opcje -----------------------------------------------------------------------------------------------
 YES=0; SECRETS=0; ADOPT=1; LOG="/var/log/matter2supla-install.log"
 IFACE=""; PANEL=""; PASSWORD_MODE=""; THREAD=""; THREAD_PORT=""; BOX_PORT=""; BOX_WIFI=""; BOX_THREAD=""
-ZIGBEE=""; ZIGBEE_PORT=""; ZIGBEE_RADIO=""; BLUETOOTH=""; BACKUP=""; MAINTENANCE=""; UPDATE_CHECK=""; DELETION=""
+ZIGBEE=""; ZIGBEE_PORT=""; ZIGBEE_RADIO=""; BLUETOOTH=""; BACKUP=""; MAINTENANCE=""; PANEL_UPDATE=""; UPDATE_CHECK=""; DELETION=""
 usage() { sed -n '/^# Użycie/,/^# Kody wyjścia/p' "$0" | sed 's/^# \{0,1\}//'; }
 bad() { echo "Zła opcja: $(printf '%s' "$1" | LC_ALL=C tr -c 'A-Za-z0-9=:/._-' '?') (lista: --help)" >&2; exit 2; }
 for arg in "$@"; do
@@ -81,6 +82,7 @@ for arg in "$@"; do
     --backup=off) BACKUP=off ;;
     --backup=*) [[ "$value" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || bad "$arg"; BACKUP="$value" ;;
     --host-maintenance=on|--host-maintenance=off) MAINTENANCE="$value" ;;
+    --panel-update=on|--panel-update=off) PANEL_UPDATE="$value" ;;
     --update-check=on|--update-check=off) UPDATE_CHECK="$value" ;;
     --channel-deletion=auto|--channel-deletion=on|--channel-deletion=off) DELETION="$value" ;;
     --log=/*) [[ "$value" =~ ^/[A-Za-z0-9._/-]+$ ]] || bad "$arg"; LOG="$value" ;;
@@ -541,11 +543,17 @@ section "8. Ustawienia dodatkowe"
 TIMER_INSTALLED=0
 [ -f "${M2S_SYSTEMD_DIR:-/etc/systemd/system}/m2s-backup.timer" ] && TIMER_INSTALLED=1
 [ -n "$MAINTENANCE" ] || { [ "$(env_now M2S_HOST_MAINTENANCE)" = 1 ] && MAINTENANCE=on || MAINTENANCE=off; }
+# Aktualizacja z panelu: w nowej instalacji domyślnie włączona (tylko najnowsze oficjalne wydanie, z kopią
+# i wycofaniem); w istniejącej bez zmian - ponowne uruchomienie kreatora niczego samo nie włącza.
+if [ -z "$PANEL_UPDATE" ]; then
+  if [ "$EXISTING" = 0 ] || [ "$(env_now M2S_PANEL_UPDATE)" = 1 ]; then PANEL_UPDATE=on; else PANEL_UPDATE=off; fi
+fi
 [ -n "$DELETION" ] || { DELETION="$(env_now M2S_CHANNEL_DELETION)"; DELETION="${DELETION:-auto}"; }
 [ -n "$UPDATE_CHECK" ] || UPDATE_CHECK=on
 if [ "$TTY" = 1 ]; then
   out "Domyślnie: codzienna kopia zapasowa $([ "$TIMER_INSTALLED" = 1 ] && echo "(harmonogram bez zmian)" || echo "o 03:30"),"
-  out "odtwarzanie z panelu $([ "$MAINTENANCE" = on ] && echo "włączone" || echo "wyłączone"), informacja o nowych wydaniach, usuwanie kanałów w SUPLA Cloud: $DELETION."
+  out "odtwarzanie z panelu $([ "$MAINTENANCE" = on ] && echo "włączone" || echo "wyłączone"), aktualizacja z panelu $([ "$PANEL_UPDATE" = on ] && echo "włączona" || echo "wyłączona"),"
+  out "informacja o nowych wydaniach, usuwanie kanałów w SUPLA Cloud: $DELETION."
   if yesno "Zmienić te ustawienia?" n; then
     while :; do
       ask answer "Godzina codziennej kopii zapasowej (GG:MM, „off” = bez harmonogramu)" "${BACKUP:-03:30}"
@@ -555,6 +563,9 @@ if [ "$TTY" = 1 ]; then
     out "Odtwarzanie kopii i stan początkowy z panelu uruchamiają skrypt jako root - hasło panelu daje wtedy pełną"
     out "kontrolę nad tym komputerem. Kopie zapasowe działają bez tego."
     if yesno "Włączyć odtwarzanie i stan początkowy z panelu?" "$([ "$MAINTENANCE" = on ] && echo t || echo n)"; then MAINTENANCE=on; else MAINTENANCE=off; fi
+    out "Przycisk „Aktualizuj” w panelu instaluje tylko najnowsze wydanie z oficjalnego repozytorium, najpierw robi"
+    out "kopię, a przy błędzie wraca do poprzedniej wersji. Bez niego aktualizacja tylko z konsoli (host/update.sh)."
+    if yesno "Włączyć aktualizację bramki z panelu?" "$([ "$PANEL_UPDATE" = on ] && echo t || echo n)"; then PANEL_UPDATE=on; else PANEL_UPDATE=off; fi
     if [ "$EXISTING" = 0 ]; then
       if yesno "Pokazywać w panelu informację o nowych wydaniach (raz na dobę pytanie do GitHuba)?" t; then UPDATE_CHECK=on; else UPDATE_CHECK=off; fi
     fi
@@ -584,7 +595,8 @@ SUMMARY=(
   "Bluetooth:         $(case "$BLUETOOTH" in phone) echo "telefon" ;; host) echo "adapter tego komputera" ;; *) echo "bez" ;; esac)"
   "Konto SUPLA:       $(if [ -n "$SUPLA_SERVER" ]; then echo "$SUPLA_SERVER, e-mail podany"; elif [ "$HAS_ACCOUNT" = 1 ]; then echo "bez zmian"; else echo "później w panelu"; fi)"
   "Kopia zapasowa:    $(case "${BACKUP:-}" in off) echo "bez harmonogramu" ;; '') [ "$TIMER_INSTALLED" = 1 ] && echo "bez zmian" || echo "codziennie 03:30" ;; *) echo "codziennie $BACKUP" ;; esac)"
-  "Odtwarzanie z panelu: $([ "$MAINTENANCE" = on ] && echo włączone || echo wyłączone); nowe wydania: $([ "$UPDATE_CHECK" = on ] && echo tak || echo nie); usuwanie kanałów: $DELETION"
+  "Odtwarzanie z panelu: $([ "$MAINTENANCE" = on ] && echo włączone || echo wyłączone); aktualizacja z panelu: $([ "$PANEL_UPDATE" = on ] && echo włączona || echo wyłączona)"
+  "Nowe wydania:      $([ "$UPDATE_CHECK" = on ] && echo "informacja w panelu" || echo "bez sprawdzania"); usuwanie kanałów: $DELETION"
 )
 section "Podsumowanie"
 for line in "${SUMMARY[@]}"; do out "  $line"; done
@@ -635,7 +647,7 @@ fi
 ARGS+=("--zigbee=$ZIGBEE")
 [ -n "$ZIGBEE_DEVICE" ] && ARGS+=("--zigbee-device=$ZIGBEE_DEVICE")
 [ -n "$ZIGBEE_RADIO" ] && [ "$ZIGBEE" = usb ] && ARGS+=("--zigbee-radio=$ZIGBEE_RADIO")
-ARGS+=("--bluetooth=$BLUETOOTH" "--host-maintenance=$MAINTENANCE" "--update-check=$UPDATE_CHECK" "--channel-deletion=$DELETION")
+ARGS+=("--bluetooth=$BLUETOOTH" "--host-maintenance=$MAINTENANCE" "--panel-update=$PANEL_UPDATE" "--update-check=$UPDATE_CHECK" "--channel-deletion=$DELETION")
 [ -n "$BACKUP" ] && ARGS+=("--backup=$BACKUP")
 ARGS+=(--secrets-stdin "$IFACE")
 echo "host/install.sh ${ARGS[*]}"

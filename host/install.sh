@@ -29,6 +29,7 @@
 #                              (domyślnie w nowej instalacji: adapter, jeśli jest)
 #     --backup=GG:MM|off       godzina codziennej kopii zapasowej (domyślnie 03:30) albo bez harmonogramu
 #     --host-maintenance=on|off  zlecenia odtworzenia i stanu początkowego z panelu (M2S_HOST_MAINTENANCE)
+#     --panel-update=on|off    przycisk „Aktualizuj” w panelu: najnowsze wydanie, z kopią i wycofaniem (M2S_PANEL_UPDATE)
 #     --update-check=on|off    sprawdzanie nowych wydań przez łącznik (tylko przy tworzeniu config/devices.yaml)
 #     --channel-deletion=auto|on|off  usuwanie kanałów w SUPLA Cloud (M2S_CHANNEL_DELETION; auto = bez wpisu)
 #     --secrets-stdin          ze standardowego wejścia wiersze KLUCZ=wartość: M2S_WEB_PASSWORD, SUPLA_SERVER,
@@ -41,7 +42,7 @@ DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$DIR"
 
 LAN=0; IFACE=""; ZIGBEE=""; THREAD=""; THREAD_DEVICE=""; ZIGBEE_DEVICE=""; ZIGBEE_RADIO=""; BLUETOOTH_MODE=""
-BACKUP=""; MAINTENANCE=""; UPDATE_CHECK=""; DELETION=""; SECRETS=0
+BACKUP=""; MAINTENANCE=""; PANEL_UPDATE=""; UPDATE_CHECK=""; DELETION=""; SECRETS=0
 bad_value() { echo "Zła wartość opcji: $(printf '%s' "$1" | LC_ALL=C tr -c 'A-Za-z0-9=:/._-' '?')" >&2; exit 2; }
 for arg in "$@"; do
   case "$arg" in
@@ -55,6 +56,7 @@ for arg in "$@"; do
     --backup=off) BACKUP=off ;;
     --backup=*) [[ "${arg#*=}" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || bad_value "$arg"; BACKUP="${arg#*=}" ;;
     --host-maintenance=on|--host-maintenance=off) MAINTENANCE="${arg#*=}" ;;
+    --panel-update=on|--panel-update=off) PANEL_UPDATE="${arg#*=}" ;;
     --update-check=on|--update-check=off) UPDATE_CHECK="${arg#*=}" ;;
     --channel-deletion=auto|--channel-deletion=on|--channel-deletion=off) DELETION="${arg#*=}" ;;
     --secrets-stdin) SECRETS=1 ;;
@@ -328,6 +330,10 @@ if [ -n "$NEW_SUPLA_MAIL" ]; then env_set SUPLA_MAIL "$NEW_SUPLA_MAIL"; echo "Pl
 case "$MAINTENANCE" in
   on) env_set M2S_HOST_MAINTENANCE 1 ;;
   off) env_unset M2S_HOST_MAINTENANCE ;;
+esac
+case "$PANEL_UPDATE" in
+  on) env_set M2S_PANEL_UPDATE 1 ;;
+  off) env_unset M2S_PANEL_UPDATE ;;
 esac
 case "$DELETION" in
   on|off) env_set M2S_CHANNEL_DELETION "$DELETION" ;;
