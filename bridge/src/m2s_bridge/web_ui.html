@@ -1385,6 +1385,12 @@ const REMOVE_NODE_CONFIRM = "Usunąć urządzenie z kontrolera Matter? Zostanie 
 const replaceChoice = {};  // nazwa kanału -> wybrany węzeł (lista jest przebudowywana co 2 s)
 const RELAY_COVER_CONFIRM = (c) => `Dodać jeden kanał rolety z dwóch przekaźników? Endpoint ${c.endpoint} = góra, endpoint ${c.endpoint_down} = dół (odwrotne podłączenie silnika poprawisz w SUPLA Cloud opcją odwróconego silnika). Pozycję liczy supla-device z czasów otwierania i zamykania ustawionych w SUPLA Cloud. Kanału nie da się później zamienić na dwa przekaźniki - można go tylko usunąć razem z historią.`;
 
+function fmtLeft(seconds) {
+  // Odliczanie okna parowania: „4:35”.
+  const s = Math.max(0, Math.round(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
 function timeAgo(seconds) {
   // „Ostatnio widziane” z czasu epoki podanego przez łącznik.
   if (!seconds) return "brak danych od startu łącznika";
@@ -2966,7 +2972,7 @@ function renderZigbee(z) {
   const rr = z.radio_restart;
   if (rr && !rr.recovered) {
     parts.push(el("div", "notice warn", `Radio Zigbee nie nadaje (${new Date(rr.at * 1000).toLocaleString("pl-PL")}): ${rr.message}. ` +
-      "Jeśli urządzenia nie wrócą, uruchom ponownie usługi Zigbee: docker compose restart zigbee-serial ziggurat bridge"));
+      "Jeśli urządzenia nie wrócą, uruchom ponownie usługi Zigbee: " + (z.restart_hint || "docker compose restart bridge")));
   }
   $("zigbee-state").replaceChildren(...parts);
   $("zigbee-setup").hidden = z.state !== "setup";
@@ -2974,7 +2980,7 @@ function renderZigbee(z) {
   $("zigbee-radio").hidden = z.state !== "running";
   const open = z.permit_left > 0;
   $("zb-join-button").disabled = open;
-  $("zb-join-button").textContent = open ? `Sieć otwarta jeszcze ${z.permit_left} s` : "Otwórz sieć na 60 s";
+  $("zb-join-button").textContent = open ? `Sieć otwarta jeszcze ${fmtLeft(z.permit_left)}` : "Otwórz sieć na 5 min";
   $("zb-join-stop").hidden = !open;
   const rows = (z.joining || []).map((j) => {
     const li = el("li", null, `${[j.manufacturer, j.model].filter(Boolean).join(" ") || "urządzenie"} · ${j.ieee} · ${ZB_JOIN[j.status] || j.status}`);
@@ -3213,7 +3219,7 @@ $("zb-new").onclick = () => {
 $("zb-join-form").addEventListener("submit", (e) => {
   e.preventDefault();
   act(async () => {
-    await post("/api/zigbee/permit", { seconds: 60, target: $("zb-join-target").value, name: $("zb-join-name").value });
+    await post("/api/zigbee/permit", { seconds: 300, target: $("zb-join-target").value, name: $("zb-join-name").value });
     $("zb-join-name").value = "";
   }, $("zb-join-status"));
 });

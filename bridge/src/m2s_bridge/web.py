@@ -1316,7 +1316,7 @@ def create_app(
         name = data.get("name") or ""
         if not isinstance(name, str):
             raise ValueError("name musi być tekstem")
-        seconds = data.get("seconds", 60)
+        seconds = data.get("seconds", 300)
         if isinstance(seconds, bool) or not isinstance(seconds, int):
             raise ValueError("seconds musi być liczbą")
         await manager.start_zigbee_join(seconds, str(data.get("target") or "channel"), name)

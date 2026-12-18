@@ -391,6 +391,7 @@ async def test_radio_that_stopped_transmitting_is_reconnected(data_dir, monkeypa
     monkeypatch.setattr(zb, "RETRY_MIN_SEC", 0.01)
     core, recorder, gateway, service, clock, task = await start(data_dir, [plug_snapshot(on=True)])
     started = clock.now
+    gateway.application_controller.radio_alive = False   # samo radio też nie odpowiada
     gateway.devices[PLUG_IEEE].unplug()
     await tick(service, clock, started + 60)
     await tick(service, clock, started + 90)
@@ -403,6 +404,7 @@ async def test_radio_that_stopped_transmitting_is_reconnected(data_dir, monkeypa
     assert service.radio_stalls == 1 and service.restarts == 1
     warning = service.status()["radio_restart"]
     assert warning["attempt"] == 1 and not warning["recovered"] and "ponowne połączenie z radiem" in warning["message"]
+    assert "nie odpowiada na pytanie" in warning["message"]
     # Po ponownym połączeniu radio dalej milczy: kolejna próba dopiero po RADIO_RETRY_MIN_SEC, potem dwa razy rzadziej.
     restarted = clock.now
     for at in (restarted + 60, restarted + 90, restarted + zb.RADIO_RETRY_MIN_SEC - 1):
@@ -436,4 +438,55 @@ async def test_radio_is_not_reconnected_while_some_device_answers_or_network_is_
     assert service.radio_stalled(clock.now) is not None
     service.permit_until = time.monotonic() + 60   # parowanie w toku: nie przerywamy
     assert service.radio_check(clock.now) is False and service.restarts == 0
+    await stop(task)
+
+
+async def test_silent_devices_with_answering_radio_are_not_a_radio_failure(data_dir, monkeypatch):
+    """Jedyne urządzenie zasilane z sieci wyjęte z prądu: wszystko milczy, ale radio odpowiada na pytanie -
+    łącznik nie łączy się z radiem od nowa i nie pokazuje ostrzeżenia „Radio Zigbee nie nadaje”."""
+    monkeypatch.setattr(zb, "RETRY_MIN_SEC", 0.01)
+    core, recorder, gateway, service, clock, task = await start(data_dir, [plug_snapshot(on=True)])
+    started = clock.now
+    gateway.devices[PLUG_IEEE].unplug()
+    for at in (60, 90, zb.RADIO_STALL_SEC):
+        await tick(service, clock, started + at)
+    async with asyncio.timeout(2):
+        while service.radio_probe is None:
+            await asyncio.sleep(0.01)
+    assert gateway.application_controller.watchdog_feeds >= 1
+    assert service.restarts == 0 and not gateway.stopped and service.radio_restart is None
+    status = service.status()
+    assert "radio odpowiada" in status["radio_probe"]["message"]
+    # Następne sprawdzenie dopiero po RADIO_RETRY_MIN_SEC.
+    assert service.radio_check(clock.now + 60) is False
+    await stop(task)
+
+
+def test_restart_hint_follows_mode(monkeypatch):
+    monkeypatch.setenv("M2S_ZIGBEE_SERVICES", "zigbee-serial  ziggurat")
+    service = zb.ZigbeeService(ZigbeeSettings(radio="ziggurat", path="ws://127.0.0.1:9999"), core=None)
+    assert service.restart_hint() == "docker compose restart zigbee-serial ziggurat bridge"
+    monkeypatch.delenv("M2S_ZIGBEE_SERVICES")
+    service = zb.ZigbeeService(ZigbeeSettings(radio="znp", path="/dev/zigbee"), core=None)
+    assert service.restart_hint() == "docker compose restart bridge"
+    service = zb.ZigbeeService(ZigbeeSettings(radio="m2s-ncp", path="box:///config/radios.json"), core=None)
+    assert "pudełko" in service.restart_hint()
+
+
+async def test_long_pairing_window_is_renewed_and_can_be_closed(data_dir, monkeypatch):
+    """Okno parowania dłuższe niż jedno otwarcie w Zigbee (254 s): łącznik otwiera sieć ponownie przed końcem;
+    zamknięcie z panelu przerywa przedłużanie."""
+    monkeypatch.setattr(zb, "PERMIT_STEP_SEC", 1)
+    monkeypatch.setattr(zb, "PERMIT_RENEW_BEFORE_SEC", 0)
+    core, recorder, gateway, service, clock, task = await start(data_dir, [plug_snapshot(on=True)])
+    app = gateway.application_controller
+    await service.permit(3)
+    assert app.permits == [1] and 2 <= service.status()["permit_left"] <= 3
+    await asyncio.sleep(1.3)
+    assert app.permits == [1, 1]
+    await service.permit(0)
+    assert app.permits[-1] == 0 and service.status()["permit_left"] == 0
+    await asyncio.sleep(1.2)
+    assert app.permits[-1] == 0   # przedłużanie zatrzymane
+    assert zb.PERMIT_DEFAULT_SEC == 300
     await stop(task)

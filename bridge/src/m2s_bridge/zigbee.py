@@ -48,8 +48,10 @@ RECONCILE_SEC = 10.0  # dostępność i zmiany, których nie zgłosiło zdarzeni
 BACKUP_EVERY_SEC = 6 * 3600
 BACKUP_FIRST_SEC = 120.0
 GROUP_SYNC_SEC = 600.0
-PERMIT_DEFAULT_SEC = 60
-PERMIT_MAX_SEC = 254
+PERMIT_DEFAULT_SEC = 300  # okno parowania z panelu: 5 min
+PERMIT_MAX_SEC = 900
+PERMIT_STEP_SEC = 254  # najdłużej na jedno otwarcie w Zigbee (Mgmt_Permit_Joining_req, 0xFF = bez końca)
+PERMIT_RENEW_BEFORE_SEC = 30  # dłuższe okno: kolejne otwarcie tyle przed końcem poprzedniego
 COMMAND_TIMEOUT_SEC = 10.0
 RECONFIGURE_TIMEOUT_SEC = 120.0  # ponowne rozpoznanie: deskryptory, powiązania, raportowanie, odczyt atrybutów
 TX_FAILURES_KEPT = 20
@@ -89,6 +91,7 @@ PING_TARGETS = ((zm.BASIC, 0x0000), (zm.ONOFF, 0x0000))  # ZCLVersion (obowiązk
 RADIO_STALL_SEC = 300.0
 RADIO_RETRY_MIN_SEC = 900.0
 RADIO_RETRY_MAX_SEC = 4 * 3600.0
+RADIO_PROBE_TIMEOUT_SEC = 20.0  # pytanie samego radia, zanim łącznik uzna je za zepsute
 
 ReadyCallback = Callable[[int, bool], Awaitable[None]]
 GatewayFactory = Callable[[ZigbeeSettings, Path, "int | None"], Awaitable[Any]]
@@ -366,6 +369,7 @@ class ZigbeeService:
         self.on_remote_event: Callable[[int, dict[str, Any], str], None] | None = None
         self.joining: collections.OrderedDict[str, dict[str, Any]] = collections.OrderedDict()
         self.permit_until = 0.0
+        self._permit_task: asyncio.Task[None] | None = None
         self.tx_failures: collections.deque[dict[str, Any]] = collections.deque(maxlen=TX_FAILURES_KEPT)
         self.energy: dict[str, Any] | None = None
         self.topology_at: float | None = None
@@ -390,6 +394,8 @@ class ZigbeeService:
         self._last_frame = 0.0
         self._radio_next = 0.0  # najwcześniejsza kolejna próba ponownego połączenia z radiem (zegar `clock`)
         self.radio_stalls = 0  # próby z rzędu bez ramki od urządzeń pomiędzy nimi
+        self._radio_probing = False
+        self.radio_probe: dict[str, Any] | None = None  # ostatnie sprawdzenie radia, które odpowiedziało
         self.radio_restart: dict[str, Any] | None = None  # ostatnia taka próba - dla panelu
         self.clock: Callable[[], float] = time.time  # ten sam zegar co `last_seen` w zigpy
         self.ping_spacing = PING_SPACING_SEC
@@ -473,6 +479,8 @@ class ZigbeeService:
             "backup_at": self.backup_at,
             "backup_error": self.backup_error,
             "radio_restart": self.radio_restart,
+            "radio_probe": self.radio_probe,
+            "restart_hint": self.restart_hint(),
             "topology_at": self.topology_at,
             "availability": {
                 "ping_sec": self.settings.ping_sec,
@@ -623,6 +631,7 @@ class ZigbeeService:
             self._flush_handle = None
         gateway, self.gateway = self.gateway, None
         self.permit_until = 0.0
+        self._stop_permit_renewal()
         if gateway is not None:
             try:
                 await gateway.shutdown()
@@ -904,18 +913,62 @@ class ZigbeeService:
         return silent if silent >= RADIO_STALL_SEC else None
 
     def radio_check(self, now: float) -> bool:
-        """Ponowne połączenie z radiem, gdy milczy (radio_stalled); nie w trakcie parowania ani długiej operacji."""
+        """Sprawdzenie radia, gdy wszystko milczy (radio_stalled); nie w trakcie parowania ani długiej operacji.
+
+        Milczenie urządzeń nie dowodzi awarii radia (np. jedyne gniazdko wyjęte z prądu), więc najpierw pytanie
+        samego radia (`_probe_radio`); dopiero gdy nie odpowie - ponowne połączenie. True = sprawdzenie zaczęte."""
         silent = self.radio_stalled(now)
-        if silent is None or now < self._radio_next or self.permit_open or self._busy:
+        if silent is None or now < self._radio_next or self.permit_open or self._busy or self._radio_probing:
             return False
         self.radio_stalls += 1
         self._radio_next = now + min(RADIO_RETRY_MIN_SEC * 2 ** (self.radio_stalls - 1), RADIO_RETRY_MAX_SEC)
-        message = (f"żadne urządzenie Zigbee zasilane z sieci nie odpowiada, a radio nie odebrało ramki od "
-                   f"{round(silent / 60)} min - ponowne połączenie z radiem (próba {self.radio_stalls})")
-        log.warning("Zigbee: %s", message)
-        self.radio_restart = {"at": time.time(), "message": message, "attempt": self.radio_stalls, "recovered": False}
-        self._lost.set()  # pętla run(): zatrzymanie bramy i start od nowa (serwer radia ustawia radio od początku)
+        self._radio_probing = True
+        self._spawn(self._radio_probe_then_restart(silent, self.radio_stalls), "sprawdzenie radia")
         return True
+
+    async def _probe_radio(self, app: Any) -> str | None:
+        """Pytanie do samego radia. None - odpowiada; tekst - nie odpowiada (opis błędu)."""
+        try:
+            async with asyncio.timeout(RADIO_PROBE_TIMEOUT_SEC):
+                if self.settings.radio == "ziggurat":
+                    # Serwer Ziggurat na zwykłe pytania odpowiada sam; skan energii jednego kanału wymaga płytki.
+                    from zigpy.types import Channels
+
+                    channel = int(app.state.network_info.channel)
+                    await app.energy_scan(channels=Channels.from_channel_list([channel]), duration_exp=0, count=1)
+                else:
+                    await app._watchdog_feed()  # m2s-ncp: PING stosu w pudełku; znp/ezsp: pytanie do układu
+        except Exception as err:  # noqa: BLE001 - każdy błąd to brak odpowiedzi radia
+            return _describe(err) if not isinstance(err, TimeoutError) else f"brak odpowiedzi w {RADIO_PROBE_TIMEOUT_SEC:.0f} s"
+        return None
+
+    async def _radio_probe_then_restart(self, silent: float, attempt: int) -> None:
+        try:
+            app = self.gateway.application_controller if self.gateway is not None else None
+            error = await self._probe_radio(app) if app is not None else "brama nie działa"
+        finally:
+            self._radio_probing = False
+        minutes = round(silent / 60)
+        if error is None:
+            message = (f"żadne urządzenie Zigbee zasilane z sieci nie odpowiada od {minutes} min, ale radio odpowiada "
+                       "- urządzenia są wyłączone z prądu albo poza zasięgiem; radio zostaje bez zmian")
+            log.warning("Zigbee: %s", message)
+            self.radio_probe = {"at": time.time(), "message": message}
+            return
+        message = (f"żadne urządzenie Zigbee zasilane z sieci nie odpowiada, radio nie odebrało ramki od {minutes} min "
+                   f"i nie odpowiada na pytanie ({error}) - ponowne połączenie z radiem (próba {attempt})")
+        log.warning("Zigbee: %s", message)
+        self.radio_restart = {"at": time.time(), "message": message, "attempt": attempt, "recovered": False}
+        self._lost.set()  # pętla run(): zatrzymanie bramy i start od nowa (serwer radia ustawia radio od początku)
+
+    def restart_hint(self) -> str:
+        """Polecenie ponownego uruchomienia usług Zigbee dla bieżącego trybu (dodatek compose ustawia
+        `M2S_ZIGBEE_SERVICES`: usługi obok łącznika, np. `zigbee-serial ziggurat`)."""
+        if self.settings.radio == "m2s-ncp" and self.settings.path.startswith("box://"):
+            return ("uruchom ponownie pudełko Zigbee (zakładka Radia, „Uruchom ponownie”), a jeśli nie pomoże: "
+                    "docker compose restart bridge")
+        services = " ".join(os.environ.get("M2S_ZIGBEE_SERVICES", "").split())
+        return f"docker compose restart {services + ' ' if services else ''}bridge"
 
     def _start_ping(self, device: Any, delay: float = 0.0, confirm: bool = False) -> None:
         health = self._health_of(str(device.ieee))
@@ -1249,16 +1302,41 @@ class ZigbeeService:
         return self.gateway.application_controller
 
     async def permit(self, seconds: int = PERMIT_DEFAULT_SEC) -> None:
-        """Otwiera sieć na `seconds` (0 = zamyka)."""
+        """Otwiera sieć na `seconds` (0 = zamyka). Okno dłuższe niż PERMIT_STEP_SEC (limit jednego otwarcia
+        w Zigbee) łącznik przedłuża sam: kolejne otwarcie PERMIT_RENEW_BEFORE_SEC przed końcem poprzedniego."""
         app = self._require_running()
         seconds = max(0, min(PERMIT_MAX_SEC, int(seconds)))
+        self._stop_permit_renewal()
         try:
-            await app.permit(time_s=seconds)
+            await app.permit(time_s=min(seconds, PERMIT_STEP_SEC))
         except Exception as err:  # noqa: BLE001
             self._note_failure("otwarcie sieci", err)
             raise ZigbeeError(_describe(err)) from None
         self.permit_until = time.monotonic() + seconds
+        if seconds > PERMIT_STEP_SEC:
+            self._permit_task = asyncio.ensure_future(self._renew_permit(app, min(seconds, PERMIT_STEP_SEC)))
         log.info("Zigbee: sieć %s", f"otwarta na {seconds} s" if seconds else "zamknięta")
+
+    def _stop_permit_renewal(self) -> None:
+        task, self._permit_task = self._permit_task, None
+        if task is not None and not task.done() and task is not asyncio.current_task():
+            task.cancel()
+
+    async def _renew_permit(self, app: Any, step: int) -> None:
+        """Przedłuża otwarcie sieci do `permit_until` (każde otwarcie najwyżej PERMIT_STEP_SEC)."""
+        opened_for = step
+        while True:
+            await asyncio.sleep(max(1.0, opened_for - PERMIT_RENEW_BEFORE_SEC))
+            left = round(self.permit_until - time.monotonic())
+            if left <= 0 or not self.running:
+                return
+            opened_for = min(left, PERMIT_STEP_SEC)
+            try:
+                await app.permit(time_s=opened_for)
+                log.info("Zigbee: okno parowania przedłużone (zostało %d s)", left)
+            except Exception as err:  # noqa: BLE001 - następna próba za chwilę
+                self._note_failure("przedłużenie okna parowania", err)
+                opened_for = PERMIT_RENEW_BEFORE_SEC + 5
 
     @property
     def permit_open(self) -> bool:

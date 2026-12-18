@@ -330,6 +330,13 @@ class FakeApp:
         self.backups = self
         self.radio_listeners: list[Any] = []
         self.joins: list[tuple[Any, ...]] = []
+        self.radio_alive = True  # pytanie samego radia (strażnik zigpy, skan energii) się udaje
+        self.watchdog_feeds = 0
+
+    async def _watchdog_feed(self) -> None:
+        self.watchdog_feeds += 1
+        if not self.radio_alive:
+            raise RuntimeError("radio nie odpowiada")
 
     # Słuchacze zigpy (ListenableMixin) i dołączanie urządzeń - jak w ControllerApplication.
     def add_listener(self, listener: Any) -> int:
@@ -352,6 +359,8 @@ class FakeApp:
         self.permits.append(time_s)
 
     async def energy_scan(self, channels: Any, duration_exp: int, count: int) -> dict[int, int]:
+        if not self.radio_alive:
+            raise RuntimeError("radio nie odpowiada")
         return {c: (40 if c == 20 else 120) for c in range(11, 27)}
 
     async def move_network_to_channel(self, channel: int) -> None:

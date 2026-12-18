@@ -2103,7 +2103,7 @@ class Manager:
         join = self._zigbee_join_active()
         return join is not None and is_zigbee(node_id) and node_id not in join["known"] and node_id not in join["done"]
 
-    async def start_zigbee_join(self, seconds: int = 60, target: str = TARGET_CHANNEL, name: str = "") -> None:
+    async def start_zigbee_join(self, seconds: int = 300, target: str = TARGET_CHANNEL, name: str = "") -> None:
         """Otwiera sieć Zigbee na `seconds`; nowe urządzenia dostają nazwę i przeznaczenie z formularza."""
         service = self._zigbee_service()
         target = target or TARGET_CHANNEL

@@ -90,7 +90,8 @@ Gdy sieć działa, sekcja pokazuje stan w jednym wierszu (kanał, liczba urządz
 ![Sekcja „Sieć Zigbee” (przykładowe dane)](../img/panel-zigbee.png)
 
 1. W sekcji „Sieć Zigbee” rozwiń „Opcje”, wpisz opcjonalnie nazwę i wybierz, co ma się stać po sparowaniu - te same możliwości co przy parowaniu Matter: osobny kanał SUPLA, do grupy świateł, bez kanału SUPLA.
-2. „Otwórz sieć na 60 s”, potem wprowadź urządzenie w tryb parowania według jego instrukcji (zwykle przytrzymanie przycisku albo kilkukrotne włączenie i wyłączenie zasilania).
+2. „Otwórz sieć na 5 min”, potem wprowadź urządzenie w tryb parowania według jego instrukcji (zwykle przytrzymanie przycisku albo kilkukrotne włączenie i wyłączenie zasilania).
+   Przycisk odlicza czas do końca okna; „Zamknij sieć” kończy je wcześniej. Jedno otwarcie sieci w Zigbee trwa najwyżej 254 s, więc dłuższe okno łącznik przedłuża sam - otwiera sieć ponownie 30 s przed końcem poprzedniego otwarcia.
 3. Lista „Ostatnio dołączały” pokazuje postęp: dołącza, rozpoznawanie, gotowe. Rozpoznanie trwa zwykle kilkanaście sekund; urządzenie na baterii trzeba czasem budzić przyciskiem.
 
 **Urządzenia na baterii przy radiu Ziggurat (płytka ESP przy USB albo pudełko Zigbee) parować obok bramki, przy wyłączonych routerach Zigbee w pobliżu** (np. żarówkach wyjętych z prądu). Zaobserwowane 2026-12-18 przy pilocie IKEA TRADFRI E1743 i pudełku Zigbee:
@@ -179,11 +180,13 @@ Urządzenie Zigbee bez znaku życia przechodzi w stan „niedostępne”, a jego
 
 Biblioteka `zha` sama też sprawdza urządzenia zasilane z sieci, ale ostrożnie: dopiero po `M2S_ZIGBEE_MAINS_TIMEOUT` ciszy (u nas 600 s, w `zha` domyślnie 2 godziny), potem co 30-45 s dwa pytania, więc w praktyce po kilkunastu minutach. Zostaje to jako zabezpieczenie, a przy `M2S_ZIGBEE_PING=0` (sprawdzanie łącznika wyłączone) jest jedynym mechanizmem.
 
-**Radio, które przestało nadawać.** Zdarzyło się na sprzęcie (grudzień 2026): płytka radia Zigbee (`ot_rcp`) zresetowała się pod pracującym serwerem Ziggurat, a ten nie zauważył restartu - działał dalej, ale każda ramka kończyła się `unexpected transmit failure: Failed` i wszystkie urządzenia zostały niedostępne do ręcznego restartu usług. Łącznik pilnuje tego sam: gdy **wszystkie** urządzenia zasilane z sieci są niedostępne, a radio od 5 minut nie odebrało żadnej ramki, łącznik łączy się z radiem od nowa (przy połączeniu serwer Ziggurat ustawia płytkę od początku). Kolejne próby co 15 min, 30 min, 1 h, ... najwyżej co 4 h, nigdy w trakcie parowania ani zmiany kanału; pierwsza ramka od urządzenia kończy liczenie. Panel (zakładka Zigbee) pokazuje wtedy ostrzeżenie z godziną i poleceniem ręcznej naprawy:
+**Radio, które przestało nadawać.** Zdarzyło się na sprzęcie (grudzień 2026): płytka radia Zigbee (`ot_rcp`) zresetowała się pod pracującym serwerem Ziggurat, a ten nie zauważył restartu - działał dalej, ale każda ramka kończyła się `unexpected transmit failure: Failed` i wszystkie urządzenia zostały niedostępne do ręcznego restartu usług. Łącznik pilnuje tego sam: gdy **wszystkie** urządzenia zasilane z sieci są niedostępne, a radio od 5 minut nie odebrało żadnej ramki, łącznik najpierw pyta samo radio (Ziggurat: krótki skan zakłóceń na kanale sieci, który wymaga płytki; dongle i pudełko z koordynatorem: zwykłe pytanie do układu). Gdy radio odpowiada, to urządzenia milczą (np. jedyne gniazdko wyjęte z prądu) - łącznik zapisuje to w dzienniku i nic nie zmienia. Dopiero gdy radio nie odpowiada w 20 s, łącznik łączy się z nim od nowa (przy połączeniu serwer Ziggurat ustawia płytkę od początku). Kolejne próby co 15 min, 30 min, 1 h, ... najwyżej co 4 h, nigdy w trakcie parowania ani zmiany kanału; pierwsza ramka od urządzenia kończy liczenie. Panel (zakładka Zigbee) pokazuje wtedy ostrzeżenie z godziną i poleceniem ręcznej naprawy właściwym dla trybu radia, np. przy płytce ESP z Zigguratem:
 
 ```bash
 sudo docker compose restart zigbee-serial ziggurat bridge
 ```
+
+Przy donglu po USB wystarczy `sudo docker compose restart bridge`, a przy pudełku z koordynatorem - ponowne uruchomienie pudełka w zakładce „Radia”. Usługi do polecenia podaje dodatek compose (`M2S_ZIGBEE_SERVICES`).
 
 Przy prawdziwej awarii prądu wszystkich urządzeń próby są nieszkodliwe (kilka sekund ponownego łączenia z radiem). Napisane i sprawdzone testami; samo ponowne połączenie łącznika z serwerem Ziggurat na sprzęcie - opis w [planie prac](../dla-rozwijajacych/plan-esp-import-zigbee.md#stan-realizacji). Najczęstszą przyczynę - skrypt hosta otwierający port radia w użyciu - usunięto ([Rozwiązywanie problemów](rozwiazywanie-problemow.md#zigbee-przestaje-działać-po-uruchomieniu-skryptu-pudełka-albo-kreatora)).
 

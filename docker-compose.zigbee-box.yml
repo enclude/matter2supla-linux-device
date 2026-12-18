@@ -48,6 +48,7 @@ services:
   bridge:
     environment:
       M2S_ZIGBEE_RADIO: "ziggurat"
+      M2S_ZIGBEE_SERVICES: "zigbee-link ziggurat"   # podpowiedź w panelu: usługi do ponownego uruchomienia
       M2S_ZIGBEE_PATH: "ws://127.0.0.1:9999"
       M2S_ZIGBEE_CHANNEL: "${M2S_ZIGBEE_CHANNEL:-}"   # kanał nowej sieci; puste = wybór w panelu
       M2S_ZIGBEE_DATA: "/zigbee"
