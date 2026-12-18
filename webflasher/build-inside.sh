@@ -6,7 +6,7 @@
 # Repozytorium jest pod /repo (tylko do odczytu), radio-firmware/ dodatkowo pod /src (tego układu
 # oczekuje radio-firmware/build-docker.sh --inside), wynik trafia do /dist.
 #   1. ot_rcp (niezmieniony przykład ESP-IDF) dla C5/C6/H2, porty UART i USB - webflasher/build-firmware.sh,
-#   2. pudełka radiowe thread-br i zigbee-rcp dla C6/C5 (testy czystego C, obrazy scalone i OTA),
+#   2. pudełka radiowe thread-br, zigbee-ncp i (wycofane) zigbee-rcp dla C6/C5 (testy czystego C, obrazy scalone i OTA),
 #   3. spis firmware.json i SHA256SUMS - webflasher/firmware_tool.py assemble.
 # Zmienne: M2S_FW_VERSION (wersja), M2S_COMMIT, M2S_CHANNEL (stable|edge), HOST_UID/HOST_GID (właściciel /dist).
 set -euo pipefail

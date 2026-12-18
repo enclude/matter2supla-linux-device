@@ -40,18 +40,19 @@ CHIPS = {"esp32c5": "ESP32-C5", "esp32c6": "ESP32-C6", "esp32h2": "ESP32-H2"}
 CHIP_ID = {"esp32c5": 0x17, "esp32c6": 0x0D, "esp32h2": 0x10}
 # Bootloader w scalonym obrazie od adresu 0: C5 ma go pod 0x2000 (przed nim 0xFF), C6 i H2 pod 0.
 BOOTLOADER_AT = {"esp32c5": 0x2000, "esp32c6": 0x0, "esp32h2": 0x0}
-BOX_PROJECT = {"thread-br": "m2s_thread_br", "zigbee-rcp": "m2s_zigbee_rcp"}
+BOX_PROJECT = {"thread-br": "m2s_thread_br", "zigbee-ncp": "m2s_zigbee_ncp", "zigbee-rcp": "m2s_zigbee_rcp"}
 KIND_TITLE = {
     "ot-rcp": "radio Thread (ot_rcp)",
     "ot-rcp-zigbee": "radio Zigbee (ot_rcp)",
     "thread-br": "pudełko radiowe Thread (router graniczny z Wi-Fi)",
-    "zigbee-rcp": "pudełko radiowe Zigbee (radio 802.15.4 po Wi-Fi, eksperymentalne)",
+    "zigbee-ncp": "pudełko Zigbee (koordynator na układzie, po Wi-Fi)",
+    "zigbee-rcp": "pudełko radiowe Zigbee (radio 802.15.4 po Wi-Fi, wycofane)",
 }
 NAME_RES = [
     (re.compile(r"^ot_rcp-(esp32c5|esp32c6|esp32h2)-(uart|usb)\.bin$"), "ot-rcp", "full"),
-    (re.compile(r"^m2s-(thread-br|zigbee-rcp)-(esp32c5|esp32c6)\.bin$"), "box", "full"),
-    (re.compile(r"^m2s-(thread-br|zigbee-rcp)-(esp32c5|esp32c6)-ota\.bin$"), "box", "ota"),
-    (re.compile(r"^partitions-(thread-br|zigbee-rcp)-(esp32c5|esp32c6)\.csv$"), "box", "partitions"),
+    (re.compile(r"^m2s-(thread-br|zigbee-ncp|zigbee-rcp)-(esp32c5|esp32c6)\.bin$"), "box", "full"),
+    (re.compile(r"^m2s-(thread-br|zigbee-ncp|zigbee-rcp)-(esp32c5|esp32c6)-ota\.bin$"), "box", "ota"),
+    (re.compile(r"^partitions-(thread-br|zigbee-ncp|zigbee-rcp)-(esp32c5|esp32c6)\.csv$"), "box", "partitions"),
 ]
 TEXT_RE = re.compile(r"^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$")
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -144,7 +145,7 @@ def assemble(args):
             if meta and (src == args.ot) == (meta["kind"] == "ot-rcp"):
                 picked.append((src, name, meta))
     kinds = {m["kind"] for _, _, m in picked}
-    for need in ("ot-rcp", "thread-br", "zigbee-rcp"):
+    for need in ("ot-rcp", "thread-br", "zigbee-ncp", "zigbee-rcp"):
         if need not in kinds:
             raise Bad("brak obrazów rodzaju %s" % need)
     signed = False
@@ -286,6 +287,7 @@ def manifests(d, index, channel):
         ("ot-rcp", "ot-rcp", True, "ESP-IDF " + idf, False, 0),
         ("ot-rcp-zigbee", "ot-rcp", True, "ESP-IDF " + idf, False, 0),
         ("thread-br", "thread-br", False, index["version"], True, 15),
+        ("zigbee-ncp", "zigbee-ncp", False, index["version"], True, 15),
         ("zigbee-rcp", "zigbee-rcp", False, index["version"], True, 15),
     ]
     label = {"stable": "wydanie", "edge": "wersja rozwojowa"}[channel]

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
 # Firmware radia: ot_rcp (ESP32-C5/C6/H2, porty UART i USB - dongle Thread i Zigbee) oraz pudełka radiowe
-# thread-br i zigbee-rcp (ESP32-C6/C5, obrazy scalone i OTA). Budowa: webflasher/build-all.sh w kontenerze
+# thread-br, zigbee-ncp i zigbee-rcp (ESP32-C6/C5, obrazy scalone i OTA). Budowa: webflasher/build-all.sh w kontenerze
 # ESP-IDF przypiętym w webflasher/idf-image.txt - ten sam skrypt, którym serwer strony wgrywania buduje
 # wersję rozwojową. Wynik: płaski katalog z obrazami, firmware.json i SHA256SUMS (webflasher/firmware_tool.py).
 #

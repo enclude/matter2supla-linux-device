@@ -2,18 +2,19 @@
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Buduje firmware pudełek radiowych dla ESP32-C6 i ESP32-C5 w obrazie espressif/idf:release-v5.5 -
-# bez instalowania ESP-IDF. Dwa rodzaje z jednego kodu (thread-br/):
+# bez instalowania ESP-IDF. Trzy rodzaje z jednego kodu (thread-br/):
 #   thread-br   router graniczny Thread z Wi-Fi,
-#   zigbee-rcp  radio 802.15.4 dla stosu Zigbee na serwerze (Spinel przez TLS).
+#   zigbee-ncp  koordynator Zigbee na układzie (esp-zigbee-lib), protokół M2S-ZNCP przez TLS albo port szeregowy,
+#   zigbee-rcp  radio 802.15.4 dla stosu Zigbee na serwerze (Spinel przez TLS) - wycofane ze strony wgrywania.
 #
 # Użycie: ./radio-firmware/build-docker.sh <katalog-wyjściowy>
-# Tylko część: M2S_KINDS="zigbee-rcp" M2S_TARGETS="esp32c5" ./radio-firmware/build-docker.sh <katalog>
+# Tylko część: M2S_KINDS="zigbee-ncp" M2S_TARGETS="esp32c5" ./radio-firmware/build-docker.sh <katalog>
 #
-# Wynik w katalogu wyjściowym (<rodzaj> = thread-br albo zigbee-rcp):
+# Wynik w katalogu wyjściowym (<rodzaj> = thread-br, zigbee-ncp albo zigbee-rcp):
 #   m2s-<rodzaj>-<układ>.bin        scalony obraz do wgrania od adresu 0 (bootloader, partycje, aplikacja)
 #   m2s-<rodzaj>-<układ>-ota.bin    sama aplikacja - do aktualizacji przez POST /api/ota
 #   partitions-<rodzaj>-<układ>.csv, size-<rodzaj>-<układ>.txt   układ partycji i rozmiary
-#   manifest.json (thread-br), manifest-zigbee-rcp.json   manifesty ESP Web Tools (z Improv do Wi-Fi)
+#   manifest.json (thread-br), manifest-zigbee-ncp.json, manifest-zigbee-rcp.json   manifesty ESP Web Tools (z Improv do Wi-Fi)
 #   version.txt, idf-version.txt, SHA256SUMS
 # Katalogi budowy są w /tmp kontenera (nie w repozytorium). Najpierw uruchamiane są testy
 # czystego C (thread-br/test/run-host-tests.sh).
@@ -26,7 +27,7 @@
 set -euo pipefail
 
 read -r -a TARGETS <<< "${M2S_TARGETS:-esp32c6 esp32c5}"
-read -r -a KINDS <<< "${M2S_KINDS:-thread-br zigbee-rcp}"
+read -r -a KINDS <<< "${M2S_KINDS:-thread-br zigbee-ncp zigbee-rcp}"
 IMAGE="${M2S_IDF_IMAGE:-espressif/idf:release-v5.5}"
 
 if [ "${1:-}" != "--inside" ]; then
@@ -120,7 +121,7 @@ done
 done
 
 declare -A TITLE=([thread-br]="pudełko radiowe Thread (router graniczny z Wi-Fi)"
-                  [zigbee-rcp]="pudełko radiowe Zigbee (radio 802.15.4 po Wi-Fi)"
+                  [zigbee-rcp]="pudełko radiowe Zigbee (radio 802.15.4 po Wi-Fi, wycofane)"
                   [zigbee-ncp]="pudełko Zigbee (koordynator na układzie, po Wi-Fi)")
 for kind in "${KINDS[@]}"; do
   manifest=/out/manifest.json
