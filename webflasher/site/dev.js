@@ -9,9 +9,10 @@
   const C = window.M2sConsole;
   const el = (id) => document.getElementById(id);
   const fws = {};
-  // Pudełko Zigbee po Wi-Fi (zigbee-rcp) wycofane ze strony 2026-12-18: bez przycisku wgrania; jego pliki (OTA dla
-  // już używanych pudełek) zostają na liście wszystkich plików niżej.
-  const DEV_MANIFEST = { "ot-rcp": "dev-manifest-ot-rcp.json", "thread-br": "dev-manifest-thread-br.json" };
+  // Pudełko Zigbee po Wi-Fi z samym radiem (zigbee-rcp) wycofane ze strony 2026-12-18: bez przycisku wgrania; jego
+  // pliki (OTA dla już używanych pudełek) zostają na liście wszystkich plików niżej.
+  const DEV_MANIFEST = { "ot-rcp": "dev-manifest-ot-rcp.json", "thread-br": "dev-manifest-thread-br.json",
+                         "zigbee-ncp": "dev-manifest-zigbee-ncp.json" };
 
   function cell(ch, f) {
     return document.querySelector('[data-ch="' + ch + '"][data-f="' + f + '"]');

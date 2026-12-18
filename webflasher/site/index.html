@@ -87,6 +87,12 @@
     <fieldset class="chooser" id="chooser-zigbee">
       <legend>Radio Zigbee - urządzenia Zigbee (bez Zigbee2MQTT)</legend>
       <label class="option">
+        <input type="radio" name="fw" value="pudelko-zigbee">
+        <span class="title">Pudełko Zigbee Wi-Fi</span>
+        <span class="desc">Płytka jako samodzielny koordynator Zigbee w domowym Wi-Fi: sieć Zigbee działa na płytce, także gdy serwer jest wyłączony. Bez USB przy serwerze.</span>
+        <span class="tags"><span class="tag new">nowe · działa na ESP32-C5</span><span class="tag">C5 · C6</span></span>
+      </label>
+      <label class="option">
         <input type="radio" name="fw" value="zigbee">
         <span class="title">Dongle USB</span>
         <span class="desc">Druga płytka przy serwerze jako radio Zigbee. To ten sam firmware co dongle Thread - Zigbee obsługuje program na serwerze.</span>
@@ -205,12 +211,67 @@
       </div>
     </section>
 
+    <!-- Radio Zigbee: pudełko z koordynatorem (m2s-zigbee-ncp) -->
+    <section class="card panel" id="pudelko-zigbee" aria-labelledby="pudelko-zigbee-h">
+      <p class="kicker">2. Wgranie · firmware m2s-zigbee-ncp · koordynator Zigbee z Wi-Fi</p>
+      <h2 id="pudelko-zigbee-h">Pudełko Zigbee w sieci Wi-Fi</h2>
+      <p class="lede">Płytka staje się <strong>koordynatorem Zigbee</strong>: stos Zigbee Espressifa na płytce prowadzi sieć - dołączanie urządzeń, szyfrowanie, trasy i ramki dla urządzeń na baterii. Bramka dostaje przez Wi-Fi tylko gotowe wiadomości urządzeń, a sieć działa dalej, gdy serwer jest wyłączony albo restartuje się.</p>
+      <div class="callout info"><p><strong>Pierwsze uruchomienie na sprzęcie: ESP32-C5, 2026-12-18.</strong> Sprawdzone: przejęcie działającej sieci Zigbee bramki bez ponownego parowania, sterowanie żarówką (włącz, jasność, biel) z panelu, Wi-Fi obok sieci Zigbee. Jeszcze niesprawdzone: ESP32-C6, parowanie urządzeń na baterii przez pudełko, wgranie z tej strony z ustawieniem Wi-Fi (Improv), praca przez wiele dni.</p></div>
+      <div class="cols">
+        <div>
+          <h3>Jak wgrać i ustawić Wi-Fi</h3>
+          <ol class="steps">
+            <li>Podłącz płytkę kablem USB do komputera gniazdem <strong>UART</strong> (mostek USB-UART).</li>
+            <li>Kliknij „Wgraj pudełko Zigbee” i wybierz port. Przy pierwszej instalacji zaznacz „Erase device”. Kasowanie przy ponownym wgraniu usuwa też Wi-Fi, właściciela, <strong>sieć Zigbee</strong> pudełka i jego certyfikat - bramka ma kopię sieci i wgra ją po ponownym przejęciu.</li>
+            <li>Po wgraniu okienko zapyta o sieć Wi-Fi (Improv). Jeśli nie zapyta: zakładka <a href="konsola.html#wifi-card">Konsola</a>, „Połącz” i formularz „Ustaw Wi-Fi”.</li>
+          </ol>
+          <div class="install">
+            <esp-web-install-button manifest="firmware/current/manifest-zigbee-ncp.json" data-kind="zigbee-ncp">
+              <button slot="activate" class="primary">Wgraj pudełko Zigbee</button>
+              <p slot="unsupported" class="notice bad">Ta przeglądarka nie ma dostępu do portu szeregowego. Otwórz stronę w Chrome albo Edge na komputerze.</p>
+              <p slot="not-allowed" class="notice bad">Strona musi być otwarta przez HTTPS, żeby przeglądarka pozwoliła na dostęp do portu.</p>
+            </esp-web-install-button>
+            <span class="ver" data-version="zigbee-ncp"></span>
+          </div>
+          <details class="files" data-files="zigbee-ncp">
+            <summary>Pliki do wgrania esptoolem, obrazy aktualizacji i sumy SHA-256</summary>
+            <p class="muted">Obraz bez <code>-ota</code> wgrywa się od adresu 0: <code>esptool --chip esp32c5 --port &lt;PORT&gt; --baud 460800 write-flash 0x0 m2s-zigbee-ncp-esp32c5.bin</code>. Plik <code>-ota</code> to sama aplikacja do aktualizacji przez sieć (panel bramki, zakładka „Radia”).</p>
+            <ul></ul>
+          </details>
+        </div>
+        <div>
+          <h3>Płytki</h3>
+          <div class="tablewrap">
+            <table>
+              <tr><th scope="col">Układ</th><th scope="col">Gniazdo</th><th scope="col">Stan</th></tr>
+              <tr><td>ESP32-C5</td><td>UART</td><td class="st-ok">działa z bramką <span class="nowrap">(2026-12-18)</span></td></tr>
+              <tr><td>ESP32-C6</td><td>UART</td><td class="st-no">zbudowany, nieuruchomiony</td></tr>
+            </table>
+          </div>
+          <ul class="muted">
+            <li>Pamięć flash co najmniej 4 MB.</li>
+            <li>Wi-Fi 2,4 GHz (ESP32-C5 także 5 GHz), WPA2, WPA3 albo otwarte; bez izolacji klientów.</li>
+            <li>Ta sama płytka może pracować przy serwerze przez USB (bez Wi-Fi) - sieć zostaje na płytce.</li>
+          </ul>
+        </div>
+      </div>
+      <div class="next" id="dalej-pudelko-zigbee">
+        <h3>3. Przejęcie w panelu bramki</h3>
+        <ol>
+          <li>Na serwerze włącz dodatek pudełka: <code>sudo ./host/install.sh --zigbee=ncp</code> (albo kreator).</li>
+          <li>W panelu, zakładka <strong>„Radia”</strong>: „Przejmij” (odcisk certyfikatu jak przy pudełku Thread), potem <strong>„Użyj jako radio Zigbee”</strong>.</li>
+          <li>Bramka z istniejącą siecią Zigbee wgra ją na pudełko - urządzenia zasilane z sieci wracają same, bez parowania. Bramka bez sieci: utwórz ją w zakładce „Zigbee”.</li>
+        </ol>
+        <p>Pełny opis: <a href="https://enclude.github.io/matter2supla-linux-device/instrukcja/zigbee/" rel="noopener">Zigbee w dokumentacji bramki</a>.</p>
+      </div>
+    </section>
+
     <!-- Radio Zigbee: dongle USB (ten sam ot_rcp) -->
     <section class="card panel" id="zigbee" aria-labelledby="zigbee-h">
       <p class="kicker">2. Wgranie · firmware ot_rcp · radio Zigbee</p>
       <h2 id="zigbee-h">Radio Zigbee jako dongle USB</h2>
       <p class="lede">To <strong>ten sam obraz co radio Thread</strong> (<code>ot_rcp</code>), bajt w bajt - przycisk niżej wgrywa te same pliki, zmienia się tylko nazwa w okienku. Płytka jest samym radiem 802.15.4 rozmawiającym protokołem Spinel, a o tym, czy pracuje dla Thread, czy dla Zigbee, decyduje program na serwerze: dla Zigbee bramka uruchamia stos radiowy <a href="https://github.com/zigpy/ziggurat" rel="noopener">Ziggurat</a>. Potrzebujesz <strong>drugiej płytki</strong>: jedna nie obsłuży naraz Thread i Zigbee.</p>
-      <p class="callout">Pudełko Zigbee po Wi-Fi (<code>m2s-zigbee-rcp</code>) zostało wycofane z tej strony 2026-12-18: urządzeń na baterii nie dawało się przez nie sparować, a łącze zrywało się przy parowaniu. Nowe pudełko Zigbee jest w przygotowaniu; do tego czasu radio Zigbee działa przy USB.</p>
+      <p class="callout">Starsze pudełko Zigbee po Wi-Fi (<code>m2s-zigbee-rcp</code>, samo radio) zostało wycofane z tej strony 2026-12-18: urządzeń na baterii nie dawało się przez nie sparować. Zastępuje je <a href="#pudelko-zigbee" data-pick="pudelko-zigbee">pudełko Zigbee z koordynatorem</a> - wgraj je na tę samą płytkę.</p>
       <div class="callout info"><p>Masz już koordynator Zigbee, np. dongle <strong>Sonoff ZBDongle-P</strong> używany z Zigbee2MQTT? Wtedy niczego tu nie wgrywasz - bramka obsługuje go bezpośrednio i może przejąć jego sieć. Opis: <a href="https://enclude.github.io/matter2supla-linux-device/instrukcja/zigbee/" rel="noopener">Zigbee</a>.</p></div>
       <div class="cols">
         <div>

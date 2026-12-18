@@ -5,9 +5,7 @@
 // rozwojowa z gałęzi main) i ostrzeżenie o przeglądarce bez Web Serial. Bez JavaScriptu widać wszystkie sekcje.
 (function () {
   "use strict";
-  const PANELS = ["thread", "pudelko", "zigbee"];
-  // Stare odnośniki: pudełko Zigbee po Wi-Fi (zigbee-rcp) wycofane ze strony 2026-12-18 - pokazujemy radio Zigbee.
-  const ALIASES = { "pudelko-zigbee": "zigbee" };
+  const PANELS = ["thread", "pudelko", "pudelko-zigbee", "zigbee"];
 
   // ---- przeglądarka ----
   const notice = document.getElementById("browser-notice");
@@ -45,8 +43,7 @@
     const h = decodeURIComponent(location.hash.replace(/^#/, ""));
     const m = /^dalej-(.+)$/.exec(h);
     const name = m ? m[1] : h;
-    const panel = ALIASES[name] || name;
-    return PANELS.indexOf(panel) >= 0 ? panel : null;
+    return PANELS.indexOf(name) >= 0 ? name : null;
   }
   if (inputs.length) {
     for (const i of inputs) {
@@ -95,7 +92,7 @@
         label.appendChild(document.createTextNode(" - wydania z firmware jeszcze nie ma"));
       }
     }
-    for (const kind of ["ot-rcp", "thread-br"]) {
+    for (const kind of ["ot-rcp", "thread-br", "zigbee-ncp"]) {
       const ok = F.hasKind(fw, kind);
       for (const b of document.querySelectorAll('esp-web-install-button[data-kind="' + kind + '"]')) b.hidden = !ok;
       for (const el of document.querySelectorAll('[data-version="' + kind + '"]')) {
