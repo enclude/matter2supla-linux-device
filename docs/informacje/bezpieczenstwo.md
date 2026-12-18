@@ -112,6 +112,20 @@ Dziennik zleceń z panelu jest w `logs/maintenance.log` (katalog tylko dla roota
 
 ## Pudełko Zigbee w sieci
 
+### Pudełko z koordynatorem (`zigbee-ncp`)
+
+Przy dodatkach `docker-compose.zigbee-ncp.yml` (Wi-Fi) i `docker-compose.zigbee-ncp-usb.yml` (kabel) siecią Zigbee zarządza stos na płytce, a łącznik rozmawia z nim protokołem M2S-ZNCP ([opis protokołu](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#protokół-m2s-zncp-wersja-1)). Inaczej niż przy pudełku z samym radiem **pudełko przechowuje klucz sieci Zigbee** (partycja `zb_nvs`) - kradzież pudełka daje klucz sieci, Wi-Fi z NVS i klucz certyfikatu. Kto ma sesję M2S-ZNCP, może: wysyłać dowolne polecenia do urządzeń, otwierać sieć, usuwać urządzenia, odczytać klucz sieci i klucze łącza (NET_INFO, KEYS_GET) i nadpisać sieć (FORM). Dlatego:
+
+- przez Wi-Fi protokół idzie tylko przez TLS na porcie 6639 z tym samym certyfikatem pudełka co API HTTPS; łącznik łączy się sam (bez pośredniczącego kontenera), sprawdza przypięty odcisk **zanim** wyśle token w pierwszej linii, a pudełko bez poprawnego tokenu odpowiada `ERR` i zamyka połączenie,
+- przejęcie tylko pudełka bez sieci (jak pudełka Thread): pudełka z siecią nie da się przejąć bez `unclaim yes` w konsoli, które kasuje sieć - obcy w sieci lokalnej nie przejmie pracującego koordynatora,
+- obie strony nie ufają sobie bez reszty: każda ramka ma długość i CRC, każde pole sprawdzany zakres (parsery firmware z testami na złośliwych danych), zła ramka przez TLS kończy sesję, limity kolejek w pudełku (polecenia 12, nadania 16, bufor wysyłki 8 KB) i ograniczony rozmiar zdarzeń w łączniku,
+- przez kabel (dodatek USB) granicą jest dostęp do portu szeregowego hosta: kontener `bridge` dostaje tylko to jedno urządzenie i grupę `dialout`; port szeregowy i tak pozwala wgrać dowolny firmware, więc tokenu tam nie ma,
+- klucz sieci nie wychodzi przez API HTTPS (`/api/status` pokazuje kanał, PAN ID i liczniki), w konsoli `status` - bez klucza.
+
+Ten sam token pozwala wgrać pudełku firmware (bez podpisu obrazów - dowolny), jak przy pudełku Thread.
+
+### Wycofane pudełko z samym radiem (`zigbee-rcp`)
+
 Przy dodatku `docker-compose.zigbee-box.yml` radio Zigbee jest pudełkiem w sieci Wi-Fi ([radio-firmware/README.md](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#pudełko-zigbee-rodzaj-zigbee-rcp)). Strumień radia (Spinel) to pełna władza nad radiem: kto go ma, może nadawać dowolne ramki i odbierać ruch sieci Zigbee (zaszyfrowany kluczem sieci, który jest na serwerze, nie w pudełku). Dlatego:
 
 - strumień idzie tylko przez TLS z certyfikatem pudełka i tylko po podaniu tokenu przejęcia w pierwszej linii; zwykłe TCP na porcie 6638 pudełka kończy się na uzgodnieniu TLS, a próby bez tokenu dostają `ERR` i sekundę przerwy,
