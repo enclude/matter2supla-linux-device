@@ -155,6 +155,14 @@ Urządzenie Zigbee bez znaku życia przechodzi w stan „niedostępne”, a jego
 
 Biblioteka `zha` sama też sprawdza urządzenia zasilane z sieci, ale ostrożnie: dopiero po `M2S_ZIGBEE_MAINS_TIMEOUT` ciszy (u nas 600 s, w `zha` domyślnie 2 godziny), potem co 30-45 s dwa pytania, więc w praktyce po kilkunastu minutach. Zostaje to jako zabezpieczenie, a przy `M2S_ZIGBEE_PING=0` (sprawdzanie łącznika wyłączone) jest jedynym mechanizmem.
 
+**Radio, które przestało nadawać.** Zdarzyło się na sprzęcie (grudzień 2026): płytka radia Zigbee (`ot_rcp`) zresetowała się pod pracującym serwerem Ziggurat, a ten nie zauważył restartu - działał dalej, ale każda ramka kończyła się `unexpected transmit failure: Failed` i wszystkie urządzenia zostały niedostępne do ręcznego restartu usług. Łącznik pilnuje tego sam: gdy **wszystkie** urządzenia zasilane z sieci są niedostępne, a radio od 5 minut nie odebrało żadnej ramki, łącznik łączy się z radiem od nowa (przy połączeniu serwer Ziggurat ustawia płytkę od początku). Kolejne próby co 15 min, 30 min, 1 h, ... najwyżej co 4 h, nigdy w trakcie parowania ani zmiany kanału; pierwsza ramka od urządzenia kończy liczenie. Panel (zakładka Zigbee) pokazuje wtedy ostrzeżenie z godziną i poleceniem ręcznej naprawy:
+
+```bash
+sudo docker compose restart zigbee-serial ziggurat bridge
+```
+
+Przy prawdziwej awarii prądu wszystkich urządzeń próby są nieszkodliwe (kilka sekund ponownego łączenia z radiem). Napisane i sprawdzone testami; samo ponowne połączenie łącznika z serwerem Ziggurat na sprzęcie - opis w [planie prac](../dla-rozwijajacych/plan-esp-import-zigbee.md#stan-realizacji). Najczęstszą przyczynę - skrypt hosta otwierający port radia w użyciu - usunięto ([Rozwiązywanie problemów](rozwiazywanie-problemow.md#zigbee-przestaje-dzialac-po-uruchomieniu-skryptu-pudelka-albo-kreatora)).
+
 Grupa świateł jest dostępna, dopóki odpowiada choć jedno jej światło (tak samo jak dla Matter); polecenie grupy trafia tylko do dostępnych świateł. Ramka do natywnej grupy Zigbee nie ma potwierdzenia, więc nie wykrywa niedostępnych członków - robi to sprawdzanie każdego światła z osobna.
 
 ## Aktualizacje firmware

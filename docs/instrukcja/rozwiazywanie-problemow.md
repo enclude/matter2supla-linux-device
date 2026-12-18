@@ -178,6 +178,21 @@ Prawidłowo w tablicy tras jest prefiks OMR pudełka (`fdxx:…::/64`) przez jeg
 - komunikat „Wykrywanie mDNS nie działa” w zakładce: port 5353 albo multicast zablokowany na serwerze. Łącznik współpracuje z avahi (oba otwierają port 5353 ze współdzieleniem), ale avahi nie może mieć `disallow-other-stacks=yes` w `/etc/avahi/avahi-daemon.conf`,
 - konsola pudełka (strona wgrywania, zakładka „Konsola”, polecenie `status`) pokazuje, czy pudełko ma Wi-Fi i adres.
 
+## Zigbee przestaje działać po uruchomieniu skryptu pudełka albo kreatora
+
+Objaw: zaraz po `sudo ./host/radio-box.sh` albo `sudo ./host/wizard.sh` urządzenia Zigbee przestają odpowiadać i zostają niedostępne. W `docker compose logs ziggurat` najpierw `radio error: radio command timed out`, potem przy każdej ramce `unexpected transmit failure: Failed`.
+
+Przyczyna (wersje skryptów sprzed 18 grudnia 2026): wykrywanie pudełek otworzyło port płytki radia Zigbee, choć używał go kontener `zigbee-serial`. Otwarcie portu zresetowało płytkę (impuls DTR/RTS), zmiana prędkości portu (ustawienia portu są wspólne dla wszystkich, którzy go mają otwartego) zagłuszyła jej komunikat o restarcie, a Ziggurat dalej wysyłał ramki do radia, które po restarcie nie miało ustawień sieci. Samo z tego nie wychodzi.
+
+Naprawa - ponowne uruchomienie usług Zigbee (sieć i parowania zostają, łącznik ustawia radio od nowa):
+
+```bash
+cd /opt/matter2supla
+sudo docker compose restart zigbee-serial ziggurat bridge
+```
+
+Obecne skrypty portów zajętych nie otwierają (opis: [Pudełko radiowe, ustawienie przez kabel](../pierwsze-kroki/pudelko-radiowe.md#ustawienie-przez-kabel-usb-kreator)). To samo dotyczy dongla Thread używanego przez `otbr`.
+
 ## Po aktualizacji `otbr` nie startuje albo `docker compose up -d` go pomija
 
 Od wersji z pudełkami radiowymi `otbr` jest w profilu compose `usb-thread`. Instalacje z donglem dostają przy aktualizacji (`host/update.sh`) linię `COMPOSE_PROFILES=usb-thread` w `.env`. Jeśli jej brak (np. pliki projektu zaktualizowane ręcznie), działający kontener `otbr` pracuje dalej, ale po jego usunięciu `docker compose up -d` nie utworzy go ponownie. Dopisz linię ręcznie albo uruchom `sudo ./host/init-thread.sh` - dopisze ją sama, gdy rozpozna dongle.

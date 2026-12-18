@@ -33,7 +33,7 @@ Pudełko musi być w **tej samej sieci lokalnej** co serwer (ta sama podsieć, b
 
 Zamiast punktów 1.2 i 2 pudełko z wgranym firmware można podłączyć kablem do **serwera bramki** - resztę zrobi [kreator instalacji](instalacja.md#kreator) (przy pierwszej instalacji) albo `sudo ./host/radio-box.sh` (kolejne pudełko, po instalacji):
 
-1. wykrywa pudełko na porcie USB poleceniem `status` w jego konsoli (bez resetu płytki, porty używane przez inne programy pomija) i pokazuje identyfikator, firmware i stan Wi-Fi;
+1. wykrywa pudełko na porcie USB: najpierw zapytaniem Spinel o wersję (tylko odczyt - tak odpowiada dongle `ot_rcp`, który dostaje wyłącznie to zapytanie), a gdy nic nie odpowie jak `ot_rcp`, poleceniem `status` w konsoli. Pokazuje identyfikator, firmware i stan Wi-Fi. Porty zajęte przez inne programy i porty radiowe tej instalacji pomija (niżej);
 2. pyta o sieć Wi-Fi (nazwa, hasło bez echa) albo proponuje sieć zapisaną dla urządzeń Matter over Wi-Fi; wysyła ją do konsoli pudełka poleceniem `wifi` i czeka na „Wi-Fi połączone i zapisane”. Dane sieci trafiają tylko do pudełka - skrypt ich nie zapisuje, nie ma ich w argumentach procesów ani w dzienniku;
 3. odczytuje kablem odcisk certyfikatu TLS pudełka (wiersz `Certyfikat TLS (SHA-256)`);
 4. po starcie usług czeka, aż łącznik zobaczy pudełko w sieci (mDNS), i przejmuje je przez panel z tym odciskiem. Jeśli okno przejęcia jest zamknięte, otwiera je kablem (`claim-window`);
@@ -43,9 +43,16 @@ Zamiast punktów 1.2 i 2 pudełko z wgranym firmware można podłączyć kablem 
 
 Do przejęcia skrypt potrzebuje hasła panelu: bierze je z `.env` (`M2S_WEB_PASSWORD`), a jeśli hasło ustawiono w samym panelu - pyta o nie. Z panelem rozmawia tylko pod adresem tego komputera (sprawdza to przed wysłaniem hasła). Płytki z innym firmware skrypt nie wgrywa - wskazuje stronę wgrywania.
 
+!!! warning "Porty radiowe w użyciu nie są otwierane (grudzień 2026)"
+    Wcześniejsza wersja skryptów otwierała także port radia Zigbee (płytka ESP z `ot_rcp`), którego używał kontener `zigbee-serial`: sprawdzenie „czy port jest zajęty” porównywało ścieżki, a proces w kontenerze ma urządzenie pod swoją nazwą (`/dev/zigbee-rcp`), której na serwerze nie ma. Skutek na sprzęcie: radio Zigbee zresetowane i przestawione na inną prędkość w trakcie pracy, a potem każda ramka Zigbee odrzucana, aż do ręcznego restartu usług Zigbee ([Rozwiązywanie problemów](../instrukcja/rozwiazywanie-problemow.md#zigbee-przestaje-dzialac-po-uruchomieniu-skryptu-pudelka-albo-kreatora)).
+
+    Teraz skrypty porównują samo urządzenie (numer urządzenia każdego otwartego pliku w `/proc/*/fd`, także procesów w kontenerach) i portu zajętego nie otwierają wcale - wypisują go jako „Pominięty: ... zajęty przez <program, pid, kontener>”. Pomijają też porty, których ta instalacja używa według `.env` (`RCP_DEVICE` przy profilu `usb-thread`, `ZIGBEE_RCP_DEVICE`, `ZIGBEE_DEVICE`) - nawet gdy usługa akurat nie działa; taki port sprawdzisz tylko, podając go jawnie (`--port=`, w kreatorze `--box-port=`). Bez roota nie da się zobaczyć wszystkich procesów, więc wtedy port też jest pomijany.
+
+    **Czego nie da się uniknąć:** jądro Linuksa przy każdym otwarciu portu szeregowego włącza linie DTR i RTS. Skrypt wyłącza je natychmiast (pierwsza czynność po otwarciu, bez `HUPCL`), ale na płytkach z układem auto-resetu (np. ESP32-C5 z mostkiem CH340) już ten krótki impuls może zresetować płytkę. Dotyczy to wyłącznie wolnych portów, które skrypt sprawdza (każdy otwiera tylko raz). Płytki, która ma pracować bez przerwy, a nie jest jeszcze używana przez bramkę, nie zostawiaj przy kablu podczas wykrywania - albo podaj port pudełka jawnie (`--port=`).
+
 Opcje `host/radio-box.sh`: `--port=PORT` (gdy przy kablu jest kilka pudełek), `--wifi=ask|matter|keep`, `--thread=new|none`, `--zigbee`, `--no-adopt` (tylko Wi-Fi), `--yes` (bez pytań; Wi-Fi wtedy z `--wifi=matter` albo dwa wiersze na standardowym wejściu: nazwa i hasło).
 
-**Stan sprawdzenia:** tylko testy z atrapą konsoli pudełka na pseudoterminalu i atrapą panelu; z prawdziwą płytką nieuruchomione.
+**Stan sprawdzenia:** testy z atrapą konsoli pudełka na pseudoterminalu i atrapą panelu. Na sprzęcie (2026-12-18) tylko wykrywanie: `sudo ./host/radio-box.sh --wifi=keep --thread=none --no-adopt --yes` znalazło pudełko ESP32-C6 przy kablu i pominęło port radia Zigbee używany przez kontener; ustawienie Wi-Fi i przejęcie kablem na prawdziwym pudełku niesprawdzone.
 
 ## 2. Przejęcie w panelu
 
