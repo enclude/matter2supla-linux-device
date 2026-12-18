@@ -4,7 +4,7 @@ Firmware dla ESP32-C6 i ESP32-C5, które zamienia płytkę w samodzielny **route
 
 To realizacja punktu 4.1 planu (`docs/plan-esp-import-zigbee.md`). Dongle USB z `ot_rcp` i kontener `otbr` zostają jako tryb zgodności.
 
-Ten sam kod buduje się też jako **pudełko Zigbee** (rodzaj `zigbee-rcp`): samo radio 802.15.4 dla stosu Zigbee na serwerze, połączone przez Wi-Fi - opis w [Pudełko Zigbee](#pudełko-zigbee-rodzaj-zigbee-rcp) (eksperymentalne, punkt 4.2 planu).
+Ten sam kod buduje się też jako **pudełko Zigbee z koordynatorem** (rodzaj `zigbee-ncp`): stos Zigbee Espressifa na płytce prowadzi sieć, a łącznik dostaje przez Wi-Fi tylko ramki APS i zdarzenia - opis w [Pudełko Zigbee z koordynatorem](#pudełko-zigbee-z-koordynatorem-rodzaj-zigbee-ncp). Starszy rodzaj `zigbee-rcp` (samo radio 802.15.4 dla stosu Ziggurat na serwerze, [opis](#pudełko-zigbee-rodzaj-zigbee-rcp)) jest wycofany z menu - przy parowaniu urządzeń na baterii nie działał.
 
 ## Stan: co uruchomiono, a co tylko napisano
 
@@ -105,6 +105,90 @@ Płytka ESP32-C5HR8 (16 MB flash, 8 MB PSRAM, mostek CH340) przy Raspberry Pi br
 - **2026-12-18, druga próba (ta sama płytka i firmware z `main`, oszczędzanie energii Wi-Fi domyślne):** pierwsza godzina - 107 z 107 poleceń (mediana 332 ms, p95 1,3 s, najdłuższe 4,6 s), 0 zerwań łącza (jedna sesja), 5 ostrzeżeń Ziggurat o przekroczonym czasie polecenia radia, RSSI -50 do -66 dBm, sterta min. 8,37 MB. Pudełko zostaje radiem Zigbee bramki testowej.
 
 **Wniosek (2026-12-17):** działa, ale wyraźnie gorzej niż płytka przy USB - zgodnie z uwagą Espressifa o jednym układzie z Wi-Fi i 802.15.4. Po próbie płytka wróciła do `ot_rcp` przy USB. Rodzaj `zigbee-rcp` zostaje jako eksperymentalny; lepszy wynik powinien dać wariant dwuukładowy (radio bez Wi-Fi na tym samym układzie) - niesprawdzone. Niesprawdzone też: ESP32-C6 jako pudełko Zigbee, Improv, parowanie nowego urządzenia przez pudełko, urządzenia uśpione, praca przez wiele godzin.
+
+## Pudełko Zigbee z koordynatorem (rodzaj `zigbee-ncp`)
+
+Rodzaj `zigbee-ncp` (`-DM2S_BOX_KIND=zigbee-ncp`, `sdkconfig.defaults.zigbee-ncp`, nazwa projektu `m2s_zigbee_ncp`) to **koordynator Zigbee na płytce**: stos Zigbee Espressifa ([esp-zigbee-sdk](https://github.com/espressif/esp-zigbee-sdk), biblioteka `esp-zigbee-lib` 2.1.1, binarna, Apache-2.0) prowadzi całą sieć - radio, MAC, NWK, APS, ZDO, bezpieczeństwo, dołączanie urządzeń, trasy i kolejki ramek dla urządzeń uśpionych. Wszystko, co zależy od czasu (odpowiedź na zapytanie urządzenia uśpionego w kilkadziesiąt milisekund), dzieje się na płytce, a nie po drugiej stronie Wi-Fi. Do łącznika idą tylko ramki APS (ZCL w środku) i zdarzenia, w protokole M2S-ZNCP; obsługa urządzeń (wywiad, ZCL, quirki, grupy, kanały SUPLA) zostaje w łączniku (`zigpy`/`zha`, radio `m2s-ncp` - `bridge/src/m2s_bridge/zncp_radio.py`). Kod: `main/zncp.c` (stos, polecenia, łącza) i `components/m2s_core/m2s_zncp.c` (ramki, dekoder, parsery, kolejka zdarzeń - czyste C z testami na komputerze).
+
+Wspólne z pozostałymi rodzajami: Wi-Fi (konsola, Improv), certyfikat TLS i przypinanie, przejęcie z tokenem, API HTTPS (`/api/status`, `/api/claim`, `/api/ota`, `/api/reboot`, `/`), mDNS `_m2s-radio._tcp`, OTA z wycofaniem i numerem bezpieczeństwa, konsola. Ścieżek `/api/thread/*` nie ma.
+
+Pudełko **przechowuje sieć** (klucz sieci, PAN ID, tablice) w partycji `zb_nvs` (128 KB, `partitions-zigbee-ncp.csv`), jak pudełko Thread swój dataset. Dlatego: przejęcie tylko bez sieci (`has_network`, jak w `thread-br`), `unclaim` i `factory-reset` kasują sieć, a łącznik trzyma jej kopię (baza `zigbee.db`, `coordinator_backup.json`) i po ponownym przejęciu wgrywa ją z powrotem (FORM z kopii).
+
+### Ustalenia ze stosu (esp-zigbee-sdk 2.1.1)
+
+| Pytanie | Wynik | Skąd |
+| --- | --- | --- |
+| Surowe APS w obie strony | `ezb_apsde_data_request()`, `ezb_apsde_data_indication_handler_register()` (zwrot `true` = obsłużone przez aplikację), `ezb_apsde_data_confirm_handler_register()` (potwierdzenie bez numeru - dopasowanie po treści) | `ezbee/aps.h`; na płytce: ZCL (odczyt, polecenia, raporty) i ZDO (`Node_Desc_req` z punktu 0, profil 0) działają |
+| ZDO do łącznika | ramki ZDO przychodzą do wywołania APS; pudełko przekazuje kopię, a odpowiada stos (zwrot `false` dla punktu 0) | na płytce: `Node_Desc_rsp` od żarówki dotarł |
+| Tablica grup | `ezb_aps_group_table_add/remove()` | `ezbee/aps.h` |
+| Parametry sieci z kopii | kanał (`ezb_bdb_set_primary_channel_set`), ext PAN (`ezb_aps_set_use_extended_panid`), klucz sieci (`ezb_secur_set_network_key`), adres IEEE (`ezb_set_extended_address`) - przyjęte przy tworzeniu sieci. **PAN ID** - stos losuje własny (nie ma ustawienia „użyj tego PAN ID”); `ezb_nwk_set_panid()` po utworzeniu działa, ale nie przetrwa restartu, więc pudełko zapisuje zadany PAN ID w NVS i ustawia go po każdym starcie | na płytce |
+| Licznik ramek NWK | `ezb_nwk_set_frame_counter()` działa do restartu; po restarcie stos wraca do swojego (zaobserwowane 1024) i urządzenia odrzucają ramki. Pudełko zapisuje licznik samo (NVS co 256 ramek, sprawdzane co 30 s) i po starcie ustawia co najmniej zapisany + 2048 | na płytce |
+| Klucze łącza urządzeń | `ezb_secur_set/get_device_key_pair()`, `ezb_secur_get_next_device_key_pair()` (z licznikami) | `ezbee/secur.h`; zapis i odczyt na płytce |
+| Tablica sąsiadów i dzieci | `ezb_nwk_get_next_neighbor()` (relacja, LQI, RSSI, głębokość); dzieci z kopii nie da się wpisać (brak API) - urządzenia końcowe dołączają ponownie same | `ezbee/nwk.h` |
+| ESP32-C5 | biblioteki `lib/esp32c5` (koordynator i router, radio wbudowane) | pakiet komponentu |
+| Pamięć | aplikacja C5 1,42 MB, C6 1,35 MB (partycja 1,92 MB); statycznie zajęta wewnętrzna RAM: C5 53%, C6 39% | `build-docker.sh` |
+
+Przejęcie sieci z innego radia sprawdzone na płytce (2026-12-18): sieć z kopii bramki (Ziggurat, kanał 12) wgrana poleceniem FORM, żarówka Adeo ZBEK-5 (router) bez ponownego parowania widziana jako sąsiad po ok. 60 s, raporty atrybutów (OnOff, jasność, barwa) przychodzą, polecenia ZCL z potwierdzeniem APS w ok. 210-250 ms przez port szeregowy 115200.
+
+### Protokół M2S-ZNCP (wersja 1)
+
+**Ramka** (little-endian, w obie strony, na obu łączach tak samo):
+
+```text
+A5 5A | długość treści u16 | typ u8 | polecenie u8 | id u32 | dane ... | CRC-16 u16
+        \------------------------- treść --------------------------/
+```
+
+- CRC-16/CCITT-FALSE (wielomian 0x1021, początek 0xFFFF, bez odbicia i końcowego XOR) z treści. Długość treści 6-1024 B; danych najwyżej 1018 B; ASDU najwyżej 256 B.
+- Typ: 1 zapytanie (łącznik -> pudełko), 2 odpowiedź (to samo polecenie i `id`), 3 zdarzenie (pudełko -> łącznik, `id` = numer zdarzenia).
+- Odbiorca szuka `A5 5A`, sprawdza długość i CRC; bajty spoza ramek pomija (na porcie szeregowym to dziennik konsoli), zła ramka = przesunięcie o jeden bajt. Pudełko po złej ramce przez TLS zrywa sesję; przez port szeregowy liczy ją i czeka dalej.
+- Pierwszy bajt danych odpowiedzi to status: 0 OK, 1 nieprawidłowe zapytanie, 2 brak pamięci, 3 zajęte, 4 błąd stosu, 5 brak sieci, 6 brak potwierdzenia w czasie, 7 nadanie nieudane (drugi bajt - kod stosu, np. 0xA7 brak potwierdzenia APS), 8 nieznane polecenie, 9 niezgodna wersja, 10 nie znaleziono.
+
+**Polecenia:**
+
+| Nr | Polecenie | Dane zapytania | Dane odpowiedzi (po statusie) |
+| --- | --- | --- | --- |
+| 1 | HELLO | wersja u16, boot_id u32, ostatnie zdarzenie u32 | wersja u16, boot_id u32, wznowione u8, następne zdarzenie u32, czas pudełka ms u32, stan sieci u8, IEEE 8 B, dł. u8 + wersja firmware |
+| 2 | NET_INFO | - | stan u8 (0 brak, 1 tworzenie, 2 działa), kanał u8, PAN u16, ext PAN 8 B, NWK u16, IEEE 8 B, klucz 16 B, nr klucza u8, licznik ramek u32, update_id u8, moc i8, otwarte jeszcze s u8, dzieci u8 |
+| 3 | FORM | kanał u8 (11-26), PAN u16 (nie 0xFFFF), ext PAN 8 B, klucz 16 B, nr klucza u8, licznik ramek u32, IEEE 8 B (zera = fabryczny), update_id u8 - razem 41 B | - (pudełko zapisuje parametry, kasuje starą sieć i uruchamia się ponownie) |
+| 4 | RESET | 0 restart, 1 kasowanie sieci i restart | - |
+| 5 | PERMIT | czas s u8 (0 zamyka, najwyżej 254) | - |
+| 6 | SEND | tryb u8 (1 grupa, 2 NWK, 3 IEEE), adres (u16 albo 8 B), ep odbiorcy u8, ep nadawcy u8, profil u16, klaster u16, opcje u8 (0x01 szyfrowanie APS, 0x04 potwierdzenie APS, 0x08 fragmentacja), promień u8, dł. u16, ASDU | kod stosu u8; odpowiedź po potwierdzeniu APS (do 30 s), dla grupy i rozgłoszenia od razu |
+| 7 | GROUP | 1 dodaj / 0 usuń u8, grupa u16, ep u8 | - |
+| 8 | PING | - | czas ms u32, stos żyje u8, stan sieci u8, wolna sterta u32 |
+| 9 | KEYS_GET | od u8 | liczba u8, są dalsze u8, wpisy: IEEE 8 B, klucz 16 B, licznik wych. u32, licznik przych. u32, atrybut u8 (do 16) |
+| 10 | KEY_SET | IEEE 8 B, klucz 16 B, licznik wych. u32, licznik przych. u32 | - |
+| 11 | NEIGHBORS | od u8 | liczba u8, są dalsze u8, wpisy: IEEE 8 B, NWK u16, typ u8, odbiornik stale u8, relacja u8, LQI u8, RSSI i8, głębokość u8 (do 40) |
+| 12 | ENERGY_SCAN | - | w wersji 1 nieobsługiwane (status 8) |
+| 13 | LEAVE_DEVICE | IEEE 8 B, NWK u16 | - (Mgmt_Leave do urządzenia, klucz łącza usuwany) |
+
+**Zdarzenia** (dane zaczynają się od czasu pudełka w ms u32):
+
+| Nr | Zdarzenie | Dane po czasie |
+| --- | --- | --- |
+| 0x81 | APS | tryb nadawcy u8 (2 NWK u16 / 3 IEEE 8 B), tryb odbiorcy u8 (1 grupa / 2 NWK) + u16, ep odbiorcy, ep nadawcy, profil u16, klaster u16, LQI u8, RSSI i8, bezpieczeństwo u8, dł. u16, ASDU |
+| 0x82 | JOIN | IEEE, NWK u16, rodzic u16, stan u8 (0 ponowne bezpieczne, 1 nowe, 2 odszedł, 3 ponowne przez TC), akcja TC u8 |
+| 0x83 | ANNCE | IEEE, NWK u16, możliwości u8 |
+| 0x84 | LEAVE | IEEE, NWK u16, rodzaj u8 |
+| 0x85 | PERMIT | czas s u8 |
+| 0x86 | NET | stan sieci u8 |
+| 0x87 | AUTH | IEEE, NWK u16, rodzaj u8, stan u8 |
+
+**Łącza.** TLS po Wi-Fi: port 6639 (`CONFIG_M2S_ZNCP_PORT`, w TXT `zp`), ten sam certyfikat co API HTTPS (przypięty odcisk), pierwsza linia `M2S-ZNCP 1 <token>\n`, odpowiedź `OK <wersja>\n` albo `ERR unauthorized|unclaimed|bad_request|storage_failed` - jak strumień Spinel. Keepalive TCP 15 s + 3 x 5 s. Jeden klient TLS; nowy zastępuje poprzedniego. Port szeregowy konsoli (115200): ramka zaczyna się od `A5` na początku linii; dziennik idzie obok, całe ramki pudełko pisze jednym wywołaniem (dziennik nie wchodzi w środek ramki). Na płytkach z mostkiem CH340 otwarcie portu restartuje pudełko (DTR/RTS) - sieć jest w pamięci pudełka i wraca sama.
+
+**Aktywne łącze i zdarzenia.** Zdarzenia idą na łącze, które ostatnio wysłało HELLO. Pudełko trzyma je w kolejce (64 KB w PSRAM na C5, 16 KB bez PSRAM) z kolejnymi numerami; przy HELLO łącznik podaje `boot_id` i numer ostatniego odebranego zdarzenia. Ten sam `boot_id` i numer wciąż w kolejce = pudełko dosyła zaległe (`wznowione` = 1). Inny `boot_id` (restart pudełka) albo numer, który wypadł z kolejki = luka: łącznik odświeża stan urządzeń z sieci. Odpowiedzi nie są dosyłane - przerwane zapytanie kończy się po stronie łącznika błędem i zigpy je ponawia.
+
+**Sieć bez serwera.** Rozłączenie łącznika nie zmienia niczego w sieci Zigbee: urządzenia działają, routery przekazują ramki, a raporty i zdarzenia czekają w kolejce. Polecenia klastrów (np. przyciski pilota) dosłane po przerwie i starsze niż 10 s łącznik pomija - nie wolno wykonać ich z opóźnieniem; raporty atrybutów i ZDO przechodzą.
+
+**Ograniczenia i założenia bezpieczeństwa.** Łącznik nie ufa pudełku bez reszty i odwrotnie: każda ramka ma sprawdzaną długość i CRC, każde pole - zakres (parsery w `m2s_zncp.c` z testami na złośliwych danych: za krótkie i za długie ramki, nieznane opcje nadania, nadmiarowe bajty, zły kanał i PAN ID), a odpowiedź w złym formacie kończy tylko jedno zapytanie. Do pudełka dociera tylko ktoś z tokenem przez TLS z przypiętym certyfikatem, albo z fizycznym dostępem do portu szeregowego (który i tak pozwala wgrać dowolny firmware). Klucz sieci wychodzi z pudełka tylko w odpowiedzi NET_INFO i KEYS_GET - wyłącznie do uwierzytelnionego klienta. Limity: kolejka poleceń 12, nadania czekające na potwierdzenie 16 (więcej = status „zajęte”), bufor wysyłki na łącze 8 KB (pełny = odpowiedź przepada, łącznik ponawia po czasie).
+
+**Wersje.** Pole wersji w HELLO; niezgodna wersja = status 9 i łącznik pokazuje błąd zamiast zgadywać. Nowe polecenia i zdarzenia można dodawać bez zmiany wersji (nieznane polecenie = status 8, nieznane zdarzenie łącznik pomija); zmiana układu istniejących pól wymaga wersji 2.
+
+### Kontrakt: różnice względem rodzaju `thread-br`
+
+- **mDNS TXT:** `kind=zigbee-ncp`, `zp` (port protokołu), `link` (`1` = łącznik połączony), `net` (`1` = sieć Zigbee działa); bez `role`, `xp`, `ch`.
+- **`GET /api/status`:** zamiast `thread` obiekt `zigbee`: `port`, `listening`, `connected`, `client`, `link` (`tls`/`serial`), `connected_s`, `sessions`, `rejected`, `events`, `events_lost`, `event_buffer`, `aps_rx`, `aps_tx`, `send_failed`, `last_end`, `network` (`none`/`forming`/`up`), `permit_s`, a przy działającej sieci `channel`, `panid`, `ext_panid`, `neighbors`, `children`. Klucza sieci API HTTPS nie zwraca.
+- **Konsola:** `status` (stan sieci i łącza), `wifi-ps`, `wifi-band`, `coex` jak w `zigbee-rcp`; `unclaim yes` i `factory-reset yes` kasują też sieć Zigbee.
 
 ## Sprzęt
 
@@ -415,7 +499,8 @@ Wniosek: technicznie możliwe, ale na jednym układzie z ograniczeniem „skanow
 
 - Nasze pliki: GPL-2.0-or-later (nagłówki SPDX).
 - ESP-IDF (Apache-2.0), w tym biblioteka routera granicznego dostarczana przez Espressif w postaci binarnej (`components/openthread/lib/<układ>/libopenthread_br.a`, Apache-2.0 według `lib/README.rst`) oraz binarne biblioteki Wi-Fi/PHY Espressifa.
-- Pobierane przy budowie (nie ma ich w repozytorium): `espressif/mdns` 1.16.0 i `espressif/led_strip` 3.1.1 (oba Apache-2.0).
+- Pobierane przy budowie (nie ma ich w repozytorium): `espressif/mdns` 1.16.0 i `espressif/led_strip` 3.1.1 (oba Apache-2.0); w rodzaju `zigbee-ncp` także `espressif/esp-zigbee-lib` 2.1.1 (stos Zigbee w postaci binarnej, Apache-2.0 według pliku `LICENSE` komponentu; pobierany przez komponent `zigbee-components/m2s_zigbee`, tylko w tym rodzaju).
+- Budowa sterownika `m2s-ncp` w łączniku wzorowana na sterowniku zigpy-ziggurat (Apache-2.0); żaden plik nie jest skopiowany.
 - Kolejność startu i konfiguracja OpenThread wzorowane na przykładzie ESP-IDF `examples/openthread/ot_br` (CC0) i `espressif/esp-thread-br` (Apache-2.0); żaden plik nie jest skopiowany. Serwer WWW/REST z `esp-thread-br` (`esp_ot_br_server`) nie jest używany - jego REST (`/node/dataset/active` itd.) nie ma uwierzytelniania, a zwraca klucz sieci.
 - Protokół Improv zaimplementowany od zera według opisu na `improv-wifi.com/serial` i zachowania klienta `improv-wifi/sdk-serial-js`.
 - Uwaga: Apache-2.0 jest zgodna z GPL-3.0, ale nie z GPL-2.0-only; gotowy obraz firmware łączy nasz kod z kodem Apache-2.0 i binarnymi bibliotekami Espressifa, więc przy rozpowszechnianiu obrazów nasz kod korzysta z opcji „or later” (GPL-3.0). Do ewentualnej konsultacji przy wydaniu.
