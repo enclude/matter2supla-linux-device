@@ -266,4 +266,5 @@ Trzy rundy przeglądu kodu łącznika, skryptów hosta i firmware pudełka; każ
 
 ## Do zrobienia (lista właściciela)
 
+- **Koordynator Zigbee na ESP32 przez Wi-Fi** (pomysł właściciela 2026-12-18, zamiast radia RCP w pudełku): studium, warianty i plan próby w [Zigbee: koordynator na ESP32](zigbee-koordynator-na-esp.md). Przejęcie istniejącej sieci niewymagane (ponowne parowanie dopuszczone).
 - **Domyślny czas parowania: 5 minut** (decyzja właściciela 2026-12-18). Dotyczy otwarcia sieci Zigbee w panelu (`PERMIT_DEFAULT_SEC` w `zigbee.py`). Jedno polecenie otwarcia sieci w Zigbee trwa najwyżej 254 s, więc dla 5 minut łącznik musi je ponowić przed upływem czasu; licznik w panelu ma pokazywać pełne 5 minut. Przy okazji sprawdzić, czy okna czasowe parowania Matter w panelu (telefon przez Bluetooth, kod QR) nie są krótsze niż 5 minut.
