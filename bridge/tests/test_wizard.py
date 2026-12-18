@@ -786,6 +786,7 @@ def test_wizard_interactive_box_wifi_and_adoption(env):
     assert WIFI_PASSWORD not in out and WIFI_PASSWORD not in env.everything_logged()
     assert "AB:AB:AB" in out and "pudełko" in env.log.read_text().lower()
     assert env.env_file()["COMPOSE_PROFILES"] == ""
+    assert "dongle USB (Sonoff" in out and "pudełko Zigbee" not in out   # pudełko Zigbee wycofane z menu (2026-12-18)
 
 
 def test_wizard_refuses_adoption_when_network_certificate_differs(env):
@@ -868,6 +869,28 @@ def test_install_options_change_only_their_settings(env):
     r = run_plain(env, env.root / "host/install.sh", "--zigbee=none", "--channel-deletion=auto")
     assert r.returncode == 0 and env.env_file()["COMPOSE_FILE"] == "docker-compose.yml:docker-compose.ble-proxy.yml"
     assert "M2S_CHANNEL_DELETION" not in env.env_file()
+
+
+def test_zigbee_box_withdrawn_from_help_but_existing_install_keeps_it(env):
+    """Pudełko Zigbee po Wi-Fi (zigbee-rcp) wycofane 2026-12-18: nie ma go w pomocy kreatora ani radio-box.sh,
+    install.sh --zigbee=box działa z ostrzeżeniem, a ponowny kreator nie zmienia instalacji, która go używa."""
+    help_wizard = run_plain(env, wizard(env), "--help")
+    assert help_wizard.returncode == 0 and "--zigbee=none|usb|esp " in help_wizard.stdout
+    assert "|box" not in help_wizard.stdout.split("--zigbee=", 1)[1].split("\n", 1)[0]
+    help_box = run_plain(env, env.root / "host/radio-box.sh", "--help")
+    assert help_box.returncode == 0 and "--zigbee" not in help_box.stdout
+    r = run_plain(env, env.root / "host/install.sh", "--thread=box", "--zigbee=box", "eth0")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "wycofane" in r.stderr and "--zigbee=usb albo --zigbee=esp" in r.stderr
+    assert env.env_file()["COMPOSE_FILE"].endswith(":docker-compose.zigbee-box.yml")
+    panel = FakePanel(env)
+    try:
+        again = run_plain(env, wizard(env), "--yes", extra={"M2S_PANEL_URL": panel.url})
+    finally:
+        panel.close()
+    assert again.returncode == 0, again.stdout + again.stderr
+    assert env.env_file()["COMPOSE_FILE"].endswith(":docker-compose.zigbee-box.yml")
+    assert "wycofane" in again.stderr                       # ostrzeżenie install.sh, wywołanego przez kreator
 
 
 def test_install_rejects_unsafe_secret_values(env):
