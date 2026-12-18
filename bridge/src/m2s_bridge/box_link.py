@@ -52,6 +52,9 @@ MAX_LINE = 128
 TOKEN_RE = re.compile(r"[0-9a-f]{64}")
 FP_RE = re.compile(r"[0-9a-f]{64}")
 DEFAULT_SPINEL_PORT = 6638
+DEFAULT_ZNCP_PORT = 6639
+KIND_RCP = "zigbee-rcp"
+KIND_ZNCP = "zigbee-ncp"
 
 ERRORS = {
     "unauthorized": "pudełko odrzuciło token (zresetowane albo przejęte przez inną bramkę) - przejmij je ponownie w panelu",
@@ -75,8 +78,11 @@ class Target:
     pin: str
 
 
-def load_target(path: Path) -> Target:
-    """Pudełko wybrane jako radio Zigbee z `radios.json` (zapisuje go łącznik)."""
+def load_target(path: Path, kind: str = KIND_RCP) -> Target:
+    """Pudełko wybrane jako radio Zigbee z `radios.json` (zapisuje go łącznik).
+
+    `kind`: `zigbee-rcp` (strumień Spinel dla serwera Ziggurat, port `spinel_port`) albo `zigbee-ncp`
+    (koordynator na układzie, protokół M2S-ZNCP, port `zncp_port`)."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -92,11 +98,14 @@ def load_target(path: Path) -> Target:
     token, pin = str(item.get("token", "")), str(item.get("cert_sha256", ""))
     address = str(item.get("address", ""))
     try:
-        port = int(item.get("spinel_port") or DEFAULT_SPINEL_PORT)
+        if kind == KIND_ZNCP:
+            port = int(item.get("zncp_port") or DEFAULT_ZNCP_PORT)
+        else:
+            port = int(item.get("spinel_port") or DEFAULT_SPINEL_PORT)
     except (TypeError, ValueError):
         port = 0
-    if item.get("kind") != "zigbee-rcp":
-        raise LinkError("pudełko wybrane jako radio Zigbee nie jest rodzaju zigbee-rcp")
+    if item.get("kind") != kind:
+        raise LinkError(f"pudełko wybrane jako radio Zigbee nie jest rodzaju {kind}")
     if not TOKEN_RE.fullmatch(token) or not FP_RE.fullmatch(pin) or not item.get("confirmed", True):
         raise LinkError("pudełko nie jest w pełni przejęte (brak tokenu albo przypiętego certyfikatu)")
     if not address or not 0 < port < 65536:
@@ -126,9 +135,10 @@ def _tune(writer: asyncio.StreamWriter, keepalive: bool) -> None:
                     sock.setsockopt(socket.IPPROTO_TCP, getattr(socket, name), value)
 
 
-async def connect_box(target: Target, timeout: float = CONNECT_TIMEOUT_SEC
+async def connect_box(target: Target, timeout: float = CONNECT_TIMEOUT_SEC, line: str = PROTOCOL_LINE
                       ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter, str]:
-    """TLS z przypiętym certyfikatem, pierwsza linia z tokenem. Zwraca strumienie i wersję firmware."""
+    """TLS z przypiętym certyfikatem, pierwsza linia z tokenem (`line`, `{token}` w środku). Zwraca strumienie
+    i wersję firmware."""
     try:
         reader, writer = await asyncio.wait_for(
             asyncio.open_connection(target.address, target.port, ssl=_tls_context(), server_hostname=None),
@@ -142,7 +152,7 @@ async def connect_box(target: Target, timeout: float = CONNECT_TIMEOUT_SEC
             raise LinkError(f"pod adresem {target.address} odpowiada inny certyfikat (odcisk {got[:16]}…) niż "
                             "przypięty przy przejęciu - nic nie zostało wysłane")
         _tune(writer, keepalive=True)
-        writer.write(PROTOCOL_LINE.format(token=target.token).encode("ascii"))
+        writer.write(line.format(token=target.token).encode("ascii"))
         await writer.drain()
         try:
             line = await asyncio.wait_for(reader.readuntil(b"\n"), HELLO_TIMEOUT_SEC)
