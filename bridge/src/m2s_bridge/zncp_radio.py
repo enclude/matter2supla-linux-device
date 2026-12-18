@@ -51,6 +51,7 @@ DISPLAY_NAME = "Matter2Supla Zigbee NCP"
 DEVICE_JOIN_MAX_DELAY = 5
 ANNCE_GRACE_SEC = 1.0
 WATCHDOG_LINK_WAIT_SEC = 90.0
+RADIO_CHECK_SEC = 5.0  # radio_link_ok: pytanie pudełka po nieudanej komendzie
 MAX_CONCURRENT = 8  # pudełko trzyma do 16 nadań czekających na potwierdzenie
 DEFAULT_TC_LINK_KEY = t.KeyData(b"ZigBeeAlliance09")
 MFG_ID = 0x134B  # jak w zigpy-ziggurat (Open Home Foundation)
@@ -137,6 +138,18 @@ class ControllerApplication(zigpy.application.ControllerApplication):
         log.warning("pudełko Zigbee: %s - stan urządzeń zostanie odświeżony", why)
         if self.on_resync is not None:
             self.on_resync(why)
+
+    async def radio_link_ok(self, timeout: float = RADIO_CHECK_SEC) -> bool:
+        """Czy pudełko odpowiada teraz (łącze i stos)? Dla zigbee.py: brak odpowiedzi urządzenia w czasie
+        przerwy w łączu nie świadczy o urządzeniu."""
+        client = self._client
+        if client is None or not client.connected:
+            return False
+        try:
+            async with asyncio.timeout(timeout):
+                return bool((await client.ping())["stack_alive"])
+        except (zncp.NcpError, TimeoutError):
+            return False
 
     async def _watchdog_feed(self) -> None:
         client = self.client

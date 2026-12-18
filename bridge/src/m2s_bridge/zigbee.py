@@ -1004,6 +1004,9 @@ class ZigbeeService:
         if error is None:
             self._alive(ieee, refresh=False)
             return
+        if not await self._radio_link_ok():
+            log.debug("Zigbee: %s bez odpowiedzi w czasie przerwy w łączu z radiem - nie liczy się", ieee)
+            return
         health.failures = max(health.failures + 1, self.settings.ping_failures if confirm else 0)
         log.debug("Zigbee: %s nie odpowiada (%d z rzędu): %s", ieee, health.failures, _describe(error))
         if health.failures >= self.settings.ping_failures and not health.offline:
@@ -1014,6 +1017,18 @@ class ZigbeeService:
                 ieee, "po nieudanej komendzie" if confirm else f"{health.failures} pytania z rzędu",
             )
             self._mark(ieee)
+
+    async def _radio_link_ok(self) -> bool:
+        """Radio z własnym sprawdzeniem łącza (pudełko z koordynatorem: `radio_link_ok`) - False, gdy łącze
+        jest przerwane albo pudełko nie odpowiada; pozostałe radia: zawsze True."""
+        app = self.gateway.application_controller if self.gateway is not None else None
+        check = getattr(app, "radio_link_ok", None)
+        if check is None:
+            return True
+        try:
+            return bool(await check())
+        except Exception:  # noqa: BLE001 - sprawdzenie nie może przerwać obsługi
+            return False
 
     def _delivery_failed(self, device: Any) -> None:
         """Komenda, zapis albo odczyt bez odpowiedzi: jedno szybkie sprawdzenie zamiast czekania na takt."""

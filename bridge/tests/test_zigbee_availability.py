@@ -167,6 +167,29 @@ async def test_failed_command_confirms_with_one_ping_then_offline(data_dir):
     await stop(task)
 
 
+async def test_failed_command_during_radio_link_break_does_not_mark_device(data_dir):
+    """Pudełko z koordynatorem w trakcie ponownego połączenia: brak odpowiedzi urządzenia się nie liczy."""
+    core, recorder, gateway, service, clock, task = await start(data_dir, [plug_snapshot(on=False)])
+    app = gateway.application_controller
+    link = {"ok": False}
+
+    async def radio_link_ok():
+        return link["ok"]
+
+    app.radio_link_ok = radio_link_ok
+    plug = gateway.devices[PLUG_IEEE]
+    plug.unplug()
+    assert not await core.send_command(core.devices[0], "On")
+    await settle()
+    assert plug.cluster(1, 0).reads == [[0]]
+    assert recorder.last(PLUG_STATE) == '{"state": 0}'  # bez „offline”
+    link["ok"] = True  # łącze wróciło - teraz brak odpowiedzi to już urządzenie
+    assert not await core.send_command(core.devices[0], "On")
+    await settle()
+    assert recorder.last(PLUG_STATE) == '{"state": -1}'
+    await stop(task)
+
+
 async def test_failed_command_with_answering_device_keeps_it_available(data_dir):
     # np. chwilowe zakłócenie: komenda nie doszła, ale urządzenie odpowiada na pytanie
     core, recorder, gateway, service, clock, task = await start(data_dir, [plug_snapshot(on=False)])

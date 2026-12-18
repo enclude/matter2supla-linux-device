@@ -195,6 +195,10 @@ async def test_link_drop_is_not_radio_loss(box, tmp_path, monkeypatch):
     lost = []
     monkeypatch.setattr(app, "connection_lost", lambda exc: lost.append(exc))
     try:
+        assert await app.radio_link_ok()
+        box.stack_alive = 0
+        assert not await app.radio_link_ok()
+        box.stack_alive = 1
         box.drop()
         await asyncio.sleep(0.2)
         await app._watchdog_feed()  # łącze wróciło samo
