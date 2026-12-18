@@ -90,6 +90,11 @@ Gdy sieć działa, sekcja pokazuje stan w jednym wierszu (kanał, liczba urządz
 2. „Otwórz sieć na 60 s”, potem wprowadź urządzenie w tryb parowania według jego instrukcji (zwykle przytrzymanie przycisku albo kilkukrotne włączenie i wyłączenie zasilania).
 3. Lista „Ostatnio dołączały” pokazuje postęp: dołącza, rozpoznawanie, gotowe. Rozpoznanie trwa zwykle kilkanaście sekund; urządzenie na baterii trzeba czasem budzić przyciskiem.
 
+**Urządzenia na baterii przy radiu Ziggurat (płytka ESP przy USB albo pudełko Zigbee) parować obok bramki, przy wyłączonych routerach Zigbee w pobliżu** (np. żarówkach wyjętych z prądu). Zaobserwowane 2026-12-18 przy pilocie IKEA TRADFRI E1743 i pudełku Zigbee:
+
+- dołączenie przez router (żarówkę) się nie udaje - Ziggurat 0.5.1 odrzuca niezaszyfrowane zgłoszenie dołączenia od routera, który ma własny klucz łącza (`Dropping unencrypted Update-Device from router ... that holds a unique link key`), a router po chwili zgłasza `IndirectTransactionExpiry`. To zachowanie stosu Ziggurat, łącznik nie ma na nie wpływu;
+- dołączenie bezpośrednio do koordynatora kończyło się `Association response ... was not extracted: indirect transaction expired before ... polled`: urządzenie uśpione pyta o odpowiedź ok. 0,5 s po zgłoszeniu i patrzy na bit „ramka czeka” w potwierdzeniu, a wpis, który ten bit włącza, przychodził od serwera przez Wi-Fi za późno. Od firmware pudełka `v0.5.1-286` pudełko samo dopisuje adres z każdego zgłoszenia (Association Request) do tabeli oczekujących ramek, zanim prześle ramkę do serwera (w konsoli płytki: `Association Request od ... - adres w tabeli oczekujących ramek`). Wdrożone na bramce testowej; skuteczność przy pilocie jeszcze niesprawdzona.
+
 Kanał SUPLA powstaje dopiero wtedy, gdy rodzaj urządzenia jest pewny (kanału nie da się później zmienić). Urządzenie nieobsługiwane zostaje w sieci bez kanału, na liście [Urządzenia bez kanału](kanaly.md#urządzenia-bez-kanału), z przyciskiem „Diagnostyka”. Gdy w oknie parowania dołączy kilka urządzeń, wybór i nazwa (z kolejnym numerem) dotyczą wszystkich.
 
 W zakładce „Kanały” urządzenia Zigbee mają czerwone oznaczenie **Zigbee** (urządzenia Matter - **Matter**), a w szczegółach adres IEEE zamiast numeru węzła Matter:
