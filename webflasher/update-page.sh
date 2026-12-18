@@ -8,8 +8,10 @@
 # Granica zaufania: z repozytorium pochodzi tylko TREŚĆ obrazów (budowa przez BuildKit w kontenerach budowy,
 # bez dostępu do plików serwera poza wypakowanym commitem). Plik docker-compose.yml (porty, wolumeny,
 # uprawnienia kontenerów) i skrypty automatu są brane z wdrożonej kopii, nie z repozytorium - ich zmiany
-# wdraża się ręcznie (skrypt tylko zgłasza je raz w dzienniku). Dzięki temu nadpisanie gałęzi main nie daje
-# wykonania poleceń na serwerze poza budową obrazów i startem kontenerów z tymi samymi ograniczeniami.
+# wdraża się ręcznie. Skrypt porównuje wdrożoną kopię z gałęzią (HOST_FILES w lib-repo.sh), przypomina o różnicy
+# w dzienniku raz na dobę i zapisuje ją w firmware/automat.json dla strony /dev - sam niczego nie wdraża. Dzięki
+# temu nadpisanie gałęzi main nie daje wykonania poleceń na serwerze poza budową obrazów i startem kontenerów
+# z tymi samymi ograniczeniami.
 #
 # Poprzednie obrazy zostają pod tagiem :poprzednia; gdy nowa strona nie odpowiada, skrypt wraca do nich sam.
 # Dane usługi diag (wolumen diag-data) i katalog firmware nie są częścią obrazów - przeżywają aktualizację.
@@ -21,10 +23,6 @@ LOGS="$HERE/logs"
 source "$HERE/lib-repo.sh"
 PAGE_PATHS=(webflasher/site webflasher/nginx.conf webflasher/Dockerfile webflasher/Dockerfile.dockerignore
             webflasher/diag docs/wspolne)
-# Pliki, które działają na serwerze z wdrożonej kopii - ich zmiany w repozytorium tylko zgłaszamy.
-HOST_PATHS=(webflasher/docker-compose.yml webflasher/auto-update.sh webflasher/update-page.sh
-            webflasher/update-edge.sh webflasher/lib-repo.sh webflasher/fetch-release.sh
-            webflasher/build-all.sh webflasher/firmware_tool.py)
 IMAGES=(matter2supla-webflasher matter2supla-webflasher-diag)
 PORT="${WEBFLASHER_PORT:-3001}"
 [ -f "$HERE/.env" ] && PORT="$(sed -n 's/^WEBFLASHER_PORT=\([0-9]\{1,5\}\)$/\1/p' "$HERE/.env" | tail -n1)"
@@ -32,13 +30,19 @@ PORT="${PORT:-3001}"
 FORCE=0; [ "${1:-}" = "--force" ] && FORCE=1
 
 sync_repo
-HOSTC="$(last_commit "${HOST_PATHS[@]}")"
-# Pierwsze uruchomienie po wdrożeniu: wdrożone skrypty uznajemy za bieżące.
-[ -z "$(state_get host-commit)" ] && state_set host-commit "$HOSTC"
-if [ "$HOSTC" != "$(state_get host-commit)" ] && [ "$HOSTC" != "$(state_get host-notified)" ]; then
-  echo "$(date -Is) strona: w repozytorium zmieniły się skrypty automatu albo docker-compose.yml (${HOSTC:0:12}) - wdroż je ręcznie (README: „Wdrożenie”)"
-  state_set host-notified "$HOSTC"
+# Automat na serwerze starszy niż repozytorium: przypomnienie w dzienniku raz na dobę, dopóki ktoś go nie wdroży.
+OUTDATED="$(host_outdated | paste -sd' ' -)"
+if [ -n "$OUTDATED" ]; then
+  [ -n "$(state_get host-pending-since)" ] || state_set host-pending-since "$(now_utc)"
+  if [ "$(date -u +%F) $OUTDATED" != "$(state_get host-notified)" ]; then
+    echo "$(date -Is) UWAGA: automat na serwerze starszy niż repozytorium od $(state_get host-pending-since) (pliki: $OUTDATED) - wdroż go ręcznie (webflasher/README.md, „Wdrożenie”); przypomnienie raz na dobę"
+    state_set host-notified "$(date -u +%F) $OUTDATED"
+  fi
+else
+  state_del host-pending-since host-notified host-commit
 fi
+state_set host-outdated "$OUTDATED"
+write_status
 
 COMMIT="$(last_commit "${PAGE_PATHS[@]}")"
 if [ "$FORCE" = 0 ]; then
