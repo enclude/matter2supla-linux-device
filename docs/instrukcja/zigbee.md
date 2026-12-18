@@ -63,6 +63,9 @@ Jak sparować ponownie: zresetuj urządzenie według jego instrukcji (np. żaró
 
 #### Próba urządzeń na baterii i dołączania przez router
 
+!!! warning "Stan 2026-12-19: urządzenia na baterii jeszcze nie dołączają"
+    Pilot IKEA E1743 przy pudełku z koordynatorem nie dołączał (pętla: dołącza, po 2 s od nowa, nowy adres). Przyczyny: zmiana w stosie Zigbee Espressifa 2.1 (powtórne zgłoszenie urządzenia jest pomijane, klucz sieci nie jest wysyłany ponownie) i Wi-Fi przerywające ok. połowę nadań radia Zigbee na jednym układzie. Pudełko ma już wyższy priorytet radia przy otwartej sieci i diagnostykę radia; trwa próba ze starszą wersją stosu. Szczegóły i pomiary - [opis firmware](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#parowanie-urządzeń-na-baterii-2026-12-1819-w-toku). Urządzenia na baterii paruj na razie przez radio przy USB.
+
 Do sprawdzenia przez właściciela (wymaga rąk przy urządzeniach); wynik warto zapisać razem z godziną, żeby dało się porównać z dziennikiem łącznika:
 
 1. **Urządzenie na baterii bezpośrednio przy pudełku:** żarówki w pobliżu wyłączone z prądu, pilot (np. IKEA E1743) w odległości 1-2 m od pudełka, „Otwórz sieć na 5 min”, reset pilota. Oczekiwane: na liście „Ostatnio dołączały” w ciągu kilkunastu sekund „gotowe”, potem naciśnięcie przycisku pilota widoczne w panelu (lista urządzeń Zigbee - „ostatnio widziane”).
