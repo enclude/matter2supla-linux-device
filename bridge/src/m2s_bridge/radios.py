@@ -1222,6 +1222,7 @@ class RadioService:
             return None
         self.status[box_id], self.status_at[box_id] = status, now
         self.status_error.pop(box_id, None)
+        self._note_kind(box_id, status)
         self._note_link_port(box_id)
         if self.problems.get(box_id) in ("missing", "no_https", "cert_changed"):
             await self._set_problem(box_id, None)
@@ -1760,6 +1761,22 @@ class RadioService:
         port = rcp.get("port") if isinstance(rcp.get("port"), int) else None
         return port or (advert.spinel_port if advert else None) or (stored.spinel_port if stored else 0) \
             or DEFAULT_SPINEL_PORT
+
+    def _note_kind(self, box_id: str, status: dict[str, Any]) -> None:
+        """Pudełko Zigbee przewgrane kablem z `zigbee-rcp` na `zigbee-ncp` (albo odwrotnie) zachowuje
+        właściciela i certyfikat, więc zostaje przejęte - rodzaj w `radios.json` idzie za tym, co pudełko
+        zgłasza w sesji z przypiętym certyfikatem. Tylko między rodzajami Zigbee (Thread to inne pudełko)."""
+        stored = self.store.radios.get(box_id)
+        kind = status.get("kind")
+        if (stored is None or not stored.cert_sha256 or kind == stored.kind or kind not in ZIGBEE_KINDS
+                or stored.kind not in ZIGBEE_KINDS):
+            return
+        log.info("pudełko radiowe %s: rodzaj %s -> %s (nowy firmware)", self.name_of(box_id), stored.kind, kind)
+        stored.kind = str(kind)
+        try:
+            self.store.save()
+        except (OSError, RadioError) as err:
+            log.warning("pudełka radiowe: nie można zapisać rodzaju: %s", err)
 
     def zncp_port_of(self, box_id: str) -> int:
         stored = self.store.radios.get(box_id)

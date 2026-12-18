@@ -376,3 +376,18 @@ async def test_ncp_link_over_tls_with_pinned_certificate(tmp_path, ncpbox):
     with pytest.raises(box_link.LinkError, match="inny certyfikat"):
         await zncp.link_factory(f"box://{tmp_path / 'radios.json'}")()
     assert len(ncpbox.spinel.hellos) == 1
+
+
+async def test_rcp_box_reflashed_as_ncp_keeps_claim_and_follows_kind(tmp_path, ncpbox):
+    """Pudełko przejęte jako zigbee-rcp, potem przewgrane kablem na zigbee-ncp (NVS z właścicielem
+    i certyfikatem zostaje): po odczycie stanu przez przypiętą sesję radios.json ma nowy rodzaj, a łącze
+    m2s-ncp znajduje pudełko."""
+    ncpbox.kind = "zigbee-rcp"
+    svc = await adopted(tmp_path, ncpbox)
+    svc.set_zigbee_radio(BOX_ID)
+    assert svc.store.radios[BOX_ID].kind == "zigbee-rcp"
+    ncpbox.kind = "zigbee-ncp"
+    await svc.poll_once()
+    assert svc.store.radios[BOX_ID].kind == "zigbee-ncp"
+    target = box_link.load_target(tmp_path / "radios.json", box_link.KIND_ZNCP)
+    assert target.port == ncpbox.spinel.port and svc.store.zigbee_radio == BOX_ID
