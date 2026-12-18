@@ -1484,6 +1484,7 @@ static void register_endpoint(void)
     ESP_ERROR_CHECK(ezb_af_device_desc_register(dev));
 }
 
+
 static void stack_task(void *arg)
 {
     esp_zigbee_config_t cfg = {
@@ -1523,9 +1524,13 @@ static void stack_task(void *arg)
     ezb_apsde_data_confirm_handler_register(aps_confirm);
     ESP_ERROR_CHECK(esp_zigbee_start(false));
 #if CONFIG_ESP_COEX_SW_COEXIST_ENABLE
-    // Jak w pudełku zigbee-rcp: nadawanie i odbiór ramki 802.15.4 ze średnim priorytetem, nasłuch bez.
+    // Koegzystencja 802.15.4 z Wi-Fi na jednym układzie - zmierzone na ESP32-C5 z koordynatorem (2026-12-18):
+    // ze średnim priorytetem nadawania i odbioru ramki (jak w pudełku zigbee-rcp) Wi-Fi nie łączy się wcale
+    // (powód 2 - auth expire, potem 201), a włączony po połączeniu daje 8% utraconych pingów (średnio 122 ms);
+    // z niskim (domyślnym w ESP-IDF) Wi-Fi łączy się od razu, 0 utraconych z 120, średnio 64 ms. Stos Zigbee
+    // na układzie sam ponawia nadanie (CSMA i potwierdzenia MAC), więc niski priorytet zostaje.
     esp_coex_wifi_i154_enable();
-    esp_ieee802154_coex_config_t c = {.idle = IEEE802154_IDLE, .txrx = IEEE802154_MIDDLE, .txrx_at = IEEE802154_MIDDLE};
+    esp_ieee802154_coex_config_t c = {.idle = IEEE802154_IDLE, .txrx = IEEE802154_LOW, .txrx_at = IEEE802154_LOW};
     esp_ieee802154_set_coex_config(c);
 #endif
     esp_zigbee_launch_mainloop();
