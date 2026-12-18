@@ -12,8 +12,9 @@ punkty końcowe tylko po stronie łącznika, opóźnione `handle_join` dla nowyc
 
 Różnice wobec innych radiów:
 - Łącze z pudełkiem wznawia `zncp.NcpClient` (pudełko trzyma sieć, więc chwilowa przerwa Wi-Fi nie jest
-  utratą radia). zigpy dowiaduje się o awarii dopiero, gdy pytanie strażnika (`_watchdog_feed`) nie przejdzie
-  w `WATCHDOG_LINK_WAIT_SEC`.
+  utratą radia). Strażnik (`_watchdog_feed`) bez odpowiedzi na PING najpierw łączy się z pudełkiem od nowa;
+  zigpy dowiaduje się o awarii dopiero, gdy łącze nie wróci w `WATCHDOG_LINK_WAIT_SEC` albo pudełko po
+  ponownym połączeniu dalej nie odpowiada.
 - Zapytania ZDO do koordynatora (deskryptory, adresy) obsługuje stos w pudełku; zigpy dostaje tylko ogłoszenia
   i odpowiedzi, żeby nie odpowiadać drugi raz.
 - Polecenia klastrów (np. przycisk pilota) dosłane z kolejki pudełka po przerwie w łączu i starsze niż
@@ -104,6 +105,7 @@ class ControllerApplication(zigpy.application.ControllerApplication):
         self._client: zncp.NcpClient | None = None
         self._annce_seen: dict[t.EUI64, float] = {}
         self.resync_requests = 0
+        self.link_retries = 0  # ponowne połączenia z pudełkiem po PING bez odpowiedzi
         self.on_resync: Callable[[str], None] | None = None  # dla ZigbeeService: odświeżenie stanu urządzeń
 
     # --- łącze ---
@@ -140,7 +142,19 @@ class ControllerApplication(zigpy.application.ControllerApplication):
         client = self.client
         if not client.connected and not await client.wait_connected(WATCHDOG_LINK_WAIT_SEC):
             raise zncp.NcpError(f"brak łącza z pudełkiem Zigbee od ponad {WATCHDOG_LINK_WAIT_SEC:.0f} s")
-        ping = await client.ping()
+        try:
+            ping = await client.ping()
+        except zncp.NcpError as err:
+            # Milczące łącze (np. sesja TLS zawieszona przez Wi-Fi) to jeszcze nie utrata radia: nowe połączenie
+            # ze wznowieniem zdarzeń, potem drugie pytanie. Błąd samego pudełka (status) idzie dalej od razu.
+            if err.status not in (None, zncp.E_TIMEOUT):
+                raise
+            self.link_retries += 1
+            log.warning("pudełko Zigbee: brak odpowiedzi na PING (%s) - ponowne połączenie z pudełkiem", err)
+            client.force_reconnect("brak odpowiedzi na PING")
+            if not await client.wait_connected(WATCHDOG_LINK_WAIT_SEC):
+                raise zncp.NcpError(f"brak łącza z pudełkiem Zigbee od ponad {WATCHDOG_LINK_WAIT_SEC:.0f} s") from err
+            ping = await client.ping()
         if not ping["stack_alive"]:
             raise zncp.NcpError("stos Zigbee w pudełku nie odpowiada")
 

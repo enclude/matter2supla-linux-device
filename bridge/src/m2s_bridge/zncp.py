@@ -640,6 +640,12 @@ class NcpClient:
                 await self._task
         self._drop("zamknięte")
 
+    def force_reconnect(self, why: str) -> None:
+        """Zamyka bieżące łącze; `_run` łączy się od nowa ze wznowieniem zdarzeń (sieć w pudełku działa dalej).
+        Dla łącza, które milczy - np. sesja TLS zawieszona po stronie Wi-Fi - bez czekania na limity TCP."""
+        if self._link is not None and not self._closing:
+            self._drop(why)
+
     async def wait_connected(self, timeout: float) -> bool:
         if self._up.is_set():
             return True

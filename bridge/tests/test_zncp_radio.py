@@ -203,6 +203,38 @@ async def test_link_drop_is_not_radio_loss(box, tmp_path, monkeypatch):
         await app.shutdown()
 
 
+async def test_silent_link_reconnects_before_radio_loss(box, tmp_path, monkeypatch):
+    """PING bez odpowiedzi (np. zawieszona sesja TLS): nowe połączenie i drugie pytanie, bez utraty radia."""
+    app = await _app(tmp_path)
+    client = app.client
+    real_ping = client.ping
+    calls = []
+
+    async def ping():
+        calls.append(1)
+        if len(calls) == 1:
+            raise zncp.NcpError("pudełko nie odpowiedziało w 10 s", zncp.E_TIMEOUT)
+        return await real_ping()
+
+    monkeypatch.setattr(client, "ping", ping)
+    try:
+        before = client.reconnects
+        await app._watchdog_feed()
+        assert len(calls) == 2 and client.reconnects == before + 1 and app.link_retries == 1
+        # Błąd zgłoszony przez samo pudełko (status) nie wywołuje ponownego połączenia.
+        calls.clear()
+
+        async def busy():
+            raise zncp.NcpError("zajęte", zncp.E_BUSY)
+
+        monkeypatch.setattr(client, "ping", busy)
+        with pytest.raises(zncp.NcpError):
+            await app._watchdog_feed()
+        assert app.link_retries == 1
+    finally:
+        await app.shutdown()
+
+
 def test_settings_and_gateway_class():
     s = zm.settings_from_env({"M2S_ZIGBEE_RADIO": "m2s-ncp"})
     assert s.radio == "m2s-ncp" and s.path == "box:///config/radios.json"
