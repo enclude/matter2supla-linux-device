@@ -263,7 +263,8 @@ Rozmiary z budowy 2026-12-17 (z HTTPS, numerem bezpieczeństwa i kontrolą trybu
 
 ## Wgranie
 
-- **Przez przeglądarkę (ESP Web Tools):** opublikować zawartość katalogu wyjściowego tak jak firmware `ot_rcp` w `webflasher/` i wskazać `manifest.json`. Po wgraniu ESP Web Tools sam zapyta przez Improv o sieć Wi-Fi. Przy pierwszej instalacji warto zgodzić się na kasowanie (czyści stare dane, np. po `ot_rcp`); przy aktualizacji kasowanie usuwa Wi-Fi, token i sieć Thread. Strona `webflasher/` nie była jeszcze zmieniana.
+- **Przez przeglądarkę (ESP Web Tools):** strona wgrywania (`webflasher/`, <https://matter2supla.zjawa.tech>) publikuje obrazy z wydań i z gałęzi `main` - opis w `webflasher/README.md`. Po wgraniu ESP Web Tools sam zapyta przez Improv o sieć Wi-Fi. Przy pierwszej instalacji warto zgodzić się na kasowanie (czyści stare dane, np. po `ot_rcp`); przy aktualizacji kasowanie usuwa Wi-Fi, token i sieć Thread.
+- **Nowy rodzaj pudełka na stronie wgrywania** (jak `zigbee-ncp` 2026-12-18): poza budową (`radio-firmware/build-docker.sh`, `webflasher/build-inside.sh`) dopisać rodzaj w `webflasher/firmware_tool.py` (wzorce nazw, projekt, manifest, lista wymaganych rodzajów) i przycisk w `webflasher/site/`, a potem **ręcznie wdrożyć automat na serwerze strony** (`webflasher/README.md`, „Wdrożenie”, lista kontrolna). Serwer sprawdza zestaw swoją wdrożoną kopią `firmware_tool.py`, więc bez tego kroku budowa przechodzi, ale stara kopia odrzuca zestaw i strona zostaje na poprzedniej wersji; przypomina o tym dziennik serwera i ramka na `/dev`, a przycisk nowego rodzaju do czasu publikacji jest nieaktywny („jeszcze nieopublikowane”).
 - Obraz podpisany (niżej, „Podpisane obrazy OTA”) trzeba wgrać pierwszy raz w ten sam sposób - przez przeglądarkę albo esptool.
 - **esptool** (wersja 5 lub nowsza), w katalogu z obrazami:
 
