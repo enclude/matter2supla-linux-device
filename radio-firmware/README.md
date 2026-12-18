@@ -102,7 +102,9 @@ Płytka ESP32-C5HR8 (16 MB flash, 8 MB PSRAM, mostek CH340) przy Raspberry Pi br
 - **Restart pudełka z panelu:** strumień wrócił po 19 s, ale 20 s później punkt dostępowy rozłączył pudełko (powód 6) i Wi-Fi wróciło po kolejnych 25 s; żarówka sterowalna ok. 90 s po restarcie.
 - **OTA z panelu:** pięć razy (kolejne poprawki), zapis 18-21 s, nowy obraz potwierdzony ok. 63 s po starcie.
 
-**Wniosek:** działa, ale wyraźnie gorzej niż płytka przy USB - zgodnie z uwagą Espressifa o jednym układzie z Wi-Fi i 802.15.4. Po próbie płytka wróciła do `ot_rcp` przy USB. Rodzaj `zigbee-rcp` zostaje jako eksperymentalny; lepszy wynik powinien dać wariant dwuukładowy (radio bez Wi-Fi na tym samym układzie) - niesprawdzone. Niesprawdzone też: ESP32-C6 jako pudełko Zigbee, Improv, parowanie nowego urządzenia przez pudełko, urządzenia uśpione, praca przez wiele godzin.
+- **2026-12-18, druga próba (ta sama płytka i firmware z `main`, oszczędzanie energii Wi-Fi domyślne):** pierwsza godzina - 107 z 107 poleceń (mediana 332 ms, p95 1,3 s, najdłuższe 4,6 s), 0 zerwań łącza (jedna sesja), 5 ostrzeżeń Ziggurat o przekroczonym czasie polecenia radia, RSSI -50 do -66 dBm, sterta min. 8,37 MB. Pudełko zostaje radiem Zigbee bramki testowej.
+
+**Wniosek (2026-12-17):** działa, ale wyraźnie gorzej niż płytka przy USB - zgodnie z uwagą Espressifa o jednym układzie z Wi-Fi i 802.15.4. Po próbie płytka wróciła do `ot_rcp` przy USB. Rodzaj `zigbee-rcp` zostaje jako eksperymentalny; lepszy wynik powinien dać wariant dwuukładowy (radio bez Wi-Fi na tym samym układzie) - niesprawdzone. Niesprawdzone też: ESP32-C6 jako pudełko Zigbee, Improv, parowanie nowego urządzenia przez pudełko, urządzenia uśpione, praca przez wiele godzin.
 
 ## Sprzęt
 

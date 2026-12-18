@@ -16,7 +16,7 @@ Do wyboru są trzy rodzaje radia: dwa podłącza się do hosta przez USB, trzeci
 | dongle **Sonoff ZBDongle-P** (CC2652P, Z-Stack), radio `znp` | `docker-compose.zigbee-usb.yml` | wybór dla przechodzących z Zigbee2MQTT (ten sam dongle, przejęcie sieci); niesprawdzone z łącznikiem |
 | dongle z układem Silicon Labs (np. ZBDongle-E), radio `ezsp` | `docker-compose.zigbee-usb.yml` z `M2S_ZIGBEE_RADIO=ezsp` | biblioteka jest w obrazie; niesprawdzone |
 | druga płytka **ESP32-C5 albo ESP32-C6** z tym samym firmware `ot_rcp` co radio Thread, stos radiowy [Ziggurat](https://github.com/zigpy/ziggurat) | `docker-compose.zigbee-esp.yml` | z łącznikiem sprawdzone na ESP32-C5 (2026-12-17): sieć, skan, otwarcie sieci, restart, parowanie i sterowanie żarówki |
-| **pudełko Zigbee** - płytka ESP32-C5 albo ESP32-C6 z firmware pudełka radiowego w rodzaju `zigbee-rcp`, w sieci Wi-Fi, stos Ziggurat na serwerze | `docker-compose.zigbee-box.yml` | eksperymentalne; na ESP32-C5 (2026-12-17) działa, ale polecenia są 2-3 razy wolniejsze niż przez USB i zdarzają się zerwania łącza - [niżej](#pudełko-zigbee-w-sieci-wi-fi) |
+| **pudełko Zigbee** - płytka ESP32-C5 albo ESP32-C6 z firmware pudełka radiowego w rodzaju `zigbee-rcp`, w sieci Wi-Fi, stos Ziggurat na serwerze | `docker-compose.zigbee-box.yml` | sprawdzone na ESP32-C5 (od 2026-12-18 radio Zigbee bramki testowej); polecenia 2-3 razy wolniejsze niż przez USB - [niżej](#pudełko-zigbee-w-sieci-wi-fi) |
 
 Wariant z płytką ESP dodaje do stosu dwie małe usługi:
 
@@ -29,11 +29,12 @@ Firmware płytki wgrywa się tak samo jak dla radia Thread: [Radio Thread](../pi
 
 Płytka ESP32-C5 albo ESP32-C6 z firmware pudełka radiowego zbudowanym jako rodzaj `zigbee-rcp` (pliki `m2s-zigbee-rcp-<układ>.bin`) jest radiem 802.15.4 dla Ziggurat, dostępnym przez Wi-Fi zamiast kabla. Wi-Fi, przejęcie w zakładce **Radia** z odciskiem certyfikatu i aktualizacja firmware działają jak przy [pudełku Thread](../pierwsze-kroki/pudelko-radiowe.md#pudełko-zigbee). Sieć Zigbee, urządzenia i klucz sieci zostają na serwerze, więc przejście z płytki przy USB na pudełko (i z powrotem) **nie wymaga ponownego parowania** - pod warunkiem, że to ta sama płytka albo sieć jest przenoszona z kopii (adres koordynatora wynika z płytki).
 
-1. Wgraj firmware `m2s-zigbee-rcp-<układ>.bin` (esptool od adresu 0 albo strona wgrywania) i ustaw Wi-Fi.
-2. W zakładce **Radia** przejmij pudełko, a potem kliknij **Użyj jako radio Zigbee**.
-3. W `.env` zamień w `COMPOSE_FILE` dodatek `docker-compose.zigbee-esp.yml` (albo `-usb`) na `docker-compose.zigbee-box.yml` i uruchom `docker compose up -d --remove-orphans`.
+1. Wgraj firmware `m2s-zigbee-rcp-<układ>.bin` (esptool od adresu 0 albo strona wgrywania). Jeśli płytka była radiem przy USB, zatrzymaj najpierw `zigbee-serial` i `ziggurat` (`docker compose stop zigbee-serial ziggurat`).
+2. Z płytką przy kablu: `sudo ./host/radio-box.sh --wifi=matter --zigbee --yes` - Wi-Fi z `config/wifi.json`, przejęcie z odciskiem odczytanym kablem i wybór jako radio Zigbee (albo ręcznie: Wi-Fi z konsoli, zakładka **Radia**, **Użyj jako radio Zigbee**).
+3. `sudo ./host/install.sh --zigbee=box` - zamienia dodatek w `COMPOSE_FILE` na `docker-compose.zigbee-box.yml` i uruchamia usługi (bez kontenera `zigbee-serial`).
+4. Wpisy płytki przy USB nie są już potrzebne: `ZIGBEE_RCP_DEVICE`, `ZIGBEE_RCP_BAUDRATE` w `.env` i reguła udev `/dev/zigbee-rcp` (albo `/dev/thread-rcp`, jeśli była). Od tej chwili pudełku wystarcza zasilacz USB.
 
-Kontener `zigbee-link` łączy Ziggurat z pudełkiem przez TLS z przypiętym certyfikatem i tokenem ([Bezpieczeństwo](../informacje/bezpieczenstwo.md#pudełko-zigbee-w-sieci)). Uwaga Espressifa o jednym układzie z Wi-Fi i 802.15.4 ([Pudełko radiowe](../pierwsze-kroki/pudelko-radiowe.md#jeden-układ-dwa-radia---uwaga-espressifa)) dotyczy też Zigbee: polecenia przez pudełko są wyraźnie wolniejsze niż przez USB. Pomiary są w [opisie firmware](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#zmierzone-na-sprzęcie-esp32-c5-2026-12-17).
+Kontener `zigbee-link` łączy Ziggurat z pudełkiem przez TLS z przypiętym certyfikatem i tokenem ([Bezpieczeństwo](../informacje/bezpieczenstwo.md#pudełko-zigbee-w-sieci)). Uwaga Espressifa o jednym układzie z Wi-Fi i 802.15.4 ([Pudełko radiowe](../pierwsze-kroki/pudelko-radiowe.md#jeden-układ-dwa-radia---uwaga-espressifa)) dotyczy też Zigbee: polecenia przez pudełko są wyraźnie wolniejsze niż przez USB. 2026-12-18 na Raspberry Pi bramki: od 09:51 przez pierwszą godzinę 107 z 107 poleceń do żarówki wykonanych (mediana 332 ms, p95 1,3 s, najdłuższe 4,6 s; przez USB ok. 120 ms), odczyt ustawień z żarówki 11 z 11 (mediana 2 s), żadnego zerwania łącza, żarówka cały czas dostępna, kanał SUPLA bez zmian (pomiar trwa). Pomiary są w [opisie firmware](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#zmierzone-na-sprzęcie-esp32-c5-2026-12-17).
 
 ## Instalacja
 
