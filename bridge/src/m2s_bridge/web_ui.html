@@ -3355,7 +3355,7 @@ function qrCodeFound(code) {
 // Najpierw BarcodeDetector przeglądarki (Chrome na Androidzie), a bez niego co ok. 0,5 s zmniejszona klatka
 // do łącznika (/api/qr/frame, to samo zxing-cpp co przy zdjęciu). Aparat zawsze zwalniamy: po odczycie,
 // zamknięciu, zmianie zakładki, przejściu strony w tło, zamknięciu strony i przy błędzie.
-const QR_LIVE = { timeoutMs: 60000, serverEveryMs: 500, detectorEveryMs: 250, maxSide: 1000, quality: 0.7, maxErrors: 5 };
+const QR_LIVE = { timeoutMs: 300000, serverEveryMs: 500, detectorEveryMs: 250, maxSide: 1000, quality: 0.7, maxErrors: 5 };
 const qrLive = { run: 0, stream: null, timer: null, deadline: 0, detector: null, canvas: null, errors: 0, otherUntil: 0, torch: false };
 
 function qrLiveSupported() {
@@ -3477,7 +3477,7 @@ function qrLiveSuccess(code) {
 async function qrLiveTick(run) {
   if (run !== qrLive.run) return;
   if (Date.now() > qrLive.deadline) {
-    qrLiveStop("Nie udało się odczytać kodu w ciągu minuty. Zrób zdjęcie kodu („Zrób zdjęcie kodu QR”), " +
+    qrLiveStop("Nie udało się odczytać kodu w ciągu 5 minut. Zrób zdjęcie kodu („Zrób zdjęcie kodu QR”), " +
       "wpisz kod ręcznie albo spróbuj skanowania jeszcze raz przy lepszym świetle.", "warn");
     return;
   }

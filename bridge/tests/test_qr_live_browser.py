@@ -183,9 +183,9 @@ async def test_live_scan_with_barcode_detector_and_camera_release(tmp_path):
             await page.evaluate("QR_LIVE.timeoutMs = 1500")
             await page.click("#qr-live-button")
             await wait_js(page, camera_on)
-            await wait_js(page, "document.getElementById('qr-status').textContent.includes('w ciągu minuty')")
+            await wait_js(page, "document.getElementById('qr-status').textContent.includes('w ciągu 5 minut')")
             assert await page.evaluate("window.__cameraOn()") is False
-            await page.evaluate("QR_LIVE.timeoutMs = 60000")
+            await page.evaluate("QR_LIVE.timeoutMs = 300000")
             # przycisk zamknięcia
             await page.click("#qr-live-button")
             await wait_js(page, camera_on)

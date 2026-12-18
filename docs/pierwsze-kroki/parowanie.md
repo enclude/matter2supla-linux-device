@@ -46,7 +46,7 @@ Przycisk „Skanuj kod” jest widoczny, gdy panel jest otwarty po `https://` (t
 
 - Odczytany kod trafia do pola „Kod parowania” (komunikat „Rozpoznano kod parowania Matter”), telefon krótko wibruje, a aparat się wyłącza.
 - Przyjmowany jest tylko poprawny kod Matter (`MT:…`); inny kod QR (np. adres strony z opakowania) daje podpowiedź „to nie jest kod Matter”, a skanowanie trwa dalej.
-- Aparat wyłącza się też po „Zamknij aparat”, przejściu do innej zakładki panelu, przełączeniu aplikacji lub wygaszeniu ekranu i po minucie bez odczytu (wtedy podpowiedź, by zrobić zdjęcie albo wpisać kod).
+- Aparat wyłącza się też po „Zamknij aparat”, przejściu do innej zakładki panelu, przełączeniu aplikacji lub wygaszeniu ekranu i po 5 minutach bez odczytu (wtedy podpowiedź, by zrobić zdjęcie albo wpisać kod).
 - Kod odczytuje przeglądarka, jeśli ma wbudowany czytnik kodów (`BarcodeDetector` - według dokumentacji Chrome na Androidzie z usługami Google Play; Chrome na Windows i Linuksie, Firefox i Safari go nie mają). W pozostałych przeglądarkach panel co ok. pół sekundy wysyła zmniejszoną klatkę podglądu do łącznika, który odczytuje ją tak samo jak zdjęcie (lokalnie, bez zapisywania, bez wpisu kodu do dziennika).
 - Po zwykłym `http://` przycisku nie ma - przeglądarki dają aparat tylko bezpiecznym stronom. Wtedy działa „Zdjęcie kodu” (aparat) i „Z galerii”, jak dotąd; obie drogi zostają też przy `https://`, np. gdy aparat nie łapie ostrości z bliska.
 
