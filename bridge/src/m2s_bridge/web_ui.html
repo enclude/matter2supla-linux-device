@@ -2782,6 +2782,11 @@ function renderZigbee(z) {
   }
   if (z.error) parts.unshift(el("div", "notice bad", z.error));
   if (z.backup_error) parts.push(el("div", "notice warn", "Kopia sieci Zigbee nie powiodła się: " + z.backup_error));
+  const rr = z.radio_restart;
+  if (rr && !rr.recovered) {
+    parts.push(el("div", "notice warn", `Radio Zigbee nie nadaje (${new Date(rr.at * 1000).toLocaleString("pl-PL")}): ${rr.message}. ` +
+      "Jeśli urządzenia nie wrócą, uruchom ponownie usługi Zigbee: docker compose restart zigbee-serial ziggurat bridge"));
+  }
   $("zigbee-state").replaceChildren(...parts);
   $("zigbee-setup").hidden = z.state !== "setup";
   $("zigbee-join").hidden = z.state !== "running";

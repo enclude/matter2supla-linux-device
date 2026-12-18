@@ -82,6 +82,13 @@ STATE_ATTRS: dict[int, tuple[int, ...]] = {
     zm.WINDOW_COVERING: (0x0008, 0x0009),
 }
 PING_TARGETS = ((zm.BASIC, 0x0000), (zm.ONOFF, 0x0000))  # ZCLVersion (obowiązkowy), awaryjnie OnOff
+# Radio, które przestało nadawać (zaobserwowane: płytka ot_rcp zresetowana pod serwerem Ziggurat - serwer
+# dalej „działa”, ale każda ramka kończy się „transmit failure”). Gdy wszystkie urządzenia zasilane z sieci
+# są niedostępne, a od RADIO_STALL_SEC nie przyszła żadna ramka, łącznik łączy się z radiem od nowa (serwer
+# Ziggurat przy tym ustawia płytkę od początku). Kolejne próby co 15 min, 30 min, ... najwyżej co 4 h.
+RADIO_STALL_SEC = 300.0
+RADIO_RETRY_MIN_SEC = 900.0
+RADIO_RETRY_MAX_SEC = 4 * 3600.0
 
 ReadyCallback = Callable[[int, bool], Awaitable[None]]
 GatewayFactory = Callable[[ZigbeeSettings, Path, "int | None"], Awaitable[Any]]
@@ -365,6 +372,10 @@ class ZigbeeService:
         self._health: dict[str, _Health] = {}
         self._ping_slots = asyncio.Semaphore(PING_CONCURRENCY)
         self._started_at = 0.0
+        self._last_frame = 0.0
+        self._radio_next = 0.0  # najwcześniejsza kolejna próba ponownego połączenia z radiem (zegar `clock`)
+        self.radio_stalls = 0  # próby z rzędu bez ramki od urządzeń pomiędzy nimi
+        self.radio_restart: dict[str, Any] | None = None  # ostatnia taka próba - dla panelu
         self.clock: Callable[[], float] = time.time  # ten sam zegar co `last_seen` w zigpy
         self.ping_spacing = PING_SPACING_SEC
         self.refresh_delay = REFRESH_DELAY_SEC
@@ -446,6 +457,7 @@ class ZigbeeService:
             "busy": self._busy,
             "backup_at": self.backup_at,
             "backup_error": self.backup_error,
+            "radio_restart": self.radio_restart,
             "topology_at": self.topology_at,
             "availability": {
                 "ping_sec": self.settings.ping_sec,
@@ -525,7 +537,7 @@ class ZigbeeService:
         self.gateway = await self._factory(self.settings, self.data_dir, channel)
         self._unsubs.append(self.gateway.on_all_events(self._on_gateway_event))
         self._listen_radio(self.gateway.application_controller)
-        self._started_at = self.clock()
+        self._started_at = self._last_frame = self.clock()
         nodes: dict[int, dict[str, Any]] = {}
         for device in self._devices():
             self._watch(device)
@@ -856,12 +868,39 @@ class ZigbeeService:
     def keepalive_round(self) -> list[tuple[str, float]]:
         """Jeden takt: zaplanowane pytania (adres, opóźnienie startu) - rozłożone co `ping_spacing`."""
         self._prune_health()
+        self.radio_check(self.clock())
         started = []
         for index, device in enumerate(self.due_pings(self.clock())):
             delay = index * self.ping_spacing
             self._start_ping(device, delay)
             started.append((str(device.ieee), delay))
         return started
+
+    def radio_stalled(self, now: float) -> float | None:
+        """Ile sekund radio milczy, gdy wygląda na zepsute: każde urządzenie zasilane z sieci niedostępne
+        (pytania łącznika bez odpowiedzi) i żadnej ramki od RADIO_STALL_SEC. None - radio w porządku albo
+        nie ma czego sprawdzać (brak urządzeń zasilanych z sieci, pytania wyłączone)."""
+        if self.settings.ping_sec <= 0:
+            return None
+        devices = [d for d in self._devices() if self._pingable(d)]
+        if not devices or any(not self._health_of(str(d.ieee)).offline for d in devices):
+            return None
+        silent = now - max(self._last_frame, self._started_at)
+        return silent if silent >= RADIO_STALL_SEC else None
+
+    def radio_check(self, now: float) -> bool:
+        """Ponowne połączenie z radiem, gdy milczy (radio_stalled); nie w trakcie parowania ani długiej operacji."""
+        silent = self.radio_stalled(now)
+        if silent is None or now < self._radio_next or self.permit_open or self._busy:
+            return False
+        self.radio_stalls += 1
+        self._radio_next = now + min(RADIO_RETRY_MIN_SEC * 2 ** (self.radio_stalls - 1), RADIO_RETRY_MAX_SEC)
+        message = (f"żadne urządzenie Zigbee zasilane z sieci nie odpowiada, a radio nie odebrało ramki od "
+                   f"{round(silent / 60)} min - ponowne połączenie z radiem (próba {self.radio_stalls})")
+        log.warning("Zigbee: %s", message)
+        self.radio_restart = {"at": time.time(), "message": message, "attempt": self.radio_stalls, "recovered": False}
+        self._lost.set()  # pętla run(): zatrzymanie bramy i start od nowa (serwer radia ustawia radio od początku)
+        return True
 
     def _start_ping(self, device: Any, delay: float = 0.0, confirm: bool = False) -> None:
         health = self._health_of(str(device.ieee))
@@ -919,6 +958,12 @@ class ZigbeeService:
 
     def _on_frame(self, ieee: str, profile: int, cluster: int) -> None:
         """Ramka od urządzenia (słuchacz zigpy) - wywoływane dla każdej ramki, więc tanio."""
+        self._last_frame = self.clock()
+        if self.radio_stalls:
+            self.radio_stalls, self._radio_next = 0, 0.0
+            if self.radio_restart is not None:
+                self.radio_restart["recovered"] = True
+                log.info("Zigbee: radio znów odbiera ramki")
         announce = profile == 0 and cluster == ZDO_DEVICE_ANNCE
         health = self._health.get(ieee)
         if announce or (health is not None and (health.offline or health.failures)):

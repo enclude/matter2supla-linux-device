@@ -9,6 +9,7 @@ syntetyczne (zigbee_fakes.py)."""
 
 import asyncio
 import json
+import time
 
 import pytest
 
@@ -380,4 +381,59 @@ async def test_frames_from_unknown_addresses_do_not_grow_health_table(data_dir):
     assert "00:00:00:00:00:00:00:99" not in service._health
     service._on_frame(PLUG_IEEE, 0, zb.ZDO_DEVICE_ANNCE)          # znane urządzenie - jak dotąd
     assert PLUG_IEEE in service._health
+    await stop(task)
+
+
+async def test_radio_that_stopped_transmitting_is_reconnected(data_dir, monkeypatch):
+    """Radio „działa”, ale nic nie wysyła ani nie odbiera (płytka ot_rcp zresetowana pod serwerem Ziggurat):
+    wszystkie urządzenia zasilane z sieci niedostępne i żadnej ramki od RADIO_STALL_SEC - łącznik łączy się
+    z radiem od nowa, ponawia coraz rzadziej, a panel dostaje ostrzeżenie do pierwszej ramki."""
+    monkeypatch.setattr(zb, "RETRY_MIN_SEC", 0.01)
+    core, recorder, gateway, service, clock, task = await start(data_dir, [plug_snapshot(on=True)])
+    started = clock.now
+    gateway.devices[PLUG_IEEE].unplug()
+    await tick(service, clock, started + 60)
+    await tick(service, clock, started + 90)
+    assert service._health[PLUG_IEEE].offline
+    assert service.radio_stalled(started + zb.RADIO_STALL_SEC - 1) is None   # jeszcze za krótko
+    await tick(service, clock, started + zb.RADIO_STALL_SEC)
+    async with asyncio.timeout(2):
+        while not gateway.stopped or service.state != "running":
+            await asyncio.sleep(0.01)
+    assert service.radio_stalls == 1 and service.restarts == 1
+    warning = service.status()["radio_restart"]
+    assert warning["attempt"] == 1 and not warning["recovered"] and "ponowne połączenie z radiem" in warning["message"]
+    # Po ponownym połączeniu radio dalej milczy: kolejna próba dopiero po RADIO_RETRY_MIN_SEC, potem dwa razy rzadziej.
+    restarted = clock.now
+    for at in (restarted + 60, restarted + 90, restarted + zb.RADIO_RETRY_MIN_SEC - 1):
+        await tick(service, clock, at)
+    assert service.restarts == 1
+    assert service.radio_check(restarted + zb.RADIO_RETRY_MIN_SEC) is True
+    assert service._radio_next == restarted + zb.RADIO_RETRY_MIN_SEC + 2 * zb.RADIO_RETRY_MIN_SEC
+    async with asyncio.timeout(2):
+        while service.restarts < 2 or service.state != "running":
+            await asyncio.sleep(0.01)
+    # Ramka od urządzenia: radio odbiera - koniec ostrzeżenia i licznika prób.
+    gateway.application_controller.frame(PLUG_IEEE)
+    assert service.radio_stalls == 0 and service.status()["radio_restart"]["recovered"] is True
+    await stop(task)
+
+
+async def test_radio_is_not_reconnected_while_some_device_answers_or_network_is_open(data_dir, monkeypatch):
+    monkeypatch.setattr(zb, "RETRY_MIN_SEC", 0.01)
+    core, recorder, gateway, service, clock, task = await start(
+        data_dir, [plug_snapshot(on=True), bulb_snapshot(BULB_IEEE)])
+    started = clock.now
+    gateway.devices[PLUG_IEEE].unplug()
+    for at in (60, 90, 120, zb.RADIO_STALL_SEC, zb.RADIO_STALL_SEC + 60):
+        await tick(service, clock, started + at)
+        gateway.devices[BULB_IEEE].last_seen = clock.now   # żarówka odpowiada na pytania
+    assert service._health[PLUG_IEEE].offline and not service._health[BULB_IEEE].offline
+    assert service.radio_stalled(clock.now + 3600) is None and service.restarts == 0
+    gateway.devices[BULB_IEEE].unplug()
+    for at in (zb.RADIO_STALL_SEC + 120, zb.RADIO_STALL_SEC + 150):
+        await tick(service, clock, started + at)
+    assert service.radio_stalled(clock.now) is not None
+    service.permit_until = time.monotonic() + 60   # parowanie w toku: nie przerywamy
+    assert service.radio_check(clock.now) is False and service.restarts == 0
     await stop(task)
