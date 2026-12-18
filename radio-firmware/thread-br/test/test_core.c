@@ -17,6 +17,7 @@
 #include "m2s_sha256.h"
 #include "m2s_spinel.h"
 #include "m2s_util.h"
+#include "m2s_zncp.h"
 
 static int s_failed;
 static int s_checks;
@@ -949,6 +950,190 @@ static void test_spinel(void)
     CHECK(!m2s_mac_assoc_request_src(NULL, 0, ext));
 }
 
+// ---------------- protokół M2S-ZNCP (pudełko zigbee-ncp) ----------------
+
+static void test_zncp_frames(void)
+{
+    uint8_t frame[64];
+    const uint8_t data[] = {1, 2, 3};
+    size_t n = m2s_zncp_encode(frame, sizeof(frame), M2S_ZNCP_REQ, M2S_ZNCP_PING, 0x01020304, data, 3);
+    CHECK(n == 3 + M2S_ZNCP_HDR + M2S_ZNCP_OVERHEAD);
+    CHECK(frame[0] == 0xA5 && frame[1] == 0x5A && frame[2] == 9 && frame[3] == 0);
+    CHECK(m2s_zncp_encode(frame, 10, M2S_ZNCP_REQ, 1, 1, data, 3) == 0);  // za mały bufor
+    CHECK(m2s_zncp_crc16((const uint8_t *)"123456789", 9) == 0x29B1);   // wartość kontrolna CRC-16/CCITT-FALSE
+
+    // Ramka przemieszana z tekstem dziennika, podawana po jednym bajcie.
+    uint8_t stream[200];
+    size_t sl = 0;
+    const char *log1 = "I (123) m2s: tekst dziennika\r\n";
+    memcpy(stream, log1, strlen(log1));
+    sl = strlen(log1);
+    memcpy(stream + sl, frame, n);
+    sl += n;
+    memcpy(stream + sl, "xx", 2);
+    sl += 2;
+    memcpy(stream + sl, frame, n);
+    sl += n;
+    m2s_zncp_dec_t d;
+    m2s_zncp_dec_init(&d);
+    m2s_zncp_frame_t f;
+    int frames = 0;
+    for (size_t i = 0; i < sl; i++) {
+        size_t off = 0;
+        while (off < 1) {
+            size_t used = 0;
+            if (m2s_zncp_dec_feed(&d, stream + i + off, 1 - off, &used, &f)) {
+                frames++;
+                CHECK(f.type == M2S_ZNCP_REQ && f.cmd == M2S_ZNCP_PING && f.id == 0x01020304);
+                CHECK(f.len == 3 && memcmp(f.payload, data, 3) == 0);
+            }
+            off += used;
+            if (used == 0 && off < 1) {
+                continue;  // ramka oddana bez zużycia bajtu - podać go ponownie
+            }
+        }
+    }
+    CHECK(frames == 2);
+    CHECK(d.bad_frames == 0);
+    CHECK(d.skipped_bytes == strlen(log1) + 2);
+
+    // Cały strumień naraz, z uszkodzoną pierwszą ramką.
+    uint8_t bad[200];
+    memcpy(bad, frame, n);
+    bad[12] ^= 0xFF;
+    memcpy(bad + n, frame, n);
+    m2s_zncp_dec_init(&d);
+    frames = 0;
+    size_t pos = 0;
+    for (int guard = 0; guard < 10; guard++) {
+        size_t used = 0;
+        bool got = m2s_zncp_dec_feed(&d, bad + pos, 2 * n - pos, &used, &f);
+        pos += used;
+        if (got) {
+            frames++;
+        } else if (pos >= 2 * n) {
+            break;
+        }
+    }
+    CHECK(frames == 1);
+    CHECK(d.bad_frames == 1);
+
+    // Długość spoza zakresu: odrzucona bez czekania na 64 KB danych.
+    const uint8_t huge[] = {0xA5, 0x5A, 0xFF, 0xFF, 0xA5, 0x5A, 0x00, 0x00};
+    m2s_zncp_dec_init(&d);
+    size_t used = 0;
+    CHECK(!m2s_zncp_dec_feed(&d, huge, sizeof(huge), &used, &f));
+    CHECK(used == sizeof(huge) && d.bad_frames == 2);
+}
+
+static void test_zncp_send_form(void)
+{
+    uint8_t p[300];
+    m2s_wr_t w;
+    m2s_wr_init(&w, p, sizeof(p));
+    m2s_wr_u8(&w, M2S_ZNCP_ADDR_NWK);
+    m2s_wr_u16(&w, 0x1234);
+    m2s_wr_u8(&w, 1);
+    m2s_wr_u8(&w, 1);
+    m2s_wr_u16(&w, 0x0104);
+    m2s_wr_u16(&w, 0x0006);
+    m2s_wr_u8(&w, M2S_ZNCP_TX_ACK);
+    m2s_wr_u8(&w, 30);
+    m2s_wr_u16(&w, 3);
+    m2s_wr_bytes(&w, (const uint8_t *)"\x01\x02\x01", 3);
+    CHECK(!w.err);
+    m2s_zncp_send_t s;
+    CHECK(m2s_zncp_parse_send(p, w.len, &s));
+    CHECK(s.dst_short == 0x1234 && s.profile == 0x0104 && s.cluster == 6 && s.asdu_len == 3 && s.asdu[2] == 1);
+    CHECK(!m2s_zncp_parse_send(p, w.len - 1, &s));  // urwane dane
+    p[w.len] = 0;
+    CHECK(!m2s_zncp_parse_send(p, w.len + 1, &s));  // nadmiarowy bajt
+    p[0] = 9;
+    CHECK(!m2s_zncp_parse_send(p, w.len, &s));      // zły tryb adresu
+    p[0] = M2S_ZNCP_ADDR_NWK;
+    p[9] = 0x80;
+    CHECK(!m2s_zncp_parse_send(p, w.len, &s));      // nieznana opcja nadania
+    p[9] = M2S_ZNCP_TX_ACK;
+    p[12] = 0x01;                                   // długość 259 > M2S_ZNCP_MAX_ASDU
+    CHECK(!m2s_zncp_parse_send(p, w.len, &s));
+    // Adres IEEE.
+    m2s_wr_init(&w, p, sizeof(p));
+    m2s_wr_u8(&w, M2S_ZNCP_ADDR_IEEE);
+    m2s_wr_bytes(&w, (const uint8_t *)"ABCDEFGH", 8);
+    m2s_wr_bytes(&w, (const uint8_t *)"\x00\x00\x00\x00\x13\x00\x00\x00\x00\x00", 10);
+    CHECK(m2s_zncp_parse_send(p, w.len, &s) && s.dst_ieee[7] == 'H' && s.cluster == 0x13 && s.asdu == NULL);
+
+    m2s_zncp_form_t f = {.channel = 15, .pan_id = 0x1A62, .key_seq = 0, .frame_counter = 70000, .update_id = 3};
+    memcpy(f.ext_pan, "\xDD\xDD\xDD\xDD\xDD\xDD\xDD\xDD", 8);
+    memset(f.key, 0x42, 16);
+    uint8_t fb[64];
+    size_t fl = m2s_zncp_build_form(&f, fb, sizeof(fb));
+    CHECK(fl == M2S_ZNCP_FORM_LEN);
+    m2s_zncp_form_t g;
+    CHECK(m2s_zncp_parse_form(fb, fl, &g));
+    CHECK(g.pan_id == 0x1A62 && g.frame_counter == 70000 && g.key[15] == 0x42 && g.update_id == 3);
+    fb[0] = 27;
+    CHECK(!m2s_zncp_parse_form(fb, fl, &g));  // kanał spoza 11-26
+    fb[0] = 15;
+    CHECK(!m2s_zncp_parse_form(fb, fl - 1, &g));
+}
+
+static void test_zncp_evq(void)
+{
+    uint8_t buf[64];
+    m2s_evq_t q;
+    m2s_evq_init(&q, buf, sizeof(buf));
+    uint8_t out[64];
+    bool resumed;
+    CHECK(m2s_evq_resume_from(&q, 0, &resumed) == 1 && !resumed);
+    CHECK(m2s_evq_push(&q, (const uint8_t *)"aaaaaaaaaa", 10) == 1);  // rekord 16 B
+    CHECK(m2s_evq_push(&q, (const uint8_t *)"bbbbbbbbbb", 10) == 2);
+    CHECK(m2s_evq_push(&q, (const uint8_t *)"cccccccccc", 10) == 3);
+    CHECK(m2s_evq_push(&q, (const uint8_t *)"dddddddddd", 10) == 4);  // bufor pełny (64 B)
+    CHECK(q.count == 4 && q.dropped == 0);
+    CHECK(m2s_evq_get(&q, 2, out, sizeof(out)) == 10 && out[0] == 'b');
+    CHECK(m2s_evq_resume_from(&q, 2, &resumed) == 3 && resumed);
+    CHECK(m2s_evq_resume_from(&q, 4, &resumed) == 5 && resumed);
+    CHECK(m2s_evq_resume_from(&q, 9, &resumed) == 5 && !resumed);  // numer z przyszłości (inne uruchomienie)
+    // Większy rekord wypycha najstarsze i zawija się.
+    CHECK(m2s_evq_push(&q, (const uint8_t *)"eeeeeeeeeeeeeeeeeeee", 20) == 5);  // 26 B
+    CHECK(q.oldest == 3 && q.dropped == 2);
+    CHECK(m2s_evq_get(&q, 1, out, sizeof(out)) == 0);
+    CHECK(m2s_evq_get(&q, 5, out, sizeof(out)) == 20 && out[19] == 'e');
+    CHECK(m2s_evq_get(&q, 3, out, sizeof(out)) == 10 && out[0] == 'c');
+    CHECK(m2s_evq_resume_from(&q, 1, &resumed) == 6 && !resumed);  // luka - zdarzenie 2 wypadło
+    CHECK(m2s_evq_resume_from(&q, 2, &resumed) == 3 && resumed);
+    CHECK(m2s_evq_get(&q, 5, out, 5) == (size_t)-1);
+    // Wiele zapisów różnej długości: zawsze ciągłe numery i poprawna treść.
+    for (int i = 0; i < 500; i++) {
+        uint8_t rec[40];
+        size_t len = 1 + (size_t)(i * 7) % 39;  // zdarzenia nigdy nie są puste (0 = brak rekordu)
+        memset(rec, (int)(i & 0xFF), len);
+        uint32_t id = m2s_evq_push(&q, rec, len);
+        CHECK(id == (uint32_t)(6 + i));
+        CHECK(q.oldest + q.count == q.next);
+        size_t got = m2s_evq_get(&q, id, out, sizeof(out));
+        CHECK(got == len && out[len - 1] == (uint8_t)(i & 0xFF));
+        if (q.count > 1) {
+            CHECK(m2s_evq_get(&q, q.oldest, out, sizeof(out)) != 0);
+        }
+        CHECK(q.used <= q.cap);
+    }
+    CHECK(m2s_evq_push(&q, out, 60) == 0);  // większy niż cały bufor
+}
+
+static void test_zncp_hello(void)
+{
+    char tok[M2S_SPINEL_TOKEN_LEN + 1];
+    size_t ll = 0;
+    char line[160];
+    snprintf(line, sizeof(line), "M2S-ZNCP 1 %064d\n", 0);
+    CHECK(m2s_hello_parse(M2S_ZNCP_HELLO_PREFIX, line, strlen(line), tok, &ll) == M2S_HELLO_OK);
+    CHECK(ll == strlen(line));
+    CHECK(m2s_hello_parse(M2S_ZNCP_HELLO_PREFIX, "M2S-SPINEL 1 ", 13, tok, &ll) == M2S_HELLO_BAD);
+    CHECK(m2s_spinel_hello_parse(line, strlen(line), tok, &ll) == M2S_HELLO_BAD);
+}
+
 int main(void)
 {
     test_improv_wifi_settings();
@@ -967,6 +1152,10 @@ int main(void)
     test_net();
     test_guards();
     test_spinel();
+    test_zncp_frames();
+    test_zncp_send_form();
+    test_zncp_evq();
+    test_zncp_hello();
     printf("%d sprawdzeń, %d błędów\n", s_checks, s_failed);
     return s_failed ? 1 : 0;
 }

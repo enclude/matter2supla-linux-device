@@ -143,8 +143,13 @@ static bool is_lower_hex(char c)
 m2s_hello_result_t m2s_spinel_hello_parse(const char *buf, size_t len, char token[M2S_SPINEL_TOKEN_LEN + 1],
                                           size_t *line_len)
 {
-    static const char prefix[] = "M2S-SPINEL 1 ";
-    const size_t plen = sizeof(prefix) - 1;
+    return m2s_hello_parse("M2S-SPINEL 1 ", buf, len, token, line_len);
+}
+
+m2s_hello_result_t m2s_hello_parse(const char *prefix, const char *buf, size_t len,
+                                   char token[M2S_SPINEL_TOKEN_LEN + 1], size_t *line_len)
+{
+    const size_t plen = strlen(prefix);
     token[0] = '\0';
     size_t end = 0;
     while (end < len && buf[end] != '\n') {
