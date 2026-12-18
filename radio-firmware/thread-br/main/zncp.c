@@ -1,0 +1,1605 @@
+// SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Pudełko Zigbee z koordynatorem na układzie (rodzaj zigbee-ncp). Stos Zigbee Espressifa
+// (esp-zigbee-lib 2.x, biblioteka binarna na licencji Apache-2.0) prowadzi sieć na układzie: radio,
+// MAC, NWK, APS, ZDO, bezpieczeństwo, dołączanie, kolejki dla urządzeń uśpionych, trasy. Do łącznika
+// idą tylko ramki APS (ZCL w środku), zdarzenia (dołączenie, ogłoszenie, odejście) i odpowiedzi na
+// polecenia - protokół M2S-ZNCP (components/m2s_core/include/m2s_zncp.h, opis w README).
+// Obsługa urządzeń (wywiad, ZCL, quirki) zostaje w łączniku (zigpy + zha).
+//
+// Dwa łącza do łącznika, ta sama ramka:
+//  - TLS po Wi-Fi (port CONFIG_M2S_ZNCP_PORT, ten sam certyfikat co API HTTPS, pierwsza linia
+//    `M2S-ZNCP 1 <token>` z tokenem właściciela) - docelowe,
+//  - port szeregowy konsoli (ramki zaczynają się od 0xA5, dziennik idzie obok) - do prób i dla płytki
+//    przy serwerze.
+// Aktywne jest łącze, które ostatnio wysłało HELLO: tam idą zdarzenia. Rozłączenie łącznika nie rusza
+// sieci Zigbee - urządzenia działają dalej, a zdarzenia czekają w kolejce (m2s_evq) i po ponownym HELLO
+// z numerem ostatniego odebranego zdarzenia pudełko dosyła zaległe (albo zgłasza lukę).
+//
+// Wywołania stosu: z zadania stosu (wywołania zwrotne) albo z zadania poleceń pod blokadą stosu
+// (esp_zigbee_lock_acquire). Kolejka zdarzeń, bufory wysyłki i stan - pod s_lock (nigdy w odwrotnej
+// kolejności: kto ma s_lock, nie bierze blokady stosu).
+
+#include <errno.h>
+#include <fcntl.h>
+#include <string.h>
+#include <sys/socket.h>
+
+#include "box.h"
+#include "esp_coexist.h"
+#include "esp_heap_caps.h"
+#include "esp_ieee802154.h"
+#include "esp_log.h"
+#include "esp_random.h"
+#include "esp_system.h"
+#include "esp_vfs_eventfd.h"
+#include "esp_zigbee.h"
+#include "ezbee/aps.h"
+#include "ezbee/app_signals.h"
+#include "ezbee/bdb.h"
+#include "ezbee/core.h"
+#include "ezbee/nwk.h"
+#include "ezbee/secur.h"
+#include "ezbee/secur_keys.h"
+#include "ezbee/zdo.h"
+#include "ezbee/zha.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+#include "lwip/netdb.h"
+#include "lwip/sockets.h"
+#include "m2s_spinel.h"
+#include "m2s_zncp.h"
+#include "mbedtls/error.h"
+#include "mbedtls/net_sockets.h"
+#include "mbedtls/pk.h"
+#include "mbedtls/ssl.h"
+#include "mbedtls/x509_crt.h"
+#include "nvs.h"
+#include "nvs_flash.h"
+#include "sdkconfig.h"
+
+#define TAG "m2s_zncp"
+#define NVS_NS "m2s_zncp"
+#define ZB_PARTITION "zb_nvs"
+#define COORD_EP 1
+#define MAX_PENDING 16          // nadania czekające na potwierdzenie APS
+#define SEND_TIMEOUT_MS 30000   // stos zawsze potwierdza; to tylko zabezpieczenie
+#define REQ_QUEUE_LEN 12
+#define STACK_LOCK_MS 2000
+#define HANDSHAKE_MS 10000
+#define KEEPALIVE_IDLE_S 15
+#define KEEPALIVE_INTVL_S 5
+#define KEEPALIVE_COUNT 3
+#define FAIL_PAUSE_MS 1000
+#define TX_RING_SIZE 8192
+#define MAX_CHILDREN 32
+
+typedef enum { LINK_NONE = 0, LINK_SERIAL = 1, LINK_TLS = 2 } link_t;
+
+typedef struct {
+    link_t link;
+    uint8_t cmd;
+    uint32_t id;
+    size_t len;
+    uint8_t payload[];
+} req_t;
+
+typedef struct {
+    bool used;
+    link_t link;
+    uint32_t req_id;
+    int64_t deadline;
+    uint8_t dst_mode;
+    uint16_t dst_short;
+    uint8_t dst_ieee[8];
+    uint8_t dst_ep, src_ep;
+    uint16_t profile, cluster;
+    uint16_t asdu_len;
+    uint8_t asdu[M2S_ZNCP_MAX_ASDU];
+} pending_t;
+
+typedef struct {
+    int fd;
+    mbedtls_ssl_context ssl;
+    char peer[48];
+    size_t pend_len;
+} session_t;
+
+static SemaphoreHandle_t s_lock;
+static QueueHandle_t s_req_q;
+static int s_efd = -1;
+static m2s_evq_t s_evq;
+static uint8_t *s_evq_buf;
+static size_t s_evq_size;
+static uint32_t s_boot_id;
+static link_t s_active = LINK_NONE;
+static uint32_t s_next_send;          // następne zdarzenie do wysłania na aktywne łącze
+static m2s_ring_t s_tx[3];            // bufory wysyłki łączy (indeks = link_t)
+static uint8_t *s_tx_buf[3];
+static pending_t s_pending[MAX_PENDING];
+static zncp_status_t s_st;
+static int64_t s_since_ms;
+static session_t *s_new_session;
+static bool s_drop_request;
+static const char *s_drop_why;
+
+// Stan sieci (zadanie stosu pisze, inni czytają pod s_lock).
+static volatile uint8_t s_net_state;  // 0 brak sieci, 1 uruchamianie/tworzenie, 2 działa
+static uint8_t s_permit_left;
+static bool s_form_pending;
+static m2s_zncp_form_t s_form;
+
+static mbedtls_ssl_config s_conf;
+static mbedtls_x509_crt s_cert;
+static mbedtls_pk_context s_key;
+
+static void wake_pump(void)
+{
+    if (s_efd >= 0) {
+        uint64_t one = 1;
+        (void)write(s_efd, &one, sizeof(one));
+    }
+}
+
+static uint32_t now_ms32(void)
+{
+    return (uint32_t)box_now_ms();
+}
+
+// ---------------- odpowiedzi i zdarzenia ----------------
+
+/** Ramka do bufora wysyłki łącza (odpowiedź). false = brak miejsca - odpowiedź przepada (łącznik ponowi po czasie). */
+static bool send_frame(link_t link, uint8_t type, uint8_t cmd, uint32_t id, const uint8_t *p, size_t len)
+{
+    if (link == LINK_NONE) {
+        return false;
+    }
+    uint8_t frame[M2S_ZNCP_MAX_FRAME];
+    size_t n = m2s_zncp_encode(frame, sizeof(frame), type, cmd, id, p, len);
+    if (!n) {
+        return false;
+    }
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    bool ok = s_tx_buf[link] && m2s_ring_put(&s_tx[link], frame, n);
+    if (!ok) {
+        s_st.tx_dropped++;
+    }
+    xSemaphoreGive(s_lock);
+    wake_pump();
+    return ok;
+}
+
+static void respond(link_t link, uint8_t cmd, uint32_t id, const uint8_t *p, size_t len)
+{
+    send_frame(link, M2S_ZNCP_RSP, cmd, id, p, len);
+}
+
+static void respond_status(link_t link, uint8_t cmd, uint32_t id, uint8_t status)
+{
+    respond(link, cmd, id, &status, 1);
+}
+
+/** Zdarzenie do kolejki (z numerem); wysyła je pompa na aktywne łącze. Dane bez czasu - dopisywany tu. */
+static void emit_event(uint8_t ev, const uint8_t *p, size_t len)
+{
+    uint8_t body[M2S_ZNCP_MAX_PAYLOAD];
+    if (len + 4 > sizeof(body)) {
+        return;
+    }
+    uint32_t ts = now_ms32();
+    memcpy(body, &ts, 4);  // little-endian (RISC-V)
+    memcpy(body + 4, p, len);
+    uint8_t frame[M2S_ZNCP_MAX_FRAME];
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    uint32_t id = s_evq.next;
+    size_t n = m2s_zncp_encode(frame, sizeof(frame), M2S_ZNCP_EVT, ev, id, body, len + 4);
+    if (n) {
+        m2s_evq_push(&s_evq, frame, n);
+        s_st.events++;
+    }
+    xSemaphoreGive(s_lock);
+    wake_pump();
+}
+
+static void put_ieee(m2s_wr_t *w, const ezb_extaddr_t *a)
+{
+    m2s_wr_bytes(w, a->u8, 8);
+}
+
+// ---------------- stos: wywołania zwrotne ----------------
+
+static bool aps_indication(const ezb_apsde_data_ind_t *ind)
+{
+    if (ind->status != 0) {
+        return false;
+    }
+    uint8_t p[M2S_ZNCP_MAX_ASDU + 40];
+    m2s_wr_t w;
+    m2s_wr_init(&w, p, sizeof(p));
+    if (ind->src_address.addr_mode == EZB_ADDR_MODE_EXT) {
+        m2s_wr_u8(&w, M2S_ZNCP_ADDR_IEEE);
+        put_ieee(&w, &ind->src_address.u.extended_addr);
+    } else {
+        m2s_wr_u8(&w, M2S_ZNCP_ADDR_NWK);
+        m2s_wr_u16(&w, ind->src_address.u.short_addr);
+    }
+    if (ind->dst_address.addr_mode == EZB_ADDR_MODE_GROUP) {
+        m2s_wr_u8(&w, M2S_ZNCP_ADDR_GROUP);
+        m2s_wr_u16(&w, ind->dst_address.u.group_addr.group);
+    } else {
+        m2s_wr_u8(&w, M2S_ZNCP_ADDR_NWK);
+        m2s_wr_u16(&w, ind->dst_address.addr_mode == EZB_ADDR_MODE_SHORT ? ind->dst_address.u.short_addr : 0xFFFE);
+    }
+    m2s_wr_u8(&w, ind->dst_endpoint);
+    m2s_wr_u8(&w, ind->src_endpoint);
+    m2s_wr_u16(&w, ind->profile_id);
+    m2s_wr_u16(&w, ind->cluster_id);
+    m2s_wr_u8(&w, ind->lqi);
+    m2s_wr_u8(&w, (uint8_t)ind->rssi);
+    m2s_wr_u8(&w, ind->security_status);
+    uint16_t len = ind->asdu_length > M2S_ZNCP_MAX_ASDU ? 0 : ind->asdu_length;
+    m2s_wr_u16(&w, len);
+    m2s_wr_bytes(&w, ind->asdu, len);
+    if (!w.err && len == ind->asdu_length) {
+        emit_event(M2S_ZNCP_EV_APS, p, w.len);
+        s_st.aps_rx++;
+    }
+    // ZDO (punkt końcowy 0) obsługuje także stos: odpowiada na zapytania o koordynatora (deskryptory,
+    // adresy), a łącznik dostaje kopię (zigpy: ogłoszenia, odpowiedzi na własne zapytania). Resztę
+    // (ZCL i inne profile) obsługuje wyłącznie łącznik.
+    return ind->dst_endpoint != 0;
+}
+
+static bool pending_match(const pending_t *p, const ezb_apsde_data_confirm_t *c, bool exact_addr)
+{
+    if (!p->used || p->cluster != c->cluster_id || p->profile != c->profile_id || p->src_ep != c->src_endpoint ||
+        p->asdu_len != c->asdu_length || (p->asdu_len && memcmp(p->asdu, c->asdu, p->asdu_len) != 0)) {
+        return false;
+    }
+    if (!exact_addr) {
+        return true;
+    }
+    if (c->dst_address.addr_mode == EZB_ADDR_MODE_EXT) {
+        return p->dst_mode == M2S_ZNCP_ADDR_IEEE && memcmp(p->dst_ieee, c->dst_address.u.extended_addr.u8, 8) == 0;
+    }
+    return p->dst_mode == M2S_ZNCP_ADDR_NWK && p->dst_short == c->dst_address.u.short_addr;
+}
+
+static void aps_confirm(const ezb_apsde_data_confirm_t *c)
+{
+    pending_t *hit = NULL;
+    for (int pass = 0; pass < 2 && !hit; pass++) {
+        for (int i = 0; i < MAX_PENDING; i++) {
+            if (pending_match(&s_pending[i], c, pass == 0)) {
+                hit = &s_pending[i];
+                break;
+            }
+        }
+    }
+    if (!hit) {
+        return;  // nadanie samego stosu (np. odpowiedź ZDO) albo już po czasie
+    }
+    uint8_t r[2] = {c->status == 0 ? M2S_ZNCP_OK : M2S_ZNCP_E_DELIVERY, c->status};
+    respond(hit->link, M2S_ZNCP_SEND, hit->req_id, r, 2);
+    if (c->status != 0) {
+        s_st.send_failed++;
+    }
+    hit->used = false;
+}
+
+static void nvs_form_clear(void)
+{
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
+        nvs_erase_key(h, "form");
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
+static void log_network(const char *what)
+{
+    ezb_extpanid_t xp;
+    ezb_nwk_get_extended_panid(&xp);
+    ESP_LOGI(TAG, "%s: PAN 0x%04x, ext PAN %016llx, kanał %u, licznik ramek %lu", what, ezb_nwk_get_panid(),
+             (unsigned long long)xp.u64, ezb_nwk_get_current_channel(), (unsigned long)ezb_nwk_get_frame_counter());
+}
+
+static void set_net_state(uint8_t st)
+{
+    s_net_state = st;
+    emit_event(M2S_ZNCP_EV_NET, &st, 1);
+}
+
+static bool app_signal(const ezb_app_signal_t *sig)
+{
+    ezb_app_signal_type_t type = ezb_app_signal_get_type(sig);
+    const void *params = ezb_app_signal_get_params(sig);
+    uint8_t p[32];
+    m2s_wr_t w;
+    m2s_wr_init(&w, p, sizeof(p));
+    switch (type) {
+    case EZB_ZDO_SIGNAL_SKIP_STARTUP:
+        ezb_bdb_start_top_level_commissioning(EZB_BDB_MODE_INITIALIZATION);
+        break;
+    case EZB_BDB_SIGNAL_DEVICE_FIRST_START:
+    case EZB_BDB_SIGNAL_DEVICE_REBOOT: {
+        uint8_t status = *(const uint8_t *)params;
+        if (status != EZB_BDB_STATUS_SUCCESS) {
+            ESP_LOGW(TAG, "start stosu nieudany (0x%02x) - ponowna próba", status);
+            ezb_bdb_start_top_level_commissioning(EZB_BDB_MODE_INITIALIZATION);
+            break;
+        }
+        if (!ezb_bdb_is_factory_new()) {
+            log_network("sieć Zigbee wczytana");
+            set_net_state(2);
+        } else if (s_form_pending) {
+            ESP_LOGI(TAG, "tworzenie sieci na kanale %u", s_form.channel);
+            set_net_state(1);
+            ezb_bdb_start_top_level_commissioning(EZB_BDB_MODE_NETWORK_FORMATION);
+        } else {
+            ESP_LOGI(TAG, "brak sieci Zigbee - czekam na polecenie FORM od łącznika");
+            set_net_state(0);
+        }
+        break;
+    }
+    case EZB_BDB_SIGNAL_FORMATION: {
+        uint8_t status = *(const uint8_t *)params;
+        if (status != EZB_BDB_STATUS_SUCCESS) {
+            ESP_LOGW(TAG, "tworzenie sieci nieudane (0x%02x) - ponowna próba", status);
+            ezb_bdb_start_top_level_commissioning(EZB_BDB_MODE_NETWORK_FORMATION);
+            break;
+        }
+        if (s_form_pending) {
+            // Licznik ramek z kopii (wyższy niż stary, inaczej urządzenia odrzucą nasze ramki).
+            if (ezb_nwk_get_frame_counter() < s_form.frame_counter) {
+                ezb_nwk_set_frame_counter(s_form.frame_counter);
+            }
+            ezb_nwk_set_update_id(s_form.update_id);
+            ezb_extpanid_t xp;
+            ezb_nwk_get_extended_panid(&xp);
+            if (ezb_nwk_get_panid() != s_form.pan_id || memcmp(xp.u8, s_form.ext_pan, 8) != 0 ||
+                ezb_nwk_get_current_channel() != s_form.channel) {
+                ESP_LOGW(TAG, "sieć utworzona z innymi parametrami niż zadane (PAN 0x%04x zamiast 0x%04x)",
+                         ezb_nwk_get_panid(), s_form.pan_id);
+            }
+            s_form_pending = false;
+            memset(&s_form, 0, sizeof(s_form));
+            nvs_form_clear();
+        }
+        log_network("sieć Zigbee utworzona");
+        set_net_state(2);
+        break;
+    }
+    case EZB_ZDO_SIGNAL_DEVICE_ANNCE: {
+        const ezb_zdo_signal_device_annce_params_t *a = params;
+        put_ieee(&w, &a->device_addr);
+        m2s_wr_u16(&w, a->short_addr);
+        m2s_wr_u8(&w, a->capability);
+        emit_event(M2S_ZNCP_EV_ANNCE, p, w.len);
+        break;
+    }
+    case EZB_ZDO_SIGNAL_DEVICE_UPDATE: {
+        const ezb_zdo_signal_device_update_params_t *u = params;
+        put_ieee(&w, &u->device_addr);
+        m2s_wr_u16(&w, u->short_addr);
+        m2s_wr_u16(&w, u->parent_short);
+        m2s_wr_u8(&w, u->status);
+        m2s_wr_u8(&w, u->tc_action);
+        emit_event(M2S_ZNCP_EV_JOIN, p, w.len);
+        ESP_LOGI(TAG, "urządzenie 0x%04x (rodzic 0x%04x): stan %u", u->short_addr, u->parent_short, u->status);
+        break;
+    }
+    case EZB_ZDO_SIGNAL_LEAVE_INDICATION: {
+        const ezb_zdo_signal_leave_indication_params_t *l = params;
+        put_ieee(&w, &l->device_addr);
+        m2s_wr_u16(&w, l->short_addr);
+        m2s_wr_u8(&w, l->leave_type);
+        emit_event(M2S_ZNCP_EV_LEAVE, p, w.len);
+        break;
+    }
+    case EZB_ZDO_SIGNAL_DEVICE_AUTHORIZED: {
+        const ezb_zdo_signal_device_authorized_params_t *a = params;
+        put_ieee(&w, &a->device_addr);
+        m2s_wr_u16(&w, a->short_addr);
+        m2s_wr_u8(&w, a->type);
+        m2s_wr_u8(&w, a->status);
+        emit_event(M2S_ZNCP_EV_AUTH, p, w.len);
+        break;
+    }
+    case EZB_NWK_SIGNAL_PERMIT_JOIN_STATUS: {
+        uint8_t d = *(const uint8_t *)params;
+        s_permit_left = d;
+        emit_event(M2S_ZNCP_EV_PERMIT, &d, 1);
+        if (d) {
+            ESP_LOGI(TAG, "sieć otwarta na %u s", d);
+        } else {
+            ESP_LOGI(TAG, "sieć zamknięta");
+        }
+        break;
+    }
+    default:
+        ESP_LOGI(TAG, "sygnał stosu %s (0x%02x)", ezb_app_signal_to_string(type), (unsigned)type);
+        break;
+    }
+    return true;
+}
+
+// ---------------- polecenia ----------------
+
+static void net_info(m2s_wr_t *w)
+{
+    ezb_extpanid_t xp;
+    ezb_extaddr_t ieee;
+    uint8_t key[16] = {0};
+    bool up = s_net_state == 2;
+    ezb_nwk_get_extended_panid(&xp);
+    ezb_nwk_get_extended_address(&ieee);
+    if (up) {
+        ezb_secur_get_network_key(key);
+    }
+    int children = 0;
+    ezb_nwk_info_iterator_t it = NULL;
+    ezb_nwk_neighbor_info_t nb;
+    while (up && ezb_nwk_get_next_neighbor(&it, &nb) == EZB_ERR_NONE) {
+        if (nb.relationship == EZB_NWK_RELATIONSHIP_CHILD) {
+            children++;
+        }
+    }
+    int8_t power = 0;
+    ezb_nwk_get_tx_power(&power);
+    m2s_wr_u8(w, M2S_ZNCP_OK);
+    m2s_wr_u8(w, s_net_state);
+    m2s_wr_u8(w, up ? ezb_nwk_get_current_channel() : 0);
+    m2s_wr_u16(w, up ? ezb_nwk_get_panid() : 0xFFFF);
+    m2s_wr_bytes(w, xp.u8, 8);
+    m2s_wr_u16(w, ezb_nwk_get_short_address());
+    put_ieee(w, &ieee);
+    m2s_wr_bytes(w, key, 16);
+    m2s_wr_u8(w, 0);  // numer klucza (stos 2.x nie udostępnia - zawsze 0 po utworzeniu)
+    m2s_wr_u32(w, up ? ezb_nwk_get_frame_counter() : 0);
+    m2s_wr_u8(w, ezb_nwk_get_update_id());
+    m2s_wr_u8(w, (uint8_t)power);
+    m2s_wr_u8(w, s_permit_left);
+    m2s_wr_u8(w, (uint8_t)children);
+    memset(key, 0, sizeof(key));
+}
+
+static void do_hello(const req_t *r)
+{
+    m2s_rd_t rd;
+    m2s_rd_init(&rd, r->payload, r->len);
+    uint16_t proto = m2s_rd_u16(&rd);
+    uint32_t boot = m2s_rd_u32(&rd);
+    uint32_t last = m2s_rd_u32(&rd);
+    if (!m2s_rd_done(&rd)) {
+        respond_status(r->link, r->cmd, r->id, M2S_ZNCP_E_INVALID);
+        return;
+    }
+    if (proto != M2S_ZNCP_PROTO) {
+        respond_status(r->link, r->cmd, r->id, M2S_ZNCP_E_VERSION);
+        return;
+    }
+    bool resumed = false;
+    uint8_t p[96];
+    m2s_wr_t w;
+    m2s_wr_init(&w, p, sizeof(p));
+    ezb_extaddr_t ieee;
+    ezb_nwk_get_extended_address(&ieee);
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    uint32_t from = m2s_evq_resume_from(&s_evq, boot == s_boot_id ? last : 0, &resumed);
+    link_t old = s_active;
+    s_active = r->link;
+    s_next_send = from;
+    if (old != r->link && s_tx_buf[r->link]) {
+        m2s_ring_clear(&s_tx[r->link]);
+    }
+    s_st.hellos++;
+    xSemaphoreGive(s_lock);
+    m2s_wr_u8(&w, M2S_ZNCP_OK);
+    m2s_wr_u16(&w, M2S_ZNCP_PROTO);
+    m2s_wr_u32(&w, s_boot_id);
+    m2s_wr_u8(&w, resumed ? 1 : 0);
+    m2s_wr_u32(&w, from);
+    m2s_wr_u32(&w, now_ms32());
+    m2s_wr_u8(&w, s_net_state);
+    put_ieee(&w, &ieee);
+    size_t vl = strlen(g_box.version);
+    vl = vl > 40 ? 40 : vl;
+    m2s_wr_u8(&w, (uint8_t)vl);
+    m2s_wr_bytes(&w, (const uint8_t *)g_box.version, vl);
+    respond(r->link, r->cmd, r->id, p, w.len);
+    ESP_LOGI(TAG, "łącznik połączony (%s), zdarzenia od %lu%s", r->link == LINK_TLS ? "TLS" : "port szeregowy",
+             (unsigned long)from, resumed ? " (bez luki)" : "");
+}
+
+static void do_send(const req_t *r)
+{
+    m2s_zncp_send_t s;
+    if (!m2s_zncp_parse_send(r->payload, r->len, &s)) {
+        respond_status(r->link, r->cmd, r->id, M2S_ZNCP_E_INVALID);
+        return;
+    }
+    if (s_net_state != 2) {
+        respond_status(r->link, r->cmd, r->id, M2S_ZNCP_E_NO_NETWORK);
+        return;
+    }
+    ezb_apsde_data_req_t req = {
+        .src_endpoint = s.src_ep,
+        .dst_endpoint = s.dst_ep,
+        .cluster_id = s.cluster,
+        .profile_id = s.profile,
+        .radius = s.radius,
+        .tx_options = s.tx_options,
+        .asdu_length = s.asdu_len,
+        .asdu = (uint8_t *)s.asdu,
+    };
+    bool unicast = false;
+    if (s.dst_mode == M2S_ZNCP_ADDR_GROUP) {
+        req.dst_address.addr_mode = EZB_ADDR_MODE_GROUP;
+        req.dst_address.u.group_addr.group = s.dst_short;
+        req.dst_address.u.group_addr.bcast = 0xFFFD;  // grupa rozsyłana do urządzeń z odbiornikiem włączonym
+    } else if (s.dst_mode == M2S_ZNCP_ADDR_IEEE) {
+        req.dst_address.addr_mode = EZB_ADDR_MODE_EXT;
+        memcpy(req.dst_address.u.extended_addr.u8, s.dst_ieee, 8);
+        unicast = true;
+    } else {
+        req.dst_address.addr_mode = EZB_ADDR_MODE_SHORT;
+        req.dst_address.u.short_addr = s.dst_short;
+        unicast = s.dst_short < 0xFFF8;
+    }
+    pending_t *slot = NULL;
+    if (unicast) {
+        for (int i = 0; i < MAX_PENDING; i++) {
+            if (!s_pending[i].used) {
+                slot = &s_pending[i];
+                break;
+            }
+        }
+        if (!slot) {
+            respond_status(r->link, r->cmd, r->id, M2S_ZNCP_E_BUSY);
+            return;
+        }
+        slot->used = true;
+        slot->link = r->link;
+        slot->req_id = r->id;
+        slot->deadline = box_now_ms() + SEND_TIMEOUT_MS;
+        slot->dst_mode = s.dst_mode;
+        slot->dst_short = s.dst_short;
+        memcpy(slot->dst_ieee, s.dst_ieee, 8);
+        slot->dst_ep = s.dst_ep;
+        slot->src_ep = s.src_ep;
+        slot->profile = s.profile;
+        slot->cluster = s.cluster;
+        slot->asdu_len = s.asdu_len;
+        if (s.asdu_len) {
+            memcpy(slot->asdu, s.asdu, s.asdu_len);
+        }
+    }
+    ezb_err_t e = ezb_apsde_data_request(&req);
+    s_st.aps_tx++;
+    if (e != EZB_ERR_NONE) {
+        if (slot) {
+            slot->used = false;
+        }
+        respond_status(r->link, r->cmd, r->id, e == EZB_ERR_NO_MEM ? M2S_ZNCP_E_NO_MEM : M2S_ZNCP_E_STACK);
+        return;
+    }
+    if (!unicast) {
+        // Rozgłoszenie i grupa: stos nie czeka na nikogo - wynik od razu (potwierdzenie stosu pomijamy).
+        uint8_t ok[2] = {M2S_ZNCP_OK, 0};
+        respond(r->link, r->cmd, r->id, ok, 2);
+    }
+}
+
+static void expire_pending(void)
+{
+    int64_t now = box_now_ms();
+    for (int i = 0; i < MAX_PENDING; i++) {
+        if (s_pending[i].used && now > s_pending[i].deadline) {
+            respond_status(s_pending[i].link, M2S_ZNCP_SEND, s_pending[i].req_id, M2S_ZNCP_E_TIMEOUT);
+            s_pending[i].used = false;
+        }
+    }
+}
+
+static void do_form(const req_t *r)
+{
+    m2s_zncp_form_t f;
+    if (!m2s_zncp_parse_form(r->payload, r->len, &f)) {
+        respond_status(r->link, r->cmd, r->id, M2S_ZNCP_E_INVALID);
+        return;
+    }
+    nvs_handle_t h;
+    esp_err_t e = nvs_open(NVS_NS, NVS_READWRITE, &h);
+    if (e == ESP_OK) {
+        e = nvs_set_blob(h, "form", r->payload, r->len);
+        bool has_ieee = false;
+        for (int i = 0; i < 8; i++) {
+            has_ieee |= f.ieee[i] != 0;
+        }
+        if (e == ESP_OK) {
+            e = has_ieee ? nvs_set_blob(h, "ieee", f.ieee, 8) : nvs_erase_key(h, "ieee");
+            if (e == ESP_ERR_NVS_NOT_FOUND) {
+                e = ESP_OK;
+            }
+        }
+        if (e == ESP_OK) {
+            e = nvs_commit(h);
+        }
+        nvs_close(h);
+    }
+    memset(&f, 0, sizeof(f));
+    if (e != ESP_OK) {
+        respond_status(r->link, r->cmd, r->id, M2S_ZNCP_E_STACK);
+        return;
+    }
+    respond_status(r->link, r->cmd, r->id, M2S_ZNCP_OK);
+    ESP_LOGW(TAG, "nowa sieć Zigbee na polecenie łącznika - kasowanie starej i restart");
+    vTaskDelay(pdMS_TO_TICKS(300));  // odpowiedź zdąży wyjść
+    esp_zigbee_factory_reset();      // kasuje zbiory stosu i restartuje; po starcie: tworzenie sieci z NVS
+}
+
+static void do_reset(const req_t *r)
+{
+    uint8_t mode = r->len == 1 ? r->payload[0] : 0xFF;
+    if (mode > 1) {
+        respond_status(r->link, r->cmd, r->id, M2S_ZNCP_E_INVALID);
+        return;
+    }
+    respond_status(r->link, r->cmd, r->id, M2S_ZNCP_OK);
+    vTaskDelay(pdMS_TO_TICKS(300));
+    if (mode == 1) {
+        ESP_LOGW(TAG, "kasowanie sieci Zigbee na polecenie łącznika");
+        nvs_form_clear();
+        esp_zigbee_factory_reset();
+    }
+    esp_restart();
+}
+
+static void do_keys(const req_t *r)
+{
+    uint8_t start = r->len == 1 ? r->payload[0] : 0;
+    uint8_t p[M2S_ZNCP_MAX_PAYLOAD];
+    m2s_wr_t w;
+    m2s_wr_init(&w, p, sizeof(p));
+    m2s_wr_u8(&w, M2S_ZNCP_OK);
+    size_t count_at = w.len;
+    m2s_wr_u8(&w, 0);  // liczba wpisów w tej odpowiedzi
+    m2s_wr_u8(&w, 0);  // 1 = są dalsze
+    ezb_secur_device_key_pair_set_iterator_t it = {0};
+    ezb_secur_device_key_pair_info_t k;
+    int idx = 0, n = 0;
+    bool more = false;
+    while (ezb_secur_get_next_device_key_pair(&it, &k) == EZB_ERR_NONE) {
+        if (idx++ < start) {
+            continue;
+        }
+        if (n == 16) {
+            more = true;
+            break;
+        }
+        put_ieee(&w, &k.device_address);
+        m2s_wr_bytes(&w, k.link_key, 16);
+        m2s_wr_u32(&w, k.outgoing_frame_cntr);
+        m2s_wr_u32(&w, k.incoming_frame_cntr);
+        m2s_wr_u8(&w, k.key_attr);
+        n++;
+    }
+    memset(&k, 0, sizeof(k));
+    p[count_at] = (uint8_t)n;
+    p[count_at + 1] = more;
+    respond(r->link, r->cmd, r->id, p, w.len);
+    memset(p, 0, sizeof(p));
+}
+
+static void do_key_set(const req_t *r)
+{
+    m2s_rd_t rd;
+    m2s_rd_init(&rd, r->payload, r->len);
+    ezb_secur_device_key_pair_info_t k = {0};
+    m2s_rd_bytes(&rd, k.device_address.u8, 8);
+    m2s_rd_bytes(&rd, k.link_key, 16);
+    k.outgoing_frame_cntr = m2s_rd_u32(&rd);
+    k.incoming_frame_cntr = m2s_rd_u32(&rd);
+    k.key_attr = EZB_SECUR_DEVICE_KEY_ATTR_VERIFIED;
+    k.key_type = EZB_SECUR_DEVICE_KEY_TYPE_UNIQUE;
+    if (!m2s_rd_done(&rd)) {
+        respond_status(r->link, r->cmd, r->id, M2S_ZNCP_E_INVALID);
+        return;
+    }
+    ezb_secur_remove_device_key_pair(&k.device_address);
+    ezb_err_t e = ezb_secur_set_device_key_pair(&k);
+    memset(&k, 0, sizeof(k));
+    respond_status(r->link, r->cmd, r->id, e == EZB_ERR_NONE ? M2S_ZNCP_OK : M2S_ZNCP_E_STACK);
+}
+
+static void do_neighbors(const req_t *r)
+{
+    uint8_t start = r->len == 1 ? r->payload[0] : 0;
+    uint8_t p[M2S_ZNCP_MAX_PAYLOAD];
+    m2s_wr_t w;
+    m2s_wr_init(&w, p, sizeof(p));
+    m2s_wr_u8(&w, M2S_ZNCP_OK);
+    m2s_wr_u8(&w, 0);
+    m2s_wr_u8(&w, 0);
+    ezb_nwk_info_iterator_t it = NULL;
+    ezb_nwk_neighbor_info_t nb;
+    int idx = 0, n = 0;
+    bool more = false;
+    while (ezb_nwk_get_next_neighbor(&it, &nb) == EZB_ERR_NONE) {
+        if (idx++ < start) {
+            continue;
+        }
+        if (n == 40) {
+            more = true;
+            break;
+        }
+        put_ieee(&w, &nb.ieee_addr);
+        m2s_wr_u16(&w, nb.short_addr);
+        m2s_wr_u8(&w, nb.device_type);
+        m2s_wr_u8(&w, nb.rx_on_when_idle);
+        m2s_wr_u8(&w, nb.relationship);
+        m2s_wr_u8(&w, nb.lqi);
+        m2s_wr_u8(&w, (uint8_t)nb.rssi);
+        m2s_wr_u8(&w, nb.depth);
+        n++;
+    }
+    p[1] = (uint8_t)n;
+    p[2] = more;
+    respond(r->link, r->cmd, r->id, p, w.len);
+}
+
+static void do_leave_device(const req_t *r)
+{
+    m2s_rd_t rd;
+    m2s_rd_init(&rd, r->payload, r->len);
+    ezb_extaddr_t ieee;
+    m2s_rd_bytes(&rd, ieee.u8, 8);
+    uint16_t nwk = m2s_rd_u16(&rd);
+    if (!m2s_rd_done(&rd)) {
+        respond_status(r->link, r->cmd, r->id, M2S_ZNCP_E_INVALID);
+        return;
+    }
+    ezb_zdo_nwk_mgmt_leave_req_t req = {0};
+    req.dst_nwk_addr = nwk;
+    req.field.device_addr = ieee;
+    req.field.remove_children = 0;
+    req.field.rejoin = 0;
+    ezb_err_t e = ezb_zdo_nwk_mgmt_leave_req(&req);
+    ezb_secur_remove_device_key_pair(&ieee);
+    respond_status(r->link, r->cmd, r->id, e == EZB_ERR_NONE ? M2S_ZNCP_OK : M2S_ZNCP_E_STACK);
+}
+
+static void handle_request(req_t *r)
+{
+    if (r->cmd == M2S_ZNCP_FORM || r->cmd == M2S_ZNCP_RESET) {
+        // Bez blokady stosu: kasowanie zbiorów i restart (esp_zigbee_factory_reset bierze ją sam).
+        r->cmd == M2S_ZNCP_FORM ? do_form(r) : do_reset(r);
+        return;
+    }
+    if (r->cmd == M2S_ZNCP_PING) {
+        bool ok = esp_zigbee_lock_acquire(pdMS_TO_TICKS(STACK_LOCK_MS));
+        if (ok) {
+            esp_zigbee_lock_release();
+        }
+        uint8_t p[16];
+        m2s_wr_t w;
+        m2s_wr_init(&w, p, sizeof(p));
+        m2s_wr_u8(&w, M2S_ZNCP_OK);
+        m2s_wr_u32(&w, now_ms32());
+        m2s_wr_u8(&w, ok ? 1 : 0);  // stos oddał blokadę = zadanie stosu żyje
+        m2s_wr_u8(&w, s_net_state);
+        m2s_wr_u32(&w, esp_get_free_heap_size());
+        respond(r->link, r->cmd, r->id, p, w.len);
+        return;
+    }
+    if (!esp_zigbee_lock_acquire(pdMS_TO_TICKS(STACK_LOCK_MS))) {
+        respond_status(r->link, r->cmd, r->id, M2S_ZNCP_E_BUSY);
+        return;
+    }
+    switch (r->cmd) {
+    case M2S_ZNCP_HELLO:
+        do_hello(r);
+        break;
+    case M2S_ZNCP_NET_INFO: {
+        uint8_t p[96];
+        m2s_wr_t w;
+        m2s_wr_init(&w, p, sizeof(p));
+        net_info(&w);
+        respond(r->link, r->cmd, r->id, p, w.len);
+        memset(p, 0, sizeof(p));
+        break;
+    }
+    case M2S_ZNCP_PERMIT: {
+        if (r->len != 1) {
+            respond_status(r->link, r->cmd, r->id, M2S_ZNCP_E_INVALID);
+            break;
+        }
+        if (s_net_state != 2) {
+            respond_status(r->link, r->cmd, r->id, M2S_ZNCP_E_NO_NETWORK);
+            break;
+        }
+        ezb_err_t e = r->payload[0] ? ezb_bdb_open_network(r->payload[0]) : ezb_bdb_close_network();
+        respond_status(r->link, r->cmd, r->id, e == EZB_ERR_NONE ? M2S_ZNCP_OK : M2S_ZNCP_E_STACK);
+        break;
+    }
+    case M2S_ZNCP_SEND:
+        do_send(r);
+        break;
+    case M2S_ZNCP_GROUP: {
+        m2s_rd_t rd;
+        m2s_rd_init(&rd, r->payload, r->len);
+        uint8_t add = m2s_rd_u8(&rd);
+        uint16_t group = m2s_rd_u16(&rd);
+        uint8_t ep = m2s_rd_u8(&rd);
+        if (!m2s_rd_done(&rd) || add > 1 || ep == 0 || ep > 240) {
+            respond_status(r->link, r->cmd, r->id, M2S_ZNCP_E_INVALID);
+            break;
+        }
+        ezb_err_t e = add ? ezb_aps_group_table_add(group, ep) : ezb_aps_group_table_remove(group, ep);
+        respond_status(r->link, r->cmd, r->id,
+                       e == EZB_ERR_NONE || (!add && e == EZB_ERR_NOT_FOUND) ? M2S_ZNCP_OK
+                       : e == EZB_ERR_NO_MEM                                ? M2S_ZNCP_E_NO_MEM
+                                                                            : M2S_ZNCP_E_STACK);
+        break;
+    }
+    case M2S_ZNCP_KEYS_GET:
+        do_keys(r);
+        break;
+    case M2S_ZNCP_KEY_SET:
+        do_key_set(r);
+        break;
+    case M2S_ZNCP_NEIGHBORS:
+        do_neighbors(r);
+        break;
+    case M2S_ZNCP_LEAVE_DEVICE:
+        do_leave_device(r);
+        break;
+    default:
+        respond_status(r->link, r->cmd, r->id, M2S_ZNCP_E_UNKNOWN);
+        break;
+    }
+    expire_pending();
+    esp_zigbee_lock_release();
+}
+
+static void request_task(void *arg)
+{
+    for (;;) {
+        req_t *r = NULL;
+        if (xQueueReceive(s_req_q, &r, pdMS_TO_TICKS(1000)) == pdTRUE && r) {
+            handle_request(r);
+            free(r);
+        } else if (esp_zigbee_lock_acquire(pdMS_TO_TICKS(STACK_LOCK_MS))) {
+            expire_pending();
+            esp_zigbee_lock_release();
+        }
+    }
+}
+
+/** Ramka od łącznika (z dowolnego łącza) - do kolejki poleceń. */
+static void on_frame(link_t link, const m2s_zncp_frame_t *f)
+{
+    if (f->type != M2S_ZNCP_REQ) {
+        return;
+    }
+    req_t *r = malloc(sizeof(req_t) + f->len);
+    if (!r) {
+        respond_status(link, f->cmd, f->id, M2S_ZNCP_E_NO_MEM);
+        return;
+    }
+    r->link = link;
+    r->cmd = f->cmd;
+    r->id = f->id;
+    r->len = f->len;
+    memcpy(r->payload, f->payload, f->len);
+    if (xQueueSend(s_req_q, &r, 0) != pdTRUE) {
+        free(r);
+        respond_status(link, f->cmd, f->id, M2S_ZNCP_E_BUSY);
+    }
+}
+
+// ---------------- łącze szeregowe (wołane z zadania konsoli, serial.c) ----------------
+
+static uint8_t s_sbuf[M2S_ZNCP_MAX_FRAME];
+static size_t s_slen, s_sneed;
+static m2s_zncp_dec_t s_sdec;
+
+bool zncp_serial_byte(uint8_t b, bool at_line_start)
+{
+    if (s_slen == 0) {
+        if (b != M2S_ZNCP_SYNC0 || !at_line_start || !s_req_q) {
+            return false;
+        }
+        s_sbuf[s_slen++] = b;
+        return true;
+    }
+    s_sbuf[s_slen++] = b;
+    if (s_slen == 2 && b != M2S_ZNCP_SYNC1) {
+        s_slen = 0;
+        return true;
+    }
+    if (s_slen == 4) {
+        size_t body = (size_t)s_sbuf[2] | ((size_t)s_sbuf[3] << 8);
+        if (body < M2S_ZNCP_HDR || body > M2S_ZNCP_MAX_BODY) {
+            s_slen = 0;
+            return true;
+        }
+        s_sneed = body + M2S_ZNCP_OVERHEAD;
+    }
+    if (s_slen >= 4 && s_slen == s_sneed) {
+        m2s_zncp_dec_init(&s_sdec);
+        m2s_zncp_frame_t f;
+        size_t used = 0;
+        if (m2s_zncp_dec_feed(&s_sdec, s_sbuf, s_slen, &used, &f)) {
+            on_frame(LINK_SERIAL, &f);
+        } else {
+            xSemaphoreTake(s_lock, portMAX_DELAY);
+            s_st.bad_frames++;
+            xSemaphoreGive(s_lock);
+        }
+        s_slen = 0;
+    }
+    return true;
+}
+
+void zncp_serial_reset(void)
+{
+    s_slen = 0;
+}
+
+// ---------------- TLS ----------------
+
+static int rng(void *ctx, unsigned char *out, size_t len)
+{
+    (void)ctx;
+    esp_fill_random(out, len);
+    return 0;
+}
+
+static int bio_send(void *ctx, const unsigned char *buf, size_t len)
+{
+    int r = send(*(int *)ctx, buf, len, 0);
+    if (r < 0) {
+        return (errno == EAGAIN || errno == EWOULDBLOCK) ? MBEDTLS_ERR_SSL_WANT_WRITE : MBEDTLS_ERR_NET_SEND_FAILED;
+    }
+    return r;
+}
+
+static int bio_recv(void *ctx, unsigned char *buf, size_t len)
+{
+    int r = recv(*(int *)ctx, buf, len, 0);
+    if (r < 0) {
+        return (errno == EAGAIN || errno == EWOULDBLOCK) ? MBEDTLS_ERR_SSL_WANT_READ : MBEDTLS_ERR_NET_RECV_FAILED;
+    }
+    return r;
+}
+
+static bool tls_setup(void)
+{
+    size_t clen = 0, klen = 0;
+    const uint8_t *cder = tls_cert_der(&clen);
+    const uint8_t *kder = tls_key_der(&klen);
+    mbedtls_ssl_config_init(&s_conf);
+    mbedtls_x509_crt_init(&s_cert);
+    mbedtls_pk_init(&s_key);
+    if (mbedtls_x509_crt_parse_der(&s_cert, cder, clen) != 0 ||
+        mbedtls_pk_parse_key(&s_key, kder, klen, NULL, 0, rng, NULL) != 0 ||
+        mbedtls_ssl_config_defaults(&s_conf, MBEDTLS_SSL_IS_SERVER, MBEDTLS_SSL_TRANSPORT_STREAM,
+                                    MBEDTLS_SSL_PRESET_DEFAULT) != 0) {
+        return false;
+    }
+    mbedtls_ssl_conf_rng(&s_conf, rng, NULL);
+    mbedtls_ssl_conf_min_tls_version(&s_conf, MBEDTLS_SSL_VERSION_TLS1_2);
+    mbedtls_ssl_conf_authmode(&s_conf, MBEDTLS_SSL_VERIFY_NONE);  // klient uwierzytelnia się tokenem
+    return mbedtls_ssl_conf_own_cert(&s_conf, &s_cert, &s_key) == 0;
+}
+
+static void session_free(session_t *s, bool notify)
+{
+    if (!s) {
+        return;
+    }
+    if (notify) {
+        mbedtls_ssl_close_notify(&s->ssl);
+    }
+    mbedtls_ssl_free(&s->ssl);
+    if (s->fd >= 0) {
+        shutdown(s->fd, SHUT_RDWR);
+        close(s->fd);
+    }
+    free(s);
+}
+
+static bool write_all(session_t *s, const char *txt)
+{
+    size_t len = strlen(txt), done = 0;
+    int64_t deadline = box_now_ms() + 5000;
+    while (done < len) {
+        int r = mbedtls_ssl_write(&s->ssl, (const unsigned char *)txt + done, len - done);
+        if (r > 0) {
+            done += (size_t)r;
+        } else if ((r != MBEDTLS_ERR_SSL_WANT_WRITE && r != MBEDTLS_ERR_SSL_WANT_READ) || box_now_ms() > deadline) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static session_t *accept_session(int fd)
+{
+    session_t *s = calloc(1, sizeof(*s));
+    if (!s) {
+        close(fd);
+        return NULL;
+    }
+    s->fd = fd;
+    struct sockaddr_storage ss;
+    socklen_t sl = sizeof(ss);
+    if (getpeername(fd, (struct sockaddr *)&ss, &sl) == 0 && ss.ss_family == AF_INET) {
+        inet_ntoa_r(((struct sockaddr_in *)&ss)->sin_addr, s->peer, sizeof(s->peer));
+    }
+    mbedtls_ssl_init(&s->ssl);
+    struct timeval tv = {.tv_sec = 1};
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    struct timeval stv = {.tv_sec = 5};
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &stv, sizeof(stv));
+    int one = 1, idle = KEEPALIVE_IDLE_S, intvl = KEEPALIVE_INTVL_S, cnt = KEEPALIVE_COUNT;
+    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+    setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &one, sizeof(one));
+    setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &idle, sizeof(idle));
+    setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &intvl, sizeof(intvl));
+    setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &cnt, sizeof(cnt));
+
+    const char *why = NULL;
+    int64_t deadline = box_now_ms() + HANDSHAKE_MS;
+    if (mbedtls_ssl_setup(&s->ssl, &s_conf) != 0) {
+        why = "brak pamięci na sesję TLS";
+        goto fail;
+    }
+    mbedtls_ssl_set_bio(&s->ssl, &s->fd, bio_send, bio_recv, NULL);
+    int r;
+    while ((r = mbedtls_ssl_handshake(&s->ssl)) != 0) {
+        if ((r != MBEDTLS_ERR_SSL_WANT_READ && r != MBEDTLS_ERR_SSL_WANT_WRITE) || box_now_ms() > deadline) {
+            why = "uzgodnienie TLS nieudane";
+            goto fail;
+        }
+    }
+    // Pierwsza linia czytana po jednym bajcie - nic za nią nie może zginąć (ramki idą dopiero po „OK”).
+    char line[M2S_SPINEL_HELLO_MAX + 1];
+    size_t got = 0, line_len = 0;
+    char token[M2S_SPINEL_TOKEN_LEN + 1];
+    m2s_hello_result_t h = M2S_HELLO_INCOMPLETE;
+    while (h == M2S_HELLO_INCOMPLETE) {
+        if (box_now_ms() > deadline) {
+            why = "brak pierwszej linii w czasie";
+            goto fail;
+        }
+        r = mbedtls_ssl_read(&s->ssl, (unsigned char *)line + got, 1);
+        if (r == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE) {
+            continue;
+        }
+        if (r <= 0) {
+            why = "klient rozłączył się przed pierwszą linią";
+            goto fail;
+        }
+        got += (size_t)r;
+        h = m2s_hello_parse(M2S_ZNCP_HELLO_PREFIX, line, got, token, &line_len);
+    }
+    memset(line, 0, sizeof(line));
+    if (h != M2S_HELLO_OK) {
+        write_all(s, "ERR bad_request\n");
+        why = "zła pierwsza linia";
+        goto fail;
+    }
+    char hdr[8 + M2S_SPINEL_TOKEN_LEN + 1];
+    snprintf(hdr, sizeof(hdr), "Bearer %s", token);
+    memset(token, 0, sizeof(token));
+    m2s_auth_result_t a = auth_check_header(hdr);
+    memset(hdr, 0, sizeof(hdr));
+    if (a != M2S_AUTH_OK && a != M2S_AUTH_OK_COMMIT) {
+        write_all(s, a == M2S_AUTH_UNCLAIMED ? "ERR unclaimed\n"
+                     : a == M2S_AUTH_STORAGE_FAILED ? "ERR storage_failed\n" : "ERR unauthorized\n");
+        why = "zły token";
+        goto fail;
+    }
+    char ok[64];
+    snprintf(ok, sizeof(ok), "OK %s\n", g_box.version);
+    if (!write_all(s, ok)) {
+        why = "nie udało się odpowiedzieć";
+        goto fail;
+    }
+    int fl = fcntl(fd, F_GETFL, 0);
+    fcntl(fd, F_SETFL, fl | O_NONBLOCK);
+    return s;
+
+fail:
+    ESP_LOGW(TAG, "połączenie z %s odrzucone: %s", s->peer[0] ? s->peer : "?", why);
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    s_st.rejected++;
+    xSemaphoreGive(s_lock);
+    session_free(s, false);
+    vTaskDelay(pdMS_TO_TICKS(FAIL_PAUSE_MS));
+    return NULL;
+}
+
+static void listener_task(void *arg)
+{
+    int ls = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    int one = 1;
+    setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons(CONFIG_M2S_ZNCP_PORT),
+                               .sin_addr.s_addr = htonl(INADDR_ANY)};
+    if (ls < 0 || bind(ls, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(ls, 2) != 0) {
+        ESP_LOGE(TAG, "gniazdo protokołu na porcie %d nie działa (errno %d)", CONFIG_M2S_ZNCP_PORT, errno);
+        vTaskDelete(NULL);
+        return;
+    }
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    s_st.listening = true;
+    xSemaphoreGive(s_lock);
+    ESP_LOGI(TAG, "protokół M2S-ZNCP przez TLS na porcie %d", CONFIG_M2S_ZNCP_PORT);
+    for (;;) {
+        int fd = accept(ls, NULL, NULL);
+        if (fd < 0) {
+            vTaskDelay(pdMS_TO_TICKS(100));
+            continue;
+        }
+        session_t *s = accept_session(fd);
+        if (!s) {
+            continue;
+        }
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        session_t *old = s_new_session;
+        s_new_session = s;
+        xSemaphoreGive(s_lock);
+        session_free(old, false);
+        wake_pump();
+    }
+}
+
+// ---------------- pompa: wysyłka na łącza i odbiór z TLS ----------------
+
+/** Przenosi zdarzenia z kolejki do bufora aktywnego łącza (ile się zmieści). Pod s_lock. */
+static void move_events_locked(void)
+{
+    if (s_active == LINK_NONE || !s_tx_buf[s_active]) {
+        return;
+    }
+    static uint8_t frame[M2S_ZNCP_MAX_FRAME];
+    while (s_next_send < s_evq.next) {
+        if (s_evq.count == 0 || s_next_send < s_evq.oldest) {
+            s_st.events_lost += (s_evq.count ? s_evq.oldest : s_evq.next) - s_next_send;
+            s_next_send = s_evq.count ? s_evq.oldest : s_evq.next;  // luka - łącznik zobaczy przeskok numeru
+            continue;
+        }
+        size_t n = m2s_evq_get(&s_evq, s_next_send, frame, sizeof(frame));
+        if (n == 0 || n == (size_t)-1) {
+            s_next_send++;
+            continue;
+        }
+        if (m2s_ring_free(&s_tx[s_active]) < n) {
+            break;
+        }
+        m2s_ring_put(&s_tx[s_active], frame, n);
+        s_next_send++;
+    }
+}
+
+/** Kopiuje z bufora jedną całą ramkę (długość z nagłówka). 0 = brak całej ramki. Pod s_lock. */
+static size_t ring_take_frame(m2s_ring_t *r, uint8_t *out, size_t cap)
+{
+    if (r->len < 4) {
+        return 0;
+    }
+    uint8_t hdr[4];
+    for (int i = 0; i < 4; i++) {
+        hdr[i] = r->buf[(r->head + i) % r->cap];
+    }
+    size_t total = ((size_t)hdr[2] | ((size_t)hdr[3] << 8)) + M2S_ZNCP_OVERHEAD;
+    if (total > cap || r->len < total) {
+        return 0;
+    }
+    for (size_t i = 0; i < total; i++) {
+        out[i] = r->buf[(r->head + i) % r->cap];
+    }
+    m2s_ring_consume(r, total);
+    return total;
+}
+
+static void drain_serial(void)
+{
+    static uint8_t frame[M2S_ZNCP_MAX_FRAME];
+    for (;;) {
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        if (s_active == LINK_SERIAL) {
+            move_events_locked();
+        }
+        size_t n = ring_take_frame(&s_tx[LINK_SERIAL], frame, sizeof(frame));
+        xSemaphoreGive(s_lock);
+        if (!n) {
+            return;
+        }
+        serial_write_raw(frame, n);  // całość jednym wywołaniem - dziennik nie wejdzie w środek ramki
+    }
+}
+
+static void session_end(session_t *s, const char *why)
+{
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    s_st.connected = false;
+    s_st.last_end = why;
+    if (s_active == LINK_TLS) {
+        s_active = LINK_NONE;  // zdarzenia czekają w kolejce do następnego HELLO
+    }
+    m2s_ring_clear(&s_tx[LINK_TLS]);
+    xSemaphoreGive(s_lock);
+    ESP_LOGW(TAG, "łącznik %s: %s (sieć Zigbee działa dalej)", s->peer, why);
+    session_free(s, true);
+}
+
+static void pump_task(void *arg)
+{
+    session_t *s = NULL;
+    bool want_write = false;
+    m2s_zncp_dec_t *dec = calloc(1, sizeof(m2s_zncp_dec_t));
+    uint8_t *buf = malloc(1024);
+    ESP_ERROR_CHECK(dec && buf ? ESP_OK : ESP_ERR_NO_MEM);
+    for (;;) {
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        session_t *next = s_new_session;
+        s_new_session = NULL;
+        bool drop = s_drop_request;
+        const char *drop_why = s_drop_why;
+        s_drop_request = false;
+        xSemaphoreGive(s_lock);
+        if (s && (next || drop)) {
+            session_end(s, next ? "zastąpiony przez nowego klienta" : drop_why);
+            s = NULL;
+        }
+        if (next) {
+            s = next;
+            want_write = false;
+            m2s_zncp_dec_init(dec);
+            xSemaphoreTake(s_lock, portMAX_DELAY);
+            m2s_ring_clear(&s_tx[LINK_TLS]);
+            s_st.connected = true;
+            s_st.sessions++;
+            strlcpy(s_st.peer, s->peer, sizeof(s_st.peer));
+            s_since_ms = box_now_ms();
+            xSemaphoreGive(s_lock);
+            ESP_LOGI(TAG, "klient %s połączony", s->peer);
+        }
+
+        drain_serial();
+
+        fd_set rd, wr;
+        FD_ZERO(&rd);
+        FD_ZERO(&wr);
+        FD_SET(s_efd, &rd);
+        int maxfd = s_efd;
+        struct timeval tv = {.tv_sec = 1};
+        if (s) {
+            FD_SET(s->fd, &rd);
+            if (want_write) {
+                FD_SET(s->fd, &wr);
+            }
+            maxfd = s->fd > maxfd ? s->fd : maxfd;
+            if (mbedtls_ssl_get_bytes_avail(&s->ssl) > 0) {
+                tv.tv_sec = 0;
+            }
+        }
+        if (select(maxfd + 1, &rd, &wr, NULL, &tv) < 0) {
+            vTaskDelay(pdMS_TO_TICKS(10));
+            continue;
+        }
+        if (FD_ISSET(s_efd, &rd)) {
+            uint64_t v;
+            (void)read(s_efd, &v, sizeof(v));
+        }
+        drain_serial();
+        if (!s) {
+            continue;
+        }
+
+        for (;;) {
+            int r = mbedtls_ssl_read(&s->ssl, buf, 1024);
+            if (r > 0) {
+                size_t off = 0;
+                while (off < (size_t)r) {
+                    size_t used = 0;
+                    m2s_zncp_frame_t f;
+                    bool got = m2s_zncp_dec_feed(dec, buf + off, (size_t)r - off, &used, &f);
+                    off += used;
+                    if (got) {
+                        on_frame(LINK_TLS, &f);
+                    }
+                }
+                if (dec->bad_frames) {
+                    session_end(s, "uszkodzona ramka od klienta");
+                    s = NULL;
+                    break;
+                }
+                continue;
+            }
+            if (r == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE) {
+                break;
+            }
+            session_end(s, r == 0 || r == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY ? "rozłączony" : "błąd odbioru");
+            s = NULL;
+            break;
+        }
+        if (!s) {
+            continue;
+        }
+        want_write = false;
+        for (;;) {
+            const uint8_t *p = NULL;
+            xSemaphoreTake(s_lock, portMAX_DELAY);
+            if (s_active == LINK_TLS) {
+                move_events_locked();
+            }
+            size_t n = m2s_ring_peek(&s_tx[LINK_TLS], &p);
+            xSemaphoreGive(s_lock);
+            if (n == 0) {
+                break;
+            }
+            if (s->pend_len) {
+                n = s->pend_len;
+            } else if (n > 1024) {
+                n = 1024;
+            }
+            int r = mbedtls_ssl_write(&s->ssl, p, n);
+            if (r > 0) {
+                s->pend_len = 0;
+                xSemaphoreTake(s_lock, portMAX_DELAY);
+                m2s_ring_consume(&s_tx[LINK_TLS], (size_t)r);
+                xSemaphoreGive(s_lock);
+                continue;
+            }
+            if (r == MBEDTLS_ERR_SSL_WANT_WRITE || r == MBEDTLS_ERR_SSL_WANT_READ) {
+                s->pend_len = n;
+                want_write = true;
+                break;
+            }
+            session_end(s, "błąd wysyłki");
+            s = NULL;
+            break;
+        }
+    }
+}
+
+// ---------------- start stosu ----------------
+
+static void load_form_params(void)
+{
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) {
+        return;
+    }
+    uint8_t blob[M2S_ZNCP_FORM_LEN];
+    size_t len = sizeof(blob);
+    if (nvs_get_blob(h, "form", blob, &len) == ESP_OK && m2s_zncp_parse_form(blob, len, &s_form)) {
+        s_form_pending = true;
+    }
+    memset(blob, 0, sizeof(blob));
+    nvs_close(h);
+}
+
+static bool load_ieee(ezb_extaddr_t *out)
+{
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) {
+        return false;
+    }
+    size_t len = 8;
+    bool ok = nvs_get_blob(h, "ieee", out->u8, &len) == ESP_OK && len == 8;
+    nvs_close(h);
+    return ok;
+}
+
+static void register_endpoint(void)
+{
+    // Punkt końcowy koordynatora dla stosu: po nim stos odpowiada na zapytania ZDO o koordynatora
+    // (Active_EP, Simple_Desc, Match_Desc). Ramek ZCL do niego stos nie obsługuje - idą do łącznika.
+    ezb_af_device_desc_t dev = ezb_af_create_device_desc();
+    ezb_zha_custom_gateway_config_t cfg = EZB_ZHA_CUSTOM_GATEWAY_CONFIG();
+    ezb_af_ep_desc_t ep = ezb_zha_create_custom_gateway(COORD_EP, &cfg);
+    ESP_ERROR_CHECK(ezb_af_device_add_endpoint_desc(dev, ep));
+    ESP_ERROR_CHECK(ezb_af_device_desc_register(dev));
+}
+
+static void stack_task(void *arg)
+{
+    esp_zigbee_config_t cfg = {
+        .device_config = {.device_type = EZB_NWK_DEVICE_TYPE_COORDINATOR,
+                          .install_code_policy = false,
+                          .zczr_config = {.max_children = MAX_CHILDREN}},
+        .platform_config = {.storage_partition_name = ZB_PARTITION,
+                            .radio_config = {.radio_mode = ESP_ZIGBEE_RADIO_MODE_NATIVE}},
+    };
+    ESP_ERROR_CHECK(esp_zigbee_init(&cfg));
+    ezb_mem_config_t mem = {
+        .address_table_size = 128,
+        .neighbor_table_size = 64,
+        .aps_key_pair_set_size = 128,
+        .aps_group_table_size = 32,
+    };
+    if (ezb_config_memory(&mem) != EZB_ERR_NONE) {
+        ESP_LOGW(TAG, "ustawienie rozmiarów tablic stosu nieudane - domyślne");
+    }
+    ezb_extaddr_t ieee;
+    if (load_ieee(&ieee)) {
+        ezb_set_extended_address(&ieee);  // adres koordynatora z kopii sieci (zamiast fabrycznego)
+    }
+    ezb_aps_secur_enable_distributed_security(false);
+    if (s_form_pending) {
+        ezb_bdb_set_primary_channel_set(1UL << s_form.channel);
+        ezb_bdb_set_secondary_channel_set(0);
+        ezb_extpanid_t xp;
+        memcpy(xp.u8, s_form.ext_pan, 8);
+        ezb_aps_set_use_extended_panid(&xp);
+        ezb_nwk_set_panid(s_form.pan_id);
+        ezb_secur_set_network_key(s_form.key);
+    }
+    ezb_app_signal_add_handler(app_signal);
+    register_endpoint();
+    ezb_apsde_data_indication_handler_register(aps_indication);
+    ezb_apsde_data_confirm_handler_register(aps_confirm);
+    ESP_ERROR_CHECK(esp_zigbee_start(false));
+#if CONFIG_ESP_COEX_SW_COEXIST_ENABLE
+    // Jak w pudełku zigbee-rcp: nadawanie i odbiór ramki 802.15.4 ze średnim priorytetem, nasłuch bez.
+    esp_coex_wifi_i154_enable();
+    esp_ieee802154_coex_config_t c = {.idle = IEEE802154_IDLE, .txrx = IEEE802154_MIDDLE, .txrx_at = IEEE802154_MIDDLE};
+    esp_ieee802154_set_coex_config(c);
+#endif
+    esp_zigbee_launch_mainloop();
+    ESP_LOGE(TAG, "pętla stosu Zigbee zakończona - restart");
+    esp_restart();
+}
+
+void zncp_init(void)
+{
+    s_lock = xSemaphoreCreateMutex();
+    s_req_q = xQueueCreate(REQ_QUEUE_LEN, sizeof(req_t *));
+    s_boot_id = esp_random() | 1;
+    // Kolejka zdarzeń: w PSRAM, jeśli jest (ESP32-C5 z PSRAM - 64 KB), inaczej 16 KB w SRAM.
+    s_evq_size = 65536;
+    s_evq_buf = heap_caps_malloc(s_evq_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!s_evq_buf) {
+        s_evq_size = 16384;
+        s_evq_buf = malloc(s_evq_size);
+    }
+    ESP_ERROR_CHECK(s_lock && s_req_q && s_evq_buf ? ESP_OK : ESP_ERR_NO_MEM);
+    m2s_evq_init(&s_evq, s_evq_buf, s_evq_size);
+    for (int l = LINK_SERIAL; l <= LINK_TLS; l++) {
+        s_tx_buf[l] = malloc(TX_RING_SIZE);
+        ESP_ERROR_CHECK(s_tx_buf[l] ? ESP_OK : ESP_ERR_NO_MEM);
+        m2s_ring_init(&s_tx[l], s_tx_buf[l], TX_RING_SIZE);
+    }
+    s_st.last_end = "";
+    s_st.event_buffer = (uint32_t)s_evq_size;
+
+    esp_err_t e = nvs_flash_init_partition(ZB_PARTITION);
+    if (e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_LOGW(TAG, "pamięć stosu Zigbee w nieznanym formacie - kasowanie");
+        nvs_flash_erase_partition(ZB_PARTITION);
+        e = nvs_flash_init_partition(ZB_PARTITION);
+    }
+    ESP_ERROR_CHECK(e);
+    load_form_params();
+
+    s_efd = eventfd(0, 0);
+    ESP_ERROR_CHECK(s_efd >= 0 ? ESP_OK : ESP_FAIL);
+    xTaskCreate(stack_task, "m2s_zb_stack", 8192, NULL, 5, NULL);
+    xTaskCreate(request_task, "m2s_zncp_req", 6144, NULL, 5, NULL);
+    xTaskCreate(pump_task, "m2s_zncp_pump", 6144, NULL, 6, NULL);
+    if (!tls_cert_ready() || !tls_setup()) {
+        ESP_LOGE(TAG, "brak certyfikatu TLS - protokół tylko przez port szeregowy (szczegóły: `status`)");
+        return;
+    }
+    xTaskCreate(listener_task, "m2s_zncp_tls", 9216, NULL, 4, NULL);
+}
+
+void zncp_get_status(zncp_status_t *out)
+{
+    if (!s_lock) {
+        memset(out, 0, sizeof(*out));
+        out->last_end = "";
+        return;
+    }
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    *out = s_st;
+    out->connected_s = s_st.connected ? (box_now_ms() - s_since_ms) / 1000 : 0;
+    out->link = s_active == LINK_TLS ? "tls" : s_active == LINK_SERIAL ? "serial" : "";
+    out->event_next = s_evq.next;
+    out->events_dropped = s_evq.dropped;
+    xSemaphoreGive(s_lock);
+    out->net_state = s_net_state;
+    out->permit_left = s_permit_left;
+}
+
+bool zncp_get_network(zncp_network_t *n)
+{
+    memset(n, 0, sizeof(*n));
+    n->state = s_net_state;
+    if (!esp_zigbee_lock_acquire(pdMS_TO_TICKS(STACK_LOCK_MS))) {
+        return false;
+    }
+    if (s_net_state == 2) {
+        ezb_extpanid_t xp;
+        ezb_nwk_get_extended_panid(&xp);
+        n->channel = ezb_nwk_get_current_channel();
+        n->pan_id = ezb_nwk_get_panid();
+        snprintf(n->ext_pan, sizeof(n->ext_pan), "%016llx", (unsigned long long)xp.u64);
+        ezb_nwk_info_iterator_t it = NULL;
+        ezb_nwk_neighbor_info_t nb;
+        while (ezb_nwk_get_next_neighbor(&it, &nb) == EZB_ERR_NONE) {
+            n->neighbors++;
+            if (nb.relationship == EZB_NWK_RELATIONSHIP_CHILD) {
+                n->children++;
+            }
+        }
+    }
+    esp_zigbee_lock_release();
+    return true;
+}
+
+bool zncp_lock_probe(int timeout_ms)
+{
+    if (!esp_zigbee_lock_acquire(pdMS_TO_TICKS(timeout_ms))) {
+        return false;
+    }
+    esp_zigbee_lock_release();
+    return true;
+}
+
+void zncp_drop_session(const char *why)
+{
+    if (!s_lock) {
+        return;
+    }
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    s_drop_request = true;
+    s_drop_why = why;
+    xSemaphoreGive(s_lock);
+    wake_pump();
+}
+
+esp_err_t zncp_erase_network(void)
+{
+    // Zwolnienie pudełka: sieć z kluczem znika (jak sieć Thread w pudełku thread-br).
+    zncp_drop_session("pudełko zwolnione");
+    nvs_form_clear();
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
+        nvs_erase_all(h);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    if (!esp_zigbee_lock_acquire(pdMS_TO_TICKS(STACK_LOCK_MS))) {
+        return ESP_ERR_TIMEOUT;
+    }
+    // Blokada zostaje zajęta - stos nie zapisze nic w trakcie kasowania; wołający restartuje.
+    return nvs_flash_erase_partition(ZB_PARTITION);
+}
+
+bool zncp_set_coex(int idle, int txrx, int txrx_at)
+{
+#if CONFIG_ESP_COEX_SW_COEXIST_ENABLE
+    if (idle < IEEE802154_HIGH || idle > IEEE802154_IDLE || txrx < IEEE802154_HIGH || txrx > IEEE802154_IDLE ||
+        txrx_at < IEEE802154_HIGH || txrx_at > IEEE802154_IDLE) {
+        return false;
+    }
+    esp_ieee802154_coex_config_t c = {.idle = idle, .txrx = txrx, .txrx_at = txrx_at};
+    esp_ieee802154_set_coex_config(c);
+    ESP_LOGI(TAG, "koegzystencja 802.15.4: idle %d, txrx %d, txrx_at %d", idle, txrx, txrx_at);
+    return true;
+#else
+    return false;
+#endif
+}

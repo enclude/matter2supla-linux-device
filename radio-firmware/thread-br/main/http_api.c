@@ -218,6 +218,11 @@ static esp_err_t h_status(httpd_req_t *req)
 #if CONFIG_M2S_BOX_ZIGBEE_RCP
     rcp_status_t rs;
     rcp_get_status(&rs);
+#elif CONFIG_M2S_BOX_ZIGBEE_NCP
+    zncp_status_t zs;
+    zncp_get_status(&zs);
+    zncp_network_t zn;
+    bool zn_ok = zncp_get_network(&zn);
 #else
     thread_status_t ts;
     if (!thread_get_status(&ts)) {
@@ -266,6 +271,33 @@ static esp_err_t h_status(httpd_req_t *req)
     cJSON_AddNumberToObject(r, "tx_bytes", (double)rs.tx_bytes);
     cJSON_AddNumberToObject(r, "tx_dropped", (double)rs.tx_dropped);
     cJSON_AddStringToObject(r, "last_end", rs.last_end ? rs.last_end : "");
+#elif CONFIG_M2S_BOX_ZIGBEE_NCP
+    cJSON *z = cJSON_AddObjectToObject(o, "zigbee");
+    cJSON_AddNumberToObject(z, "port", CONFIG_M2S_ZNCP_PORT);
+    cJSON_AddBoolToObject(z, "listening", zs.listening);
+    cJSON_AddBoolToObject(z, "connected", zs.connected);
+    cJSON_AddStringToObject(z, "client", zs.connected ? zs.peer : "");
+    cJSON_AddStringToObject(z, "link", zs.link);
+    cJSON_AddNumberToObject(z, "connected_s", (double)zs.connected_s);
+    cJSON_AddNumberToObject(z, "sessions", zs.sessions);
+    cJSON_AddNumberToObject(z, "rejected", zs.rejected);
+    cJSON_AddNumberToObject(z, "events", zs.events);
+    cJSON_AddNumberToObject(z, "events_lost", zs.events_lost);
+    cJSON_AddNumberToObject(z, "event_buffer", zs.event_buffer);
+    cJSON_AddNumberToObject(z, "aps_rx", zs.aps_rx);
+    cJSON_AddNumberToObject(z, "aps_tx", zs.aps_tx);
+    cJSON_AddNumberToObject(z, "send_failed", zs.send_failed);
+    cJSON_AddStringToObject(z, "last_end", zs.last_end ? zs.last_end : "");
+    static const char *const k_net[] = {"none", "forming", "up"};
+    cJSON_AddStringToObject(z, "network", zs.net_state < 3 ? k_net[zs.net_state] : "unknown");
+    cJSON_AddNumberToObject(z, "permit_s", zs.permit_left);
+    if (zn_ok && zn.state == 2) {
+        cJSON_AddNumberToObject(z, "channel", zn.channel);
+        cJSON_AddNumberToObject(z, "panid", zn.pan_id);
+        cJSON_AddStringToObject(z, "ext_panid", zn.ext_pan);
+        cJSON_AddNumberToObject(z, "neighbors", zn.neighbors);
+        cJSON_AddNumberToObject(z, "children", zn.children);
+    }
 #else
     cJSON *t = cJSON_AddObjectToObject(o, "thread");
     cJSON_AddStringToObject(t, "role", ts.role);
@@ -329,8 +361,13 @@ static esp_err_t h_claim_post(httpd_req_t *req)
     CHECK_HOST(req);
     uint8_t peer[16];
     sock_addr(req, true, peer);  // bez adresu: zera - wszyscy tacy klienci dzielą jedno miejsce
-    bool has_network = false;  // pudełko Zigbee nie ma sieci (stan jest na serwerze)
-#if !CONFIG_M2S_BOX_ZIGBEE_RCP
+    bool has_network = false;  // pudełko zigbee-rcp nie ma sieci (stan jest na serwerze)
+#if CONFIG_M2S_BOX_ZIGBEE_NCP
+    // Koordynator na układzie ma klucz sieci Zigbee - jak pudełko Thread: przejęcie tylko bez sieci.
+    zncp_status_t zs;
+    zncp_get_status(&zs);
+    has_network = zs.net_state != 0;
+#elif !CONFIG_M2S_BOX_ZIGBEE_RCP
     if (!thread_has_network(&has_network)) {
         return send_error(req, "503 Service Unavailable", "busy");
     }
@@ -360,7 +397,7 @@ static esp_err_t h_claim_post(httpd_req_t *req)
     }
 }
 
-#if !CONFIG_M2S_BOX_ZIGBEE_RCP
+#if !CONFIG_M2S_BOX_ZIGBEE_RCP && !CONFIG_M2S_BOX_ZIGBEE_NCP
 static esp_err_t h_dataset_get(httpd_req_t *req)
 {
     CHECK_HOST(req);
@@ -590,6 +627,22 @@ static esp_err_t h_root(httpd_req_t *req)
              auth_is_claimed() ? "łącznik przejął pudełko" : "brak (czeka na łącznik)");
     httpd_resp_set_type(req, "text/html; charset=utf-8");
     return httpd_resp_sendstr(req, html);
+#elif CONFIG_M2S_BOX_ZIGBEE_NCP
+    zncp_status_t zs;
+    zncp_get_status(&zs);
+    snprintf(html, sizeof(html),
+             "<!doctype html><html lang=\"pl\"><meta charset=\"utf-8\"><title>%s</title>"
+             "<body style=\"font-family:sans-serif\"><h1>%s</h1>"
+             "<p>Koordynator Zigbee dla Matter2Supla.</p><ul>"
+             "<li>Firmware: %s (%s)</li><li>Sieć Zigbee: %s</li><li>Łącznik: %s</li><li>Właściciel: %s</li></ul>"
+             "<p>Pudełko obsługuje łącznik Matter2Supla - tu nie ma nic do ustawiania. "
+             "Stan: <a href=\"/api/status\">/api/status</a></p></body></html>",
+             g_box.hostname, g_box.hostname, g_box.version, g_box.chip_family,
+             zs.net_state == 2 ? "działa" : zs.net_state == 1 ? "tworzenie" : "brak",
+             zs.connected ? "połączony" : "niepołączony",
+             auth_is_claimed() ? "łącznik przejął pudełko" : "brak (czeka na łącznik)");
+    httpd_resp_set_type(req, "text/html; charset=utf-8");
+    return httpd_resp_sendstr(req, html);
 #else
     thread_status_t ts;
     if (!thread_get_status(&ts)) {
@@ -667,7 +720,7 @@ esp_err_t http_api_start(void)
         {.uri = "/api/status", .method = HTTP_GET, .handler = h_status},
         {.uri = "/api/claim", .method = HTTP_GET, .handler = h_claim_get},
         {.uri = "/api/claim", .method = HTTP_POST, .handler = h_claim_post},
-#if !CONFIG_M2S_BOX_ZIGBEE_RCP
+#if !CONFIG_M2S_BOX_ZIGBEE_RCP && !CONFIG_M2S_BOX_ZIGBEE_NCP
         {.uri = "/api/thread/dataset", .method = HTTP_GET, .handler = h_dataset_get},
         {.uri = "/api/thread/dataset", .method = HTTP_PUT, .handler = h_dataset_put},
         {.uri = "/api/thread/form", .method = HTTP_POST, .handler = h_form},

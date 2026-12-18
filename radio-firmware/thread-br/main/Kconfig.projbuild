@@ -15,7 +15,16 @@ menu "Matter2Supla - pudełko radiowe"
         config M2S_BOX_ZIGBEE_RCP
             bool "Radio 802.15.4 dla Zigbee po sieci (zigbee-rcp, OpenThread RCP przez TLS)"
             depends on OPENTHREAD_RADIO
+        config M2S_BOX_ZIGBEE_NCP
+            bool "Koordynator Zigbee na układzie (zigbee-ncp, protokół M2S-ZNCP przez TLS)"
+            depends on ZB_ENABLED
     endchoice
+
+    config M2S_ZNCP_PORT
+        int "Port TLS protokołu M2S-ZNCP"
+        depends on M2S_BOX_ZIGBEE_NCP
+        default 6639
+        range 1 65535
 
     config M2S_SPINEL_PORT
         int "Port TLS strumienia Spinel"

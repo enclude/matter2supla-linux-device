@@ -84,6 +84,9 @@ for target in "${TARGETS[@]}"; do
   if [ "$kind" = zigbee-rcp ]; then
     opts=(CONFIG_M2S_BOX_ZIGBEE_RCP CONFIG_OPENTHREAD_RADIO CONFIG_OPENTHREAD_RCP_UART)
     project=m2s_zigbee_rcp
+  elif [ "$kind" = zigbee-ncp ]; then
+    opts=(CONFIG_M2S_BOX_ZIGBEE_NCP CONFIG_ZB_ENABLED CONFIG_ZB_ZCZR)
+    project=m2s_zigbee_ncp
   else
     opts=(CONFIG_OPENTHREAD_RADIO_NATIVE CONFIG_OPENTHREAD_BORDER_ROUTER)
     project=m2s_thread_br
@@ -117,7 +120,8 @@ done
 done
 
 declare -A TITLE=([thread-br]="pudełko radiowe Thread (router graniczny z Wi-Fi)"
-                  [zigbee-rcp]="pudełko radiowe Zigbee (radio 802.15.4 po Wi-Fi)")
+                  [zigbee-rcp]="pudełko radiowe Zigbee (radio 802.15.4 po Wi-Fi)"
+                  [zigbee-ncp]="pudełko Zigbee (koordynator na układzie, po Wi-Fi)")
 for kind in "${KINDS[@]}"; do
   manifest=/out/manifest.json
   [ "$kind" = thread-br ] || manifest="/out/manifest-$kind.json"

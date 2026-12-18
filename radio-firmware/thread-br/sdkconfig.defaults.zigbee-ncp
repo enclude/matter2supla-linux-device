@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Pudełko Zigbee z koordynatorem na układzie (M2S_BOX_KIND=zigbee-ncp): po sdkconfig.defaults
+# (i sdkconfig.defaults.<układ>). Stos Zigbee Espressifa (esp-zigbee-lib 2.x) z wbudowanym radiem
+# 802.15.4, bez OpenThread; protokół M2S-ZNCP przez TLS (main/zncp.c). Opcje routera granicznego
+# Thread z sdkconfig.defaults są tu wyłączane.
+CONFIG_M2S_BOX_ZIGBEE_NCP=y
+
+CONFIG_ZB_ENABLED=y
+CONFIG_ZB_ZCZR=y
+CONFIG_ZB_RADIO_NATIVE=y
+CONFIG_IEEE802154_ENABLED=y
+CONFIG_OPENTHREAD_ENABLED=n
+CONFIG_OPENTHREAD_BORDER_ROUTER=n
+CONFIG_OPENTHREAD_CLI=n
+
+# Pamięć stosu Zigbee w osobnej partycji NVS (zb_nvs) - osobno od Wi-Fi i tokenu.
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions-zigbee-ncp.csv"
+CONFIG_PARTITION_TABLE_FILENAME="partitions-zigbee-ncp.csv"
+
+# lwIP bez przekazywania IPv6 i bez punktów zaczepienia routera granicznego.
+CONFIG_LWIP_IPV6_FORWARD=n
+CONFIG_LWIP_FORCE_ROUTER_FORWARDING=n
+CONFIG_LWIP_HOOK_IP6_ROUTE_NONE=y
+CONFIG_LWIP_HOOK_ND6_GET_GW_NONE=y
+CONFIG_LWIP_HOOK_IP6_INPUT_NONE=y
+CONFIG_LWIP_HOOK_IP6_SELECT_SRC_ADDR_NONE=y
+CONFIG_MDNS_MAX_SERVICES=4
+CONFIG_FREERTOS_HZ=1000

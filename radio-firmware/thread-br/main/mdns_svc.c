@@ -43,6 +43,16 @@ static size_t build_txt(const thread_status_t *ts, mdns_txt_item_t *items, char 
     items[n++] = (mdns_txt_item_t){"sp", bufs[2]};
     items[n++] = (mdns_txt_item_t){"link", rs.connected ? "1" : "0"};
     return n;
+#elif CONFIG_M2S_BOX_ZIGBEE_NCP
+    // Koordynator Zigbee: port protokołu M2S-ZNCP (TLS), połączenie łącznika i stan sieci.
+    (void)ts;
+    zncp_status_t zs;
+    zncp_get_status(&zs);
+    snprintf(bufs[2], 24, "%d", CONFIG_M2S_ZNCP_PORT);
+    items[n++] = (mdns_txt_item_t){"zp", bufs[2]};
+    items[n++] = (mdns_txt_item_t){"link", zs.connected ? "1" : "0"};
+    items[n++] = (mdns_txt_item_t){"net", zs.net_state == 2 ? "1" : "0"};
+    return n;
 #else
     items[n++] = (mdns_txt_item_t){"role", ts ? ts->role : "unknown"};
     if (ts && ts->has_dataset) {

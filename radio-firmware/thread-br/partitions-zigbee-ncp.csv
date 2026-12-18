@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Pudełko zigbee-ncp, flash 4 MB: jak partitions.csv (NVS na Wi-Fi, token i certyfikat, dwie
+# partycje aplikacji po 1920 KB na OTA) plus zb_nvs - pamięć stosu Zigbee (sieć, klucze, tablice).
+# Osobna partycja: zwolnienie pudełka kasuje sieć Zigbee bez ruszania Wi-Fi i certyfikatu.
+# Name,   Type, SubType, Offset,   Size,     Flags
+nvs,      data, nvs,     0x9000,   0x10000,
+otadata,  data, ota,     0x19000,  0x2000,
+phy_init, data, phy,     0x1b000,  0x1000,
+ota_0,    app,  ota_0,   0x20000,  0x1e0000,
+ota_1,    app,  ota_1,   0x200000, 0x1e0000,
+zb_nvs,   data, nvs,     0x3e0000, 0x20000,

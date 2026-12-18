@@ -1,0 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Stos Zigbee Espressifa: biblioteka binarna, licencja Apache-2.0 (README: „Licencje”). Wersja przypięta.
+dependencies:
+  espressif/esp-zigbee-lib: "==2.1.1"

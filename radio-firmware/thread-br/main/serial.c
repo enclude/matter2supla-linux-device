@@ -12,11 +12,13 @@
 
 #include "box.h"
 #include "esp_log.h"
+#if CONFIG_OPENTHREAD_ENABLED
 #include "esp_openthread.h"
 #if CONFIG_OPENTHREAD_CLI
 #include "esp_openthread_cli.h"
 #endif
 #include "esp_openthread_lock.h"
+#endif
 #include "esp_partition.h"
 #include "esp_system.h"
 #include "esp_wifi.h"
@@ -36,6 +38,11 @@
 #endif
 
 #define TAG "m2s_serial"
+#if CONFIG_M2S_BOX_ZIGBEE_NCP
+#define BOX_SET_COEX zncp_set_coex
+#else
+#define BOX_SET_COEX rcp_set_coex
+#endif
 #define CONSOLE_LINE_MAX 256
 #define IMPROV_PROVISION_TIMEOUT_MS 25000
 #define SCAN_MAX 20
@@ -54,6 +61,11 @@ static void serial_write(const void *data, size_t len)
     // zadań nie wejdzie w środek ramki Improv.
     uart_write_bytes(CONSOLE_UART, data, len);
 #endif
+}
+
+void serial_write_raw(const void *data, size_t len)
+{
+    serial_write(data, len);
 }
 
 static int serial_read(uint8_t *buf, size_t cap, int timeout_ms)
@@ -194,7 +206,7 @@ static void handle_improv(const uint8_t *frame, size_t len)
         bool online = wifi_is_connected();
         char flags[8];
         snprintf(flags, sizeof(flags), "%d",
-#if CONFIG_M2S_BOX_ZIGBEE_RCP
+#if CONFIG_M2S_BOX_ZIGBEE_RCP || CONFIG_M2S_BOX_ZIGBEE_NCP
                  IMPROV_NET_WIFI | (online ? IMPROV_NET_ONLINE : 0));
 #else
                  IMPROV_NET_WIFI | IMPROV_NET_THREAD | (online ? IMPROV_NET_ONLINE : 0));
@@ -213,7 +225,51 @@ static void handle_improv(const uint8_t *frame, size_t len)
 
 // ---------------- konsola ----------------
 
-#if CONFIG_M2S_BOX_ZIGBEE_RCP
+#if CONFIG_M2S_BOX_ZIGBEE_NCP
+static void cmd_help(void)
+{
+    printf("Polecenia:\n"
+           "  status                       stan pudełka i sieci Zigbee\n"
+           "  wifi \"nazwa\" [\"hasło\"]       ustawia Wi-Fi (zapis po udanym połączeniu)\n"
+           "  wifi-forget                  usuwa dane Wi-Fi\n"
+           "  wifi-ps none|min             oszczędzanie energii Wi-Fi (do restartu)\n"
+           "  wifi-band 2g|5g|auto         pasmo Wi-Fi na ESP32-C5 (do restartu)\n"
+           "  coex IDLE TXRX TXRX_AT       priorytety koegzystencji 802.15.4, 1-4 (do restartu)\n"
+           "  unclaim yes                  zwalnia pudełko: kasuje sieć Zigbee i token, restart z oknem przejęcia\n"
+           "  claim-window                 otwiera okno przejęcia (pudełko bez właściciela i bez sieci)\n"
+           "  reboot                       restart\n"
+           "  factory-reset yes            kasuje Wi-Fi, token, sieć Zigbee i certyfikat TLS, restart\n");
+}
+
+static void cmd_status(void)
+{
+    zncp_status_t zs;
+    zncp_get_status(&zs);
+    zncp_network_t zn;
+    bool zn_ok = zncp_get_network(&zn);
+    char ip[16];
+    wifi_ip4_str(ip, sizeof(ip));
+    printf("%s %s (%s), id %s, %s.local\n", M2S_FW_NAME, g_box.version, g_box.chip_family, g_box.id, g_box.hostname);
+    const char *ws = !wifi_has_credentials() ? "nieustawione" : wifi_is_connected() ? "połączone" : "brak połączenia";
+    printf("Wi-Fi: %s %s, RSSI %d, kanał %d, oszczędzanie energii %s\n", ws, ip, wifi_rssi(), wifi_channel(),
+           wifi_ps_none() ? "wyłączone" : "włączone");
+    if (!zn_ok) {
+        printf("Zigbee: stos nie odpowiedział w 2 s (zajęty) - spróbuj ponownie\n");
+    } else if (zn.state == 2) {
+        printf("Zigbee: sieć działa, kanał %u, PAN 0x%04x, ext PAN %s, sąsiedzi %d, dzieci %d, otwarta %u s\n",
+               zn.channel, zn.pan_id, zn.ext_pan, zn.neighbors, zn.children, zs.permit_left);
+    } else {
+        printf("Zigbee: %s\n", zn.state == 1 ? "tworzenie sieci" : "brak sieci (utworzy ją łącznik)");
+    }
+    printf("Łącznik (TLS, port %d): %s%s, łącze %s, sesje %u, odrzucone %u; zdarzenia %u, utracone %u, "
+           "APS odebrane %u, wysłane %u, nieudane %u\n",
+           CONFIG_M2S_ZNCP_PORT, !zs.listening ? "nie działa" : zs.connected ? "połączony z " : "czeka na serwer",
+           zs.connected ? zs.peer : "", zs.link[0] ? zs.link : "-", (unsigned)zs.sessions, (unsigned)zs.rejected,
+           (unsigned)zs.events, (unsigned)zs.events_lost, (unsigned)zs.aps_rx, (unsigned)zs.aps_tx,
+           (unsigned)zs.send_failed);
+    printf("Właściciel: %s, okno przejęcia: %lld s\n", auth_is_claimed() ? "tak" : "brak",
+           (long long)auth_window_left_s());
+#elif CONFIG_M2S_BOX_ZIGBEE_RCP
 static void cmd_help(void)
 {
     printf("Polecenia:\n"
@@ -305,7 +361,11 @@ static void cmd_status(void)
 static void factory_reset(void)
 {
     printf("Kasowanie ustawień i restart...\n");
+#if CONFIG_M2S_BOX_ZIGBEE_NCP
+    zncp_erase_network();  // sieć Zigbee (osobna partycja); blokada stosu zostaje zajęta
+#else
     esp_openthread_lock_acquire(portMAX_DELAY);  // OpenThread nie pisze do NVS w trakcie kasowania
+#endif
     const esp_partition_t *p = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_NVS, "nvs");
     if (p) {
         esp_partition_erase_range(p, 0, p->size);
@@ -363,7 +423,7 @@ static void handle_line(char *line)
         }
     } else if (!strcmp(cmd, "wifi-forget")) {
         wifi_forget();
-#if CONFIG_M2S_BOX_ZIGBEE_RCP
+#if CONFIG_M2S_BOX_ZIGBEE_RCP || CONFIG_M2S_BOX_ZIGBEE_NCP
     } else if (!strcmp(cmd, "wifi-ps")) {
         if (argc > 1 && (!strcmp(argv[1], "none") || !strcmp(argv[1], "min"))) {
             wifi_set_ps_none(!strcmp(argv[1], "none"));
@@ -375,14 +435,20 @@ static void handle_line(char *line)
             printf("Użycie: wifi-band 2g|5g|auto (tylko ESP32-C5)\n");
         }
     } else if (!strcmp(cmd, "coex")) {
-        if (argc < 4 || !rcp_set_coex(atoi(argv[1]), atoi(argv[2]), atoi(argv[3]))) {
+        if (argc < 4 || !BOX_SET_COEX(atoi(argv[1]), atoi(argv[2]), atoi(argv[3]))) {
             printf("Użycie: coex IDLE TXRX TXRX_AT (1 wysoki, 2 średni, 3 niski, 4 bez priorytetu; domyślnie 4 2 2)\n");
         }
     } else if (!strcmp(cmd, "unclaim")) {
         if (argc > 1 && !strcmp(argv[1], "yes")) {
-            auth_release();  // restart
+            auth_release();  // restart (pudełko zigbee-ncp: przy błędzie wraca)
+            printf("Stos zajęty - nic nie zmieniono, spróbuj ponownie\n");
         } else {
+#if CONFIG_M2S_BOX_ZIGBEE_NCP
+            printf("To skasuje sieć Zigbee (klucz sieci) i token łącznika. Łącznik ma kopię sieci\n"
+                   "i wgra ją ponownie po przejęciu. Potwierdź: unclaim yes\n");
+#else
             printf("To skasuje token łącznika (sieć Zigbee jest na serwerze i zostaje). Potwierdź: unclaim yes\n");
+#endif
         }
     } else if (!strcmp(cmd, "claim-window")) {
         auth_open_window();
@@ -469,10 +535,21 @@ static void serial_task(void *arg)
                 s_len = 0;
                 s_mode = MODE_DETECT;
             }
+#if CONFIG_M2S_BOX_ZIGBEE_NCP
+            if (xTaskGetTickCount() - s_last_byte > pdMS_TO_TICKS(2000)) {
+                zncp_serial_reset();  // urwana ramka protokołu
+            }
+#endif
             continue;
         }
         s_last_byte = xTaskGetTickCount();
         for (int i = 0; i < n; i++) {
+#if CONFIG_M2S_BOX_ZIGBEE_NCP
+            // Ramki protokołu M2S-ZNCP (od 0xA5 na początku linii) nie trafiają do konsoli.
+            if (zncp_serial_byte(chunk[i], s_len == 0)) {
+                continue;
+            }
+#endif
             feed(chunk[i]);
         }
     }

@@ -20,6 +20,10 @@
 // Pudełko Zigbee: samo radio 802.15.4 (OpenThread RCP), strumień Spinel przez TLS do serwera (rcp.c).
 #define M2S_KIND "zigbee-rcp"
 #define M2S_FW_NAME "Matter2Supla Zigbee RCP"
+#elif CONFIG_M2S_BOX_ZIGBEE_NCP
+// Pudełko Zigbee z koordynatorem na układzie: stos Zigbee Espressifa, protokół M2S-ZNCP przez TLS (zncp.c).
+#define M2S_KIND "zigbee-ncp"
+#define M2S_FW_NAME "Matter2Supla Zigbee NCP"
 #else
 #define M2S_KIND "thread-br"
 #define M2S_FW_NAME "Matter2Supla Thread BR"
@@ -158,6 +162,51 @@ bool rcp_lock_probe(int timeout_ms);
 void rcp_drop_session(const char *why);
 bool rcp_set_coex(int idle, int txrx, int txrx_at);  // koegzystencja 802.15.4: 1 wysoki .. 4 bez priorytetu, do restartu
 
+// ---- koordynator Zigbee na układzie (zncp.c, tylko pudełko zigbee-ncp) ----
+typedef struct {
+    bool listening;          // gniazdo TLS protokołu działa
+    bool connected;          // jest uwierzytelniony klient TLS
+    char peer[48];
+    int64_t connected_s;
+    const char *link;        // aktywne łącze: "tls", "serial" albo ""
+    uint32_t sessions;
+    uint32_t rejected;
+    uint32_t hellos;
+    uint32_t bad_frames;
+    uint32_t tx_dropped;     // odpowiedzi bez miejsca w buforze wysyłki
+    uint32_t events;         // zdarzenia od startu
+    uint32_t event_next;     // numer następnego zdarzenia
+    uint32_t events_dropped; // wypadły z kolejki (przepełnienie)
+    uint32_t events_lost;    // wypadły, zanim łącznik je odebrał
+    uint32_t event_buffer;   // rozmiar kolejki zdarzeń (B)
+    uint32_t aps_rx, aps_tx, send_failed;
+    uint8_t net_state;       // 0 brak sieci, 1 tworzenie, 2 działa
+    uint8_t permit_left;
+    const char *last_end;
+} zncp_status_t;
+
+typedef struct {
+    uint8_t state;
+    uint8_t channel;
+    uint16_t pan_id;
+    char ext_pan[17];
+    int neighbors;
+    int children;
+} zncp_network_t;
+
+void zncp_init(void);
+void zncp_get_status(zncp_status_t *s);
+/** false = stos nie oddał blokady w 2 s (pola poza `state` niewiarygodne). */
+bool zncp_get_network(zncp_network_t *n);
+bool zncp_lock_probe(int timeout_ms);
+void zncp_drop_session(const char *why);
+/** Kasuje sieć Zigbee (klucz) i ustawienia koordynatora; blokada stosu zostaje zajęta - zrestartować. */
+esp_err_t zncp_erase_network(void);
+/** Bajt z portu konsoli: true = należy do ramki protokołu (konsola go nie widzi). */
+bool zncp_serial_byte(uint8_t b, bool at_line_start);
+void zncp_serial_reset(void);
+bool zncp_set_coex(int idle, int txrx, int txrx_at);  // jak rcp_set_coex
+
 // ---- mDNS (mdns_svc.c) ----
 void mdns_svc_init(void);
 /** Odświeża TXT, jeśli coś się zmieniło (wywoływać okresowo). Pudełko Zigbee: `ts` = NULL. */
@@ -205,6 +254,8 @@ void ota_schedule_reboot(int delay_ms);
 
 // ---- port szeregowy: Improv + konsola (serial.c) ----
 void serial_start(void);
+/** Zapis na port konsoli jednym wywołaniem (ramka nie przeplata się z dziennikiem). */
+void serial_write_raw(const void *data, size_t len);
 
 // ---- dioda i nadzór (status_led.c, health.c) ----
 typedef enum {

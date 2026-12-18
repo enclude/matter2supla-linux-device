@@ -45,6 +45,23 @@ static void radio_tick(bool lock_ok)
     (void)lock_ok;
 }
 #define LOCK_PROBE rcp_lock_probe
+#elif CONFIG_M2S_BOX_ZIGBEE_NCP
+// Koordynator Zigbee: blokadę trzyma zadanie stosu Zigbee; „w sieci” = sieć Zigbee działa.
+static void radio_tick(bool lock_ok)
+{
+    zncp_status_t zs;
+    zncp_get_status(&zs);
+    mdns_svc_update(NULL);
+    if (!wifi_has_credentials()) {
+        status_led_set(LED_NO_WIFI_CONFIG);
+    } else if (!wifi_is_connected()) {
+        status_led_set(LED_WIFI_CONNECTING);
+    } else {
+        status_led_set(zs.net_state == 2 ? LED_OK : LED_NO_THREAD);
+    }
+    (void)lock_ok;
+}
+#define LOCK_PROBE zncp_lock_probe
 #else
 static bool thread_attached(const thread_status_t *ts)
 {
@@ -84,7 +101,7 @@ static void health_task(void *arg)
             bool lock_ok = LOCK_PROBE(LOCK_PROBE_MS);
             if (!lock_ok) {
                 lock_fails++;
-                ESP_LOGE(TAG, "zadanie OpenThread nie odpowiada (%d/%d)", lock_fails, LOCK_FAILS_MAX);
+                ESP_LOGE(TAG, "zadanie stosu radia nie odpowiada (%d/%d)", lock_fails, LOCK_FAILS_MAX);
                 if (lock_fails >= LOCK_FAILS_MAX) {
                     esp_restart();
                 }

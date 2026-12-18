@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // Pudełko radiowe Matter2Supla: router graniczny Thread z Wi-Fi jako łączem do sieci domowej albo
-// (CONFIG_M2S_BOX_ZIGBEE_RCP) radio 802.15.4 dla stosu Zigbee na serwerze - strumień Spinel przez TLS.
+// (CONFIG_M2S_BOX_ZIGBEE_RCP) radio 802.15.4 dla stosu Zigbee na serwerze - strumień Spinel przez TLS,
+// albo (CONFIG_M2S_BOX_ZIGBEE_NCP) koordynator Zigbee na układzie - protokół M2S-ZNCP przez TLS.
 // Kolejność startu: NVS -> tożsamość -> certyfikat TLS -> token -> mDNS -> Wi-Fi -> port szeregowy
 // (Improv) -> OpenThread (router graniczny albo RCP) -> API HTTPS -> nadzór. Router graniczny startuje
 // po pierwszym adresie z Wi-Fi.
@@ -21,7 +22,7 @@
 
 static void on_wifi_got_ip(void)
 {
-#if !CONFIG_M2S_BOX_ZIGBEE_RCP
+#if !CONFIG_M2S_BOX_ZIGBEE_RCP && !CONFIG_M2S_BOX_ZIGBEE_NCP
     thread_backbone_up();
 #endif
 }
@@ -54,6 +55,8 @@ void app_main(void)
     serial_start();
 #if CONFIG_M2S_BOX_ZIGBEE_RCP
     rcp_init();
+#elif CONFIG_M2S_BOX_ZIGBEE_NCP
+    zncp_init();
 #else
     thread_init();
 #endif
