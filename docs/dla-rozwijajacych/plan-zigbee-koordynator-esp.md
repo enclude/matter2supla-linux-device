@@ -1,6 +1,6 @@
 # Plan: koordynator Zigbee na ESP32 sterowany przez Wi-Fi
 
-Stan na 2026-12-18. Plan do realizacji, nic z niego nie jest jeszcze zrobione. Uzasadnienie i źródła: [studium](zigbee-koordynator-na-esp.md).
+Stan na 2026-12-18 wieczorem: etapy 1-3 zrobione, bramka 1 zaliczona na sprzęcie, bramka 2 - [Stan realizacji](#stan-realizacji). Uzasadnienie i źródła: [studium](zigbee-koordynator-na-esp.md).
 
 ## Cel
 
@@ -8,12 +8,14 @@ Radio Zigbee jako pudełko ESP32 w sieci Wi-Fi, bez urządzeń USB przy serwerze
 
 ## Dlaczego zmiana
 
-Dzisiejsze pudełko Zigbee (`zigbee-rcp`) przesyła przez Wi-Fi ramki radia, a stos Zigbee (Ziggurat) działa na serwerze. Sprawdzone na sprzęcie 2026-12-18:
+Wycofane pudełko Zigbee (`zigbee-rcp`) przesyłało przez Wi-Fi ramki radia, a stos Zigbee (Ziggurat) działał na serwerze. Sprawdzone na sprzęcie 2026-12-18:
 
 - sterowanie żarówką działa (mediana ok. 330 ms, po USB ok. 120 ms),
 - pilot IKEA E1743 nie dał się sparować: bezpośrednio przy radiu odpowiedź na dołączenie nie trafia w okno czasowe urządzenia, przez żarówkę dołączanie odrzuca sam Ziggurat (błąd po jego stronie),
 - łącze do pudełka zrywa się, w czasie parowania kilka razy w ciągu pół godziny,
-- aktualizacja pudełka przez panel nie powiodła się przy aktywnym łączu radia.
+- aktualizacja pudełka przez panel nie powiodła się przy aktywnym łączu radia,
+- pomiar 2 h 10 min na Raspberry Pi bramki (od 09:51, polecenie do żarówki co 30 s): pierwsza godzina 107 ze 107 poleceń, cały pomiar 190 ze 193 (mediana 332 ms, p95 1,4 s, najdłuższe 8,1 s), odczyt ustawień 19 z 26, żarówka niedostępna w 59 z 252 próbek. W drugiej godzinie Ziggurat zapisał 19 razy „RCP unresponsive after 4 consecutive command timeouts”, 18 razy „RCP link failed”, 13 razy reset radia, 25 nieudanych nadań do żarówki i 2 razy zakończył się sam („RCP link lost, exiting”); łącze zrywało się co kilka minut,
+- całodzienny podgląd obok (`monitor-day`): pudełko Thread przez cały czas liderem z dwójką dzieci, urządzenia Matter dostępne - kłopot dotyczył łącza radia Zigbee przez Wi-Fi, nie sieci domowej ani hosta.
 
 Przyczyna: przez Wi-Fi idą ramki, które muszą trafić w okna rzędu milisekund.
 
@@ -75,4 +77,26 @@ Przyczyna: przez Wi-Fi idą ramki, które muszą trafić w okna rzędu milisekun
 
 ## Stan przejściowy
 
-Do czasu nowego pudełka: urządzenia Zigbee zasilane z sieci mogą działać przez `zigbee-rcp` po Wi-Fi; urządzenia na baterii i parowanie wymagają radia po USB.
+Do 2026-12-18: urządzenia Zigbee zasilane z sieci mogły działać przez `zigbee-rcp` po Wi-Fi; urządzenia na baterii i parowanie wymagały radia po USB. Od 2026-12-18 nowym wyborem jest pudełko z koordynatorem; `zigbee-rcp` zostaje tylko dla instalacji, które już go używają.
+
+## Stan realizacji
+
+Decyzje właściciela do realizacji (2026-12-18): płytka ESP32-C5 z bramki testowej od razu (Zigbee może nie działać w trakcie, żarówkę wolno sparować ponownie), bez etapu 0 (od razu własny firmware na esp-zigbee-sdk), etapy 1-3 bez czekania na bramki, ale z uczciwą oceną każdej, wycofanie `zigbee-rcp` od razu (kod zostaje, `ot_rcp` po USB z Ziggurat zostaje wspierany).
+
+| Punkt | Stan |
+| --- | --- |
+| Etap 0 | pominięty (decyzja właściciela) |
+| 1.1 Firmware | **na sprzęcie (ESP32-C5)**: rodzaj `zigbee-ncp` w `radio-firmware/thread-br` (esp-zigbee-lib 2.1.1, binarna, Apache-2.0), protokół M2S-ZNCP przez TLS (port 6639) i port szeregowy; zbudowany też dla ESP32-C6 (nieuruchomiony). Ustalenia ze stosu (surowe APS i ZDO, PAN ID i licznik ramek utrwalane przez pudełko, klucze łącza, brak wpisu dzieci, pamięć) - [opis firmware](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#ustalenia-ze-stosu-esp-zigbee-sdk-211). Testy czystego C: 2780 sprawdzeń (ramki, dekoder, parsery na złośliwych danych, kolejka zdarzeń) |
+| 1.2 Sterownik `zigpy` | **na sprzęcie**: radio `m2s-ncp` (`zncp.py` - klient protokołu, `zncp_radio.py` - `ControllerApplication`), `zha` przez własną klasę bramki (`m2s-ncp` nie jest w `RadioType` biblioteki `zha`). Testy z atrapą pudełka (także przez prawdziwy TLS z przypiętym certyfikatem) |
+| Bramka 1 | **zaliczona 2026-12-18** (przez port szeregowy): przejęcie działającej sieci bramki (kanał 12) bez ponownego parowania żarówki Adeo ZBEK-5, polecenia włącz/wyłącz/jasność/biel 18 z 18 (mediana 271 ms, p95 529 ms), raporty atrybutów, sprawdzanie dostępności. Parowanie nowego urządzenia i odłączenie żarówki od prądu - do zrobienia przez właściciela ([instrukcja próby](../instrukcja/zigbee.md#próba-urządzeń-na-baterii-i-dołączania-przez-router)) |
+| Koegzystencja na ESP32-C5 | **znalezione na sprzęcie**: przy średnim priorytecie 802.15.4 (jak w `zigbee-rcp`) Wi-Fi nie łączyło się wcale (powód 2, potem 201); średni ustawiony po połączeniu - 8% strat pingu (średnio 122 ms); niski przez cały czas - 0 ze 120 strat, średnio 64 ms. Firmware ustawia niski priorytet na stałe |
+| 2.1 Pudełko przez Wi-Fi | **na sprzęcie**: HTTPS API 2, przypięty certyfikat, mDNS (`zp`, `net`), przejęcie z odciskiem, kolejka zdarzeń z numerami i wznowieniem po ponownym połączeniu, `install.sh --zigbee=ncp` na działającej bramce (dodatek `docker-compose.zigbee-ncp.yml`, osierocone kontenery Ziggurat usunięte), rodzaj pudełka zmieniony sam w `config/radios.json` po przewgraniu |
+| 2.2 Sieć bez serwera | **na sprzęcie**: restart łącznika i aktualizacja obrazów przy działającej sieci - żarówka wraca bez ponownego parowania w kilka sekund. Strażnik łącza: PING bez odpowiedzi najpierw ponownie łączy z pudełkiem, kanały przechodzą w offline dopiero po 90 s bez radia (`M2S_ZIGBEE_OFFLINE_GRACE`); nieudana komenda w czasie przerwy w łączu nie oznacza urządzenia jako niedostępne |
+| 2.3 OTA przy aktywnej sesji | **na sprzęcie**: z panelu przy połączonym łączniku - wysłanie 25 s, restart, łącznik połączony ponownie po ok. 35 s, stan żarówki odczytany |
+| 2.4 Kopia sieci | **na sprzęcie**: łącznik trzyma sieć (baza `zigbee.db`, `coordinator_backup.json` co 6 h i w kopii bramki) i wgrywa ją do pudełka bez sieci (FORM: kanał, PAN ID, ext PAN, klucz, licznik ramek, adres IEEE koordynatora, klucze łącza) - tak przeszła sieć z `ot_rcp` + Ziggurat. Pudełka z inną siecią łącznik nie nadpisuje (zha zgłasza niezgodność; z kodu `zha`, na płytce niesprawdzone) |
+| 2.5 Panel, skrypty, strona, dokumentacja | panel (zakładka „Radia”: sieć Zigbee pudełka, wybór jako radio Zigbee; lista wszystkich urządzeń Zigbee w zakładce Zigbee), `install.sh --zigbee=ncp\|ncp-usb`, kreator, `radio-box.sh --zigbee`, rozpoznanie firmware z konsoli, strona wgrywania (`#pudelko-zigbee`, `/dev`), budowa i spis firmware (`firmware_tool.py`, `build-all.sh`, `firmware.yml`), dokumentacja. Kreator, `radio-box.sh` i strona wgrywania z tym rodzajem na sprzęcie niesprawdzone |
+| Bramka 2 | pomiar w toku - wynik niżej |
+| 3. Przejście | dokumentacja i panel wskazują pudełko z koordynatorem, opis ponownego parowania: [Zigbee](../instrukcja/zigbee.md#czy-trzeba-parować-od-nowa). `zigbee-rcp` wycofane z kreatora, pomocy skryptów i strony wgrywania (budowa, manifest i obsługa używanych pudełek zostają) |
+| Import kopii Z2S | rozpoznane, nie zrobione: [studium, punkt 8](zigbee-koordynator-na-esp.md#8-import-z-kopii-z2s-rozpoznanie-2026-12-18) |
+| Okno parowania | 5 min (przedłużane co 254 s), skanowanie kodu QR Matter na żywo 5 min, sesja Bluetooth telefonu 15 min, parowanie Matter 300 s |
+

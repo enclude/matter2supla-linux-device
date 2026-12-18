@@ -2,7 +2,9 @@
 
 Studium pomysłu właściciela z 2026-12-18: pudełko Zigbee przestaje być samym radiem 802.15.4 (RCP) dla stosu Ziggurat na serwerze i staje się **pełnym koordynatorem Zigbee** na ESP32 (sieć, dołączanie, bezpieczeństwo, trasowanie, kolejki dla urządzeń uśpionych - wszystko na układzie). Między pudełkiem a bramką przez Wi-Fi idzie wtedy tylko nasz protokół aplikacyjny, a nie ramki Zigbee. Punktem wyjścia jest [Z2S_Library](https://github.com/lsroka76/Z2S_Library) (Zigbee2Supla: ESP32-C6 jako koordynator).
 
-To jest tylko studium: **żadnego kodu nie napisano ani nie uruchomiono**. Przy każdej informacji jest zaznaczone, skąd pochodzi: **sprawdzone w źródle** (z odnośnikiem albo ścieżką w przejrzanym repozytorium) albo **z pamięci / do sprawdzenia**.
+**Wynik (2026-12-18):** wariant (b) jest zrobiony - firmware rodzaju `zigbee-ncp`, protokół M2S-ZNCP i radio `m2s-ncp` w łączniku, uruchomione na ESP32-C5 bramki testowej. Stan, pomiary i odpowiedzi na pytania z listy „Do sprawdzenia”: [plan](plan-zigbee-koordynator-esp.md#stan-realizacji) i [opis firmware](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#ustalenia-ze-stosu-esp-zigbee-sdk-211). Treść niżej to studium sprzed pisania kodu - zostaje jako uzasadnienie.
+
+Studium powstało przed pisaniem kodu: **wtedy żadnego kodu nie napisano ani nie uruchomiono**. Przy każdej informacji jest zaznaczone, skąd pochodzi: **sprawdzone w źródle** (z odnośnikiem albo ścieżką w przejrzanym repozytorium) albo **z pamięci / do sprawdzenia**.
 
 Przejęcie sieci niewymagane, decyzja właściciela 2026-12-18 (gotowość do ponownego parowania wszystkich urządzeń).
 
@@ -141,6 +143,8 @@ Plan:
 - **Etap 3 - wdrożenie:** ponowne parowanie urządzeń bramki testowej (przejęcie sieci niewymagane), opis w `docs/`, decyzja o wycofaniu rodzaju `zigbee-rcp`.
 
 ## Do sprawdzenia
+
+Rozstrzygnięte przy budowie (2026-12-18, szczegóły w [opisie firmware](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#ustalenia-ze-stosu-esp-zigbee-sdk-211)): surowe APS w obie strony i ZDO - tak; licznik ramek NWK i PAN ID - stos ich nie utrwala, pudełko robi to samo; adres IEEE koordynatora z kopii - tak; tablicy dzieci nie da się wpisać (urządzenia końcowe dołączają ponownie same); grupy koordynatora - tak; pamięć - aplikacja C5 1,42 MB, C6 1,35 MB, statycznie zajęta wewnętrzna RAM C5 53%, C6 39%; koegzystencja Wi-Fi na ESP32-C5 wymaga niskiego priorytetu 802.15.4 (przy średnim Wi-Fi nie łączy się). Nierozstrzygnięte: rdzeń Arduino w Z2S, `zigpy-espzb`, szyfrowanie NVS, stabilność Z2S u użytkowników (nie były potrzebne). Lista z czasu studium:
 
 - Która wersja stosu jest w rdzeniu Arduino 3.3.6 używanym przez Z2S (ZBOSS 1.x czy 2.x) i czy Z2S przechodzi na 2.x.
 - Pomoc Ziggurat o TCP tylko dla Ethernetu - cytat i odnośnik.
