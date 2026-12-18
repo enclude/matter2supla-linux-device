@@ -139,6 +139,7 @@ ESP32-C5HR8 (16 MB flash, 8 MB PSRAM, mostek CH340) przy Raspberry Pi bramki tes
 - **TLS przez Wi-Fi:** łącznik połączony z pudełkiem po przełączeniu dodatku, rodzaj pudełka w `config/radios.json` zmieniony sam (`zigbee-rcp` -> `zigbee-ncp`).
 - **OTA z panelu przy aktywnej sesji:** wysłanie i zapis 25 s, restart, ponowne połączenie łącznika po ok. 35 s od restartu, stan żarówki odczytany ponownie.
 - **Restart pudełka (otwarcie portu na płytce z CH340):** łącznik zauważył brak odpowiedzi, połączył się ponownie i odświeżył stan bez restartu Zigbee i bez offline kanału.
+- **Pomiar przez Wi-Fi (TLS), 2 h 50 min:** polecenie do żarówki co 30 s - 335 z 338 (mediana 218 ms, p95 555 ms, najdłużej 766 ms), żadnego offline ani restartu; jedna przerwa Wi-Fi pudełka (powód 6, 25 s) z dwoma nieudanymi poleceniami, jedno nadanie Zigbee bez potwierdzenia.
 - **Zawieszone sesje TLS:** dwa razy w ciągu ok. 30 min po świeżym starcie łącznika pudełko nie odpowiedziało na PING przez 10 s (bez restartu pudełka); od tego czasu łącznik łączy się wtedy ponownie ze wznowieniem zdarzeń (30 s, „bez luki w zdarzeniach”), bez offline kanałów. Przyczyna po stronie pudełka nieustalona - konsola nie była wtedy podłączona.
 
 ### Protokół M2S-ZNCP (wersja 1)

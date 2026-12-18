@@ -1,6 +1,6 @@
 # Plan: koordynator Zigbee na ESP32 sterowany przez Wi-Fi
 
-Stan na 2026-12-18 wieczorem: etapy 1-3 zrobione, bramka 1 zaliczona na sprzęcie, bramka 2 - [Stan realizacji](#stan-realizacji). Uzasadnienie i źródła: [studium](zigbee-koordynator-na-esp.md).
+Stan na 2026-12-18 wieczorem: etapy 1-3 zrobione, bramka 1 zaliczona na sprzęcie, bramka 2 zaliczona w kilkugodzinnym pomiarze (bez prób z urządzeniami na baterii) - [Stan realizacji](#stan-realizacji). Uzasadnienie i źródła: [studium](zigbee-koordynator-na-esp.md).
 
 ## Cel
 
@@ -95,7 +95,7 @@ Decyzje właściciela do realizacji (2026-12-18): płytka ESP32-C5 z bramki test
 | 2.3 OTA przy aktywnej sesji | **na sprzęcie**: z panelu przy połączonym łączniku - wysłanie 25 s, restart, łącznik połączony ponownie po ok. 35 s, stan żarówki odczytany |
 | 2.4 Kopia sieci | **na sprzęcie**: łącznik trzyma sieć (baza `zigbee.db`, `coordinator_backup.json` co 6 h i w kopii bramki) i wgrywa ją do pudełka bez sieci (FORM: kanał, PAN ID, ext PAN, klucz, licznik ramek, adres IEEE koordynatora, klucze łącza) - tak przeszła sieć z `ot_rcp` + Ziggurat. Pudełka z inną siecią łącznik nie nadpisuje (zha zgłasza niezgodność; z kodu `zha`, na płytce niesprawdzone) |
 | 2.5 Panel, skrypty, strona, dokumentacja | panel (zakładka „Radia”: sieć Zigbee pudełka, wybór jako radio Zigbee; lista wszystkich urządzeń Zigbee w zakładce Zigbee), `install.sh --zigbee=ncp\|ncp-usb`, kreator, `radio-box.sh --zigbee`, rozpoznanie firmware z konsoli, strona wgrywania (`#pudelko-zigbee`, `/dev`), budowa i spis firmware (`firmware_tool.py`, `build-all.sh`, `firmware.yml`), dokumentacja. Kreator, `radio-box.sh` i strona wgrywania z tym rodzajem na sprzęcie niesprawdzone |
-| Bramka 2 | pomiar w toku - wynik niżej |
+| Bramka 2 | pomiar na Raspberry Pi bramki przez Wi-Fi (TLS), 2026-12-18 od 19:25, polecenie do żarówki co 30 s (włącz, jasność, biel, jasność+biel, wyłącz), stan po 3 s, stan kanału w MQTT: po 2 h 50 min 335 z 338 poleceń (mediana 218 ms, p95 555 ms, najdłużej 766 ms; samo włącz/wyłącz: mediana 192 ms, p95 330 ms), stan po 3 s zawsze zgodny, **ani razu offline kanału ani niedostępnej żarówki**, bez restartu Zigbee i pudełka. Trzy nieudane polecenia: jedno nadanie Zigbee bez potwierdzenia (19:42) i dwa w czasie jedynej przerwy Wi-Fi pudełka (19:48, rozłączenie przez punkt dostępowy, powód 6, Wi-Fi z powrotem po 25 s, łącznik po 40 s - teraz ponawia co najwyżej co 8 s). Ocena: dla urządzeń zasilanych z sieci zaliczona w zakresie kilku godzin (przerwa Wi-Fi widoczna jako nieudane polecenia, bez offline); kilkudniowa praca, urządzenia na baterii i dołączanie przez router - niesprawdzone (właściciel). Pomiar trwał dalej do ok. 00:25 |
 | 3. Przejście | dokumentacja i panel wskazują pudełko z koordynatorem, opis ponownego parowania: [Zigbee](../instrukcja/zigbee.md#czy-trzeba-parować-od-nowa). `zigbee-rcp` wycofane z kreatora, pomocy skryptów i strony wgrywania (budowa, manifest i obsługa używanych pudełek zostają) |
 | Import kopii Z2S | rozpoznane, nie zrobione: [studium, punkt 8](zigbee-koordynator-na-esp.md#8-import-z-kopii-z2s-rozpoznanie-2026-12-18) |
 | Okno parowania | 5 min (przedłużane co 254 s), skanowanie kodu QR Matter na żywo 5 min, sesja Bluetooth telefonu 15 min, parowanie Matter 300 s |
