@@ -22,6 +22,8 @@ exec 9>"$HERE/.auto-update.lock"
 flock -n 9 || exit 0   # poprzednie uruchomienie jeszcze trwa (budowa trwa kilkanaście minut)
 mkdir -p "$ROOT" "$HERE/state"
 [ -e "$HERE/state/pause" ] && exit 0
+# shellcheck source=lib-repo.sh
+source "$HERE/lib-repo.sh"
 rc=0
 
 # 1. strona
@@ -34,11 +36,12 @@ code="$(curl -sSL --proto '=https' --max-time 60 --max-filesize 300000 -o "$TMP"
 if [ "$code" = 200 ]; then
   NEW="$(python3 -I "$HERE/firmware_tool.py" field --file "$TMP" --key version)" || { echo "$(date -Is) nieprawidłowy firmware.json wydania"; rc=1; NEW=""; }
   OLD="$(python3 -I "$HERE/firmware_tool.py" field --file "$ROOT/stable/firmware.json" --key version 2>/dev/null || echo brak)"
-  FAILED="$(cat "$HERE/state/stable-failed" 2>/dev/null || true)"
-  if [ -n "$NEW" ] && [ "$NEW" != "$OLD" ] && [ "$NEW" != "$FAILED" ]; then
+  # Nieudane pobranie albo sprawdzenie nie jest ponawiane dla tej samej wersji, dopóki nie zmieni się wdrożona kopia
+  # automatu (np. nowy rodzaj firmware wymaga nowego firmware_tool.py); ręcznie od razu: ./fetch-release.sh.
+  MARK="$NEW $(automat_id)"
+  if [ -n "$NEW" ] && [ "$NEW" != "$OLD" ] && [ "$MARK" != "$(state_get stable-failed)" ]; then
     echo "$(date -Is) nowe wydanie: $OLD -> $NEW"
-    # Nieudane pobranie nie jest ponawiane dla tej samej wersji (ręcznie: ./fetch-release.sh).
-    "$HERE/fetch-release.sh" || { echo "$(date -Is) pobranie wydania $NEW nieudane"; echo "$NEW" > "$HERE/state/stable-failed"; rc=1; }
+    "$HERE/fetch-release.sh" || { echo "$(date -Is) pobranie wydania $NEW nieudane (bez ponawiania do zmiany automatu)"; state_set stable-failed "$MARK"; rc=1; }
   fi
 elif [ "$code" != 404 ]; then
   # 404 = najnowsze wydanie nie ma firmware (wydania sprzed workflow firmware.yml) - to nie błąd.

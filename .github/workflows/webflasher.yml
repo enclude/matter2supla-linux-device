@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
 # Strona wgrywania: test ukrywania danych w konsoli (hasło Wi-Fi i klucze sieci Thread nie mogą trafić do zapisu,
-# zgłoszenia ani podglądu na żywo), składnia skryptów i budowa obrazów strony. Samą stronę wdraża serwer strony
+# zgłoszenia ani podglądu na żywo), test automatu serwera, składnia skryptów i budowa obrazów strony. Samą stronę wdraża serwer strony
 # z gałęzi main (webflasher/update-page.sh) - ten workflow niczego nie publikuje.
 name: Strona wgrywania
 
@@ -33,12 +33,14 @@ jobs:
         run: node webflasher/test/redact-test.js
       - name: Usługa zgłoszeń i podglądu na żywo (CORS dla panelu bramki)
         run: python3 webflasher/test/diag-test.py
+      - name: Automat serwera (bez ponawiania nieudanej budowy, automat starszy niż repozytorium)
+        run: bash webflasher/test/automat-test.sh
       - name: Konfiguracja nginx
         run: docker run --rm --add-host diag:127.0.0.1 -v "$PWD/webflasher/nginx.conf:/etc/nginx/conf.d/default.conf:ro" nginx:1.27-alpine nginx -t
       - name: Składnia JavaScript i skryptów
         run: |
           for f in webflasher/site/*.js; do node --check "$f"; done
-          for f in webflasher/*.sh; do bash -n "$f"; done
+          for f in webflasher/*.sh webflasher/test/*.sh; do bash -n "$f"; done
           python3 -m py_compile webflasher/firmware_tool.py webflasher/diag/diag_server.py
       - name: Budowa obrazów strony
         run: docker compose -f webflasher/docker-compose.yml build
