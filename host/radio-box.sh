@@ -65,6 +65,9 @@ yesno() { local a; ask a "$1 ($([ "$2" = t ] && echo T/n || echo t/N))" ""; case
 if [ -z "$PORT" ]; then
   m2s_ports_scan
   m2s_ports_probe
+  for p in "${M2S_PORTS[@]}"; do   # zajętych portów (np. radio Zigbee w kontenerze) nie otwieramy wcale
+    [ "${M2S_PORT_BUSY[$p]}" = 0 ] || say "Pominięty: $(m2s_port_label "$p")"
+  done
   BOXES=()
   for p in "${M2S_PORTS[@]}"; do
     case "${M2S_PORT_FW[$p]}" in thread-br|zigbee-rcp) BOXES+=("$p") ;; esac
@@ -82,7 +85,13 @@ if [ -z "$PORT" ]; then
   fi
   PORT="${BOXES[0]}"
 fi
-m2s_box_probe "$PORT" || { echo "Na $PORT nie odpowiada konsola pudełka radiowego." >&2; exit 2; }
+RC=0
+m2s_box_probe "$PORT" || RC=$?
+case "$RC" in
+  0) ;;
+  7|8) echo "Port $PORT jest (albo może być) zajęty przez inny program - nie otwieram go (opis wyżej)." >&2; exit 2 ;;
+  *) echo "Na $PORT nie odpowiada konsola pudełka radiowego." >&2; exit 2 ;;
+esac
 ID="$BOX_id"; KIND="$BOX_firmware"; FP="$BOX_fingerprint"
 say "Pudełko $ID ($KIND $BOX_version, $BOX_chip) na $PORT; Wi-Fi: $BOX_wifi${BOX_ip:+, adres $BOX_ip}; właściciel: $([ "$BOX_claimed" = 1 ] && echo jest || echo brak)."
 

@@ -7,7 +7,10 @@ instalacją pakietów). Wynik: wiersze `klucz=wartość` (wartości bez znaków 
 wiersze pól rozdzielonych tabulatorem. Komunikaty dla człowieka - na standardowe wyjście błędów.
 
 Polecenia:
-  scan                      porty USB: port, ścieżka stała, VID:PID, produkt, rodzaj (esp/zigbee-znp/zigbee-ezsp/other), zajęty
+  scan                      porty USB: port, ścieżka stała, VID:PID, produkt, rodzaj (esp/zigbee-znp/zigbee-ezsp/other),
+                            stan (0 wolny, 1 zajęty przez proces, 2 używany przez tę instalację, 3 nie da się sprawdzić), kto
+  identify PORT             rozpoznanie płytki: ot_rcp (Spinel) albo pudełko (jak probe); jedno otwarcie portu
+  check PORT                czy port jest wolny - bez otwierania
   probe PORT                konsola pudełka (115200): firmware, id, Wi-Fi, właściciel, odcisk certyfikatu TLS
   wifi PORT                 standardowe wejście: nazwa sieci, hasło (dwa wiersze); polecenie `wifi` w konsoli
   claim-window PORT         `claim-window` w konsoli (pudełko bez właściciela), potem jak probe
@@ -18,16 +21,22 @@ Polecenia:
   panel-thread URL ID TRYB  radio Thread na pudełku: new (nowa sieć) albo move (sieć z dongla USB)
   panel-zigbee URL ID       pudełko jako radio Zigbee bramki
 
-Port szeregowy jest otwierany bez resetu płytki: DTR i RTS wyłączane od razu po otwarciu (jak pyserial
-z dtr/rts=False przed open), bez HUPCL - zwykłe otwarcie z układem auto-resetu (CH340, CH343, USB-JTAG)
-wprowadza ESP w tryb programowania. Port zajęty przez inny proces (np. otbr) nie jest otwierany.
+Port zajęty przez inny proces nie jest ani otwierany, ani zapisywany: liczy się numer urządzenia (st_rdev)
+każdego deskryptora w /proc/*/fd, więc także proces w kontenerze (zigbee-serial, otbr) z portem pod inną
+nazwą i port podany dowiązaniem. Do tego blokada flock i TIOCEXCL po otwarciu. Porty używane przez tę
+instalację (M2S_CONFIGURED_PORTS) `scan` oznacza i skrypty ich nie sprawdzają bez jawnego --port.
+DTR i RTS są wyłączane pierwszym ioctl po otwarciu, bez HUPCL; samego impulsu przy open() na Linuksie
+uniknąć się nie da (opis przy klasie Port). Kolejność rozpoznania: najpierw zapytanie Spinel (tylko odczyt,
+dla ot_rcp nieszkodliwe), tekst do konsoli dopiero wtedy, gdy nic nie odpowiedziało jak ot_rcp.
 
 Hasło sieci Wi-Fi i hasło panelu przychodzą wyłącznie przez standardowe wejście (nigdy w argumentach,
 widocznych w /proc/*/cmdline) i nie są wypisywane. Panel: tylko adres tego hosta (sprawdzane przed
 wysłaniem hasła), bez pośredników z http_proxy i bez przekierowań.
 
 Kody wyjścia: 0 dobrze, 1 błąd, 2 złe użycie, 3 brak odpowiedzi pudełka / inny firmware, 4 złe hasło panelu,
-5 inny certyfikat w sieci niż odczytany kablem (odmowa przejęcia), 6 panel wymaga potwierdzenia w przeglądarce.
+5 inny certyfikat w sieci niż odczytany kablem (odmowa przejęcia), 6 panel wymaga potwierdzenia w przeglądarce,
+7 port zajęty (wiersz busy=kto) - nie był otwierany, 8 nie da się sprawdzić, czy port jest wolny (nie root) -
+też nie był otwierany.
 """
 
 from __future__ import annotations
@@ -41,6 +50,7 @@ import re
 import select
 import socket
 import ssl
+import stat as statmod
 import struct
 import sys
 import termios
@@ -136,36 +146,105 @@ def stable_paths(dev: str) -> tuple[str, str]:
     return found["by-id"], found["by-path"]
 
 
-def busy(dev: str) -> bool:
-    """Czy port ma otwarty inny proces (np. otbr albo serwer Ziggurat) - wtedy go nie dotykamy."""
-    real = os.path.realpath(dev)
+# Kto trzyma port. Porównanie ścieżek z /proc/PID/fd nie wystarcza: proces w kontenerze (zigbee-serial,
+# otbr) ma urządzenie pod ścieżką ze swojej przestrzeni montowania (np. /dev/zigbee-rcp albo /dev/ttyRCP),
+# której na hoście nie ma, a port bywa podany dowiązaniem (/dev/serial/by-id/..., /dev/zigbee-rcp).
+# Dlatego liczy się samo urządzenie: stat() na dowiązaniu z /proc/PID/fd sięga do otwartego pliku
+# (także z innej przestrzeni montowania), a numer urządzenia (st_rdev) jest ten sam dla każdego węzła /dev.
+
+
+def device_key(path: str) -> tuple | None:
+    """Tożsamość urządzenia: numer urządzenia znakowego (każdy węzeł, każde dowiązanie); dla innych plików
+    (atrapy w testach) urządzenie i i-węzeł. None - nie ma takiego pliku."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    if statmod.S_ISCHR(st.st_mode):
+        return ("chr", st.st_rdev)
+    return ("file", st.st_dev, st.st_ino)
+
+
+def _holder_label(pid: str) -> str:
+    """Nazwa procesu dla człowieka: polecenie, pid i - gdy proces jest w kontenerze - początek jego id."""
+    name = _read(os.path.join(PROC, pid, "comm")) or "?"
+    label = f"{name}, pid {pid}"
+    try:
+        other = os.readlink(os.path.join(PROC, pid, "ns", "mnt")) != os.readlink(os.path.join(PROC, "self", "ns", "mnt"))
+    except OSError:
+        other = False
+    if other:
+        found = re.search(r"([0-9a-f]{64})", _read(os.path.join(PROC, pid, "cgroup")))
+        label += f", kontener {found.group(1)[:12]}" if found else ", inna przestrzeń nazw (kontener)"
+    return label
+
+
+def holders(dev: str) -> tuple[list[str], int]:
+    """Procesy (poza tym), które mają otwarte to samo urządzenie co `dev`, i liczba procesów, których
+    deskryptorów nie dało się sprawdzić (brak uprawnień - tylko root widzi wszystkie)."""
+    key = device_key(dev)
+    if key is None:
+        return [], 0
     try:
         pids = [p for p in os.listdir(PROC) if p.isdigit()]
     except OSError:
-        return False
+        return [], 1
     me = str(os.getpid())
+    found: list[str] = []
+    unchecked = 0
     for pid in pids:
         if pid == me:
             continue
         fd_dir = os.path.join(PROC, pid, "fd")
         try:
             fds = os.listdir(fd_dir)
+        except FileNotFoundError:
+            continue   # proces właśnie się zakończył
         except OSError:
+            unchecked += 1
             continue
         for fd in fds:
-            try:
-                if os.readlink(os.path.join(fd_dir, fd)) == real:
-                    return True
-            except OSError:
-                continue
-    return False
+            if device_key(os.path.join(fd_dir, fd)) == key:
+                found.append(_holder_label(pid))
+                break
+    return found, unchecked
+
+
+class PortBusy(OSError):
+    def __init__(self, path: str, why: str, certain: bool = True) -> None:
+        super().__init__(errno.EBUSY, f"port {path} {why} - nie otwieram go")
+        self.why = why
+        self.certain = certain   # False: nie wiadomo (brak uprawnień do /proc), więc też nie otwieramy
+
+
+def check_free(path: str) -> None:
+    """PortBusy, gdy port ma otwarty inny proces albo nie da się tego sprawdzić."""
+    found, unchecked = holders(path)
+    if found:
+        raise PortBusy(path, "jest zajęty przez " + " / ".join(found))
+    if unchecked:
+        raise PortBusy(path, "może być zajęty - brak dostępu do /proc/PID/fd części procesów (uruchom przez sudo)", False)
+
+
+def configured_ports() -> list[tuple[str, tuple]]:
+    """Porty, których ta instalacja używa (M2S_CONFIGURED_PORTS z host/lib-radio-box.sh: wiersze KLUCZ=ścieżka)."""
+    out = []
+    for line in os.environ.get("M2S_CONFIGURED_PORTS", "").splitlines():
+        name, _, path = line.partition("=")
+        key = device_key(path) if path.startswith("/") else None
+        if key is not None:
+            out.append((name, key))
+    return out
 
 
 def scan() -> int:
+    """Wiersze: port, ścieżka stała, VID:PID, produkt, rodzaj, stan (0 wolny, 1 zajęty przez proces,
+    2 używany przez tę instalację, 3 nie da się sprawdzić - nie root), szczegół (procesy albo klucze z .env)."""
     try:
         ttys = sorted(t for t in os.listdir(os.path.join(SYSFS, "class", "tty")) if re.fullmatch(r"tty(USB|ACM)\d+", t))
     except OSError:
         ttys = []
+    configured = configured_ports()
     rows = []
     for tty in ttys:
         info = usb_info(tty)
@@ -173,39 +252,64 @@ def scan() -> int:
         product = " ".join(x for x in (info.get("manufacturer", ""), info.get("product", "")) if x)
         dev = os.path.join(DEV, tty)
         by_id, by_path = stable_paths(dev)
-        rows.append([dev, by_id, by_path, usb, product, classify(usb, product), "1" if busy(dev) else "0"])
+        state, why = "0", ""
+        found, unchecked = holders(dev)
+        uses = [name for name, key in configured if key == device_key(dev)]
+        if found:
+            state, why = "1", " / ".join(found)
+        elif unchecked:
+            state = "3"
+        elif uses:
+            state, why = "2", ", ".join(uses)
+        rows.append([dev, by_id, by_path, usb, product, classify(usb, product), state, why])
     # Ścieżka stała do zapisu w .env: by-id, chyba że ten sam mostek ma kilka portów (płytki bez numeru
     # seryjnego, np. CH340, dostają w by-id jedną wspólną nazwę) - wtedy by-path (gniazdo USB).
     for row in rows:
         same = sum(1 for other in rows if other[3] == row[3])
         stable = row[1] if row[1] and same == 1 else (row[2] or row[1])
-        print("\t".join(safe(x, 200) for x in (row[0], stable, row[3], row[4] or "-", row[5], row[6])))
+        print("\t".join(safe(x, 200) for x in (row[0], stable, row[3], row[4] or "-", row[5], row[6], row[7])))
     return 0
 
 
 class Port:
-    """Port szeregowy bez resetu płytki (DTR/RTS wyłączone, bez HUPCL), surowy tryb, wyłączny dostęp."""
+    """Port szeregowy: wyłącznie wolny (sprawdzenie przed otwarciem i zaraz po nim), DTR/RTS wyłączane
+    natychmiast po otwarciu, bez HUPCL, surowy tryb, blokada flock i TIOCEXCL na czas pracy.
+
+    Czego nie da się uniknąć: jądro Linuksa przy każdym otwarciu portu (także O_NONBLOCK i także gdy port
+    jest już otwarty) włącza DTR i RTS, jeśli prędkość nie jest zerowa; wyłączamy je pierwszym ioctl po
+    open(), ale na płytkach z układem auto-resetu (CH340 z ESP32-C5) już ten krótki impuls bywa resetem.
+    Ustawienia termios są wspólne dla wszystkich, którzy mają port otwarty - stąd zakaz otwierania
+    zajętego portu, a nie tylko „ostrożne” otwarcie."""
 
     def __init__(self, path: str, baud: int) -> None:
-        if busy(path):
-            raise OSError(errno.EBUSY, f"port {path} jest używany przez inny proces (np. otbr) - nie otwieram")
+        check_free(path)
+        self.path = path
         self.fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
         try:
             self._lines_off()
+            try:
+                fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                raise PortBusy(path, "jest zablokowany (flock) przez inny program") from None
+            check_free(path)   # ktoś otworzył port między sprawdzeniem a open() - nic nie zmieniamy
             with _suppress():
-                fcntl.ioctl(self.fd, termios.TIOCEXCL)
-            attrs = termios.tcgetattr(self.fd)
-            speed = {CONSOLE_BAUD: termios.B115200, RCP_BAUD: termios.B460800}[baud]
-            cflag = attrs[2] & ~(termios.CSIZE | termios.PARENB | termios.CSTOPB | termios.HUPCL | getattr(termios, "CRTSCTS", 0))
-            cc = list(attrs[6])
-            cc[termios.VMIN], cc[termios.VTIME] = 0, 0
-            termios.tcsetattr(self.fd, termios.TCSANOW,
-                              [0, 0, cflag | termios.CS8 | termios.CREAD | termios.CLOCAL, 0, speed, speed, cc])
-            self._lines_off()
-            termios.tcflush(self.fd, termios.TCIFLUSH)
+                fcntl.ioctl(self.fd, termios.TIOCEXCL)   # kolejne otwarcia (poza rootem) dostaną EBUSY
+            self.set_baud(baud)
         except Exception:
             os.close(self.fd)
             raise
+        self.buffer = b""
+
+    def set_baud(self, baud: int) -> None:
+        attrs = termios.tcgetattr(self.fd)
+        speed = {CONSOLE_BAUD: termios.B115200, RCP_BAUD: termios.B460800}[baud]
+        cflag = attrs[2] & ~(termios.CSIZE | termios.PARENB | termios.CSTOPB | termios.HUPCL | getattr(termios, "CRTSCTS", 0))
+        cc = list(attrs[6])
+        cc[termios.VMIN], cc[termios.VTIME] = 0, 0
+        termios.tcsetattr(self.fd, termios.TCSANOW,
+                          [0, 0, cflag | termios.CS8 | termios.CREAD | termios.CLOCAL, 0, speed, speed, cc])
+        self._lines_off()
+        termios.tcflush(self.fd, termios.TCIFLUSH)
         self.buffer = b""
 
     def _lines_off(self) -> None:
@@ -308,19 +412,53 @@ def print_status(found: dict[str, object]) -> None:
          role=found.get("role"), fingerprint=found.get("fingerprint"), https=bool(found.get("https")))
 
 
-def probe(path: str, before: bytes = b"") -> int:
-    port = Port(path, CONSOLE_BAUD)
+def open_box(path: str) -> tuple[Port, dict[str, object]]:
+    """Otwiera port i sprawdza, że to konsola pudełka - najpierw zapytaniem Spinel (patrz identify),
+    dopiero potem tekstem. Wyjątek NotABox, gdy to ot_rcp albo nic nie odpowiada."""
+    port = Port(path, RCP_BAUD)
     try:
-        if before:
-            port.write(before)
-            for _ in port.lines(1.5):
-                pass
+        spinel = spinel_query(port)
+        if spinel is not None:
+            raise NotABox(f"{path}: to radio ot_rcp (Spinel: {printable(spinel or '?', 80)}), nie konsola pudełka", spinel)
+        port.set_baud(CONSOLE_BAUD)
         found = read_status(port)
-    finally:
+        if not found:
+            raise NotABox(f"{path}: brak odpowiedzi konsoli pudełka radiowego (inny firmware albo płytka bez firmware)")
+    except Exception:
         port.close()
-    if not found:
-        say(f"{path}: brak odpowiedzi konsoli pudełka radiowego (inny firmware albo płytka bez firmware)")
+        raise
+    return port, found
+
+
+class NotABox(Exception):
+    def __init__(self, message: str, spinel: str | None = None) -> None:
+        super().__init__(message)
+        self.spinel = spinel
+
+
+def probe(path: str) -> int:
+    try:
+        port, found = open_box(path)
+    except NotABox as err:
+        say(str(err))
         return 3
+    port.close()
+    print_status(found)
+    return 0
+
+
+def identify(path: str) -> int:
+    """Rozpoznanie płytki dla kreatora: jedno otwarcie portu (każde otwarcie to impuls DTR/RTS), najpierw
+    zapytanie Spinel o wersję, tekst do konsoli tylko wtedy, gdy nic nie odpowiedziało jak ot_rcp."""
+    try:
+        port, found = open_box(path)
+    except NotABox as err:
+        if err.spinel is not None:
+            emit(firmware="ot_rcp", rcp=err.spinel)
+            return 0
+        say(str(err))
+        return 3
+    port.close()
     print_status(found)
     return 0
 
@@ -349,11 +487,12 @@ def wifi(path: str) -> int:
     except ValueError as err:
         say(f"Błąd: {err}")
         return 2
-    port = Port(path, CONSOLE_BAUD)
     try:
-        if read_status(port) is None:
-            say(f"{path}: to nie jest pudełko radiowe - nie wysyłam danych sieci")
-            return 3
+        port, _ = open_box(path)
+    except NotABox as err:
+        say(f"{err} - nie wysyłam danych sieci")
+        return 3
+    try:
         port.write(b"\r\n")
         port.write(line)
         del line, password
@@ -378,7 +517,23 @@ def wifi(path: str) -> int:
 
 
 def claim_window(path: str) -> int:
-    return probe(path, before=b"\r\nclaim-window\r\n")
+    try:
+        port, _ = open_box(path)
+    except NotABox as err:
+        say(str(err))
+        return 3
+    try:
+        port.write(b"\r\nclaim-window\r\n")
+        for _ in port.lines(1.5):
+            pass
+        found = read_status(port)
+    finally:
+        port.close()
+    if not found:
+        say(f"{path}: konsola pudełka przestała odpowiadać")
+        return 3
+    print_status(found)
+    return 0
 
 
 # --- Spinel (ot_rcp) ------------------------------------------------------------------------------------
@@ -420,24 +575,59 @@ def unhdlc(frame: bytes) -> bytes | None:
     return bytes(out[:-2])
 
 
+def spinel_frames(data: bytes) -> list[bytes]:
+    """Poprawne ramki Spinel (HDLC z dobrą sumą FCS, nagłówek z bitem flagi 0b10) z bufora."""
+    out = []
+    for chunk in data.split(b"\x7e"):
+        payload = unhdlc(chunk) if chunk else None
+        if payload and len(payload) >= 2 and payload[0] & 0xC0 == 0x80:
+            out.append(payload)
+    return out
+
+
+def spinel_query(port: Port, timeout: float = 1.5) -> str | None:
+    """Zapytanie Spinel PROP_VALUE_GET(NCP_VERSION) - tylko odczyt, dla ot_rcp nieszkodliwe. Wynik: tekst
+    wersji, "" gdy odpowiedziała inna ramka Spinel (np. ot_rcp po resecie zgłasza LAST_STATUS), None - brak
+    Spinel. Dla konsoli pudełka to 7 bajtów bez znaku końca linii: konsola zbiera je w wierszu, który
+    potem kończy nasze "\\r\\n" (odpowiedź „Nieznane polecenie”) albo sama porzuca po 2 s ciszy."""
+    query = hdlc(bytes((0x81, 0x02, 0x02)))
+    port.write(query)
+    data = b""
+    seen = False
+    resent = False
+    start = time.monotonic()
+    deadline = start + timeout * TIMEOUT_SCALE
+    while time.monotonic() < deadline:
+        data += port.read(0.1)
+        for payload in spinel_frames(data):
+            seen = True
+            if len(payload) > 3 and payload[1] == 0x06 and payload[2] == 0x02:
+                return payload[3:].split(b"\0")[0].decode("ascii", errors="replace")
+        # Płytka mogła się zresetować przy otwarciu portu (impuls DTR/RTS) i nie słyszeć pierwszego zapytania.
+        if not resent and time.monotonic() - start > timeout * TIMEOUT_SCALE / 2:
+            port.write(query)
+            resent = True
+    return "" if seen else None
+
+
 def rcp(path: str) -> int:
-    """PROP_VALUE_GET(NCP_VERSION) - odpowiedź PROP_VALUE_IS z tekstem wersji = firmware ot_rcp."""
     port = Port(path, RCP_BAUD)
     try:
-        port.write(hdlc(bytes((0x81, 0x02, 0x02))))
-        data = b""
-        deadline = time.monotonic() + 2 * TIMEOUT_SCALE
-        while time.monotonic() < deadline:
-            data += port.read(0.25)
-            for chunk in data.split(b"\x7e"):
-                payload = unhdlc(chunk) if chunk else None
-                if payload and len(payload) > 3 and payload[1] == 0x06 and payload[2] == 0x02:
-                    emit(rcp=payload[3:].split(b"\0")[0].decode("ascii", errors="replace"))
-                    return 0
+        version = spinel_query(port, 2.0)
     finally:
         port.close()
-    say(f"{path}: brak odpowiedzi Spinel (to nie jest ot_rcp przy 460800 bodów)")
-    return 3
+    if version is None:
+        say(f"{path}: brak odpowiedzi Spinel (to nie jest ot_rcp przy 460800 bodów)")
+        return 3
+    emit(rcp=version)
+    return 0
+
+
+def check(path: str) -> int:
+    """Czy port jest wolny - bez otwierania (dla skryptów, np. przed wgrywaniem firmware)."""
+    check_free(path)
+    emit(free=True)
+    return 0
 
 
 # --- panel łącznika -------------------------------------------------------------------------------------
@@ -623,7 +813,7 @@ def panel_main(command: str, args: list[str]) -> int:
     raise PanelError(f"nieznane polecenie {command}", 2)
 
 
-USAGE = {"scan": 0, "probe": 1, "wifi": 1, "claim-window": 1, "rcp": 1, "panel-wait": 1, "panel-box": 2,
+USAGE = {"scan": 0, "identify": 1, "check": 1, "probe": 1, "wifi": 1, "claim-window": 1, "rcp": 1, "panel-wait": 1, "panel-box": 2,
          "panel-adopt": 3, "panel-thread": 3, "panel-zigbee": 2}
 
 
@@ -637,10 +827,15 @@ def main(argv: list[str]) -> int:
             return scan()
         if command.startswith("panel-"):
             return panel_main(command, args)
-        return {"probe": probe, "wifi": wifi, "claim-window": claim_window, "rcp": rcp}[command](args[0])
+        return {"identify": identify, "check": check, "probe": probe, "wifi": wifi, "claim-window": claim_window,
+                "rcp": rcp}[command](args[0])
     except PanelError as err:
         say(f"Błąd: {err}")
         return err.code
+    except PortBusy as err:
+        emit(busy=err.why)
+        say(f"Pomijam: {printable(err)}")
+        return 7 if err.certain else 8
     except (OSError, ValueError, KeyError) as err:
         say(f"Błąd: {printable(err)}")
         return 1

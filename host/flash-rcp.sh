@@ -8,10 +8,19 @@
 set -euo pipefail
 
 PORT="${1:?podaj port szeregowy płytki, np. /dev/ttyUSB0}"
+# Port otwarty przez inny program (np. zigbee-serial albo otbr w kontenerze) - nie wgrywamy: wgrywanie
+# resetuje płytkę i przestawia wspólne ustawienia portu także temu programowi.
+RC=0
+python3 -I -S "$(cd "$(dirname "$0")" && pwd -P)/lib-radio-box.py" check "$PORT" >/dev/null || RC=$?
+case "$RC" in
+  0) ;;
+  8) echo "Bez roota nie widać wszystkich procesów - upewnij się, że ${PORT} nie jest używany (docker compose ps)." >&2 ;;
+  *) echo "Najpierw zatrzymaj program, który używa portu ${PORT}." >&2; exit 1 ;;
+esac
 : "${IDF_PATH:?najpierw: source ~/esp/esp-idf/export.sh}"
 
 WORK="$(mktemp -d)"
-cp -r "${IDF_PATH}/examples/openthread/ot_rcp" "${WORK}/ot_rcp"
+cp -R "${IDF_PATH}/examples/openthread/ot_rcp" "${WORK}/ot_rcp"
 cd "${WORK}/ot_rcp"
 idf.py set-target esp32c5
 idf.py build

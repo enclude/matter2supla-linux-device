@@ -25,6 +25,7 @@ import pty
 import re
 import select
 import shutil
+import struct
 import subprocess
 import sys
 import termios
@@ -163,6 +164,7 @@ class FakeBox(threading.Thread):
         os.close(slave)   # port „wolny”: drugą stronę otwiera dopiero pomocnik
         self.kind, self.wifi, self.fp, self.rcp = kind, wifi, fp, rcp
         self.received: list[str] = []
+        self.raw = bytearray()   # wszystko, co przyszło na port (także ramki Spinel)
         self.wifi_set: tuple[str, str] | None = None
         self.claim_windows = 0
         self.stop = False
@@ -196,6 +198,7 @@ class FakeBox(threading.Thread):
                 time.sleep(0.05)
                 continue
             buffer += data
+            self.raw += data
             if self.rcp:
                 if b"\x7e" in buffer and buffer.count(b"\x7e") >= 2:
                     payload = bytes((0x81, 0x06, 0x02)) + b"OPENTHREAD/1.4.0; ESP32C6; Dec 17 2026\0"
@@ -411,20 +414,243 @@ def test_helper_scan_classifies_and_prefers_unique_by_id(env):
     assert rows["ttyACM0"][1] == ""   # bez nazwy stałej (skrypt zapisze wtedy sam port)
 
 
-def test_helper_busy_port_is_not_opened(env, tmp_path):
-    box = FakeBox()
+HELPER = [sys.executable, "-I", "-S", str(REPO / "host/lib-radio-box.py")]
+
+
+class Holder:
+    """Inny proces z otwartym portem (jak zigbee-serial albo otbr). `bind=True`: w osobnej przestrzeni
+    montowania (unshare -Urm) pod inną ścieżką, której w naszej przestrzeni nie ma jako urządzenia - tak
+    widzi host proces w kontenerze (/proc/PID/fd wskazuje /dev/zigbee-rcp z kontenera)."""
+
+    def __init__(self, path: str, base: Path, bind: bool = False) -> None:
+        hold = "import os,sys,time; fd=os.open(sys.argv[1], os.O_RDWR|os.O_NOCTTY); print('ok', flush=True); time.sleep(60)"
+        if bind:
+            inner = base / "kontener-dev"
+            inner.mkdir()
+            (inner / "zigbee-rcp").write_text("")   # na hoście zwykły plik, w „kontenerze” - urządzenie
+            target = str(inner / "zigbee-rcp")
+            cmd = ["unshare", "-Urm", "sh", "-c", f'mount --bind "$1" "$2" && exec "$3" -c "$4" "$2"', "sh", path, target,
+                   sys.executable, hold]
+        else:
+            cmd = [sys.executable, "-c", hold, path]
+        self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        ready = self.proc.stdout.readline().strip() == "ok"
+        if not ready:
+            self.close()
+            pytest.skip("brak unshare -Urm (przestrzeni nazw użytkownika) - nie da się udać procesu w kontenerze")
+        self.fd_links = [os.readlink(f"/proc/{self.proc.pid}/fd/{fd}") for fd in os.listdir(f"/proc/{self.proc.pid}/fd")]
+
+    def close(self) -> None:
+        self.proc.kill()
+        self.proc.wait(10)
+
+
+@pytest.mark.parametrize("how", ["direct", "symlink", "container"])
+def test_helper_port_held_by_other_process_is_never_opened(env, tmp_path, how):
+    """Port otwarty przez inny proces: ani identify (kreator), ani probe nie otwiera go i nie wysyła ani
+    bajtu; ustawienia portu (wspólne dla wszystkich, którzy go mają otwartego) zostają bez zmian."""
+    dongle = FakeBox(rcp=True)
+    holder = None
     try:
-        env.add_port("ttyUSB0", box.path, "1a86:55d3", "USB Single Serial")
-        holder = os.open(box.path, os.O_RDWR | os.O_NOCTTY)
-        try:
-            r = subprocess.run([sys.executable, "-I", "-S", str(REPO / "host/lib-radio-box.py"), "probe",
-                                str(env.dev / "ttyUSB0")], capture_output=True, text=True, timeout=30,
-                               env={**env.env(), "M2S_PROC": "/proc"})
-        finally:
-            os.close(holder)
-        assert r.returncode == 1 and "używany przez inny proces" in r.stderr
-        assert box.received == []
+        env.add_port("ttyUSB0", dongle.path, "1a86:7523", "USB Serial", by_id="usb-1a86_USB_Serial-if00-port0")
+        if how == "direct":
+            holder = Holder(dongle.path, tmp_path)
+        elif how == "symlink":   # trzymany przez dowiązanie (jak /dev/zigbee-rcp z udev)
+            link = tmp_path / "zigbee-rcp"
+            link.symlink_to(dongle.path)
+            holder = Holder(str(link), tmp_path)
+        else:
+            holder = Holder(dongle.path, tmp_path, bind=True)
+            # Dowód, że to ten przypadek: ścieżka w /proc/PID/fd to nie nasz port (stare porównanie napisów zawodziło).
+            assert dongle.path not in holder.fd_links and any(x.endswith("kontener-dev/zigbee-rcp") for x in holder.fd_links)
+        before = termios.tcgetattr(dongle.master)
+        for command in ("identify", "probe", "rcp", "wifi", "claim-window", "check"):
+            for port in (str(env.dev / "ttyUSB0"), str(env.dev / "serial/by-id/usb-1a86_USB_Serial-if00-port0")):
+                r = subprocess.run([*HELPER, command, port], capture_output=True, text=True, timeout=30, input="Dom\nhaslo123\n",
+                                   env={**env.env(), "M2S_PROC": "/proc"})
+                assert r.returncode == 7, (command, r.stdout, r.stderr)
+                assert "zajęty przez python" in r.stderr and f"pid {holder.proc.pid}" in r.stderr
+                if how == "container":
+                    assert "kontener" in r.stderr or "inna przestrzeń" in r.stderr
+        time.sleep(0.2)
+        assert bytes(dongle.raw) == b""
+        assert termios.tcgetattr(dongle.master) == before
+        # Kreator: port oznaczony w skanowaniu jako zajęty (stan 1, kto) - skrypty go nie otwierają.
+        r = subprocess.run([*HELPER, "scan"], capture_output=True, text=True, timeout=30, env={**env.env(), "M2S_PROC": "/proc"})
+        row = r.stdout.strip().split("\t")
+        assert row[5] == "1" and f"pid {holder.proc.pid}" in row[6], r.stdout
     finally:
+        if holder:
+            holder.close()
+        dongle.close()
+
+
+def test_helper_holders_with_fake_proc(env, tmp_path):
+    """Kto trzyma port - na atrapie /proc: liczy się urządzenie, do którego prowadzi deskryptor, nie napis
+    ścieżki; procesy, których deskryptorów nie wolno czytać, są liczone osobno (bez roota = nie wiadomo)."""
+    helper = load_helper()
+    dongle = FakeBox(rcp=True)
+    try:
+        other = tmp_path / "inny-port"
+        other.write_text("")
+        container_path = tmp_path / "w-kontenerze"
+        container_path.symlink_to(dongle.path)
+        proc = tmp_path / "proc"
+        for pid, target, comm in (("100", container_path, "m2s-bridge"), ("200", other, "inny"), ("300", None, "znikający")):
+            (proc / pid / "fd").mkdir(parents=True)
+            (proc / pid / "comm").write_text(comm + "\n")
+            if target is not None:
+                (proc / pid / "fd" / "6").symlink_to(target)
+            (proc / pid / "fd" / "0").symlink_to("/dev/null")
+        (proc / "300" / "fd" / "9").symlink_to(tmp_path / "nie-istnieje")
+        (proc / "self").mkdir()
+        helper.PROC = str(proc)
+        found, unchecked = helper.holders(dongle.path)
+        assert found == ["m2s-bridge, pid 100"] and unchecked == 0
+        assert helper.holders(str(other)) == (["inny, pid 200"], 0)
+        assert helper.holders(str(tmp_path / "brak")) == ([], 0)
+        if os.geteuid() != 0:
+            locked = proc / "400" / "fd"
+            locked.mkdir(parents=True)
+            locked.chmod(0)
+            try:
+                found, unchecked = helper.holders(str(tmp_path / "wolny"))
+                (tmp_path / "wolny").write_text("")
+                found, unchecked = helper.holders(str(tmp_path / "wolny"))
+                assert found == [] and unchecked == 1
+                with pytest.raises(helper.PortBusy) as err:
+                    helper.check_free(str(tmp_path / "wolny"))
+                assert not err.value.certain
+            finally:
+                locked.chmod(0o755)
+    finally:
+        dongle.close()
+
+
+def test_helper_scan_marks_ports_used_by_this_install(env):
+    targets = []
+    for name in ("a", "b"):
+        targets.append(env.base / f"tty-{name}")
+        targets[-1].write_text("")
+    env.add_port("ttyUSB0", str(targets[0]), "1a86:7523", "USB Serial", by_id="usb-1a86_USB_Serial-if00-port0")
+    env.add_port("ttyACM0", str(targets[1]), "303a:1001", "USB JTAG/serial debug unit")
+    configured = f"ZIGBEE_RCP_DEVICE={env.dev / 'serial/by-id/usb-1a86_USB_Serial-if00-port0'}\nRCP_DEVICE=/dev/brak-takiego"
+    r = subprocess.run([*HELPER, "scan"], capture_output=True, text=True, timeout=30,
+                       env=env.env(M2S_CONFIGURED_PORTS=configured))
+    rows = {line.split("\t")[0].rsplit("/", 1)[1]: line.split("\t") for line in r.stdout.splitlines()}
+    assert rows["ttyUSB0"][5:] == ["2", "ZIGBEE_RCP_DEVICE"]
+    assert rows["ttyACM0"][5:] == ["0", ""]
+
+
+def test_helper_identify_asks_spinel_first_and_never_sends_text_to_rcp(env):
+    dongle, box = FakeBox(rcp=True), FakeBox(wifi="połączone")
+    try:
+        env.add_port("ttyUSB0", dongle.path, "1a86:7523", "USB Serial")
+        env.add_port("ttyACM0", box.path, "303a:1001", "USB JTAG/serial debug unit")
+        r = subprocess.run([*HELPER, "identify", str(env.dev / "ttyUSB0")], capture_output=True, text=True, timeout=30,
+                           env=env.env())
+        assert r.returncode == 0 and "firmware=ot_rcp" in r.stdout and "rcp=OPENTHREAD/1.4.0" in r.stdout, r.stderr
+        time.sleep(0.2)
+        # Do ot_rcp poszło wyłącznie zapytanie Spinel (bez tekstu konsoli): tylko pełne ramki HDLC.
+        frames = [f for f in bytes(dongle.raw).split(b"\x7e") if f]
+        assert frames and all(f == bytes.fromhex("8102025e80") for f in frames)
+        assert b"status" not in dongle.raw and b"\r" not in dongle.raw and b"\n" not in dongle.raw
+        r = subprocess.run([*HELPER, "identify", str(env.dev / "ttyACM0")], capture_output=True, text=True, timeout=30,
+                           env=env.env())
+        assert r.returncode == 0 and "firmware=thread-br" in r.stdout and f"id={BOX_ID}" in r.stdout, r.stderr
+        # Pudełko dostało najpierw ramkę Spinel (dla konsoli to śmieci zakończone naszym \r\n), potem status.
+        assert bytes(box.raw).startswith(bytes.fromhex("7e8102025e807e")) and "status" in box.received
+        # probe na porcie ot_rcp: odmowa bez tekstu do radia.
+        dongle.raw.clear()
+        r = subprocess.run([*HELPER, "probe", str(env.dev / "ttyUSB0")], capture_output=True, text=True, timeout=30,
+                           env=env.env())
+        assert r.returncode == 3 and "ot_rcp" in r.stderr
+        assert b"status" not in dongle.raw
+    finally:
+        dongle.close()
+        box.close()
+
+
+def test_helper_port_open_drops_dtr_rts_first_and_clears_hupcl(env, monkeypatch):
+    """Kolejność przy otwarciu: pierwsze, co robimy z portem po open(), to wyłączenie DTR i RTS (jądro
+    włącza je przy każdym otwarciu); termios bez HUPCL (zamknięcie nie rusza linii); blokada flock."""
+    helper = load_helper()
+    dongle = FakeBox(rcp=True)
+    calls: list[tuple] = []
+    real_ioctl, real_flock, real_tcsetattr = fcntl.ioctl, fcntl.flock, termios.tcsetattr
+
+    class FakeFcntl:
+        LOCK_EX, LOCK_NB, LOCK_UN = fcntl.LOCK_EX, fcntl.LOCK_NB, fcntl.LOCK_UN
+
+        @staticmethod
+        def ioctl(fd, request, arg=0):
+            calls.append(("ioctl", request, arg))
+            return real_ioctl(fd, request, arg)
+
+        @staticmethod
+        def flock(fd, op):
+            calls.append(("flock", op))
+            return real_flock(fd, op)
+
+    class FakeTermios:
+        def __getattr__(self, name):
+            return getattr(termios, name)
+
+        @staticmethod
+        def tcsetattr(fd, when, attrs):
+            calls.append(("tcsetattr", attrs[2]))
+            return real_tcsetattr(fd, when, attrs)
+
+    monkeypatch.setattr(helper, "fcntl", FakeFcntl)
+    monkeypatch.setattr(helper, "termios", FakeTermios())
+    helper.PROC = str(env.proc)
+    try:
+        port = helper.Port(dongle.path, helper.RCP_BAUD)
+        port.close()
+    finally:
+        dongle.close()
+    lines = struct.pack("I", termios.TIOCM_DTR | termios.TIOCM_RTS)
+    assert calls[0] == ("ioctl", termios.TIOCMBIC, lines)
+    assert calls[1] == ("flock", fcntl.LOCK_EX | fcntl.LOCK_NB)
+    assert ("ioctl", termios.TIOCEXCL, 0) in calls
+    tcset = [c for c in calls if c[0] == "tcsetattr"]
+    assert tcset and all(not c[1] & termios.HUPCL and c[1] & termios.CLOCAL for c in tcset)
+    # Po każdej zmianie ustawień linie wyłączone ponownie (niektóre sterowniki włączają je przy zmianie prędkości).
+    assert calls[calls.index(tcset[-1]) + 1] == ("ioctl", termios.TIOCMBIC, lines)
+
+
+def test_radio_box_skips_ports_of_this_install_and_held_ports(env, tmp_path):
+    """Jak na sprzęcie: radio Zigbee (ot_rcp) w użyciu przez kontener i pudełko obok. radio-box.sh znajduje
+    pudełko, a port radia Zigbee pomija z wyjaśnieniem - radio nie dostaje ani bajtu."""
+    zigbee, box = FakeBox(rcp=True), FakeBox(wifi="połączone")
+    try:
+        assert run_plain(env, env.root / "host/install.sh", "--lan", "--thread=box", "eth0").returncode == 0
+        env.add_port("ttyUSB0", zigbee.path, "1a86:7523", "USB Serial", by_id="usb-1a86_USB_Serial-if00-port0")
+        env.add_port("ttyACM0", box.path, "303a:1001", "USB JTAG/serial debug unit")
+        with open(env.root / ".env", "a") as handle:
+            handle.write("COMPOSE_FILE=docker-compose.yml:docker-compose.zigbee-esp.yml\n"
+                         f"ZIGBEE_RCP_DEVICE={env.dev / 'serial/by-id/usb-1a86_USB_Serial-if00-port0'}\n")
+        r = run_plain(env, env.root / "host/radio-box.sh", "--yes", "--wifi=keep", "--thread=none", "--no-adopt")
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert "ttyACM0" in r.stdout and BOX_ID in r.stdout
+        assert "Pominięty: " + str(env.dev / "ttyUSB0") in r.stdout and "ZIGBEE_RCP_DEVICE w .env" in r.stdout
+        time.sleep(0.2)
+        assert bytes(zigbee.raw) == b""
+        # Ten sam port trzymany przez inny proces (bez wpisu w .env): też pominięty, z nazwą procesu.
+        env_text = (env.root / ".env").read_text().replace("zigbee-esp", "inny")
+        (env.root / ".env").write_text(env_text)
+        holder = Holder(zigbee.path, tmp_path)
+        try:
+            r = run_plain(env, env.root / "host/radio-box.sh", "--yes", "--wifi=keep", "--thread=none", "--no-adopt",
+                          extra={"M2S_PROC": "/proc"})
+        finally:
+            holder.close()
+        # Bez roota (testy) części procesów z prawdziwego /proc nie da się sprawdzić - wtedy port też jest
+        # pomijany („uruchom przez sudo”), więc tu liczy się tylko port radia Zigbee.
+        assert "zajęty przez python" in r.stdout and f"pid {holder.proc.pid}" in r.stdout, r.stdout + r.stderr
+        assert bytes(zigbee.raw) == b""
+    finally:
+        zigbee.close()
         box.close()
 
 

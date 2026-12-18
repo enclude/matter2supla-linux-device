@@ -29,7 +29,7 @@ m2s_kv() {   # m2s_kv <przedrostek> <tekst klucz=wartość>: ustawia zmienne <pr
 
 m2s_box_clear() {   # m2s_box_clear <przedrostek>: zeruje pola wyniku probe
   local key
-  for key in firmware version chip id hostname wifi ip claimed window network role fingerprint https result; do
+  for key in firmware version chip id hostname wifi ip claimed window network role fingerprint https result rcp busy; do
     printf -v "${1}_${key}" '%s' ""
   done
 }
@@ -41,42 +41,74 @@ declare -A M2S_PORT_STABLE=()     # port -> ścieżka stała (by-id albo by-path
 declare -A M2S_PORT_USB=()        # port -> VID:PID
 declare -A M2S_PORT_PRODUCT=()    # port -> producent i nazwa produktu
 declare -A M2S_PORT_KIND=()       # port -> esp | zigbee-znp | zigbee-ezsp | other
-declare -A M2S_PORT_BUSY=()       # port -> 1, gdy inny proces ma go otwartego
+declare -A M2S_PORT_BUSY=()       # port -> 0 wolny, 1 otwarty przez inny proces, 2 używany przez tę instalację,
+                                  #         3 nie da się sprawdzić (nie root); niewolnych porty nie otwieramy
+declare -A M2S_PORT_WHO=()        # port -> kto go trzyma (proces, pid, kontener) albo klucze z .env
 declare -A M2S_PORT_FW=()         # port -> thread-br | zigbee-rcp | ot_rcp | "" (po m2s_ports_probe)
 declare -A M2S_PORT_INFO=()       # port -> opis firmware dla człowieka
 
-m2s_ports_scan() {   # wypełnia tablice M2S_PORT_*
-  local line port stable usb product kind busy
+m2s_configured_ports() {   # wiersze KLUCZ=ścieżka: porty radiowe, których używa ta instalacja (z .env)
+  [ -f "${DIR:-.}/.env" ] || return 0
+  local files profiles key default value
+  files="$(m2s_env_get COMPOSE_FILE 2>/dev/null || true)"
+  profiles="$(m2s_env_get COMPOSE_PROFILES 2>/dev/null || true)"
+  # Jak docker compose: pusta wartość w .env = ścieżka domyślna z plików compose.
+  for key in RCP_DEVICE ZIGBEE_RCP_DEVICE ZIGBEE_DEVICE; do
+    case "$key" in
+      RCP_DEVICE) [[ ",$profiles," == *,usb-thread,* ]] || continue; default=/dev/thread-rcp ;;
+      ZIGBEE_RCP_DEVICE) [[ "$files" == *zigbee-esp* ]] || continue; default=/dev/zigbee-rcp ;;
+      ZIGBEE_DEVICE) [[ "$files" == *zigbee-usb* ]] || continue; default=/dev/zigbee ;;
+    esac
+    value="$(m2s_env_get "$key" 2>/dev/null || true)"
+    printf '%s=%s\n' "$key" "${value:-$default}"
+  done
+  return 0
+}
+
+m2s_ports_scan() {   # wypełnia tablice M2S_PORT_*; portów nie otwiera
+  local line port stable usb product kind busy who configured
   M2S_PORTS=()
-  M2S_PORT_STABLE=(); M2S_PORT_USB=(); M2S_PORT_PRODUCT=(); M2S_PORT_KIND=(); M2S_PORT_BUSY=(); M2S_PORT_FW=(); M2S_PORT_INFO=()
+  M2S_PORT_STABLE=(); M2S_PORT_USB=(); M2S_PORT_PRODUCT=(); M2S_PORT_KIND=(); M2S_PORT_BUSY=(); M2S_PORT_WHO=()
+  M2S_PORT_FW=(); M2S_PORT_INFO=()
   command -v python3 >/dev/null 2>&1 || return 0
+  configured="$(m2s_configured_ports)"
   while IFS= read -r line; do
     # Tabulator jest dla `read` białym znakiem (puste pola by się sklejały) - podział po znaku 0x1f.
-    IFS=$'\x1f' read -r port stable usb product kind busy <<<"${line//$'\t'/$'\x1f'}"
+    IFS=$'\x1f' read -r port stable usb product kind busy who <<<"${line//$'\t'/$'\x1f'}"
     [ -n "$port" ] || continue
     M2S_PORTS+=("$port")
     M2S_PORT_STABLE[$port]="$stable"; M2S_PORT_USB[$port]="$usb"; M2S_PORT_PRODUCT[$port]="$product"
-    M2S_PORT_KIND[$port]="$kind"; M2S_PORT_BUSY[$port]="$busy"; M2S_PORT_FW[$port]=""; M2S_PORT_INFO[$port]=""
-  done < <(m2s_radio scan 2>/dev/null || true)
+    M2S_PORT_KIND[$port]="$kind"; M2S_PORT_BUSY[$port]="${busy:-3}"; M2S_PORT_WHO[$port]="$who"
+    M2S_PORT_FW[$port]=""; M2S_PORT_INFO[$port]="$(m2s_port_busy_text "$port")"
+  done < <(M2S_CONFIGURED_PORTS="$configured" m2s_radio scan 2>/dev/null || true)
 }
 
-m2s_ports_probe() {   # rozpoznaje firmware płytek ESP: pudełko (konsola) albo ot_rcp (Spinel); zajętych nie rusza
-  local port out
+m2s_port_busy_text() {   # m2s_port_busy_text <port>: dlaczego port jest pominięty (pusto, gdy wolny)
+  case "${M2S_PORT_BUSY[$1]}" in
+    1) printf 'zajęty przez %s - pomijam, nie otwieram' "${M2S_PORT_WHO[$1]:-inny program}" ;;
+    2) printf 'używany przez tę instalację (%s w .env) - pomijam; sprawdzisz go, podając go jawnie (--port=)' "${M2S_PORT_WHO[$1]}" ;;
+    3) printf 'nie da się sprawdzić, czy jest wolny (uruchom przez sudo) - pomijam' ;;
+  esac
+}
+
+m2s_ports_probe() {   # rozpoznaje firmware wolnych płytek ESP: ot_rcp (Spinel, najpierw) albo pudełko (konsola)
+  local port out rc
   for port in "${M2S_PORTS[@]}"; do
     [ "${M2S_PORT_KIND[$port]}" = esp ] || continue
-    if [ "${M2S_PORT_BUSY[$port]}" = 1 ]; then
-      M2S_PORT_INFO[$port]="używany przez inny program (np. otbr)"
-      continue
-    fi
+    [ "${M2S_PORT_BUSY[$port]}" = 0 ] || continue
     m2s_box_clear PROBE
-    if out="$(m2s_radio probe "$port" 2>/dev/null)"; then
-      m2s_kv PROBE "$out"
-      M2S_PORT_FW[$port]="$PROBE_firmware"
-      M2S_PORT_INFO[$port]="pudełko $PROBE_firmware $PROBE_version ($PROBE_chip), id $PROBE_id"
-    elif out="$(m2s_radio rcp "$port" 2>/dev/null)"; then
-      m2s_kv PROBE "$out"
+    rc=0
+    out="$(m2s_radio identify "$port" 2>/dev/null)" || rc=$?
+    m2s_kv PROBE "$out"
+    if [ "$rc" = 7 ] || [ "$rc" = 8 ]; then
+      M2S_PORT_BUSY[$port]=$((rc == 7 ? 1 : 3)); M2S_PORT_WHO[$port]="$PROBE_busy"
+      M2S_PORT_INFO[$port]="$(m2s_port_busy_text "$port")"
+    elif [ "$rc" = 0 ] && [ "$PROBE_firmware" = ot_rcp ]; then
       M2S_PORT_FW[$port]=ot_rcp
       M2S_PORT_INFO[$port]="ot_rcp: ${PROBE_rcp:-?}"
+    elif [ "$rc" = 0 ]; then
+      M2S_PORT_FW[$port]="$PROBE_firmware"
+      M2S_PORT_INFO[$port]="pudełko $PROBE_firmware $PROBE_version ($PROBE_chip), id $PROBE_id"
     else
       M2S_PORT_INFO[$port]="płytka bez firmware pudełka ani ot_rcp (albo inny firmware)"
     fi
