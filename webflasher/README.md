@@ -4,14 +4,15 @@ Strona, z której przeglądarka (Chrome albo Edge na komputerze) wgrywa firmware
 
 ## Co jest na stronie
 
-**Instalacja** (`site/index.html`, `site/flasher.js`, `site/fw.js`) - najpierw rodzaj radia, potem sposób podłączenia; wybór jest w adresie (`#thread`, `#pudelko`, `#zigbee`, `#pudelko-zigbee`), więc dokumentacja linkuje wprost do sekcji:
+**Instalacja** (`site/index.html`, `site/flasher.js`, `site/fw.js`) - najpierw rodzaj radia, potem sposób podłączenia; wybór jest w adresie (`#thread`, `#pudelko`, `#zigbee`; stary adres `#pudelko-zigbee` pokazuje `#zigbee`), więc dokumentacja linkuje wprost do sekcji:
 
 | Wybór | Firmware | Manifest (w `firmware/current/`) | Układy |
 | --- | --- | --- | --- |
 | Radio Thread - dongle USB | `ot_rcp` z ESP-IDF bez zmian | `manifest-ot-rcp.json` | ESP32-C5, C6, H2; wariant UART (mostek USB-UART, 460800 bodów) i USB (USB Serial/JTAG), wybierany przez ESP Web Tools według gniazda (`serialType`) |
 | Radio Thread - pudełko radiowe Wi-Fi | `radio-firmware/thread-br`, rodzaj `thread-br` | `manifest-thread-br.json` (Improv, pytanie o kasowanie) | ESP32-C6, C5 |
 | Radio Zigbee - dongle USB | ten sam `ot_rcp` (stos Zigbee to Ziggurat na serwerze) | `manifest-ot-rcp-zigbee.json` - te same obrazy, inna nazwa w okienku | jak dongle Thread |
-| Radio Zigbee - pudełko Wi-Fi (eksperymentalne) | `radio-firmware/thread-br`, rodzaj `zigbee-rcp` | `manifest-zigbee-rcp.json` | ESP32-C5, C6 |
+
+**Pudełko Zigbee po Wi-Fi (rodzaj `zigbee-rcp`) wycofane ze strony 2026-12-18** - z wyboru na stronie instalacji i z przycisków wgrania na `/dev`. Powód: przez Wi-Fi steruje urządzeniami zasilanymi z sieci, ale urządzeń na baterii nie da się przez nie sparować, łącze zrywa się przy parowaniu, a aktualizacja pudełka przy aktywnej sesji Spinel nie przechodziła. Budowa, manifest `manifest-zigbee-rcp.json` i `firmware_tool.py verify` zostają bez zmian (pliki są na liście wszystkich plików na `/dev`, m.in. obrazy `-ota` dla już używanych pudełek). Nowe pudełko Zigbee jest w przygotowaniu.
 
 Przy każdym przycisku jest wersja i kanał (wydanie albo wersja rozwojowa), a pod nim lista plików z rozmiarem, sumą SHA-256 i - dla obrazów `-ota` - numerem bezpieczeństwa (anti-rollback). Sekcja „Co dalej” mówi, co zrobić w panelu bramki: zakładka „Radia”, „Przejmij” i porównanie odcisku certyfikatu z konsolą, a przy ponownym przejęciu po resecie - przepisanie odcisku z konsoli (bramka tego wymaga). Gdy kanał nie ma któregoś firmware, przycisk znika.
 

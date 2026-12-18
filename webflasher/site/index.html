@@ -92,12 +92,6 @@
         <span class="desc">Druga płytka przy serwerze jako radio Zigbee. To ten sam firmware co dongle Thread - Zigbee obsługuje program na serwerze.</span>
         <span class="tags"><span class="tag ok">działa z bramką na ESP32-C5</span><span class="tag">C5 · C6 · H2</span></span>
       </label>
-      <label class="option">
-        <input type="radio" name="fw" value="pudelko-zigbee">
-        <span class="title">Pudełko Zigbee Wi-Fi</span>
-        <span class="desc">Radio Zigbee połączone z serwerem przez Wi-Fi zamiast kabla. Wyraźnie wolniejsze od dongla USB.</span>
-        <span class="tags"><span class="tag bad">eksperymentalne</span><span class="tag">C5 · C6</span></span>
-      </label>
     </fieldset>
 
     <div id="wgranie">
@@ -216,6 +210,7 @@
       <p class="kicker">2. Wgranie · firmware ot_rcp · radio Zigbee</p>
       <h2 id="zigbee-h">Radio Zigbee jako dongle USB</h2>
       <p class="lede">To <strong>ten sam obraz co radio Thread</strong> (<code>ot_rcp</code>), bajt w bajt - przycisk niżej wgrywa te same pliki, zmienia się tylko nazwa w okienku. Płytka jest samym radiem 802.15.4 rozmawiającym protokołem Spinel, a o tym, czy pracuje dla Thread, czy dla Zigbee, decyduje program na serwerze: dla Zigbee bramka uruchamia stos radiowy <a href="https://github.com/zigpy/ziggurat" rel="noopener">Ziggurat</a>. Potrzebujesz <strong>drugiej płytki</strong>: jedna nie obsłuży naraz Thread i Zigbee.</p>
+      <p class="callout">Pudełko Zigbee po Wi-Fi (<code>m2s-zigbee-rcp</code>) zostało wycofane z tej strony 2026-12-18: urządzeń na baterii nie dawało się przez nie sparować, a łącze zrywało się przy parowaniu. Nowe pudełko Zigbee jest w przygotowaniu; do tego czasu radio Zigbee działa przy USB.</p>
       <div class="callout info"><p>Masz już koordynator Zigbee, np. dongle <strong>Sonoff ZBDongle-P</strong> używany z Zigbee2MQTT? Wtedy niczego tu nie wgrywasz - bramka obsługuje go bezpośrednio i może przejąć jego sieć. Opis: <a href="https://enclude.github.io/matter2supla-linux-device/instrukcja/zigbee/" rel="noopener">Zigbee</a>.</p></div>
       <div class="cols">
         <div>
@@ -259,55 +254,6 @@
       </div>
     </section>
 
-    <!-- Radio Zigbee: pudełko (radio-firmware, rodzaj zigbee-rcp) -->
-    <section class="card panel" id="pudelko-zigbee" aria-labelledby="pudelko-zigbee-h">
-      <p class="kicker">2. Wgranie · firmware m2s-zigbee-rcp · radio Zigbee przez Wi-Fi</p>
-      <h2 id="pudelko-zigbee-h">Pudełko Zigbee w sieci Wi-Fi</h2>
-      <p class="lede">Ten sam kod co pudełko Thread, zbudowany jako samo radio 802.15.4 dla stosu Zigbee na serwerze. Stos Ziggurat i sieć Zigbee zostają na serwerze, a pudełko zastępuje tylko kabel: serwer łączy się z nim szyfrowanym strumieniem (TLS) przez Wi-Fi.</p>
-      <div class="callout bad"><p><strong>Eksperymentalne i wyraźnie wolniejsze od dongla USB.</strong> Pomiar na ESP32-C5 (2026-12-17): polecenie z panelu do żarówki - mediana 355 ms, czasem kilka sekund, w 20-minutowej próbie raz zerwane łącze i jedno nieudane polecenie; ta sama płytka przy USB: mediana 120 ms, bez błędów. Powód to jedno radio dzielone między Wi-Fi i Zigbee (uwaga Espressifa jak przy pudełku Thread). Do codziennej pracy wybierz <a href="#zigbee" data-pick="zigbee">dongle USB</a>.</p></div>
-      <div class="cols">
-        <div>
-          <h3>Jak wgrać i ustawić Wi-Fi</h3>
-          <ol class="steps">
-            <li>Podłącz płytkę kablem USB do komputera gniazdem <strong>UART</strong>.</li>
-            <li>Kliknij „Wgraj pudełko Zigbee”, wybierz port, przy pierwszej instalacji zaznacz „Erase device”.</li>
-            <li>Po wgraniu okienko zapyta o sieć Wi-Fi (Improv). Jeśli nie zapyta: zakładka <a href="konsola.html#wifi-card">Konsola</a>, formularz <strong>„Ustaw Wi-Fi”</strong>.</li>
-          </ol>
-          <div class="install">
-            <esp-web-install-button manifest="firmware/current/manifest-zigbee-rcp.json" data-kind="zigbee-rcp">
-              <button slot="activate" class="primary">Wgraj pudełko Zigbee</button>
-              <p slot="unsupported" class="notice bad">Ta przeglądarka nie ma dostępu do portu szeregowego. Otwórz stronę w Chrome albo Edge na komputerze.</p>
-              <p slot="not-allowed" class="notice bad">Strona musi być otwarta przez HTTPS, żeby przeglądarka pozwoliła na dostęp do portu.</p>
-            </esp-web-install-button>
-            <span class="ver" data-version="zigbee-rcp"></span>
-          </div>
-          <details class="files" data-files="zigbee-rcp">
-            <summary>Pliki do wgrania esptoolem, obrazy aktualizacji i sumy SHA-256</summary>
-            <p class="muted">Obraz bez <code>-ota</code> od adresu 0 (jak pudełko Thread). Plik <code>-ota</code> do aktualizacji z panelu bramki; pudełko Zigbee przyjmuje tylko obraz <code>m2s-zigbee-rcp-…</code> (obraz pudełka Thread odrzuci).</p>
-            <ul></ul>
-          </details>
-        </div>
-        <div>
-          <h3>Płytki</h3>
-          <div class="tablewrap">
-            <table>
-              <tr><th scope="col">Układ</th><th scope="col">Gniazdo</th><th scope="col">Stan</th></tr>
-              <tr><td>ESP32-C5</td><td>UART</td><td class="st-warn">działa, wolniej niż USB <span class="nowrap">(2026-12-17)</span></td></tr>
-              <tr><td>ESP32-C6</td><td>UART</td><td class="st-no">zbudowany, nieuruchomiony</td></tr>
-            </table>
-          </div>
-          <p class="muted">Na ESP32-C5 pasmo 5 GHz wypadło gorzej niż 2,4 GHz (zrywane połączenia) - zostaw pudełko w 2,4 GHz.</p>
-        </div>
-      </div>
-      <div class="next" id="dalej-pudelko-zigbee">
-        <h3>3. Przejęcie w panelu bramki</h3>
-        <ol>
-          <li>Zakładka <strong>„Radia”</strong>, <strong>„Przejmij”</strong> - tak samo jak pudełko Thread, łącznie z odciskiem certyfikatu z konsoli (polecenie <code>status</code>) przy ponownym przejęciu po resecie.</li>
-          <li>Przy przejętym pudełku: „Użyj jako radio Zigbee”, a na serwerze dodatek <code>docker-compose.zigbee-box.yml</code> zamiast <code>docker-compose.zigbee-esp.yml</code>.</li>
-        </ol>
-        <p>Opis: <a href="https://enclude.github.io/matter2supla-linux-device/instrukcja/zigbee/" rel="noopener">Zigbee w dokumentacji bramki</a> · szczegóły i pomiary: <a href="https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#pudełko-zigbee-rodzaj-zigbee-rcp" rel="noopener">radio-firmware/README.md</a>.</p>
-      </div>
-    </section>
     </div>
 
     <section class="card" id="pomoc" aria-labelledby="problemy-h">
