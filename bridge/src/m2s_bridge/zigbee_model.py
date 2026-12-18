@@ -47,12 +47,13 @@ class UnsupportedAttribute(ZigbeeError):
 
 # --- ustawienia ------------------------------------------------------------------------------
 
-RADIO_TYPES = ("znp", "ziggurat", "ezsp")
+RADIO_TYPES = ("znp", "ziggurat", "ezsp", "m2s-ncp")
 # Kanały 802.15.4 dla Zigbee; 11, 15, 20 i 25 najmniej kolidują z kanałami Wi-Fi 1, 6 i 11.
 CHANNELS = tuple(range(11, 27))
 PREFERRED_CHANNELS = (15, 20, 25, 11)
-DEFAULT_BAUDRATE = {"znp": 115200, "ezsp": 115200, "ziggurat": 460800}
-DEFAULT_PATH = {"znp": "/dev/zigbee", "ezsp": "/dev/zigbee", "ziggurat": "ws://127.0.0.1:9999"}
+DEFAULT_BAUDRATE = {"znp": 115200, "ezsp": 115200, "ziggurat": 460800, "m2s-ncp": 115200}
+DEFAULT_PATH = {"znp": "/dev/zigbee", "ezsp": "/dev/zigbee", "ziggurat": "ws://127.0.0.1:9999",
+                "m2s-ncp": "box:///config/radios.json"}
 DB_NAME = "zigbee.db"
 BACKUP_NAME = "coordinator_backup.json"  # format Open Coordinator Backup (jak w Zigbee2MQTT)
 SETUP_NAME = "setup.json"  # wybór z pierwszego uruchomienia: nowa sieć albo przejęcie z kopii

@@ -297,9 +297,25 @@ def build_zha_data(settings: ZigbeeSettings, data_dir: Path, channel: int | None
     )
 
 
+def _controller_class(radio: str) -> Any:
+    """Klasa aplikacji zigpy dla radia (`m2s-ncp` spoza wyliczenia `RadioType` biblioteki zha)."""
+    if radio == "m2s-ncp":
+        from .zncp_radio import ControllerApplication
+
+        return ControllerApplication
+    from zha.application.const import RadioType
+
+    return RadioType[radio].controller
+
+
 async def create_gateway(settings: ZigbeeSettings, data_dir: Path, channel: int | None) -> Any:
     """Uruchamia `zha.Gateway`: radio, sieć (nowa na podanym kanale, gdy radio jej nie ma), urządzenia z bazy."""
-    from zha.application.gateway import Gateway
+    if settings.radio == "m2s-ncp":
+        from .zncp_radio import gateway_class
+
+        Gateway = gateway_class()
+    else:
+        from zha.application.gateway import Gateway
 
     gateway = await Gateway.async_from_config(build_zha_data(settings, data_dir, channel))
     await gateway.async_initialize()
@@ -310,9 +326,8 @@ async def create_gateway(settings: ZigbeeSettings, data_dir: Path, channel: int 
 async def restore_backup(settings: ZigbeeSettings, data_dir: Path, backup: dict[str, Any]) -> None:
     """Zapisuje sieć z kopii Open Coordinator Backup do radia (jak `zigpy radio ... restore`)."""
     import zigpy.backups
-    from zha.application.const import RadioType
 
-    controller = RadioType[settings.radio].controller
+    controller = _controller_class(settings.radio)
     config = _zigpy_config(settings, data_dir, None)
     config["device"] = {"path": settings.path, "baudrate": settings.baudrate, "flow_control": settings.flow_control}
     app = await controller.new(config=config, auto_form=False, start_radio=False)

@@ -1,0 +1,212 @@
+# SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+"""Sterownik zigpy `m2s-ncp` (`zncp_radio.py`) z atrapą pudełka: tworzenie i odtwarzanie sieci, nadawanie,
+odbiór ramek APS i zdarzeń, strażnik. Pomijany bez bibliotek Zigbee (dodatek `zigbee`)."""
+
+import asyncio
+
+import pytest
+
+zigpy = pytest.importorskip("zigpy")
+pytest.importorskip("zha")
+
+import zigpy.backups  # noqa: E402
+import zigpy.exceptions  # noqa: E402
+import zigpy.state  # noqa: E402
+import zigpy.types as t  # noqa: E402
+
+from m2s_bridge import zigbee as zb  # noqa: E402
+from m2s_bridge import zigbee_model as zm  # noqa: E402
+from m2s_bridge import zncp  # noqa: E402
+from m2s_bridge import zncp_radio  # noqa: E402
+
+from zncp_fakes import FakeBox  # noqa: E402
+
+BULB = t.EUI64.convert("1c:34:f1:ff:fe:76:7a:5f")
+
+
+@pytest.fixture
+def box(monkeypatch):
+    fake = FakeBox()
+
+    def factory(path, baudrate):
+        return fake.connect
+
+    monkeypatch.setattr(zncp_radio.ControllerApplication, "link_factory", staticmethod(factory))
+    monkeypatch.setattr(zncp, "RECONNECT_SEC", (0.01, 0.05))
+    return fake
+
+
+def _config(tmp_path, channel=15):
+    return {
+        "database_path": str(tmp_path / "zigbee.db"),
+        "device": {"path": "box:///config/radios.json"},
+        "network": {"channel": channel, "channels": [channel]},
+        "ota": {"enabled": False},
+        "startup_energy_scan": False,
+    }
+
+
+async def _app(tmp_path, **kw):
+    return await zncp_radio.ControllerApplication.new(config=_config(tmp_path, **kw), auto_form=True,
+                                                      start_radio=True)
+
+
+async def test_forms_network_when_box_has_none(box, tmp_path):
+    app = await _app(tmp_path)
+    try:
+        assert box.state == zncp.NET_UP and box.channel == 15
+        assert app.state.network_info.channel == 15
+        assert app.state.network_info.pan_id == box.pan
+        assert app.state.node_info.ieee == t.EUI64(box.ieee)
+        assert app.state.network_info.network_key.key.serialize() == box.key
+        assert zncp.FORM in box.requests
+        assert app._device.model == "Zigbee NCP"
+    finally:
+        await app.shutdown()
+
+
+async def test_restores_backup_with_keys(box, tmp_path):
+    key = t.KeyData(bytes(range(16)))
+    backup = zigpy.backups.NetworkBackup(
+        node_info=zigpy.state.NodeInfo(nwk=t.NWK(0), ieee=t.EUI64(box.ieee), logical_type=0),
+        network_info=zigpy.state.NetworkInfo(
+            extended_pan_id=t.ExtendedPanId.convert("7b:6b:5a:73:04:ef:dc:91"), pan_id=t.PanId(0xC915),
+            nwk_update_id=0, nwk_manager_id=t.NWK(0), channel=12,
+            channel_mask=t.Channels.from_channel_list([12]), security_level=5,
+            network_key=zigpy.state.Key(key=key, seq=0, tx_counter=31554),
+            tc_link_key=zigpy.state.Key(key=zncp_radio.DEFAULT_TC_LINK_KEY, partner_ieee=t.EUI64(box.ieee)),
+            key_table=[zigpy.state.Key(key=t.KeyData(b"\x11" * 16), partner_ieee=BULB, tx_counter=22009,
+                                       rx_counter=139265)],
+            children=[], nwk_addresses={BULB: t.NWK(0xA228)}))
+    app = await zncp_radio.ControllerApplication.new(config=_config(tmp_path), auto_form=False, start_radio=False)
+    try:
+        await app.connect()
+        await app.backups.restore_backup(backup)
+        assert box.channel == 12 and box.pan == 0xC915
+        assert box.ext == t.ExtendedPanId.convert("7b:6b:5a:73:04:ef:dc:91").serialize()
+        assert box.key == bytes(range(16))
+        assert box.fc >= 31554 + 10000  # zigpy dodaje zapas do licznika ramek
+        assert [(k.ieee, k.tx_counter) for k in box.keys] == [(BULB.serialize(), 22009)]
+        await app.load_network_info(load_devices=True)
+        assert app.state.network_info.key_table[0].partner_ieee == BULB
+    finally:
+        await app.shutdown()
+
+
+async def test_send_packet_mapping_and_errors(box, tmp_path):
+    app = await _app(tmp_path)
+    try:
+        await app.send_packet(t.ZigbeePacket(
+            dst=t.AddrModeAddress(addr_mode=t.AddrMode.NWK, address=t.NWK(0xA228)), src_ep=1, dst_ep=1,
+            profile_id=0x0104, cluster_id=0x0006, data=t.SerializableBytes(b"\x01\x22\x02"),
+            tx_options=t.TransmitOptions.ACK, radius=0))
+        await app.send_packet(t.ZigbeePacket(
+            dst=t.AddrModeAddress(addr_mode=t.AddrMode.Group, address=t.Group(0x0101)), src_ep=1,
+            profile_id=0x0104, cluster_id=0x0006, data=t.SerializableBytes(b"\x01\x23\x01")))
+        await app.send_packet(t.ZigbeePacket(
+            dst=t.AddrModeAddress(addr_mode=t.AddrMode.Broadcast, address=t.BroadcastAddress.RX_ON_WHEN_IDLE),
+            src_ep=0, dst_ep=0, profile_id=0, cluster_id=0x0036, data=t.SerializableBytes(b"\x01\x00\x00"),
+            tx_options=t.TransmitOptions.ACK))
+        await app.send_packet(t.ZigbeePacket(
+            dst=t.AddrModeAddress(addr_mode=t.AddrMode.IEEE, address=BULB), src_ep=0, dst_ep=0,
+            profile_id=0, cluster_id=0x0034, data=t.SerializableBytes(b"\x02" + BULB.serialize() + b"\x00")))
+        uni, group, bcast, ieee = box.sent[-4:]
+        assert (uni.dst_mode, uni.dst, uni.dst_ep, uni.tx_options) == (zncp.ADDR_NWK, 0xA228, 1, zncp.TX_ACK)
+        assert (group.dst_mode, group.dst, group.dst_ep) == (zncp.ADDR_GROUP, 0x0101, 0)
+        assert (bcast.dst, bcast.tx_options) == (0xFFFD, 0)  # rozgłoszenie bez potwierdzenia APS
+        assert (ieee.dst_mode, ieee.dst) == (zncp.ADDR_IEEE, BULB.serialize())
+        box.send_status, box.send_stack_code = zncp.E_DELIVERY, 0xA7
+        with pytest.raises(zigpy.exceptions.DeliveryError) as err:
+            await app.send_packet(t.ZigbeePacket(
+                dst=t.AddrModeAddress(addr_mode=t.AddrMode.NWK, address=t.NWK(0xA228)), src_ep=1, dst_ep=1,
+                profile_id=0x0104, cluster_id=6, data=t.SerializableBytes(b"\x01\x24\x02")))
+        assert err.value.status == 0xA7
+    finally:
+        await app.shutdown()
+
+
+async def test_received_frames_reach_zigpy(box, tmp_path, monkeypatch):
+    app = await _app(tmp_path)
+    got = []
+    monkeypatch.setattr(zigpy.application.ControllerApplication, "packet_received",
+                        lambda self, packet: got.append(packet))
+    try:
+        box.aps(0xA228, 0x0006, b"\x18\x01\x0a\x00\x00\x10\x01")
+        box.aps(0xA228, 0x0006, b"\x01\x02\x02", group=0x0101)
+        # Zapytanie ZDO do koordynatora - odpowiada pudełko, zigpy go nie dostaje.
+        box.aps(0xA228, 0x0005, b"\x11\x00\x00", profile=0, src_ep=0, dst_ep=0)
+        # Przycisk pilota sprzed minuty (dosłany po przerwie) - pominięty.
+        box.aps(0xA228, 0x0006, b"\x01\x03\x02", box_ms=box.uptime_ms - 60_000)
+        await asyncio.sleep(0.05)
+        assert [p.cluster_id for p in got] == [0x0006, 0x0006]
+        assert got[0].src.address == 0xA228 and got[0].dst_ep == 1
+        assert got[1].dst.addr_mode == t.AddrMode.Group and got[1].dst_ep is None
+    finally:
+        await app.shutdown()
+
+
+async def test_join_and_leave_events(box, tmp_path, monkeypatch):
+    app = await _app(tmp_path)
+    joins, leaves = [], []
+    monkeypatch.setattr(app, "handle_join", lambda nwk, ieee, parent_nwk: joins.append((nwk, ieee)))
+    monkeypatch.setattr(app, "handle_leave", lambda nwk, ieee: leaves.append((nwk, ieee)))
+    monkeypatch.setattr(zncp_radio, "DEVICE_JOIN_MAX_DELAY", 0.01)
+    monkeypatch.setattr(zncp_radio, "ANNCE_GRACE_SEC", 0.01)
+    try:
+        import struct
+        box.event(zncp.EV_JOIN, BULB.serialize() + struct.pack("<HHBB", 0x1234, 0, 1, 0))
+        await asyncio.sleep(0.1)
+        assert joins == [(0x1234, BULB)]
+        box.event(zncp.EV_ANNCE, BULB.serialize() + struct.pack("<HB", 0x1234, 0x8E))
+        await asyncio.sleep(0.1)
+        assert len(joins) == 2
+        box.event(zncp.EV_LEAVE, BULB.serialize() + struct.pack("<HB", 0x1234, 0))
+        await asyncio.sleep(0.05)
+        assert leaves == [(0x1234, BULB)]
+    finally:
+        await app.shutdown()
+
+
+async def test_watchdog_permit_groups_and_remove(box, tmp_path):
+    app = await _app(tmp_path)
+    try:
+        await app._watchdog_feed()
+        box.stack_alive = 0
+        with pytest.raises(zncp.NcpError):
+            await app._watchdog_feed()
+        box.stack_alive = 1
+        await app.permit_ncp(300)
+        assert box.permit_s == 254
+        await app._subscribe_to_multicast_group(t.Group(0x0101), 1)
+        assert (0x0101, 1) in box.groups
+        await app._unsubscribe_from_multicast_group(t.Group(0x0101), 1)
+        assert not box.groups
+        dev = app.add_device(BULB, t.NWK(0xA228))
+        await app.force_remove(dev)
+        assert box.leaves == [(BULB.serialize(), 0xA228)]
+    finally:
+        await app.shutdown()
+
+
+async def test_link_drop_is_not_radio_loss(box, tmp_path, monkeypatch):
+    app = await _app(tmp_path)
+    lost = []
+    monkeypatch.setattr(app, "connection_lost", lambda exc: lost.append(exc))
+    try:
+        box.drop()
+        await asyncio.sleep(0.2)
+        await app._watchdog_feed()  # łącze wróciło samo
+        assert lost == [] and app.client.reconnects >= 1
+    finally:
+        await app.shutdown()
+
+
+def test_settings_and_gateway_class():
+    s = zm.settings_from_env({"M2S_ZIGBEE_RADIO": "m2s-ncp"})
+    assert s.radio == "m2s-ncp" and s.path == "box:///config/radios.json"
+    assert zb._controller_class("m2s-ncp") is zncp_radio.ControllerApplication
+    gw = zncp_radio.gateway_class()
+    assert gw.radio_type.fget(None).controller is zncp_radio.ControllerApplication
+    assert zncp_radio.RadioTypeInfo().pretty_name == zncp_radio.DISPLAY_NAME
