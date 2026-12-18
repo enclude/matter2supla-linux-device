@@ -98,7 +98,7 @@ Gdy sieć działa, sekcja pokazuje stan w jednym wierszu (kanał, liczba urządz
 - dołączenie przez router (żarówkę) się nie udaje - Ziggurat 0.5.1 (najnowszy obraz) odrzuca niezaszyfrowane zgłoszenie dołączenia od routera, który ma własny klucz łącza (`Dropping unencrypted Update-Device from router ... that holds a unique link key`), a router po chwili zgłasza `IndirectTransactionExpiry`. To otwarty błąd stosu Ziggurat (zgłoszenie [zigpy/ziggurat#164](https://github.com/zigpy/ziggurat/issues/164), dotyczy routerów różnych producentów), bez ustawienia, które by go wyłączało; łącznik nie ma na to wpływu;
 - dołączenie bezpośrednio do koordynatora kończyło się `Association response ... was not extracted: indirect transaction expired before ... polled`: urządzenie uśpione pyta o odpowiedź ok. 0,5 s po zgłoszeniu i patrzy na bit „ramka czeka” w potwierdzeniu, a wpis, który ten bit włącza, przychodził od serwera przez Wi-Fi za późno. Od firmware pudełka `v0.5.1-286` pudełko samo dopisuje adres z każdego zgłoszenia (Association Request) do tabeli oczekujących ramek, zanim prześle ramkę do serwera (w konsoli płytki: `Association Request od ... - adres w tabeli oczekujących ramek`). Wdrożone na bramce testowej; skuteczność przy pilocie jeszcze niesprawdzona. Zostaje drugie ograniczenie: ramkę dla urządzenia uśpionego serwer wysyła dopiero po zobaczeniu jego zapytania, a urządzenie czeka na nią zwykle kilkadziesiąt milisekund. Przez pudełko droga w tę stronę trwa ok. 100-600 ms (ping z bramki: średnio 135 ms z oszczędzaniem energii Wi-Fi, 132 ms bez), przez USB kilka. Dlatego urządzenia uśpione mogą nie działać z pudełkiem Zigbee bezpośrednio przy koordynatorze także po tej poprawce - autor Ziggurat opisuje połączenie `tcp://` jako przeznaczone do łącza przewodowego, Wi-Fi jako niezalecane. Przy płytce ESP przy USB tego ograniczenia nie ma.
 
-Kanał SUPLA powstaje dopiero wtedy, gdy rodzaj urządzenia jest pewny (kanału nie da się później zmienić). Urządzenie nieobsługiwane zostaje w sieci bez kanału, na liście [Urządzenia bez kanału](kanaly.md#urządzenia-bez-kanału), z przyciskiem „Diagnostyka”. Gdy w oknie parowania dołączy kilka urządzeń, wybór i nazwa (z kolejnym numerem) dotyczą wszystkich.
+Kanał SUPLA powstaje dopiero wtedy, gdy rodzaj urządzenia jest pewny (kanału nie da się później zmienić). Urządzenie nieobsługiwane zostaje w sieci bez kanału, na liście [Urządzenia bez kanału](kanaly.md#urządzenia-bez-kanału) i na [liście urządzeń Zigbee](#lista-urządzeń-zigbee), z przyciskiem „Diagnostyka”. Gdy w oknie parowania dołączy kilka urządzeń, wybór i nazwa (z kolejnym numerem) dotyczą wszystkich.
 
 W zakładce „Kanały” urządzenia Zigbee mają czerwone oznaczenie **Zigbee** (urządzenia Matter - **Matter**), a w szczegółach adres IEEE zamiast numeru węzła Matter:
 
@@ -117,6 +117,21 @@ W szczegółach kanału (zakładka „Kanały”, przycisk „Szczegóły”) ur
 - **Ostatnio widziane** - także dla urządzenia dostępnego (czas ostatniego komunikatu);
 - **Endpointy i klastry** (rozwijane) - klastry wejściowe i wyjściowe każdego endpointu;
 - **Rozpoznaj ponownie** - odczyt opisu urządzenia, powiązania, raportowanie i atrybuty od nowa (jak „Interview” / „Reconfigure” w Zigbee2MQTT), do 2 minut. Przydaje się, gdy urządzenie po aktualizacji firmware albo nieudanym parowaniu nie raportuje stanu. Urządzenie na baterii trzeba obudzić tuż przed. Kanał SUPLA się nie zmienia. Przycisk jest też na liście urządzeń bez kanału.
+
+## Lista urządzeń Zigbee
+
+Sekcja **Urządzenia Zigbee** (zakładka „Parowanie”, pod „Siecią Zigbee”, gdy sieć działa) pokazuje wszystkie urządzenia sparowane w sieci - także te bez kanału SUPLA: nieobsługiwane, ustawione „bez kanału”, piloty i urządzenia, których rozpoznanie się nie skończyło (oznaczenie „nierozpoznane”). Koordynatora na liście nie ma.
+
+W wierszu:
+
+- numer w kółku - kanał SUPLA urządzenia (przy kilku - numery albo pierwszy i liczba pozostałych), „-” - urządzenie bez własnego kanału;
+- nazwa (z kanału, nazwa lokalna albo model), rola i zasilanie, adres IEEE, producent, model i firmware;
+- kanały i grupy jako odnośniki - przejście do rozwiniętego wiersza w zakładce „Kanały” - albo powód braku kanału: ten sam co na liście [Urządzenia bez kanału](kanaly.md#urządzenia-bez-kanału) („typ urządzenia jeszcze nieobsługiwany”, „bez kanału SUPLA (wybór w panelu)”, „pilot…”), a także „rozpoznanie niedokończone” i „czeka na wybór z okna parowania”;
+- stan: dostępne / offline według łącznika (jego pytania do urządzeń zasilanych z sieci mają pierwszeństwo przed biblioteką zha - patrz [Dostępność](#dostępność)), LQI i „widziane” (ostatni komunikat).
+
+„Szczegóły” rozwijają adres sieciowy (NWK), LQI i RSSI, quirk, stan rozpoznania, dostępność według łącznika i zha, sposób sprawdzania (pytania bramki albo tylko komunikaty urządzenia na baterii) i endpointy. Przyciski - tylko te, które panel ma także w innych miejscach: **Znajdź** (gdy urządzenie ma klaster Identify i jest kanałem albo światłem sterowanym z panelu), **Dodaj kanał** (dla obsługiwanego endpointu bez kanału), **Zmień nazwę** (urządzenie bez kanału - nazwę kanału zmienia się w zakładce „Kanały”), **Rozpoznaj ponownie**, **Diagnostyka** i **Usuń z sieci Zigbee** (tylko urządzenie bez kanału i spoza grup). Bez hasła panelu lista jest tylko do podglądu.
+
+Lista pochodzi z `GET /api/zigbee/devices` (tylko odczyt, bez klucza sieci) i odświeża się co 2 s, gdy zakładka jest otwarta.
 
 ## Ustawienia w urządzeniu
 
