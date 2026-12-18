@@ -2722,6 +2722,10 @@ function radioCard(b, data) {
   card.append(title);
   const statusBox = el("div");
   for (const note of b.notes || []) card.append(el("div", "notice warn", note));
+  // Pudełko Zigbee po Wi-Fi (zigbee-rcp) wycofane 2026-12-18: już używane działa dalej, nowego panel nie proponuje przejąć.
+  if (b.rcp) card.append(el("div", "notice warn", b.ours
+    ? "Pudełko Zigbee po Wi-Fi jest wycofane: urządzenia zasilane z sieci działają dalej, ale urządzeń na baterii nie da się przez nie sparować. Do parowania - radio Zigbee przy USB."
+    : "Pudełko Zigbee po Wi-Fi jest wycofane - panel nie proponuje jego przejęcia (urządzeń na baterii nie da się przez nie sparować). Wcześniej używane pudełko przejmiesz ponownie przez kabel USB: sudo ./host/radio-box.sh."));
   if (b.problem) card.append(el("div", "notice bad", RADIO_PROBLEM[b.problem] || b.problem));
   const moved = b.address_change;
   if (moved && moved.state === "unverified") {
@@ -2730,7 +2734,7 @@ function radioCard(b, data) {
   if (b.error && !b.problem) card.append(el("div", "meta", "Ostatni odczyt: " + b.error));
   card.append(radioFacts(b));
   const actions = el("div", "actions");
-  if (b.supported && (!b.ours || b.problem === "reset" || b.problem === "token_rejected" || b.problem === "cert_changed")) {
+  if (b.supported && !(b.rcp && !b.ours) && (!b.ours || b.problem === "reset" || b.problem === "token_rejected" || b.problem === "cert_changed")) {
     const adopt = el("button", "primary", b.ours ? "Przejmij ponownie" : "Przejmij");
     adopt.type = "button";
     adopt.disabled = !!b.busy;
@@ -2789,7 +2793,7 @@ function radioCard(b, data) {
       const zb = el("button", b.zigbee_radio ? null : "primary", b.zigbee_radio ? "Przestań używać jako radia Zigbee" : "Użyj jako radio Zigbee");
       zb.type = "button";
       zb.onclick = () => {
-        if (!b.zigbee_radio && !confirm(`Używać „${b.name}” jako radia Zigbee bramki? Sieć i sparowane urządzenia zostają (są w bazie bramki). Na serwerze w .env musi być dodatek docker-compose.zigbee-box.yml zamiast zigbee-esp albo zigbee-usb.`)) return;
+        if (!b.zigbee_radio && !confirm(`Używać „${b.name}” jako radia Zigbee bramki? Sieć i sparowane urządzenia zostają (są w bazie bramki). Na serwerze w .env musi być dodatek docker-compose.zigbee-box.yml zamiast zigbee-esp albo zigbee-usb.\n\nUwaga: pudełko Zigbee po Wi-Fi jest wycofane - urządzeń na baterii nie da się przez nie sparować.`)) return;
         radioAct(statusBox, async () => (await radioPost(`/api/radios/${b.id}/zigbee`, { use: !b.zigbee_radio })).message);
       };
       actions.append(zb);
