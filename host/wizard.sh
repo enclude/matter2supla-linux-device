@@ -21,7 +21,7 @@
 #   --box-wifi=ask|matter|keep|skip  Wi-Fi pudełka: nowe dane, sieć urządzeń Matter over Wi-Fi, bez zmian, pomiń
 #   --box-thread=new|move|none  sieć Thread na pudełku: nowa, przeniesiona z dongla USB, bez zmian
 #   --no-adopt             nie przejmuj pudełka automatycznie (tylko Wi-Fi; przejęcie w panelu)
-#   --zigbee=none|usb|esp|box  Zigbee: bez, dongle USB, płytka ESP z ot_rcp, pudełko Zigbee w Wi-Fi
+#   --zigbee=none|usb|esp  Zigbee: bez, dongle USB, płytka ESP z ot_rcp przy USB
 #   --zigbee-port=PORT     port radia Zigbee (dongla albo płytki ESP)
 #   --zigbee-radio=znp|ezsp  rodzaj dongla Zigbee (domyślnie z nazwy produktu)
 #   --bluetooth=phone|host|none  parowanie: telefon, adapter tego komputera, bez Bluetootha
@@ -387,11 +387,15 @@ if [ -z "$ZIGBEE" ]; then
   mapfile -t ZB_DONGLES < <(ports_with zigbee-znp; ports_with zigbee-ezsp)
   [ "$EXISTING" = 0 ] && [ "${#ZB_DONGLES[@]}" -gt 0 ] && ZIGBEE=usb
   if [ "$TTY" = 1 ]; then
+    # Pudełko Zigbee po Wi-Fi (zigbee-rcp) wycofane z kreatora 2026-12-18 - w menu tylko, gdy ta instalacja
+    # już go używa (działa dalej dla urządzeń zasilanych z sieci).
+    ZB_KEEP_BOX=()
+    [ "$ZIGBEE" = box ] && ZB_KEEP_BOX=(box "pudełko Zigbee w sieci Wi-Fi - bez zmian (wycofane; urządzenia na baterii i parowanie tylko z radiem przy USB)")
     choose ZIGBEE "Urządzenia Zigbee (przejęcie sieci z Zigbee2MQTT robi się potem w panelu):" "$ZIGBEE" \
       none "bez Zigbee" \
       usb "dongle USB (Sonoff ZBDongle-P albo ZBDongle-E)" \
       esp "płytka ESP32-C5/C6/H2 z ot_rcp przy USB (Ziggurat, eksperymentalne)" \
-      box "pudełko Zigbee w sieci Wi-Fi (eksperymentalne, 2-3 razy wolniejsze niż przy USB)"
+      "${ZB_KEEP_BOX[@]}"
   fi
 fi
 ZIGBEE_DEVICE=""; BOX_ZIGBEE_PORT=""
@@ -424,7 +428,9 @@ case "$ZIGBEE" in
     [ "$(readlink -f "$ZIGBEE_DEVICE")" != "$(readlink -f "${THREAD_DEVICE:-/nonexistent}")" ] || { echo "Radio Zigbee i Thread to ten sam port." >&2; exit 2; }
     ;;
   box)
-    out "Pudełko Zigbee po Wi-Fi: zmierzone opóźnienie poleceń mediana 355 ms, pojedyncze do kilku sekund (przy USB ok. 120 ms)."
+    out "Pudełko Zigbee po Wi-Fi jest wycofane (2026-12-18): urządzenia na baterii nie dają się przez nie sparować,"
+    out "a łącze zrywa się przy parowaniu. Urządzenia zasilane z sieci działają dalej; do parowania - radio przy USB."
+    out "Opis: $DOCS/instrukcja/zigbee/"
     if [ "${#ZIGBEE_BOXES[@]}" -gt 0 ]; then
       choose_port BOX_ZIGBEE_PORT "Które pudełko Zigbee ustawić?" "${ZIGBEE_BOXES[@]}"
     else

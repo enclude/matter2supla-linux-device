@@ -15,7 +15,7 @@
 #     --zigbee=usb  także Zigbee z donglem USB (Sonoff ZBDongle-P) - reguła udev /dev/zigbee po nazwie produktu
 #     --zigbee=esp  także Zigbee z drugą płytką ESP (ot_rcp + Ziggurat) - wymaga gotowych reguł udev
 #                 /dev/thread-rcp i /dev/zigbee-rcp (host/99-zigbee.rules.example: płytki po gnieździe USB)
-#     --zigbee=box  Zigbee przez pudełko radiowe w sieci Wi-Fi (eksperymentalne); --zigbee=none - bez Zigbee
+#     --zigbee=none  bez Zigbee
 #     --thread=usb  radio Thread: dongle USB z firmware ot_rcp i kontener otbr
 #     --thread=box  radio Thread: pudełko radiowe w sieci (ESP32 z Wi-Fi), bez dongla i bez otbr
 #                 Domyślnie: dongle, jeśli jest podłączony (albo /dev/thread-rcp istnieje), w przeciwnym razie pudełko.
@@ -195,7 +195,14 @@ if [ "$ZIGBEE" = esp ]; then
   fi
   echo "Płytka Zigbee: $ZIGBEE_PORT_PATH -> $(readlink -f "$ZIGBEE_PORT_PATH")"
 fi
-[ "$ZIGBEE" = box ] && echo "Radio Zigbee: pudełko w sieci Wi-Fi (wybór w panelu, zakładka Radia)."
+if [ "$ZIGBEE" = box ]; then
+  # Pudełko Zigbee po Wi-Fi (zigbee-rcp) wycofane z kreatora i strony wgrywania 2026-12-18; opcja działa dalej
+  # dla istniejących instalacji, ale nie jest już oferowana.
+  echo "UWAGA: --zigbee=box (pudełko Zigbee po Wi-Fi) jest wycofane: urządzenia na baterii nie dają się przez nie" >&2
+  echo "sparować, a łącze zrywa się przy parowaniu. Urządzenia zasilane z sieci działają dalej; do parowania i urządzeń" >&2
+  echo "na baterii radio przy USB (--zigbee=usb albo --zigbee=esp). Opis: https://enclude.github.io/matter2supla-linux-device/instrukcja/zigbee/" >&2
+  echo "Radio Zigbee: pudełko w sieci Wi-Fi (wybór w panelu, zakładka Radia)."
+fi
 if [ "$THREAD" = box ]; then
   echo "Dongle Thread: pominięte - radiem Thread jest pudełko w sieci."
 elif [ -n "$THREAD_DEVICE" ]; then
