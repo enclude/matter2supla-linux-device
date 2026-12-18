@@ -1,8 +1,9 @@
 #!/bin/bash
+# shellcheck disable=SC1111   # polskie cudzysłowy „…” w komunikatach są zamierzone
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Ręczna aktualizacja bramki do wybranego wydania. Nic nie uruchamia tego skryptu samoczynnie -
-# ani timer, ani panel WWW; panel tylko informuje, że jest nowsza wersja.
+# Aktualizacja bramki do wybranego wydania. Nic nie uruchamia tego skryptu samoczynnie (bez timera);
+# z panelu WWW tylko przez host/panel-update.sh, po kliknięciu „Aktualizuj” i przy M2S_PANEL_UPDATE=1.
 #
 # Użycie (w katalogu projektu):
 #   sudo ./host/update.sh [--check] [--yes] [--without-backup] [wersja]
@@ -11,6 +12,8 @@
 #     --without-backup  aktualizuj, mimo że kopia stanu się nie udała (np. treść łącznika blokuje kopię,
 #                a aktualizacja zawiera poprawki bezpieczeństwa); kopia plików projektu i tak powstaje
 #     wersja     np. 0.3.0 albo v0.3.0; domyślnie najnowsze wydanie z GitHuba
+#     --expect=X.Y.Z  tryb zlecenia z panelu: tylko do najnowszego wydania, tylko gdy jest nim X.Y.Z i jest
+#                nowsze od zainstalowanego wydania; bez wersji w argumencie i bez --without-backup
 #
 # Kolejność: kontrole wstępne (w tym pobranie obrazów nowej wersji) -> kopia zapasowa stanu
 # i dotychczasowych plików projektu do OSOBNEGO katalogu -> nowe pliki projektu -> M2S_VERSION
@@ -31,6 +34,7 @@ set -euo pipefail
 
 REPO="enclude/matter2supla-linux-device"
 API_URL="https://api.github.com/repos/$REPO/releases/latest"
+REPO_URL="https://github.com/$REPO.git"   # zlecenie z panelu: tagi tylko stąd, nie z remote w .git/config
 ROLLBACK_TAG="przed-aktualizacja"
 OWN_SERVICES=(bridge supla)   # tylko obrazy tego projektu są pobierane i podmieniane
 UNKNOWN="nieznana"
@@ -51,7 +55,7 @@ declare -A OLD_ID=() OLD_REF=()
 step() { echo; echo "== $*"; }
 die() { echo "BŁĄD: $*" >&2; exit 1; }
 
-usage() { sed -n '4,12p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '5,16p' "$0" | sed 's/^# \{0,1\}//'; }
 
 fetch() {   # fetch <adres> [plik]; bez pliku wynik trafia na standardowe wyjście
   if command -v curl >/dev/null; then
@@ -202,10 +206,12 @@ on_exit() {
 }
 
 main() {
-  local check=0 yes=0 without_backup=0 wanted="" arg
+  local check=0 yes=0 without_backup=0 wanted="" expect="" arg
   for arg in "$@"; do
     case "$arg" in
       --check) check=1 ;;
+      --expect=*) expect="${arg#--expect=}"
+                  [[ "$expect" =~ ^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$ ]] || die "--expect: wersja ma mieć postać X.Y.Z" ;;
       --yes|-y) yes=1 ;;
       --without-backup) without_backup=1 ;;
       -h|--help) usage; exit 0 ;;
@@ -213,11 +219,16 @@ main() {
       *) [ -z "$wanted" ] || die "podaj najwyżej jedną wersję"; wanted="$arg" ;;
     esac
   done
+  if [ -n "$expect" ] && { [ -n "$wanted" ] || [ "$without_backup" = 1 ] || [ "$check" = 1 ]; }; then
+    die "--expect nie łączy się z wersją w argumencie, --without-backup ani --check"
+  fi
   [ "$(id -u)" -eq 0 ] || { echo "Uruchom przez sudo" >&2; exit 1; }
   # shellcheck source=host/lib-safe-io.sh
   . "$DIR/host/lib-safe-io.sh"
   # Repozytorium i skrypty zwykłego użytkownika nie są aktualizowane jako root - najpierw naprawa układu.
   m2s_require_safe_layout
+  # Nie w trakcie kopii, odtworzenia ani drugiej aktualizacji (zlecenie z panelu ma już blokadę - dziedziczy ją).
+  [ "$check" = 1 ] || m2s_host_lock || die "inna praca na hoście trwa - nic nie zostało zmienione"
   command -v docker >/dev/null && docker compose version >/dev/null 2>&1 || die "brak Dockera z wtyczką compose"
 
   UPDATE_DIR="$(readlink -m "${M2S_UPDATE_BACKUP_DIR:-$DIR/backups-update}")"
@@ -253,6 +264,13 @@ main() {
     TARGET="$latest"
   fi
   echo "Docelowa:           $TARGET"
+  if [ -n "$expect" ]; then
+    # Zlecenie z panelu (łącznik nie jest zaufany): wyłącznie najnowsze wydanie, które potwierdził użytkownik,
+    # i wyłącznie w górę - bez cofania, bez ponownej instalacji tej samej wersji, bez instalacji spoza wydań.
+    [ "$TARGET" = "$expect" ] || die "najnowsze wydanie to $TARGET, a panel zlecił $expect - odśwież panel i zleć ponownie"
+    is_number "$CURRENT" || die "zainstalowana wersja ($CURRENT) nie jest wydaniem - pierwszą aktualizację zrób na hoście: sudo ./host/update.sh"
+    newer "$TARGET" "$CURRENT" || die "wersja $TARGET nie jest nowsza od zainstalowanej ($CURRENT) - nic do zrobienia"
+  fi
   if [ "$CURRENT" = "$TARGET" ]; then
     echo "Ta wersja jest już zainstalowana - nic do zrobienia."
     exit 0
@@ -285,7 +303,11 @@ main() {
       die "w katalogu projektu są lokalne zmiany (lista wyżej). Zatwierdź je albo wycofaj (git stash) i uruchom skrypt ponownie."
     fi
     PREV_REF="$(g symbolic-ref -q --short HEAD || g rev-parse HEAD)"
-    g fetch --quiet --tags || die "git fetch nie powiódł się"
+    if [ -n "$expect" ]; then
+      g fetch --quiet --tags "$REPO_URL" || die "git fetch z $REPO_URL nie powiódł się"
+    else
+      g fetch --quiet --tags || die "git fetch nie powiódł się"
+    fi
     g rev-parse -q --verify "refs/tags/v$TARGET^{commit}" >/dev/null || die "w repozytorium nie ma tagu v$TARGET"
     echo "Pliki projektu: repozytorium git (teraz: $PREV_REF), przejście na tag v$TARGET."
   else
@@ -369,9 +391,15 @@ albo, jeśli aktualizacja jest pilna, uruchom ponownie z --without-backup (dane 
   step "4/6 Pliki projektu w wersji $TARGET"
   if [ "$MODE" = git ]; then
     g_checkout "v$TARGET"
+    # Na pewno ten commit, na który wskazuje tag (a nie np. gałąź o tej samej nazwie).
+    [ "$(g rev-parse HEAD)" = "$(g rev-parse "refs/tags/v$TARGET^{commit}")" ] || die "po zmianie wersji HEAD nie wskazuje tagu v$TARGET"
   else
     apply_tree "$TMP/new"
   fi
+  # Nowe pliki w układzie, który przyjmą skrypty roota (kontrolą z nowej wersji: zna jej pliki compose).
+  local problems
+  problems="$( . "$DIR/host/lib-safe-io.sh" && m2s_layout_problems "$DIR" )" || problems="TREE kontrola układu nie zadziałała"
+  [ -z "$problems" ] || { printf '%s\n' "$problems" >&2; die "pliki nowej wersji mają niebezpieczny układ (lista wyżej)"; }
   echo "Gotowe."
 
   step "5/6 Obrazy i start usług"
