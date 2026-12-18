@@ -19,9 +19,10 @@ Na tej samej stronie są też:
 
 - **„Radio Zigbee” - „Dongle USB”** - ten sam firmware `ot_rcp` na drugą płytkę, która pracuje jako radio Zigbee ([Zigbee](../instrukcja/zigbee.md)),
 - **„Radio Thread” - „Pudełko radiowe Wi-Fi”** - firmware z tego repozytorium dla ESP32-C6 i C5 (router graniczny Thread z Wi-Fi, Wi-Fi ustawiane zaraz po wgraniu); pierwsze uruchomienie na ESP32-C6 2026-12-17, opis w [Pudełko radiowe w sieci](pudelko-radiowe.md),
-- **„Radio Zigbee” - „Pudełko Zigbee Wi-Fi”** - eksperymentalne radio Zigbee przez Wi-Fi, wyraźnie wolniejsze od dongla USB ([Zigbee](../instrukcja/zigbee.md)),
 - zakładka **„Konsola”** - podgląd tego, co wypisuje płytka, polecenia dla pudełka radiowego, wysłanie zapisu autorom i podgląd na żywo,
 - strona **`/dev`** (odnośnik „dla rozwijających” w stopce) - wersja rozwojowa z gałęzi `main` obok wydania, wszystkie pliki z sumami i zestaw diagnostyczny pudełka.
+
+Pudełko Zigbee po Wi-Fi zostało wycofane ze strony 2026-12-18 ([Zigbee](../instrukcja/zigbee.md#pudełko-zigbee-w-sieci-wi-fi)).
 
 Skąd strona bierze firmware: wydanie to pliki dołączone do wydania na GitHubie (budowane w GitHub Actions), a wersja rozwojowa jest budowana na serwerze strony z każdej zmiany firmware w `main`. Dopóki żadne wydanie nie zawiera firmware, strona główna pokazuje wersję rozwojową. Obrazy nie są podpisane.
 
