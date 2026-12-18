@@ -29,6 +29,7 @@ import dataclasses
 import logging
 import os
 import random
+import re
 import struct
 import time
 from typing import Any, Awaitable, Callable
@@ -578,6 +579,10 @@ def link_factory(path: str, baudrate: int = 115200) -> LinkFactory:
 # --- klient -----------------------------------------------------------------------------------------
 
 
+CONSOLE_OWN_RE = re.compile(r"^[EW] \(\d+\) m2s")      # ESP_LOGW/ESP_LOGE z kodu pudełka
+CONSOLE_COLOR_RE = re.compile(r"\x1b\[[0-9;]*m")          # kolory dziennika ESP-IDF
+
+
 class NcpClient:
     """Zapytania i zdarzenia M2S-ZNCP z samoczynnym wznawianiem łącza.
 
@@ -675,14 +680,16 @@ class NcpClient:
             self.on_resync("część zdarzeń z pudełka przepadła (przerwa w łączu)")
 
     def _on_console(self, data: bytes) -> None:
-        """Dziennik konsoli pudełka (łącze szeregowe) - linie do loggera `m2s_bridge.zncp.console` (DEBUG)."""
+        """Dziennik konsoli pudełka (łącze szeregowe) - linie do loggera `m2s_bridge.zncp.console`: ostrzeżenia
+        i błędy samego firmware pudełka (znaczniki `m2s*`, np. utrata Wi-Fi) jako INFO, reszta DEBUG."""
         self._console += data
         while b"\n" in self._console:
             line, _, rest = bytes(self._console).partition(b"\n")
             self._console = bytearray(rest)
-            text = line.decode("utf-8", errors="replace").strip()
+            text = CONSOLE_COLOR_RE.sub("", line.decode("utf-8", errors="replace")).strip()
             if text:
-                self.console_log.debug("%s", text[:300])
+                level = logging.INFO if CONSOLE_OWN_RE.match(text) else logging.DEBUG
+                self.console_log.log(level, "%s", text[:300])
         if len(self._console) > 1024:
             self._console.clear()
 

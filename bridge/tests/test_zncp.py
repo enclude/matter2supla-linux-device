@@ -188,3 +188,14 @@ def test_link_factory_paths():
     assert zncp.link_factory("box:///config/radios.json") is not None
     assert zncp.link_factory("/dev/ttyUSB0") is not None
     assert zncp.link_factory("serial:///dev/ttyUSB0") is not None
+
+
+def test_console_lines_of_box_firmware_warnings_are_info(caplog):
+    import logging
+
+    client = zncp.NcpClient(lambda: None)
+    caplog.set_level(logging.DEBUG, logger="m2s_bridge.zncp.console")
+    client._on_console(b"\x1b[0;33mW (30201) m2s_wifi: brak po\xc5\x82\xc4\x85czenia z Wi-Fi (pow\xc3\xb3d 2)\x1b[0m\n"
+                       b"W (7806) wifi:(cap)capinfo:0x1511\nI (3150) m2s_zncp: PAN ID\n")
+    levels = [(r.levelno, r.getMessage()[:12]) for r in caplog.records]
+    assert levels == [(logging.INFO, "W (30201) m2"), (logging.DEBUG, "W (7806) wif"), (logging.DEBUG, "I (3150) m2s")]
