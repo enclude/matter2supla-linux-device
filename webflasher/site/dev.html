@@ -49,6 +49,7 @@
     <section class="card" aria-labelledby="d-kanaly">
       <p class="kicker">Kanały firmware na tej stronie</p>
       <h2 id="d-kanaly">Wydanie i wersja rozwojowa</h2>
+      <div class="callout" id="automat-status" role="status" hidden></div>
       <div class="tablewrap">
         <table class="chan">
           <tr><th scope="col"></th><th scope="col"><span class="badge stable">wydanie</span></th><th scope="col"><span class="badge edge">wersja rozwojowa (main)</span></th></tr>
@@ -75,17 +76,20 @@
       <div class="devinstall" id="devinstall">
         <div class="install" data-kind="ot-rcp">
           <h3>Radio Thread / Zigbee (ot_rcp)</h3>
-          <esp-web-install-button data-name="ot-rcp"><button slot="activate" class="primary">Wgraj ot_rcp</button></esp-web-install-button>
+          <esp-web-install-button hidden data-name="ot-rcp"><button slot="activate" class="primary">Wgraj ot_rcp</button></esp-web-install-button>
+          <button type="button" class="primary" disabled data-pending="Wgraj ot_rcp">Wgraj ot_rcp</button>
           <span class="ver"></span>
         </div>
         <div class="install" data-kind="thread-br">
           <h3>Pudełko Thread (thread-br)</h3>
-          <esp-web-install-button data-name="thread-br"><button slot="activate" class="primary">Wgraj pudełko Thread</button></esp-web-install-button>
+          <esp-web-install-button hidden data-name="thread-br"><button slot="activate" class="primary">Wgraj pudełko Thread</button></esp-web-install-button>
+          <button type="button" class="primary" disabled data-pending="Wgraj pudełko Thread">Wgraj pudełko Thread</button>
           <span class="ver"></span>
         </div>
         <div class="install" data-kind="zigbee-ncp">
           <h3>Pudełko Zigbee (zigbee-ncp)</h3>
-          <esp-web-install-button data-name="zigbee-ncp"><button slot="activate" class="primary">Wgraj pudełko Zigbee</button></esp-web-install-button>
+          <esp-web-install-button hidden data-name="zigbee-ncp"><button slot="activate" class="primary">Wgraj pudełko Zigbee</button></esp-web-install-button>
+          <button type="button" class="primary" disabled data-pending="Wgraj pudełko Zigbee">Wgraj pudełko Zigbee</button>
           <span class="ver"></span>
         </div>
       </div>

@@ -94,7 +94,11 @@
     }
     for (const kind of ["ot-rcp", "thread-br", "zigbee-ncp"]) {
       const ok = F.hasKind(fw, kind);
-      for (const b of document.querySelectorAll('esp-web-install-button[data-kind="' + kind + '"]')) b.hidden = !ok;
+      // Przycisk dopiero, gdy jego manifest i wszystkie obrazy z niego są w opublikowanym zestawie; do tego czasu
+      // (i gdy czegoś brakuje) nieaktywny przycisk zastępczy „jeszcze nieopublikowane”.
+      for (const b of document.querySelectorAll('esp-web-install-button[data-kind="' + kind + '"]')) {
+        F.manifestReady(fw, kind, b.getAttribute("manifest")).then((ready) => F.setReady(b, ready));
+      }
       for (const el of document.querySelectorAll('[data-version="' + kind + '"]')) {
         el.textContent = ok ? F.versionFor(fw, kind) : "ten firmware nie jest jeszcze opublikowany na tej stronie";
       }

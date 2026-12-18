@@ -102,8 +102,9 @@ h1 { font: 700 clamp(30px, 5vw, 48px)/1.08 var(--display); letter-spacing: -.01e
 .btn, button.primary { display: inline-flex; align-items: center; gap: 8px; font: 600 15px/1 var(--display); letter-spacing: .03em; padding: 13px 20px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; text-decoration: none; transition: transform .12s, background .15s, border-color .15s; }
 .btn:hover:not(:disabled) { border-color: var(--copper); transform: translateY(-1px); }
 .btn:disabled { opacity: .45; cursor: default; }
+button.primary:disabled { opacity: .45; cursor: default; box-shadow: none; transform: none; background: var(--card); border-color: var(--line); color: var(--muted); }
 .btn.primary, button.primary { background: var(--go); border-color: var(--go); color: var(--go-ink); box-shadow: 0 6px 18px -8px var(--go); }
-.btn.primary:hover:not(:disabled), button.primary:hover { background: var(--go-hover); border-color: var(--go-hover); color: var(--go-ink); transform: translateY(-1px); }
+.btn.primary:hover:not(:disabled), button.primary:hover:not(:disabled) { background: var(--go-hover); border-color: var(--go-hover); color: var(--go-ink); transform: translateY(-1px); }
 .btn.small { font-size: 13.5px; padding: 9px 13px; border-radius: 8px; }
 
 /* --- treść --- */

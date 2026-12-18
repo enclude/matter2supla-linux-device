@@ -116,11 +116,12 @@
             <li>W okienku kliknij „Install” i poczekaj na koniec - trwa to poniżej minuty. Okienko jest po angielsku: to biblioteka ESP Web Tools.</li>
           </ol>
           <div class="install">
-            <esp-web-install-button manifest="firmware/current/manifest-ot-rcp.json" data-kind="ot-rcp">
+            <esp-web-install-button hidden manifest="firmware/current/manifest-ot-rcp.json" data-kind="ot-rcp">
               <button slot="activate" class="primary">Wgraj radio Thread</button>
               <p slot="unsupported" class="notice bad">Ta przeglądarka nie ma dostępu do portu szeregowego. Otwórz stronę w Chrome albo Edge na komputerze.</p>
               <p slot="not-allowed" class="notice bad">Strona musi być otwarta przez HTTPS, żeby przeglądarka pozwoliła na dostęp do portu.</p>
             </esp-web-install-button>
+            <button type="button" class="primary" disabled data-pending="Wgraj radio Thread">Wgraj radio Thread</button>
             <span class="ver" data-version="ot-rcp"></span>
           </div>
           <details class="files" data-files="ot-rcp">
@@ -170,11 +171,12 @@
             <li>Jeśli okienko nie zapyta o Wi-Fi: zakładka <a href="konsola.html#wifi-card">Konsola</a>, „Połącz” i formularz <strong>„Ustaw Wi-Fi”</strong> (hasło trafia tylko do płytki). Pudełko już wgrane wcześniej: kliknij przycisk wgrywania, wybierz port i „Connect to Wi-Fi” (Improv; z tej strony jeszcze niesprawdzone na płytce).</li>
           </ol>
           <div class="install">
-            <esp-web-install-button manifest="firmware/current/manifest-thread-br.json" data-kind="thread-br">
+            <esp-web-install-button hidden manifest="firmware/current/manifest-thread-br.json" data-kind="thread-br">
               <button slot="activate" class="primary">Wgraj pudełko radiowe</button>
               <p slot="unsupported" class="notice bad">Ta przeglądarka nie ma dostępu do portu szeregowego. Otwórz stronę w Chrome albo Edge na komputerze.</p>
               <p slot="not-allowed" class="notice bad">Strona musi być otwarta przez HTTPS, żeby przeglądarka pozwoliła na dostęp do portu.</p>
             </esp-web-install-button>
+            <button type="button" class="primary" disabled data-pending="Wgraj pudełko radiowe">Wgraj pudełko radiowe</button>
             <span class="ver" data-version="thread-br"></span>
           </div>
           <details class="files" data-files="thread-br">
@@ -226,11 +228,12 @@
             <li>Po wgraniu okienko zapyta o sieć Wi-Fi (Improv). Jeśli nie zapyta: zakładka <a href="konsola.html#wifi-card">Konsola</a>, „Połącz” i formularz „Ustaw Wi-Fi”.</li>
           </ol>
           <div class="install">
-            <esp-web-install-button manifest="firmware/current/manifest-zigbee-ncp.json" data-kind="zigbee-ncp">
+            <esp-web-install-button hidden manifest="firmware/current/manifest-zigbee-ncp.json" data-kind="zigbee-ncp">
               <button slot="activate" class="primary">Wgraj pudełko Zigbee</button>
               <p slot="unsupported" class="notice bad">Ta przeglądarka nie ma dostępu do portu szeregowego. Otwórz stronę w Chrome albo Edge na komputerze.</p>
               <p slot="not-allowed" class="notice bad">Strona musi być otwarta przez HTTPS, żeby przeglądarka pozwoliła na dostęp do portu.</p>
             </esp-web-install-button>
+            <button type="button" class="primary" disabled data-pending="Wgraj pudełko Zigbee">Wgraj pudełko Zigbee</button>
             <span class="ver" data-version="zigbee-ncp"></span>
           </div>
           <details class="files" data-files="zigbee-ncp">
@@ -282,11 +285,12 @@
             <li>W okienku kliknij „Install” i poczekaj na koniec (poniżej minuty). Wgranie kasuje dotychczasowy firmware płytki.</li>
           </ol>
           <div class="install">
-            <esp-web-install-button manifest="firmware/current/manifest-ot-rcp-zigbee.json" data-kind="ot-rcp">
+            <esp-web-install-button hidden manifest="firmware/current/manifest-ot-rcp-zigbee.json" data-kind="ot-rcp">
               <button slot="activate" class="primary">Wgraj radio Zigbee</button>
               <p slot="unsupported" class="notice bad">Ta przeglądarka nie ma dostępu do portu szeregowego. Otwórz stronę w Chrome albo Edge na komputerze.</p>
               <p slot="not-allowed" class="notice bad">Strona musi być otwarta przez HTTPS, żeby przeglądarka pozwoliła na dostęp do portu.</p>
             </esp-web-install-button>
+            <button type="button" class="primary" disabled data-pending="Wgraj radio Zigbee">Wgraj radio Zigbee</button>
             <span class="ver" data-version="ot-rcp"></span>
           </div>
           <p class="muted">Pliki i sumy kontrolne są te same co dla radia Thread (lista przy dongle Thread).</p>

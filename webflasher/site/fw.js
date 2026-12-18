@@ -28,6 +28,32 @@
     return Boolean(fw) && fw.index.files.some((f) => f.kind === kind && f.type === "full");
   }
 
+  // Czy przycisk instalacji może wskazywać `manifestUrl`: rodzaj jest w spisie kanału, manifest odpowiada i każdy
+  // obraz, który wskazuje, jest w spisie. Inaczej ESP Web Tools otworzyłby okienko z błędem pobierania (np. nowy
+  // rodzaj firmware, którego serwer jeszcze nie opublikował).
+  function manifestReady(fw, kind, manifestUrl) {
+    if (!hasKind(fw, kind) || typeof manifestUrl !== "string" || !manifestUrl) return Promise.resolve(false);
+    const names = new Set(fw.index.files.map((f) => f.name));
+    return getText(manifestUrl).then((t) => {
+      let m = null;
+      try { m = t ? JSON.parse(t) : null; } catch (e) { return false; }
+      if (!m || !Array.isArray(m.builds) || !m.builds.length) return false;
+      return m.builds.every((b) => b && Array.isArray(b.parts) && b.parts.length &&
+        b.parts.every((p) => p && typeof p.path === "string" && names.has(p.path)));
+    });
+  }
+
+  // Przycisk instalacji (esp-web-install-button) albo, gdy firmware nie jest opublikowany, nieaktywny przycisk
+  // zastępczy obok niego (element [data-pending] w tym samym bloku .install). ready === null: jeszcze sprawdzane.
+  function setReady(button, ready) {
+    button.hidden = ready !== true;
+    const box = button.closest(".install");
+    const pending = box ? box.querySelector("[data-pending]") : null;
+    if (!pending) return;
+    pending.hidden = ready === true;
+    pending.textContent = (pending.getAttribute("data-pending") || "Wgraj") + (ready === false ? " - jeszcze nieopublikowane" : "");
+  }
+
   function size(n) {
     if (typeof n !== "number") return "";
     if (n < 1024) return n + " B";
@@ -83,5 +109,26 @@
     return files.length;
   }
 
-  window.M2sFw = { load: load, hasKind: hasKind, size: size, commitUrl: commitUrl, describe: describe, versionFor: versionFor, fillFiles: fillFiles, REPO_URL: REPO_URL };
+  // Stan automatu na serwerze strony (firmware/automat.json, zapisuje go lib-repo.sh) albo null. Tylko pola o znanym
+  // kształcie; tekst trafia na stronę wyłącznie przez textContent.
+  function loadAutomat() {
+    const COMMIT = /^[0-9a-f]{40}$/;
+    const TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/;
+    const time = (v) => (typeof v === "string" && TIME.test(v) ? v : null);
+    return getText("firmware/automat.json").then((t) => {
+      let a = null;
+      try { a = t ? JSON.parse(t) : null; } catch (e) { return null; }
+      if (!a || typeof a !== "object" || !time(a.checked)) return null;
+      const job = (j, extra) => (j && typeof j === "object" && COMMIT.test(j.commit || "") ? Object.assign({ commit: j.commit }, extra(j)) : null);
+      return {
+        checked: a.checked,
+        outdated: Array.isArray(a.outdated) ? a.outdated.filter((n) => typeof n === "string" && /^[a-z_-]+\.(sh|py|yml)$/.test(n)) : [],
+        outdatedSince: time(a.outdated_since),
+        failed: job(a.edge_failed, (j) => ({ stage: j.stage === "budowa" || j.stage === "sprawdzenie" ? j.stage : null, at: time(j.at) })),
+        building: job(a.edge_building, (j) => ({ since: time(j.since) })),
+      };
+    });
+  }
+
+  window.M2sFw = { load: load, hasKind: hasKind, manifestReady: manifestReady, setReady: setReady, loadAutomat: loadAutomat, size: size, commitUrl: commitUrl, describe: describe, versionFor: versionFor, fillFiles: fillFiles, REPO_URL: REPO_URL };
 })();
