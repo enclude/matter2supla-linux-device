@@ -441,7 +441,8 @@ static bool app_signal(const ezb_app_signal_t *sig)
         m2s_wr_u8(&w, u->status);
         m2s_wr_u8(&w, u->tc_action);
         emit_event(M2S_ZNCP_EV_JOIN, p, w.len);
-        ESP_LOGI(TAG, "urządzenie 0x%04x (rodzic 0x%04x): stan %u", u->short_addr, u->parent_short, u->status);
+        ESP_LOGI(TAG, "urządzenie 0x%04x (rodzic 0x%04x): stan %u, decyzja %u", u->short_addr, u->parent_short,
+                 u->status, u->tc_action);
         break;
     }
     case EZB_ZDO_SIGNAL_LEAVE_INDICATION: {
@@ -450,6 +451,7 @@ static bool app_signal(const ezb_app_signal_t *sig)
         m2s_wr_u16(&w, l->short_addr);
         m2s_wr_u8(&w, l->leave_type);
         emit_event(M2S_ZNCP_EV_LEAVE, p, w.len);
+        ESP_LOGI(TAG, "urządzenie 0x%04x opuszcza sieć (rodzaj %u)", l->short_addr, l->leave_type);
         break;
     }
     case EZB_ZDO_SIGNAL_DEVICE_AUTHORIZED: {
@@ -459,6 +461,8 @@ static bool app_signal(const ezb_app_signal_t *sig)
         m2s_wr_u8(&w, a->type);
         m2s_wr_u8(&w, a->status);
         emit_event(M2S_ZNCP_EV_AUTH, p, w.len);
+        ESP_LOGI(TAG, "urządzenie 0x%04x: autoryzacja (rodzaj %u) - %s", a->short_addr, a->type,
+                 a->status == 0 ? "udana" : a->status == 1 ? "przekroczony czas" : "nieudana");
         break;
     }
     case EZB_NWK_SIGNAL_PERMIT_JOIN_STATUS: {
@@ -1509,6 +1513,12 @@ static void stack_task(void *arg)
         ezb_set_extended_address(&ieee);  // adres koordynatora z kopii sieci (zamiast fabrycznego)
     }
     ezb_aps_secur_enable_distributed_security(false);
+    // Bez wymaganej wymiany klucza łącza z centrum zaufania (TCLK, R21): starsze urządzenia (np. pilot IKEA
+    // E1743) jej nie robią - stos czekał na nią, po upływie czasu usuwał urządzenie, a ono dołączało od nowa
+    // pod nowym adresem. Tak samo jak koordynatory Z-Stack i EmberZNet z zigpy (urządzenia R21 i tak ją robią).
+    if (ezb_secur_set_tclk_exchange_required(false) != EZB_ERR_NONE) {
+        ESP_LOGW(TAG, "wyłączenie wymaganej wymiany klucza TCLK nieudane");
+    }
     if (s_form_pending) {
         ezb_bdb_set_primary_channel_set(1UL << s_form.channel);
         ezb_bdb_set_secondary_channel_set(0);
