@@ -1,10 +1,10 @@
 # Aktualizacje
 
-Nowe wersje bramki to obrazy kontenerów `bridge` i `supla-device` w GitHub Container Registry. Panel informuje o nowym wydaniu, a aktualizację uruchamiasz ręcznie jednym poleceniem na hoście; ustawienia, parowania i tożsamość SUPLA zostają.
+Nowe wersje bramki to obrazy kontenerów `bridge` i `supla-device` w GitHub Container Registry. Panel informuje o nowym wydaniu, a aktualizację uruchamiasz ręcznie: jednym poleceniem na hoście albo - po włączeniu na hoście - przyciskiem „Aktualizuj” w panelu ([niżej](#aktualizacja-z-panelu)); ustawienia, parowania i tożsamość SUPLA zostają.
 
 **Stan sprawdzenia:** sprawdzone na Raspberry Pi 4B: pipeline wydał `v0.2.0` (obrazy `0.2.0` i `latest`, wydanie w GitHubie), a `sudo ./host/update.sh --yes` zaktualizował działającą instalację z obrazów zbudowanych lokalnie (katalog bez repozytorium git) w ok. 1,5 minuty - kopia trafiła do `backups-update/`, `.env` zmienił się tylko o linię `M2S_VERSION`, `config/`, tożsamość urządzenia SUPLA i sieć Thread zostały bez zmian, kanały wróciły same, panel pokazuje wersję. Po wydaniu `v0.2.1` panel na wersji 0.2.0 zgłosił dostępną aktualizację, a drugie uruchomienie skryptu przeniosło instalację z 0.2.0 na 0.2.1 z tym samym wynikiem. Bieżący skrypt (2026-12-17) sprawdzony w kontenerze testowym z systemd i prawdziwym Dockerem, z lokalnym rejestrem obrazów i lokalnym repozytorium w miejsce GitHuba: aktualizacja repozytorium git należącego do roota 0.6.0 -> 0.7.0 z uruchomieniem `host/post-update.sh` oraz wycofanie, gdy łącznik nowej wersji restartuje się w kółko (pliki, `.env` i obrazy wróciły, usługi działają w poprzedniej wersji). Przejście z wersji 0.5.x: [niżej](#aktualizacja-z-wersji-05x-i-starszych).
 
-Zasada: **nic nie aktualizuje się samo.** Panel WWW tylko informuje, że jest nowsze wydanie; aktualizację uruchamia ręcznie użytkownik, jednym poleceniem na hoście.
+Zasada: **nic nie aktualizuje się samo.** Panel WWW informuje, że jest nowsze wydanie; aktualizację uruchamia użytkownik - poleceniem na hoście albo przyciskiem w panelu, zawsze z potwierdzeniem. Nie ma timera ani aktualizacji w tle.
 
 ## Wersje i tagi obrazów
 
@@ -33,7 +33,7 @@ Obrazy `ghcr.io/enclude/matter2supla-bridge` i `ghcr.io/enclude/matter2supla-sup
 Łącznik minutę po starcie, a potem raz na dobę pyta API GitHuba o najnowsze wydanie projektu (`https://api.github.com/repos/enclude/matter2supla-linux-device/releases/latest`). Żądanie nie zawiera żadnych danych użytkownika ani instalacji - tylko ogólny nagłówek `User-Agent: matter2supla`. Błąd sieci, brak wydań albo limit zapytań niczego nie zmienia w pracy łącznika (ślad jest tylko w logu na poziomie `DEBUG`).
 
 - W stopce panelu widać zainstalowaną wersję i skrót commita.
-- Gdy istnieje wydanie o wyższym numerze, u góry pojawia się komunikat „Dostępna wersja X” z odnośnikiem do opisu wydania i poleceniem aktualizacji. W panelu **nie ma** przycisku aktualizacji.
+- Gdy istnieje wydanie o wyższym numerze, u góry pojawia się komunikat „Dostępna wersja X” z odnośnikiem do opisu wydania. Przy włączonej [aktualizacji z panelu](#aktualizacja-z-panelu) ma przycisk „Aktualizuj…”, bez niej - polecenie dla hosta.
 
   ![Panel WWW - widok całości](../img/panel.png)
 - Wersje `dev` i `edge` nie są porównywane z wydaniami - komunikat się wtedy nie pojawia.
@@ -44,7 +44,44 @@ Wyłączenie sprawdzania - w `config/devices.yaml` (edytuj przy zatrzymanym łą
 update_check: false
 ```
 
-Po `docker compose up -d bridge` łącznik nie wysyła już żadnych zapytań o wersję.
+Po `docker compose up -d bridge` łącznik nie wysyła już żadnych zapytań o wersję. Przycisk „Sprawdź teraz” w zakładce „Aktualizacje” pyta GitHuba jednorazowo także przy wyłączonym sprawdzaniu (najwyżej raz na minutę).
+
+## Aktualizacja z panelu
+
+Zakładka **„Aktualizacje”**, sekcja **„Wersja bramki”**: zainstalowana wersja, najnowsze wydanie, przyciski „Aktualizuj do X…” i „Sprawdź teraz”, postęp, wynik, dziennik ostatniej aktualizacji i lista ostatnich prób. Pod spodem działa ten sam `host/update.sh` co z konsoli - z kopią zapasową przed zmianami i samoczynnym wycofaniem przy błędzie.
+
+**Stan sprawdzenia:** napisane i sprawdzone testami - łącznik (zlecenie, warunki przycisku, wrogi plik stanu), skrypty hosta w drzewach w `/tmp` z atrapami (`docker`, `curl`, `git`, `systemctl`, bez prawdziwego roota), przebieg w panelu w Chromium (okno potwierdzenia, postęp, zniknięcie łącznika w trakcie, powrót w nowej wersji). **Na prawdziwym hoście nieuruchomione** - wymaga instalacji z wydania i nowszego wydania do zainstalowania.
+
+### Włączenie
+
+Domyślnie wyłączone - także w instalacjach, które dostaną tę wersję przez aktualizację (aktualizacja niczego nie włącza sama). Kreator nowej instalacji (`host/wizard.sh`) proponuje włączenie ([Instalacja](../pierwsze-kroki/instalacja.md)). Na hoście, w katalogu projektu:
+
+```bash
+echo 'M2S_PANEL_UPDATE=1' | sudo tee -a .env > /dev/null
+sudo ./host/install-backup-timer.sh --refresh
+```
+
+Włącza tylko dokładnie `1` (zasady odczytu jak dla `M2S_HOST_MAINTENANCE`). Wymaga zainstalowanych jednostek kopii zapasowej (`host/install-backup-timer.sh`, robi to instalacja) - `--refresh` dokłada wtedy `m2s-update.path` i `m2s-update.service`. Wyłączenie: usuń linię z `.env` i znów `--refresh`. To osobny wyłącznik od odtwarzania i stanu początkowego z panelu (`M2S_HOST_MAINTENANCE`) - powód: [Bezpieczeństwo](../informacje/bezpieczenstwo.md#aktualizacja-z-panelu).
+
+Przycisk działa, gdy:
+
+- panel ma hasło i jesteś zalogowany (panel bez hasła tylko do podglądu),
+- host ma włączoną aktualizację z panelu (inaczej panel pokazuje polecenie włączenia),
+- zainstalowana wersja jest wydaniem `X.Y.Z` - instalacje `edge` i `dev` (np. drzewo wdrożone z gałęzi `main`) aktualizuje się z konsoli; pierwsze `sudo ./host/update.sh` przenosi je na wydanie,
+- jest nowsze wydanie (komunikat „Dostępna wersja”), nic nie czeka ani nie trwa, a od poprzedniej próby minęło 15 minut.
+
+### Przebieg
+
+1. **Potwierdzenie.** Okno podaje skok wersji (np. 0.6.0 → 0.7.0) z odnośnikiem do opisu wydania, mówi, że najpierw powstanie kopia, a bramka (panel, sterowanie z SUPLA, urządzenia) będzie niedostępna przez około minutę (z pobieraniem obrazów do kilku minut), i że przy błędzie host wróci do poprzedniej wersji.
+2. **Zlecenie.** Łącznik zapisuje `config/update-request` z trzema polami: `action=update`, `target=X.Y.Z` (wersja z okna), `requested=<czas>`. Nic więcej - żadnego adresu, gałęzi ani opcji.
+3. **Host.** Jednostka `m2s-update.path` uruchamia `host/panel-update.sh` jako root. Skrypt zdejmuje zlecenie, sprawdza je (wyłącznik, format, wiek do godziny, odstęp 15 minut liczony przez hosta, blokada wspólna z kopią, odtworzeniem i stanem początkowym) i uruchamia `host/update.sh --yes --expect=X.Y.Z`.
+4. **`update.sh --expect`** sam odczytuje najnowsze wydanie z GitHuba i kończy się błędem bez zmian, gdy najnowszym wydaniem nie jest X.Y.Z, gdy X.Y.Z nie jest nowsze od zainstalowanego albo gdy zainstalowana wersja nie jest wydaniem. Dalej jak z konsoli: kopia, pliki, obrazy, sprawdzenie, wycofanie przy błędzie, `host/post-update.sh` z nowej wersji. Tagi w repozytorium git pobiera z adresu wpisanego w skrypt (`https://github.com/enclude/matter2supla-linux-device.git`), nie z `origin`.
+5. **Postęp.** Host zapisuje stan w `config/update-status.json`: etap („3/6 Kopia zapasowa…”), wersje, czasy, nazwę kopii sprzed aktualizacji, krótki opis błędu. Łącznik zostaje w trakcie uruchomiony ponownie (nowe obrazy) - panel pokazuje wtedy „łącznik uruchamia się ponownie” i sam wraca, a plik stanu przetrwał restart.
+6. **Wynik.** „Zaktualizowano 0.6.0 → 0.7.0” z nazwą kopii i przyciskiem „Odśwież stronę” (strona w przeglądarce jest jeszcze ze starej wersji), albo „nie powiodła się - host wrócił do wersji 0.6.0. Przyczyna: …”, albo „nie powiodła się - nic nie zmieniono” (np. w międzyczasie wyszło jeszcze nowsze wydanie). Odrzucone zlecenie (np. za wcześnie po poprzedniej próbie) jest pokazane osobno i nie zmienia historii. Lista pokazuje 5 ostatnich prób; dziennik ostatniej - „Dziennik ostatniej aktualizacji”.
+
+Pliki na hoście: dziennik `logs/panel-update.log` (poprzedni: `.1`), historia `logs/panel-update.history`, stan próby w toku `logs/panel-update.state` (katalog tylko dla roota); do `config/update.log` trafia oczyszczony koniec dziennika. Gdy systemd przerwie skrypt (limit 60 minut, zatrzymanie jednostki), `update.sh` dostaje sygnał i wycofuje zmiany, a próba trafia do historii jako przerwana.
+
+Odstęp między próbami (15 minut) liczy host od startu poprzedniej próby, także nieudanej; odrzucone zlecenia go nie zużywają.
 
 ## Aktualizacja: `host/update.sh`
 
@@ -62,7 +99,7 @@ sudo ./host/update.sh --without-backup   # tylko gdy kopia stanu się nie udaje,
 
 Gdy kopia stanu przed aktualizacją się nie uda, skrypt kończy pracę, niczego nie zmieniając. `--without-backup` pozwala mimo to zaktualizować (głośne ostrzeżenie; kopia plików projektu i tak powstaje, więc kod i obrazy da się wycofać). Aktualizacja nie zmienia `data/` ani `config/`: w repozytorium nie ma plików w `config/`, a na czas zmiany wersji `git` dostaje odsunięty `config/` i ustawienia wyłączające wszystko, co mogłoby uruchomić polecenie.
 
-Skrypt uruchamia wyłącznie użytkownik - nie ma timera ani wywołania z panelu.
+Skrypt uruchamia wyłącznie użytkownik - z konsoli albo przyciskiem w panelu ([wyżej](#aktualizacja-z-panelu)); nie ma timera.
 
 !!! note "Instalacje sprzed wersji 0.2.0"
     Nie mają jeszcze tego skryptu. Jednorazowo trzeba go dograć ręcznie: skopiować `host/update.sh` z repozytorium do katalogu `host/` na urządzeniu i nadać prawo wykonywania (`chmod +x host/update.sh`); w repozytorium git wystarczy `git pull`.
@@ -96,9 +133,10 @@ Skrypt uruchamia wyłącznie użytkownik - nie ma timera ani wywołania z panelu
 
    Zostaje 5 ostatnich kopii każdego rodzaju. Dotychczasowe obrazy `bridge` i `supla` dostają tag `przed-aktualizacja`.
 4. **Pliki projektu w nowej wersji:**
-   - katalog jest repozytorium git bez lokalnych zmian → `git fetch --tags` i przejście na tag `vX.Y.Z` (stan „detached HEAD”);
+   - katalog jest repozytorium git bez lokalnych zmian → `git fetch --tags` i przejście na tag `vX.Y.Z` (stan „detached HEAD”); potem sprawdzenie, że `HEAD` to dokładnie commit tagu;
    - repozytorium git z lokalnymi zmianami → skrypt przerywa już w kroku 2 i wypisuje listę zmienionych plików;
    - katalog bez `.git` (projekt skopiowany archiwum) → pobranie `https://github.com/enclude/matter2supla-linux-device/archive/refs/tags/vX.Y.Z.tar.gz` i nałożenie plików na katalog projektu (właściciel root, bez praw zapisu dla grupy i innych; pliki z repozytorium w `config/`, np. `mosquitto/`, są zapisywane z prawami łącznika). Pliki, których w nowej wersji już nie ma, zostają na dysku (nie przeszkadzają - obrazy są pobierane gotowe).
+   - w obu przypadkach nowe pliki przechodzą kontrolę układu katalogu ([Bezpieczeństwo](../informacje/bezpieczenstwo.md#katalog-projektu-należy-do-roota), kontrolą z nowej wersji); problem = wycofanie.
 5. **Obrazy i start:** wpisuje `M2S_VERSION=X.Y.Z` do `.env` (dopisuje albo podmienia tę jedną linię), potem `docker compose pull bridge supla` i `docker compose up -d`. Przed startem zakłada katalog `data/bridge` (historia energii) z właścicielem uid 1000, jeśli go nie ma.
 6. **Sprawdzenie:** przez ok. minutę obserwuje, czy wszystkie usługi, które działały przed aktualizacją, działają bez restartów, i czy `bridge` oraz `supla` zgłaszają wersję docelową. Na końcu wypisuje wersję przed i po oraz ścieżki kopii.
 
@@ -139,6 +177,8 @@ Powrót: `docker tag ghcr.io/matter-js/matterjs-server:przed-aktualizacja ghcr.i
 | `M2S_UPDATE_BACKUP_DIR` | `./backups-update` | katalog kopii sprzed aktualizacji |
 | `M2S_UPDATE_KEEP` | `5` | ile kopii sprzed aktualizacji zostawić |
 | `M2S_UPDATE_WAIT` | `45` | ile sekund obserwować usługi po starcie (po 10 s rozruchu) |
+
+`host/update.sh` nie startuje, gdy na hoście trwa kopia zapasowa, odtworzenie, stan początkowy albo druga aktualizacja (blokada `logs/host.lock`); kopia z harmonogramu czeka w tym czasie do 30 minut.
 
 Kopie w `backups-update/` zawierają te same sekrety co kopie codzienne ([Kopia zapasowa](kopia-zapasowa.md)). Panel pokazuje je na liście kopii („sprzed aktualizacji”) i pozwala je pobrać albo odtworzyć.
 

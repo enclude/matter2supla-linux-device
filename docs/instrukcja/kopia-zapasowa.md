@@ -92,6 +92,8 @@ Kopia leżąca na tej samej karcie SD nie chroni przed jej awarią. Możliwości
 !!! note "Domyślnie wyłączone"
     Odtwarzanie i stan początkowy z panelu działają dopiero po dopisaniu `M2S_HOST_MAINTENANCE=1` do `.env` i `sudo ./host/install-backup-timer.sh --refresh`. Bez tego panel pokazuje polecenia do uruchomienia na hoście i sposób włączenia ([Bezpieczeństwo](../informacje/bezpieczenstwo.md#zlecenia-z-panelu-do-hosta-domyślnie-wyłączone)).
 
+    Kopia, odtworzenie, stan początkowy i aktualizacja nie biegną naraz (wspólna blokada `logs/host.lock`): odtworzenie i stan początkowy w trakcie innej pracy odmawiają, a kopia czeka do 30 minut.
+
 W zakładce „System”:
 
 - przy każdej kopii na liście jest przycisk „Odtwórz…” - lista obejmuje kopie z `backups/` oraz z `backups-update/` (sprzed aktualizacji, sprzed resetu i odtworzenia),

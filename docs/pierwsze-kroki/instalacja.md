@@ -42,7 +42,7 @@ Opcje dla `install.sh` (`curl ... | sudo bash -s -- OPCJE`): `--edge` (gałąź 
 | Sieć Thread na pudełku: nowa albo przeniesiona z dongla | nowa (przy przejściu z dongla - przeniesiona) |
 | Bluetooth do parowania: telefon, adapter tego komputera, bez | telefon przy panelu w LAN |
 | Konto SUPLA (serwer i e-mail) | później w panelu |
-| Kopia zapasowa, odtwarzanie z panelu, informacja o wydaniach, usuwanie kanałów | codziennie 03:30, wyłączone, tak, automatycznie |
+| Kopia zapasowa, odtwarzanie z panelu, aktualizacja z panelu, informacja o wydaniach, usuwanie kanałów | codziennie 03:30, wyłączone, włączona (w istniejącej instalacji - bez zmian), tak, automatycznie |
 
 Wykrywanie radia: kreator przegląda porty szeregowe USB (`/sys/class/tty`, nazwy stałe z `/dev/serial/by-id`) i rozpoznaje mostki płytek ESP (CH340 `1a86:7523`, CH343 `1a86:55d3`, CP210x, natywne USB Espressif `303a:1001`) oraz dongle Sonoff. Na płytkach ESP pyta konsolę pudełka (`status`), a gdy nie odpowiada - zadaje dongle'owi `ot_rcp` zapytanie Spinel o wersję. Port otwiera bez przełączania linii DTR i RTS (płytka się nie resetuje) i nie dotyka portów otwartych przez inny program (np. `otbr`). Płytek nie wgrywa: firmware wgrywa się stroną [matter2supla.zjawa.tech](https://matter2supla.zjawa.tech).
 
@@ -60,7 +60,7 @@ Każdą odpowiedź można podać opcją; z `--yes` reszta to wartości wykryte i
 sudo ./host/wizard.sh --yes --iface=eth0 --thread=box --bluetooth=phone --secrets-stdin < sekrety.txt
 ```
 
-Pełna lista: `sudo ./host/wizard.sh --help` - m.in. `--panel=lan|local`, `--password=generate|keep`, `--thread=box|usb|none`, `--thread-port=`, `--box-port=`, `--box-wifi=ask|matter|keep|skip`, `--box-thread=new|move|none`, `--no-adopt`, `--zigbee=none|usb|esp|box`, `--zigbee-port=`, `--zigbee-radio=znp|ezsp`, `--bluetooth=phone|host|none`, `--backup=GG:MM|off`, `--host-maintenance=on|off`, `--update-check=on|off`, `--channel-deletion=auto|on|off`, `--log=`.
+Pełna lista: `sudo ./host/wizard.sh --help` - m.in. `--panel=lan|local`, `--password=generate|keep`, `--thread=box|usb|none`, `--thread-port=`, `--box-port=`, `--box-wifi=ask|matter|keep|skip`, `--box-thread=new|move|none`, `--no-adopt`, `--zigbee=none|usb|esp|box`, `--zigbee-port=`, `--zigbee-radio=znp|ezsp`, `--bluetooth=phone|host|none`, `--backup=GG:MM|off`, `--host-maintenance=on|off`, `--panel-update=on|off`, `--update-check=on|off`, `--channel-deletion=auto|on|off`, `--log=`.
 
 ### Silnik instalacji: `host/install.sh`
 
@@ -72,13 +72,15 @@ sudo ./host/install.sh --lan [interfejs]
 
 - `--lan`: panel WWW dostępny z sieci lokalnej, z wylosowanym hasłem (zapisanym w `.env`); bez tej opcji panel działa tylko na samym urządzeniu;
 - `interfejs`: interfejs LAN; domyślnie ten, przez który wychodzi trasa domyślna;
-- opcje kreatora: `--thread=usb|box`, `--thread-device=PORT`, `--zigbee=usb|esp|box|none`, `--zigbee-device=PORT`, `--zigbee-radio=znp|ezsp`, `--bluetooth=host|phone|none`, `--backup=GG:MM|off`, `--host-maintenance=on|off`, `--update-check=on|off`, `--channel-deletion=auto|on|off`, `--secrets-stdin` (hasło panelu i konto SUPLA). Każda zmienia tylko swoje ustawienie; bez nich istniejąca konfiguracja zostaje.
+- opcje kreatora: `--thread=usb|box`, `--thread-device=PORT`, `--zigbee=usb|esp|box|none`, `--zigbee-device=PORT`, `--zigbee-radio=znp|ezsp`, `--bluetooth=host|phone|none`, `--backup=GG:MM|off`, `--host-maintenance=on|off`, `--panel-update=on|off`, `--update-check=on|off`, `--channel-deletion=auto|on|off`, `--secrets-stdin` (hasło panelu i konto SUPLA). Każda zmienia tylko swoje ustawienie; bez nich istniejąca konfiguracja zostaje.
 
 Skrypt wykonuje punkty 2 oraz 4-10 tej instrukcji i włącza codzienną kopię zapasową. Jest bezpieczny do ponownego uruchomienia: `config/devices.yaml` nie zmienia, w istniejącym `.env` dopisuje najwyżej brakujące ustawienia (`M2S_VERSION`, `COMPOSE_PROFILES`, hasło panelu przy `--lan`) i te podane opcjami, a sieci Thread, która już istnieje, nie tworzy od nowa. Radio wybiera sam: dongle, gdy podłączony jest dokładnie jeden adapter szeregowy USB (albo istnieje `/dev/thread-rcp`), w przeciwnym razie pudełko radiowe w sieci ([Pudełko radiowe](pudelko-radiowe.md)); wybór wymusza `--thread=usb` albo `--thread=box`. Z `--thread-device` zapisuje podany port (np. `/dev/serial/by-id/...`) jako `RCP_DEVICE` zamiast tworzyć regułę udev.
 
 Katalog projektu musi należeć do roota i nie może być zapisywalny dla innych - łącznie z katalogami nadrzędnymi. Skrypt sprawdza to na początku i odmawia pracy np. w katalogu domowym zwykłego użytkownika, podając polecenia przeniesienia danych do nowego klonu w `/opt/matter2supla`. Powód: [Bezpieczeństwo](../informacje/bezpieczenstwo.md#katalog-projektu-należy-do-roota).
 
-Odtwarzanie i stan początkowy z panelu są po instalacji wyłączone (kopie działają); włączenie: [Bezpieczeństwo](../informacje/bezpieczenstwo.md#zlecenia-z-panelu-do-hosta-domyślnie-wyłączone) albo `--host-maintenance=on`.
+Odtwarzanie i stan początkowy z panelu są po instalacji wyłączone (kopie działają); włączenie: [Bezpieczeństwo](../informacje/bezpieczenstwo.md#zlecenia-z-panelu-do-hosta-domyślnie-wyłączone) albo `--host-maintenance=on`. Przycisk „Aktualizuj” w panelu `install.sh` też zostawia wyłączony; włącza go `--panel-update=on` ([Aktualizacje](../instrukcja/aktualizacje.md#aktualizacja-z-panelu)).
+
+**Aktualizacja z panelu w kreatorze.** Kreator pyta „Włączyć aktualizację bramki z panelu?” i w nowej instalacji proponuje „tak”: przycisk instaluje tylko najnowsze oficjalne wydanie, z kopią i wycofaniem, więc dla osoby bez wprawy w konsoli jest bezpieczniejszy niż odkładanie aktualizacji, a przejęty panel nie może nim wskazać innej wersji ani źródła ([Bezpieczeństwo](../informacje/bezpieczenstwo.md#aktualizacja-z-panelu)). W istniejącej instalacji kreator zostawia dotychczasowe ustawienie (bez wpisu - wyłączone).
 
 Na końcu skrypt wypisuje adres panelu i miejsce hasła: z `--lan` „Gotowe. Panel: https://...:8099” (panel działa po HTTPS, przeglądarka ostrzeże o certyfikacie, dopóki nie zainstalujesz urzędu bramki - [HTTPS](../instrukcja/panel.md#https)), bez `--lan` `http://127.0.0.1:8099` i polecenie tunelu SSH. Przy `--lan` skrypt losuje hasło panelu, jeśli w `.env` go nie ma (także w istniejącym pliku) - panel w LAN bez hasła w `.env` nie wystartuje.
 

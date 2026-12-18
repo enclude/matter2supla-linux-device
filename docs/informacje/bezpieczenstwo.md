@@ -9,7 +9,7 @@ Ta strona opisuje granice zaufania w bramce: kto może co zmienić, co jest chro
 | Strefa | Kto w niej działa | Co może |
 | --- | --- | --- |
 | host (root) | skrypty `host/*.sh` uruchamiane przez systemd albo ręcznie, Docker | wszystko |
-| kontener `bridge` (uid 1000) | łącznik i panel WWW | `config/`, `data/bridge`, `data/zigbee` (z dodatkiem Zigbee), tylko odczyt: `data/matter`, `backups/`, `backups-update/`; sterowanie wszystkimi urządzeniami; zlecenie kopii dla hosta, a przy `M2S_HOST_MAINTENANCE=1` także odtworzenia i stanu początkowego |
+| kontener `bridge` (uid 1000) | łącznik i panel WWW | `config/`, `data/bridge`, `data/zigbee` (z dodatkiem Zigbee), tylko odczyt: `data/matter`, `backups/`, `backups-update/`; sterowanie wszystkimi urządzeniami; zlecenie kopii dla hosta, przy `M2S_PANEL_UPDATE=1` aktualizacji do najnowszego wydania, a przy `M2S_HOST_MAINTENANCE=1` także odtworzenia i stanu początkowego |
 | kontener `supla` (uid 1000) | `supla-device` | konfiguracja pisana przez łącznik; kanały typu `Cmd` uruchamiają polecenia w tym kontenerze - ma więc te same prawa co łącznik i nie ma uprawnień jądra |
 | kontener `mqtt` (uid 1883) | Mosquitto | konfiguracja w `mosquitto/` należy do roota (tylko do odczytu), system plików kontenera tylko do odczytu |
 | użytkownik panelu | każdy, kto zna hasło panelu | to samo co łącznik, przez przeglądarkę |
@@ -106,7 +106,7 @@ Dziennik zleceń z panelu jest w `logs/maintenance.log` (katalog tylko dla roota
 - Urządzeń w sieci lokalnej, które podsłuchują ruch do panelu, gdy HTTPS jest wyłączone (`M2S_WEB_TLS=off`) albo gdy ktoś klika ostrzeżenie o certyfikacie, nie sprawdzając odcisku (aktywny atak w sieci).
 - Telefonu z zainstalowanym urzędem bramki przed tym, kto zdobędzie klucz urzędu ([niżej](#https-i-urząd-certyfikacji-bramki)).
 - Przed użytkownikiem z hasłem panelu: może zniszczyć konfigurację (stan początkowy) albo cofnąć ją do starszej kopii. Kopia sprzed każdej takiej operacji trafia do `backups-update/`.
-- Przed przejętym kontenerem `bridge`: ma te same możliwości co użytkownik panelu, w tym sterowanie urządzeniami i dostęp do danych sieci Matter i tożsamości SUPLA. Nie ma natomiast drogi do roota na hoście.
+- Przed przejętym kontenerem `bridge`: ma te same możliwości co użytkownik panelu, w tym sterowanie urządzeniami i dostęp do danych sieci Matter i tożsamości SUPLA. Nie ma natomiast drogi do roota na hoście. Przy włączonej aktualizacji z panelu może zlecić instalację najnowszego oficjalnego wydania ([niżej](#aktualizacja-z-panelu)).
 - Brokera MQTT, WebSocketu `matter-server`, REST border routera i usług Zigbee: słuchają na `127.0.0.1` bez hasła, więc korzystać z nich może każde konto na hoście ([wyżej](#konta-na-hoście), [Porty](jak-to-dziala.md#porty)). Nie wystawiaj ich do sieci i nie dawaj obcym kont na hoście. Adres REST i WWW border routera jest ustawiony w `docker-compose.yml` jawnie na `127.0.0.1` (zmienne `OT_REST_LISTEN_ADDR`, `OT_WEB_LISTEN_ADDR`), a nie tylko przez domyślne wartości obrazu; sam obraz `openthread/border-router:latest` nie jest przypięty do wersji (decyzja właściciela).
 - Kontenerów `matter-server`, `otbr` i `ziggurat`: działają z uprawnieniami potrzebnymi do sieci i urządzeń (np. `NET_ADMIN`, `SYS_NICE`) i nie zostały ograniczone tak jak `bridge`, `supla` i `mqtt`. Kontenery pomocnicze dodatków Zigbee na obrazie łącznika (`zigbee-serial`, `zigbee-link`) działają jak łącznik: uid 1000, bez uprawnień jądra, `no-new-privileges`; port szeregowy otwierają dzięki grupie `dialout`.
 
@@ -166,7 +166,35 @@ sudo ./host/install-backup-timer.sh --refresh
 
 Włącza tylko dokładnie `1` (odczyt jak w `docker compose`: cudzysłowy, spacje i komentarz po ` #` są dozwolone, liczy się ostatni wpis); każda inna wartość albo brak zmiennej to wyłączenie. Wyłączone: `host/install-backup-timer.sh` nie instaluje `m2s-maintenance.path` (i wyłącza ją, jeśli była), `host/maintenance.sh` odmawia pracy nawet uruchomiony ręcznie, a panel pokazuje polecenia do wykonania na hoście i sposób włączenia. W istniejących instalacjach `host/post-update.sh` wyłącza tę jednostkę przy aktualizacji, jeśli w `.env` nie ma `M2S_HOST_MAINTENANCE=1`, i wypisuje o tym komunikat. Codzienne i ręczne kopie działają zawsze; odtwarzanie i stan początkowy są dostępne z konsoli (`host/restore.sh`, `host/factory-reset.sh`).
 
+Aktualizacja z panelu ma osobny wyłącznik i osobny opis - [wyżej](#aktualizacja-z-panelu).
+
 Jednostki systemd bramki działają z `UMask=0077`, `NoNewPrivileges=yes` i `PrivateTmp=yes`. `ProtectHome` nie jest włączone, bo polecenie `docker` korzysta z `/root/.docker`. Usługi uruchamiane przez jednostki `.path` nie mają limitu startów (`StartLimitIntervalSec=0`), więc seria zleceń nie wyłączy jednostki `.path` na stałe.
+
+## Aktualizacja z panelu
+
+Przycisk „Aktualizuj” ([Aktualizacje](../instrukcja/aktualizacje.md#aktualizacja-z-panelu)) to druga ścieżka od panelu do roota: łącznik zapisuje `config/update-request`, jednostka `m2s-update.path` uruchamia `host/panel-update.sh`, a ten `host/update.sh`. **Domyślnie wyłączona** (`M2S_PANEL_UPDATE=1` w `.env`, potem `sudo ./host/install-backup-timer.sh --refresh`); aktualizacja istniejącej instalacji jej nie włącza, kreator nowej instalacji ją proponuje.
+
+**Osobny wyłącznik, nie `M2S_HOST_MAINTENANCE`.** Odtworzenie przyjmuje archiwum (także wysłane z przeglądarki), a stan początkowy kasuje konfigurację - to drogi o dużej sile, które łączą się z treścią kontrolowaną przez panel. Aktualizacja z panelu nie przyjmuje żadnej treści: zlecenie zawiera tylko numer wersji. Kto chce przycisku aktualizacji, nie musi więc włączać odtwarzania - i odwrotnie.
+
+**Co może przejęty łącznik (albo ktoś z hasłem panelu) przy włączonej aktualizacji:**
+
+- zlecić instalację **najnowszego wydania z oficjalnego repozytorium** - tego samego, które właściciel zainstalowałby poleceniem `sudo ./host/update.sh`; najwyżej raz na 15 minut (liczone przez hosta) i tylko, gdy jest nowsze od zainstalowanego,
+- przez to spowodować przerwę w działaniu bramki na ok. minutę (kopia, restart usług) i aktualizację wcześniej, niż chciał właściciel.
+
+**Czego nie może:**
+
+- wskazać innej wersji, gałęzi, commita, adresu repozytorium, pliku ani opcji `update.sh` - host przyjmuje wyłącznie klucze `action=update`, `target=X.Y.Z`, `requested=<czas>` (wartości z listy znaków, powtórzony albo nieznany klucz - odrzucenie), sam odczytuje najnowsze wydanie z `api.github.com` i aktualizuje tylko, gdy to jest właśnie `target`,
+- cofnąć bramki do starszej wersji ani zainstalować ponownie tej samej (`--expect` dopuszcza wyłącznie wersję nowszą od zainstalowanej; zainstalowaną odczytuje z obrazu działającego kontenera),
+- pominąć kopii stanu (`--without-backup` nie łączy się z `--expect`) ani wycofania przy błędzie,
+- przenieść instalacji `edge`/`dev` na wydanie (zainstalowana wersja musi być wydaniem),
+- podłożyć hostowi pliku do odczytu albo zapisu: zlecenie, stan i dziennik idą przez `host/lib-safe-io.py` jak przy innych zleceniach, a prawdziwy stan i historia są w `logs/` (tylko root) - plik stanu w `config/` host tylko zapisuje,
+- zablokować aktualizacji na stałe: zlecenie jest zdejmowane przy każdym uruchomieniu, a jednostka `.path` nie ma limitu startów.
+
+**Skąd pochodzą pliki.** W repozytorium git tagi są pobierane z adresu wpisanego w skrypt (`https://github.com/enclude/matter2supla-linux-device.git`), nie z `origin` w `.git/config`; po przejściu na tag `update.sh` sprawdza, że `HEAD` to dokładnie commit tagu. Bez `.git` - archiwum tagu z tego samego repozytorium. Obrazy: `ghcr.io/enclude/matter2supla-*:X.Y.Z`. Wszystko po HTTPS. Nowe pliki przechodzą kontrolę układu katalogu (kontrolą z nowej wersji) przed startem usług. **Bramka nie sprawdza podpisów** - ufa kontu `enclude` na GitHubie tak samo jak przy aktualizacji z konsoli; kto przejmie to konto albo repozytorium, może wydać złośliwą wersję, a przycisk tylko przyspiesza jej instalację.
+
+**Blokada.** Aktualizacja (z panelu i z konsoli), kopia zapasowa, odtworzenie i stan początkowy biorą wspólną blokadę `logs/host.lock` (`flock`; skrypty wywołane przez skrypt, który ją ma, dziedziczą ją). Zlecenie z panelu w trakcie innej pracy jest odrzucane bez zużycia limitu prób; kopia z harmonogramu czeka do 30 minut.
+
+**Skrypt podmienia sam siebie.** `host/panel-update.sh` najpierw kopiuje siebie i pomocnika wymiany plików do katalogu roboczego roota (`.m2s-panel-update.*`) i działa z tej kopii; `host/update.sh` ma całą logikę w funkcjach wczytanych przed zmianą plików. `host/post-update.sh` z nowej wersji odświeża jednostki systemd w trakcie działania `m2s-update.service` (bez jej zatrzymywania). Zatrzymanie jednostki (`KillMode=mixed`) wysyła sygnał tylko skryptowi, który przekazuje go `update.sh` - ten wycofuje zmiany.
 
 ## HTTPS i urząd certyfikacji bramki
 
