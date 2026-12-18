@@ -513,3 +513,17 @@ async def test_long_pairing_window_is_renewed_and_can_be_closed(data_dir, monkey
     assert app.permits[-1] == 0   # przedłużanie zatrzymane
     assert zb.PERMIT_DEFAULT_SEC == 300
     await stop(task)
+
+
+async def test_pairing_window_renewed_once_not_every_second(data_dir, monkeypatch):
+    """Okno 300 s = otwarcie 254 s + jedno przedłużenie na resztę. Łącznik przedłużał potem co sekundę
+    (zostało 25 s, 24 s, ...), bo końcówka okna była krótsza niż zapas przed końcem otwarcia."""
+    monkeypatch.setattr(zb, "PERMIT_STEP_SEC", 3)
+    monkeypatch.setattr(zb, "PERMIT_RENEW_BEFORE_SEC", 2)
+    core, recorder, gateway, service, clock, task = await start(data_dir, [plug_snapshot(on=True)])
+    app = gateway.application_controller
+    await service.permit(4)
+    await asyncio.sleep(3.6)
+    assert app.permits == [3, 3]  # jedno przedłużenie, sięga końca okna
+    assert service._permit_task is None or service._permit_task.done()
+    await stop(task)

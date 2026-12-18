@@ -1338,20 +1338,27 @@ class ZigbeeService:
             task.cancel()
 
     async def _renew_permit(self, app: Any, step: int) -> None:
-        """Przedłuża otwarcie sieci do `permit_until` (każde otwarcie najwyżej PERMIT_STEP_SEC)."""
-        opened_for = step
+        """Przedłuża otwarcie sieci do `permit_until` (każde otwarcie najwyżej PERMIT_STEP_SEC). Kończy, gdy
+        ostatnie otwarcie sięga końca okna - bez tego przy końcówce okna otwierał sieć co sekundę."""
+        open_end = time.monotonic() + step  # do kiedy sieć jest otwarta ostatnim udanym otwarciem
+        wait = step - PERMIT_RENEW_BEFORE_SEC
         while True:
-            await asyncio.sleep(max(1.0, opened_for - PERMIT_RENEW_BEFORE_SEC))
-            left = round(self.permit_until - time.monotonic())
-            if left <= 0 or not self.running:
+            await asyncio.sleep(max(1.0, wait))
+            now = time.monotonic()
+            if not self.running or round(self.permit_until - open_end) <= 0:
+                return
+            left = round(self.permit_until - now)
+            if left <= 0:
                 return
             opened_for = min(left, PERMIT_STEP_SEC)
             try:
                 await app.permit(time_s=opened_for)
                 log.info("Zigbee: okno parowania przedłużone (zostało %d s)", left)
+                open_end = now + opened_for
+                wait = opened_for - PERMIT_RENEW_BEFORE_SEC
             except Exception as err:  # noqa: BLE001 - następna próba za chwilę
                 self._note_failure("przedłużenie okna parowania", err)
-                opened_for = PERMIT_RENEW_BEFORE_SEC + 5
+                wait = 5.0
 
     @property
     def permit_open(self) -> bool:
