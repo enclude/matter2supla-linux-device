@@ -263,3 +263,7 @@ Trzy rundy przeglądu kodu łącznika, skryptów hosta i firmware pudełka; każ
 - **Runda 3:** pomocnik `host/lib-safe-io.py` sam zrzuca uprawnienia (bez debugowania przez uid 1000), drzewa bez rekurencji i z limitami, odtworzenie transakcyjne, jedna reguła nazw i samokontrola kopii, migracja przez nowy klon zamiast `--fix-owner`, `git` bez zapisu w `config/`, konfiguracja Mosquitto poza `config/`, kontenery `mqtt`, `supla` i `bridge` bez uprawnień jądra, kolejka logowań z limitem.
 
 **Domyślnie włączone teraz:** skrypty hosta odmawiają pracy w katalogu, który może zmienić ktoś inny niż root; panel słucha na `127.0.0.1`, a bez hasła jest tylko do podglądu (pierwsze hasło tylko z tego urządzenia); zlecenia odtworzenia i stanu początkowego z panelu do hosta są **wyłączone** (włącza dokładnie `M2S_HOST_MAINTENANCE=1`); kopie codzienne i ręczne działają (ręczna najwyżej co 10 minut); przejęcie pudełka wymaga odcisku certyfikatu.
+
+## Do zrobienia (lista właściciela)
+
+- **Domyślny czas parowania: 5 minut** (decyzja właściciela 2026-12-18). Dotyczy otwarcia sieci Zigbee w panelu (`PERMIT_DEFAULT_SEC` w `zigbee.py`). Jedno polecenie otwarcia sieci w Zigbee trwa najwyżej 254 s, więc dla 5 minut łącznik musi je ponowić przed upływem czasu; licznik w panelu ma pokazywać pełne 5 minut. Przy okazji sprawdzić, czy okna czasowe parowania Matter w panelu (telefon przez Bluetooth, kod QR) nie są krótsze niż 5 minut.
