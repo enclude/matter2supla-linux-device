@@ -235,6 +235,8 @@ sudo docker compose restart zigbee-serial ziggurat bridge
 
 Przy donglu po USB wystarczy `sudo docker compose restart bridge`, a przy pudełku z koordynatorem - ponowne uruchomienie pudełka w zakładce „Radia”. Usługi do polecenia podaje dodatek compose (`M2S_ZIGBEE_SERVICES`).
 
+**Pudełko z koordynatorem: przerwy w łączu.** Sieć działa w pudełku także bez łącznika, więc przerwa w łączu z pudełkiem nie jest awarią urządzeń. Łącznik pyta pudełko co 30 s; gdy nie odpowie w 10 s (np. sesja TLS zawieszona przez Wi-Fi), łączy się z nim od nowa ze wznowieniem zdarzeń i pyta drugi raz - dopiero potem uznaje radio za utracone i uruchamia Zigbee od nowa. Kanały urządzeń Zigbee przechodzą w offline dopiero, gdy radio nie wróci w 90 s (`M2S_ZIGBEE_OFFLINE_GRACE` w `.env`, 0-600 s; przy innych radiach domyślnie 0 - offline od razu). W tym czasie SUPLA pokazuje ostatni stan, a polecenia są odrzucane.
+
 Przy prawdziwej awarii prądu wszystkich urządzeń próby są nieszkodliwe (kilka sekund ponownego łączenia z radiem). Napisane i sprawdzone testami; samo ponowne połączenie łącznika z serwerem Ziggurat na sprzęcie - opis w [planie prac](../dla-rozwijajacych/plan-esp-import-zigbee.md#stan-realizacji). Najczęstszą przyczynę - skrypt hosta otwierający port radia w użyciu - usunięto ([Rozwiązywanie problemów](rozwiazywanie-problemow.md#zigbee-przestaje-działać-po-uruchomieniu-skryptu-pudełka-albo-kreatora)).
 
 Grupa świateł jest dostępna, dopóki odpowiada choć jedno jej światło (tak samo jak dla Matter); polecenie grupy trafia tylko do dostępnych świateł. Ramka do natywnej grupy Zigbee nie ma potwierdzenia, więc nie wykrywa niedostępnych członków - robi to sprawdzanie każdego światła z osobna.

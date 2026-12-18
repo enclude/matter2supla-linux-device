@@ -155,6 +155,7 @@ class BridgeCore:
         self._prefix = config.mqtt.topic_prefix
         self._matter: CommandSender | None = None
         self._zigbee: CommandSender | None = None
+        self._zigbee_drop: asyncio.Task[None] | None = None  # odłożone „offline” po utracie radia (zigbee_disconnected)
         # Węzły obu źródeł w jednym słowniku: klucze Matter i Zigbee się nie pokrywają (config.ZIGBEE_KEY_BASE).
         self._nodes: dict[int, dict[str, Any]] = {}
         self._published: dict[str, str] = {}
@@ -554,6 +555,7 @@ class BridgeCore:
     async def zigbee_connected(self, source: CommandSender, nodes: dict[int, dict[str, Any]]) -> None:
         """Sieć Zigbee działa: węzły jak od kontrolera Matter (`available`, `attributes`), klucze z adresów IEEE."""
         self._zigbee = source
+        self._cancel_zigbee_drop()
         self._drop_nodes(zigbee=True)
         for node_id, node in nodes.items():
             self._put_zigbee(node_id, node)
@@ -583,10 +585,30 @@ class BridgeCore:
         if node_id in self._by_node:
             await self._publish_devices(self._by_node[node_id], force=False)
 
-    async def zigbee_disconnected(self) -> None:
+    async def zigbee_disconnected(self, grace: float = 0.0) -> None:
+        """Radio Zigbee niedostępne: polecenia od razu odrzucane, a kanały przechodzą w offline po `grace` s
+        (0 = od razu), o ile sieć nie wróci wcześniej (`zigbee_connected`). Zwłoka ma sens tylko wtedy, gdy sieć
+        działa bez łącznika (pudełko z koordynatorem): krótkie ponowne połączenie nie jest wtedy awarią urządzeń."""
         self._zigbee = None
+        self._cancel_zigbee_drop()
+        if grace > 0:
+            self._zigbee_drop = asyncio.get_running_loop().create_task(self._zigbee_offline_later(grace))
+            return
         self._drop_nodes(zigbee=True)
         await self.publish_all()
+
+    async def _zigbee_offline_later(self, grace: float) -> None:
+        await asyncio.sleep(grace)
+        self._zigbee_drop = None
+        if self._zigbee is None:
+            log.warning("Zigbee: radio nie wróciło w %.0f s - urządzenia Zigbee offline", grace)
+            self._drop_nodes(zigbee=True)
+            await self.publish_all()
+
+    def _cancel_zigbee_drop(self) -> None:
+        task, self._zigbee_drop = self._zigbee_drop, None
+        if task is not None and not task.done():
+            task.cancel()
 
     async def handle_event(self, event: str, data: Any) -> None:
         node_id: int | None = None

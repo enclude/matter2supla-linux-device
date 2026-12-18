@@ -531,7 +531,7 @@ class ZigbeeService:
                 await self._serve()
                 self.error = "utracono połączenie z radiem Zigbee"
             except asyncio.CancelledError:
-                await self._shutdown()
+                await self._shutdown(final=True)
                 raise
             except Exception as err:  # noqa: BLE001 - radio nie może zatrzymać łącznika
                 self.error = _describe(err)
@@ -616,7 +616,7 @@ class ZigbeeService:
     async def _serve(self) -> None:
         await self._lost.wait()
 
-    async def _shutdown(self) -> None:
+    async def _shutdown(self, final: bool = False) -> None:
         for task in list(self._tasks):
             task.cancel()
         self._tasks.clear()
@@ -638,12 +638,12 @@ class ZigbeeService:
             except Exception as err:  # noqa: BLE001
                 log.warning("Zigbee: zatrzymanie radia: %s", err)
             with contextlib.suppress(Exception):
-                await self.core.zigbee_disconnected()
+                await self.core.zigbee_disconnected(0 if final else self.settings.offline_grace_sec)
         self._pushed.clear()
         self._health.clear()
 
     async def stop(self) -> None:
-        await self._shutdown()
+        await self._shutdown(final=True)
         self.state = "disabled" if not self.enabled else "stopped"
 
     def _spawn(self, coro: Awaitable[Any], name: str) -> None:

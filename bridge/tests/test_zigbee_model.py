@@ -5,6 +5,8 @@
 
 Urządzenia w testach są syntetyczne (zigbee_fakes.py)."""
 
+import asyncio
+
 import pytest
 import yaml
 
@@ -455,6 +457,32 @@ async def test_core_publishes_zigbee_node_and_routes_commands():
     assert '"state": -1' in recorder.last(topic)
     await core.zigbee_disconnected()
     assert PLUG_KEY not in core.nodes
+
+
+async def test_core_zigbee_offline_grace():
+    """Pudełko z koordynatorem: krótka utrata radia nie zmienia kanałów, dłuższa - offline po zwłoce."""
+    dev = {"name": "plug", "transport": "zigbee", "ieee": "00:11:22:33:44:55:66:01", "endpoint": 1,
+           "type": "onoff", "supla_channel": 0}
+    recorder = Recorder()
+    core = BridgeCore(parse_config({"devices": [dev]}), recorder)
+    topic = "m2s/zigbee/0011223344556601/1/onoff/state"
+    node = {PLUG_KEY: zm.node_of(plug_snapshot(on=True))}
+    await core.zigbee_connected(Sender(), node)
+    await core.zigbee_disconnected(grace=0.2)
+    assert '"state": 1' in recorder.last(topic) and PLUG_KEY in core.nodes
+    assert core.sender_of(PLUG_KEY) is None  # polecenia w zwłoce nie idą do radia
+    await core.zigbee_connected(Sender(), node)  # wróciło w zwłoce
+    await asyncio.sleep(0.3)
+    assert '"state": 1' in recorder.last(topic) and PLUG_KEY in core.nodes
+    await core.zigbee_disconnected(grace=0.1)
+    await asyncio.sleep(0.25)
+    assert '"state": -1' in recorder.last(topic) and PLUG_KEY not in core.nodes
+
+
+def test_offline_grace_setting():
+    assert zm.settings_from_env({"M2S_ZIGBEE_RADIO": "m2s-ncp"}).offline_grace_sec == 90
+    assert zm.settings_from_env({"M2S_ZIGBEE_RADIO": "ziggurat"}).offline_grace_sec == 0
+    assert zm.settings_from_env({"M2S_ZIGBEE_RADIO": "znp", "M2S_ZIGBEE_OFFLINE_GRACE": "30"}).offline_grace_sec == 30
 
 
 async def test_core_dimmer_state_and_commands():

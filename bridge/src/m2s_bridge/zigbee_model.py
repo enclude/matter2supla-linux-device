@@ -76,6 +76,8 @@ class ZigbeeSettings:
     # urządzenie jest niedostępne.
     ping_sec: int = 60
     ping_failures: int = 2
+    # Zwłoka „offline” po utracie radia (sekundy): tylko pudełko z koordynatorem, bo sieć działa w nim dalej.
+    offline_grace_sec: int = 0
 
     @property
     def enabled(self) -> bool:
@@ -87,7 +89,9 @@ def settings_from_env(env: dict[str, str] | None = None) -> ZigbeeSettings:
     `M2S_ZIGBEE_FLOW_CONTROL` (hardware | software | puste), `M2S_ZIGBEE_DATA`, `M2S_ZIGBEE_CHANNEL`,
     `M2S_ZIGBEE_MAINS_TIMEOUT`, `M2S_ZIGBEE_BATTERY_TIMEOUT` (sekundy bez znaku życia do stanu „niedostępne”
     według biblioteki), `M2S_ZIGBEE_PING` (sekundy ciszy do sprawdzenia urządzenia zasilanego z sieci, 0 =
-    wyłączone), `M2S_ZIGBEE_PING_FAILURES` (nieudane sprawdzenia z rzędu do stanu „niedostępne”)."""
+    wyłączone), `M2S_ZIGBEE_PING_FAILURES` (nieudane sprawdzenia z rzędu do stanu „niedostępne”),
+    `M2S_ZIGBEE_OFFLINE_GRACE` (sekundy po utracie radia, zanim kanały przejdą w offline; domyślnie 90 dla
+    `m2s-ncp`, gdzie sieć działa w pudełku bez łącznika, 0 dla pozostałych)."""
     env = dict(os.environ if env is None else env)
     radio = env.get("M2S_ZIGBEE_RADIO", "").strip().lower()
     if radio and radio not in RADIO_TYPES:
@@ -118,6 +122,7 @@ def settings_from_env(env: dict[str, str] | None = None) -> ZigbeeSettings:
         battery_unavailable_sec=number("M2S_ZIGBEE_BATTERY_TIMEOUT", 21600, 600, 7 * 86400) or 21600,
         ping_sec=60 if ping is None else ping,
         ping_failures=number("M2S_ZIGBEE_PING_FAILURES", 2, 1, 10) or 2,
+        offline_grace_sec=number("M2S_ZIGBEE_OFFLINE_GRACE", 90 if radio == "m2s-ncp" else 0, 0, 600) or 0,
     )
 
 
