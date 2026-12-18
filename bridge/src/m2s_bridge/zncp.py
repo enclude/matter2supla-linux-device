@@ -74,7 +74,7 @@ NET_NONE, NET_FORMING, NET_UP = 0, 1, 2
 REQUEST_TIMEOUT_SEC = 10.0
 SEND_TIMEOUT_SEC = 35.0  # pudełko samo kończy nadanie po 30 s
 FORM_TIMEOUT_SEC = 90.0  # restart pudełka i utworzenie sieci
-RECONNECT_SEC = (1.0, 30.0)
+RECONNECT_SEC = (1.0, 8.0)  # sieć lokalna: po powrocie Wi-Fi pudełka najwyżej kilka sekund przerwy
 SERIAL_BOOT_SEC = 3.0
 REPLAY_MAX_AGE_SEC = 10.0  # dosłane polecenie klastra (np. przycisk pilota) starsze niż to - pomijane
 
