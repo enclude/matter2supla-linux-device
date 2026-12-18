@@ -19,5 +19,5 @@ target_link_libraries(${COMPONENT_LIB} INTERFACE "-u m2s_fw_desc")
 if(CONFIG_M2S_BOX_ZIGBEE_RCP)
     # NCP HDLC z ESP-IDF pisze przez otPlatUartSend; pudełko Zigbee podstawia własną funkcję, która
     # przekazuje bajty do sesji TLS (rcp.c, opis na początku pliku).
-    target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=otPlatUartSend")
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=otPlatUartSend" "-Wl,--wrap=otPlatRadioReceiveDone")
 endif()

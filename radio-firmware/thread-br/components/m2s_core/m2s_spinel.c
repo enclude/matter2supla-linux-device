@@ -178,3 +178,34 @@ m2s_hello_result_t m2s_spinel_hello_parse(const char *buf, size_t len, char toke
     *line_len = end + 1;
     return M2S_HELLO_OK;
 }
+
+bool m2s_mac_assoc_request_src(const uint8_t *psdu, size_t len, uint8_t ext_le[8])
+{
+    if (!psdu || len < 3) {
+        return false;
+    }
+    uint16_t fcf = (uint16_t)(psdu[0] | (psdu[1] << 8));
+    if ((fcf & 0x7) != 0x3 || (fcf & 0x8)) {  // polecenie MAC, bez zabezpieczeń
+        return false;
+    }
+    unsigned dst_mode = (fcf >> 10) & 0x3, src_mode = (fcf >> 14) & 0x3, version = (fcf >> 12) & 0x3;
+    bool pan_comp = (fcf & 0x40) != 0;
+    if (src_mode != 3 || version > 1 || dst_mode == 1) {  // adres długi; 2003/2006 (2015 ma inne reguły PAN ID)
+        return false;
+    }
+    size_t off = 3;
+    if (dst_mode) {
+        off += 2 + (dst_mode == 2 ? 2 : 8);
+    }
+    if (!pan_comp) {
+        off += 2;
+    }
+    if (len < off + 8 + 1) {
+        return false;
+    }
+    if (psdu[off + 8] != 0x01) {  // identyfikator polecenia: Association Request
+        return false;
+    }
+    memcpy(ext_le, psdu + off, 8);
+    return true;
+}

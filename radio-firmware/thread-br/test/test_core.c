@@ -923,6 +923,30 @@ static void test_spinel(void)
     CHECK(m2s_spinel_hello_parse(longline, M2S_SPINEL_HELLO_MAX, tok, &line) == M2S_HELLO_BAD);
     CHECK(m2s_spinel_hello_parse(longline, M2S_SPINEL_HELLO_MAX - 1, tok, &line) == M2S_HELLO_INCOMPLETE);
     CHECK(m2s_spinel_hello_parse("", 0, tok, &line) == M2S_HELLO_INCOMPLETE);
+
+    // Association Request: FCF 0xc823 (polecenie, ACK, adres docelowy krótki, źródło długie, wersja 2003),
+    // PAN docelowy 0xc915, koordynator 0x0000, PAN źródła 0xffff, adres długi, polecenie 0x01, capability, FCS.
+    const uint8_t assoc[] = {0x23, 0xc8, 0x7b, 0x15, 0xc9, 0x00, 0x00, 0xff, 0xff,
+                             0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x01, 0x80, 0xaa, 0xbb};
+    const uint8_t want[8] = {0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88};
+    uint8_t ext[8] = {0};
+    CHECK(m2s_mac_assoc_request_src(assoc, sizeof(assoc), ext) && memcmp(ext, want, 8) == 0);
+    CHECK(m2s_mac_assoc_request_src(assoc, sizeof(assoc) - 2, ext));          // bez FCS też
+    CHECK(!m2s_mac_assoc_request_src(assoc, 17, ext));                        // ucięta przed poleceniem
+    uint8_t other[sizeof(assoc)];
+    memcpy(other, assoc, sizeof(assoc));
+    other[17] = 0x04;                                                         // Data Request
+    CHECK(!m2s_mac_assoc_request_src(other, sizeof(other), ext));
+    memcpy(other, assoc, sizeof(assoc));
+    other[0] = 0x21;                                                          // ramka danych
+    CHECK(!m2s_mac_assoc_request_src(other, sizeof(other), ext));
+    memcpy(other, assoc, sizeof(assoc));
+    other[0] = 0x2b;                                                          // z zabezpieczeniem
+    CHECK(!m2s_mac_assoc_request_src(other, sizeof(other), ext));
+    memcpy(other, assoc, sizeof(assoc));
+    other[1] = 0x88;                                                          // źródło krótkie
+    CHECK(!m2s_mac_assoc_request_src(other, sizeof(other), ext));
+    CHECK(!m2s_mac_assoc_request_src(NULL, 0, ext));
 }
 
 int main(void)

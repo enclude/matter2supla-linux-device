@@ -63,6 +63,10 @@ typedef enum {
 m2s_hello_result_t m2s_spinel_hello_parse(const char *buf, size_t len, char token[M2S_SPINEL_TOKEN_LEN + 1],
                                           size_t *line_len);
 
+// Ramka 802.15.4 (PSDU, z FCS albo bez) to niezabezpieczone polecenie MAC Association Request z długim adresem
+// źródła? Wtedy kopiuje ten adres (8 bajtów w kolejności z ramki, little-endian) do ext_le i zwraca true.
+bool m2s_mac_assoc_request_src(const uint8_t *psdu, size_t len, uint8_t ext_le[8]);
+
 #ifdef __cplusplus
 }
 #endif

@@ -54,6 +54,7 @@
 #include "mbedtls/ssl.h"
 #include "mbedtls/x509_crt.h"
 #include "openthread/error.h"
+#include "openthread/platform/radio.h"
 #include "openthread/tasklet.h"
 #include "sdkconfig.h"
 
@@ -124,6 +125,25 @@ otError __wrap_otPlatUartSend(const uint8_t *aBuf, uint16_t aBufLength)
     }
     otPlatUartSendDone();
     return OT_ERROR_NONE;
+}
+
+// Dołączanie urządzeń uśpionych (np. pilot IKEA E1743) bezpośrednio do koordynatora: po Association Request
+// urządzenie po ok. 0,5 s wysyła Data Request i patrzy na bit „frame pending” w automatycznym ACK. Ten bit
+// ustawia radio z tabeli adresów (source match), którą wypełnia stos na serwerze - przez Wi-Fi i TLS wpis
+// przychodził za późno (Ziggurat: „indirect transaction expired before ... polled”). Dlatego pudełko samo
+// dopisuje do tabeli długi adres z każdego Association Request, zanim ramka pójdzie do serwera; stos na
+// serwerze i tak dopisuje ten adres chwilę później i potem nim zarządza. Dotyczy tylko adresu długiego,
+// a urządzenie po dołączeniu odpytuje rodzica adresem krótkim - wpis nie zmienia jego późniejszej pracy.
+void __real_otPlatRadioReceiveDone(otInstance *aInstance, otRadioFrame *aFrame, otError aError);
+void __wrap_otPlatRadioReceiveDone(otInstance *aInstance, otRadioFrame *aFrame, otError aError)
+{
+    uint8_t ext[8];
+    if (aError == OT_ERROR_NONE && aFrame && m2s_mac_assoc_request_src(aFrame->mPsdu, aFrame->mLength, ext)) {
+        esp_ieee802154_add_pending_addr(ext, false);
+        ESP_LOGI(TAG, "Association Request od %02x%02x%02x%02x%02x%02x%02x%02x - adres w tabeli oczekujących ramek",
+                 ext[7], ext[6], ext[5], ext[4], ext[3], ext[2], ext[1], ext[0]);
+    }
+    __real_otPlatRadioReceiveDone(aInstance, aFrame, aError);
 }
 
 static void feed_radio(const uint8_t *buf, size_t n)
