@@ -97,10 +97,12 @@ def update(
         if identifier is None and dev.has_node and number not in existing_numbers and node not in legacy_nodes:
             identifier = identifiers.get(node)
             if identifier is None:
-                if next_id > MAX_ID:
+                # Starszy generator może zachować numery kanałów bez metadanych podurządzeń.
+                identifier = max(next_id, number + 1)
+                if identifier > MAX_ID:
                     raise ValueError(f"wyczerpano identyfikatory podurządzeń SUPLA (1-{MAX_ID})")
-                identifiers[dev.node_id] = identifier = next_id
-                next_id += 1
+                identifiers[dev.node_id] = identifier
+                next_id = identifier + 1
             entry["subdevice_id"] = identifier
         if identifier is not None:
             members.setdefault(identifier, []).append(dev)

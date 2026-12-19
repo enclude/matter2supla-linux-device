@@ -141,7 +141,7 @@ def test_subdevices_keep_assignment_after_restart_and_replacement(tmp_path):
     assert document["m2s"]["subdevices"] == [
         {"id": 1, "name": "Pralka (ACME Smart Plug)", "channels": [0, 1],
          "software_version": "ó" * 10, "identify": True, "identify_channel": 0},
-        {"id": 2, "name": "IKEA Lamp", "channels": [2]},
+        {"id": 3, "name": "IKEA Lamp", "channels": [2]},
     ]
     assert [channel["initial_caption"] for channel in document["channels"]] == [
         "Przełącznik", "Licznik energii", "Ściemniacz", "Symulacja", "Salon",
@@ -156,7 +156,7 @@ def test_subdevices_keep_assignment_after_restart_and_replacement(tmp_path):
     groups = yaml.safe_load(out.read_text(encoding="utf-8"))["m2s"]["subdevices"]
     assert groups == [
         {"id": 1, "name": "Pralka (ACME Plug 2)", "channels": [0, 1], "software_version": "2.0"},
-        {"id": 2, "name": "IKEA Lamp", "channels": [2]},
+        {"id": 3, "name": "IKEA Lamp", "channels": [2]},
     ]
 
 
@@ -176,7 +176,7 @@ def test_existing_device_and_new_functions_stay_loose(tmp_path, old_source):
         dev("new_plug", 2, caption="Pralka"),
     ), out, "s", "m")
     document = yaml.safe_load(out.read_text(encoding="utf-8"))
-    assert document["m2s"]["subdevices"] == [{"id": 1, "name": "Pralka", "channels": [2]}]
+    assert document["m2s"]["subdevices"] == [{"id": 3, "name": "Pralka", "channels": [2]}]
     assert [channel["initial_caption"] for channel in document["channels"]] == [
         "Gniazdo", "Gniazdo - licznik", "Przełącznik",
     ]
@@ -233,7 +233,7 @@ def test_missing_lock_checks_existing_channel_type_and_number(tmp_path):
     out.write_text(before, encoding="utf-8")
 
     with pytest.raises(ChannelConflictError, match="zmienił typ"):
-        write_supla_config(cfg(plug, {**meter, "type": "thermo", "measurements": ["temperature"]}), out, "s", "m")
+        write_supla_config(cfg(plug, {**meter, "type": "thermo", "measurements": []}), out, "s", "m")
     with pytest.raises(ChannelConflictError, match="został usunięty"):
         check_lock_file(cfg(plug), out)
     with pytest.raises(ChannelConflictError, match="został usunięty"):
@@ -288,3 +288,25 @@ def test_grouped_channel_cannot_become_standalone(tmp_path, physical, standalone
         write_supla_config(converted, out, "s", "m")
     assert out.read_bytes() == before
     assert lock_path.read_bytes() == lock_before
+
+
+def test_new_subdevice_does_not_reuse_id_lost_by_older_generator(tmp_path):
+    out = tmp_path / "supla-device.yaml"
+    lock_path = tmp_path / LOCK_FILE_NAME
+    plug = dev("plug", 0)
+    meter = dev("meter", 1, node=1, type="meter", measurements=["power"])
+    switch = dev("switch", 2)
+    existing = cfg(plug, meter, switch)
+    write_supla_config(existing, out, "s", "m")
+    assert set(load_lock(out).subdevices) == {1, 3}
+
+    lock = load_lock(out)
+    lock.subdevices.clear()
+    for channel in lock.channels.values():
+        channel.pop("subdevice_id")
+    lock_path.write_text(json.dumps(lock.to_json()), encoding="utf-8")
+    out.write_text(yaml.safe_dump(build_supla_config(existing, "s", "m")), encoding="utf-8")
+
+    write_supla_config(cfg(plug, meter, switch, dev("new", 3)), out, "s", "m")
+    groups = yaml.safe_load(out.read_text(encoding="utf-8"))["m2s"]["subdevices"]
+    assert groups == [{"id": 4, "name": "Urządzenie", "channels": [3]}]
