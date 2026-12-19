@@ -253,3 +253,14 @@ async def test_change_breaking_channel_lock_is_not_saved(manager, paths):
     with pytest.raises(ManagerError, match="nie można odczytać"):
         await manager._apply(devices)
     assert paths[0].read_bytes() == before
+
+
+async def test_imported_matter_nodes_wait_for_attributes(manager):
+    await connect(manager, make_node(1, on=None, available=False), make_node(2, on=None), sensor(3))
+    offline, online, unknown = manager.candidates()
+    assert offline["awaiting_details"] and not offline["available"]
+    assert online["awaiting_details"] and online["available"]
+    assert not unknown.get("awaiting_details") and "nieobsługiwany" in unknown["reason"]
+    assert not await manager.auto_add()
+    await manager.core.handle_event("node_updated", make_node(1, on=True))
+    assert manager.candidates()[0]["supported"]

@@ -22,13 +22,13 @@ from m2s_bridge.manager import Manager
 from m2s_bridge.panel_listener import PanelListener
 from m2s_bridge.web import create_app
 
-from conftest import PANEL_PASSWORD
+from conftest import PANEL_PASSWORD, make_node
 from test_device_settings import SettingsClient, fixture_node
 from test_manager import FakeMqtt
 
 
-async def panel(tmp_path, password):
-    manager = Manager(parse_config({}), tmp_path / "devices.yaml", tmp_path / "s.yaml", "s", "m")
+async def panel(tmp_path, password, *, auto_add=True):
+    manager = Manager(parse_config({"auto_add": auto_add}), tmp_path / "devices.yaml", tmp_path / "s.yaml", "s", "m")
     manager.mqtt = FakeMqtt()
     lamp = fixture_node("ikea-kajplats-e27-ws.json", 3)
     client = SettingsClient([lamp])
@@ -366,6 +366,58 @@ async def test_energy_tab_and_disabled_zigbee_map(tmp_path):
             await page.evaluate("refresh()")
             await page.wait_for_url(base + "/#kanaly")
             assert await page.locator("#nav-energy").is_hidden()
+            await browser.close()
+    finally:
+        await listener.close()
+        await runner.cleanup()
+
+
+async def test_imported_devices_without_channels(tmp_path):
+    manager, client, runner, listener = await panel(tmp_path, PANEL_PASSWORD, auto_add=False)
+    try:
+        for node in [make_node(8, on=None, available=False), make_node(9, on=None), make_node(10)]:
+            await manager.core.handle_event("node_added", node)
+        assert not await manager.auto_add()
+        async with playwright_api.async_playwright() as p:
+            browser = await browser_or_skip(p)
+            page = await browser.new_page(viewport={"width": 390, "height": 844})
+            page.set_default_timeout(6000)
+            base = f"http://127.0.0.1:{listener.ports[0]}"
+            await page.goto(base + "/login")
+            await page.fill("#password", PANEL_PASSWORD)
+            await page.click("button")
+            await page.wait_for_url(base + "/")
+            await page.goto(base + "/#kanaly")
+            await page.locator("#candidates-hint-offline a").wait_for()
+            assert await page.locator("#candidates-hint-offline a").get_attribute("href") == "#radia"
+            assert await page.locator("#candidates-hint-unsupported").is_hidden()
+            assert "Online -" in await page.inner_text("#candidates")
+            assert "Offline -" in await page.inner_text("#candidates")
+            assert "Sparuj urządzenie" not in await page.inner_text("#devices")
+            rows = page.locator("#candidates .item")
+            assert await rows.locator("input[role=switch]").count() == 2
+            lamp = rows.filter(has_text="KAJPLATS")
+            assert await lamp.get_by_role("button", name="Dodaj kanał").is_visible()
+            assert await lamp.locator(".ctls input").count() == 2
+            await lamp.get_by_role("button", name="Szczegóły").click()
+            for label in ("Zmień nazwę", "Diagnostyka", "Usuń z kontrolera"):
+                assert await lamp.get_by_text(label, exact=True).is_visible()
+            await lamp.locator(".switch").click()
+            await page.wait_for_timeout(300)
+            assert any(name == "device_command" and args[0] == 3 for name, args in client.calls)
+            assert not manager.config.devices
+            await manager.create_group("Salon", [(3, 1)])
+            await page.locator("#devices .members summary").click()
+            assert await lamp.count() == 0
+            child = page.locator("#devices .members .child")
+            assert await child.locator(".ctls input").first.is_visible()
+            assert await child.get_by_role("button", name="Dodaj kanał").is_visible()
+            await manager.create_virtual("virtual_switch", "Próba")
+            await page.click("#chip-virtual")
+            assert await lamp.locator(".ctls input").first.is_visible()
+            await page.click("#chip-all")
+            assert await lamp.count() == 0
+            assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             await browser.close()
     finally:
         await listener.close()

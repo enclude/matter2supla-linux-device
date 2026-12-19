@@ -28,7 +28,7 @@ Na telefonie w pierwszej linii jest numer, nazwa i przełącznik, niżej stan z 
 - **Po powrocie zasilania** i inne ustawienia zapisywane w samym urządzeniu - w szczegółach, [niżej](#ustawienia-w-urządzeniu).
 - **Szczegóły** - rozwija wiersz: rodzaj urządzenia, producent, model, wersja firmware, węzeł i endpoint Matter (dla Zigbee adres IEEE i dane sieci - [Zigbee](zigbee.md#szczegóły-urządzenia-zigbee)), kanał SUPLA, grupy, do których światło należy, koło kolorów (światła kolorowe), ustawienia w urządzeniu, zapisany kod parowania urządzenia Matter („Kod parowania: zapisany <data>” z przyciskami Pokaż, Kopiuj, Zmień kod, Usuń zapisany kod albo „Dodaj kod” - [Zapisane kody parowania](../pierwsze-kroki/parowanie.md#zapisane-kody-parowania)), endpointy i klastry, oraz przyciski „Zmień nazwę” ([niżej](#nazwy-kanałów)), „Usuń z SUPLA…” ([niżej](#usuwanie-kanału)) i „Diagnostyka” ([Panel WWW](panel.md#zrzut-diagnostyczny)).
 
-Licznik energii stoi pod swoim gniazdkiem jako wcięty wiersz „↳ licznik energii” z pomiarami. Pod grupą jest rozwijana lista „Żarówki w grupie (N)” - wszystkie jej światła, także te bez własnego kanału: można nimi sterować pojedynczo (przełącznik, a suwaki w szczegółach), a w szczegółach dodać im osobny kanał.
+Licznik energii stoi pod swoim gniazdkiem jako wcięty wiersz „↳ licznik energii” z pomiarami. Pod grupą rozwiń „Żarówki w grupie (N)”, aby sterować każdym światłem osobno. Przy świetle bez własnego kanału zobaczysz przełącznik i suwaki, a jeśli pozwala na to konfiguracja, również przycisk „Dodaj kanał”. Przy świetle z własnym kanałem suwaki są w szczegółach i w wierszu kanału.
 
 Bez hasła panelu przełączniki, suwaki i przyciski są wyłączone (panel tylko do podglądu).
 
@@ -123,7 +123,11 @@ Szczegóły (tematy MQTT, typy kanałów, plik stanu): [Tematy MQTT](../dla-rozw
 
 ![Sekcja „Urządzenia bez kanału”](../img/panel-bez-kanalu.png)
 
-Sekcja pojawia się, gdy sparowane są urządzenia Matter albo Zigbee (oznaczenie „Matter” albo „Zigbee”), które nie mają kanału SUPLA:
+Po [imporcie sieci i sparowań z ESP](import-z-esp.md) bramka może znać tylko nazwę urządzenia. **Offline** oznacza, że kontroler nie ma z nim kontaktu. Sprawdź zasilanie, a dla Thread także radio i trasę IPv6 w „Sieć” → „Radia”. **Online - bramka czeka na opis funkcji** oznacza, że urządzenie jest dostępne, ale brakuje jeszcze danych do dobrania kanału. Odczekaj kilka minut. Nie paruj urządzenia ponownie.
+
+W wersji rozwojowej po 0.8.2 rozpoznanym urządzeniem możesz sterować lokalnie bez zakładania kanału SUPLA. Użyj przełącznika przy gniazdku, przekaźniku lub świetle, suwaków przy świetle albo przycisków rolety z własnym sterownikiem. **Dodaj kanał** wybierz, gdy chcesz udostępnić urządzenie w SUPLA. Nazwę, diagnostykę i opcje usuwania znajdziesz w „Szczegółach”.
+
+Na liście mogą się też pojawić
 
 - kilka czujników na jednym endpoincie (ALPSTUGA: temperatura i wilgotność, CO2, PM2.5): przy ręcznym dodawaniu przycisk dodaje ten kanał, na którym go naciśnięto, ale zdejmuje też blokadę „bez kanału” z całego endpointu, więc pozostałe czujniki dopiszą się wtedy same;
 - typy jeszcze nieobsługiwane (np. zamki, termostaty) - można je sparować i pobrać diagnostykę, na podstawie której dopisuje się obsługę;
@@ -135,7 +139,7 @@ Pod urządzeniem Matter jest wiersz „Kod parowania” - zapisany kod z naklejk
 
 Przycisk **Usuń z kontrolera** rozparowuje urządzenie bez kanału (kontroler wysyła do niego RemoveFabric, a gdy nie odpowiada - usuwa je tylko u siebie). Żeby użyć go ponownie, trzeba je zresetować i sparować od nowa. Przy urządzeniu Zigbee ten sam przycisk nazywa się **Usuń z sieci Zigbee** i wysyła polecenie opuszczenia sieci ([Zigbee](zigbee.md#parowanie)). Urządzenia z kanałem albo w grupie najpierw się odłącza.
 
-Światła należące do grupy nie są tu powtarzane - stoją pod swoją grupą w sekcji kanałów.
+Aby sterować pojedynczym światłem bez własnego kanału, rozwiń „Żarówki w grupie” pod kanałem grupy. Jeśli filtr ukryje wszystkie grupy tego światła, znajdziesz je w „Urządzeniach bez kanału”.
 
 Kanał dla typu nieobsługiwanego powstaje dopiero po dodaniu obsługi danego typu, właśnie dlatego, że później nie da się go zmienić.
 
