@@ -142,6 +142,10 @@ class FakeBox:
         self.legacy = False              # starsze firmware: bez pola claim_pending
         self.confirm_fails = False       # GET /api/claim z tokenem nie zatwierdza (np. zgubiona odpowiedź)
         self.ota_received: bytes | None = None
+        self.antenna = None
+        self.antenna_busy = 0
+        self.antenna_mismatch = False
+        self.antenna_save = True
         self.rebooted = 0
         self.requests: list[tuple[str, str, str | None]] = []
         self.peers: list[tuple[str, int]] = []  # adres i port klienta każdego zapytania (połączenia)
@@ -214,6 +218,8 @@ class FakeBox:
             web.get("/api/thread/diagnostics", self.h_diag),
             web.post("/api/ota", self.h_ota),
             web.post("/api/reboot", self.h_reboot),
+            web.post("/api/antenna", self.h_antenna),
+            web.post("/api/antenna/confirm", self.h_antenna_confirm),
         ])
         return app
 
@@ -360,6 +366,7 @@ class FakeBox:
             "cert_sha256": self.reported_cert or self.fingerprint,
             "claim_window_s": 600 if self.window_open and not self.is_claimed() else 0,
             "wifi": {"configured": True, "connected": True, "rssi": -58, "ip": "127.0.0.1", "channel": 6},
+            **({"antenna": self.antenna} if self.antenna else {}),
             **radio, "heap": {"free": 120000, "min_free": 90000},
             "ota": {"running": "ota_0", "pending_verify": self.ota_pending_verify},
         })
@@ -470,6 +477,26 @@ class FakeBox:
         self.ota_received = await request.read()
         self.uptime_s, self.ota_pending_verify = 0, True  # restart z nowym obrazem
         return web.json_response({"version": "v0.7.0", "rebooting": True})
+
+    async def h_antenna(self, request: web.Request) -> web.Response:
+        if (denied := self.auth(request)) is not None:
+            return denied
+        payload = await request.json()
+        trial = payload["trial_id"]
+        assert type(trial) is int and 1 <= trial <= 0x7fffffff
+        self.status_busy_left = self.antenna_busy
+        self.antenna = {"active": payload["active"], "pending": True, "remaining_s": 27,
+                        "trial_id": 1 + trial % 0x7fffffff if self.antenna_mismatch else trial}
+        return web.json_response({"ok": True})
+
+    async def h_antenna_confirm(self, request: web.Request) -> web.Response:
+        if (denied := self.auth(request)) is not None:
+            return denied
+        if await request.json() != {"trial_id": self.antenna["trial_id"]}:
+            return self.error(409, "antenna_trial_mismatch")
+        if self.antenna_save:
+            self.antenna.update(pending=False, remaining_s=0, trial_id=0)
+        return web.json_response({"ok": True})
 
     async def h_reboot(self, request: web.Request) -> web.Response:
         if (denied := self.auth(request)) is not None:

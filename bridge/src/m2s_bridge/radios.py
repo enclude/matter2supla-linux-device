@@ -54,6 +54,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import ssl
 import struct
 import time
@@ -131,6 +132,8 @@ ERRORS = {
     "invalid_json": "pudełko nie zrozumiało zapytania",
     "invalid_channel": "kanał Thread musi być w zakresie 11-26",
     "invalid_network_name": "nazwa sieci Thread ma 1-16 bajtów UTF-8 (np. 16 liter bez polskich znaków albo 8 liter „ż”)",
+    "invalid_antenna": "nieprawidłowa antena - wybierz wewnętrzną lub zewnętrzną",
+    "antenna_trial_mismatch": "próba zmiany anteny wygasła albo dotyczy innej operacji - odśwież stan pudełka",
     "invalid_replace": "pudełko nie zrozumiało zapytania (pole replace musi być true albo false)",
     "method_not_allowed": "pudełko nie obsługuje tej operacji w ten sposób (niezgodna wersja firmware?)",
     "wrong_chip": "plik firmware jest dla innego układu",
@@ -702,7 +705,7 @@ class BoxClient:
                 body = await response.json(content_type=None)
             except ValueError:
                 body = None
-            if response.status >= 400:
+            if response.status >= 400 or (path.startswith("/api/antenna") and response.status != 200):
                 code = body.get("error") if isinstance(body, dict) else None
                 raise BoxApiError(str(code or f"http_{response.status}"), response.status)
             if not isinstance(body, dict):
@@ -870,6 +873,25 @@ EVENT_TEXT = {
 }
 TOKEN_PROBLEMS = ("token_rejected", "reset", "cert_changed")
 OTA_POLL_SEC = 5.0
+ANTENNA_SETTLE_SEC = 3.0
+ANTENNA_POLL_SEC = 1.0
+ANTENNA_TIMEOUT_SEC = 26.0  # pudełko samo wycofuje niepotwierdzoną próbę po 30 s
+ANTENNAS = ("internal", "external")
+
+
+def _antenna(status: dict[str, Any]) -> dict[str, Any] | None:
+    """Tylko firmware XIAO ESP32-C6 zgłasza przełącznik anteny."""
+    data = status.get("antenna")
+    if status.get("chip") != "esp32c6" or not isinstance(data, dict):
+        return None
+    if data.get("active") not in ANTENNAS or type(data.get("pending")) is not bool:
+        return None
+    trial, seconds = data.get("trial_id"), data.get("remaining_s")
+    if type(trial) is not int or not 0 <= trial <= 0x7fffffff or (data["pending"] and not trial):
+        return None
+    if type(seconds) is not int or not 0 <= seconds <= 30:
+        return None
+    return {key: data[key] for key in ("active", "pending", "remaining_s")}
 
 
 class RadioService:
@@ -1507,6 +1529,77 @@ class RadioService:
             raise RadioError("najpierw przejmij to pudełko")
         return stored
 
+    async def _antenna_status(self, box_id: str, client: BoxClient, *, retry: bool = False) -> dict[str, Any]:
+        # Nowe połączenie TLS po przełączeniu anteny sprawdza łączność niezależnie od puli.
+        while True:
+            try:
+                status = await client.request("GET", "/api/status", timeout=3, retries=0)
+                break
+            except (BoxUnreachable, BoxApiError) as err:
+                if not retry or (isinstance(err, BoxApiError) and err.code != "busy"):
+                    raise
+                await asyncio.sleep(ANTENNA_POLL_SEC)
+        if status.get("id") != box_id or _antenna(status) is None:
+            raise RadioError("brak obsługi anteny lub nieprawidłowy stan XIAO ESP32-C6")
+        self.status[box_id], self.status_at[box_id] = status, time.time()
+        self.status_error.pop(box_id, None)
+        return status["antenna"]
+
+    async def set_antenna(self, box_id: str, active: str) -> str:
+        self._stored(box_id)
+        if active not in ANTENNAS:
+            raise RadioError(ERRORS["invalid_antenna"])
+        if box_id in self.busy or (self.job and self.job.get("running") and self.job.get("box") == box_id):
+            raise RadioError("trwa operacja na radiu")
+        client = self.client(box_id)  # wyłącznie zapisany adres, token i przypięty certyfikat
+        self.busy[box_id] = "sprawdzanie anteny"
+        confirming = False
+        try:
+            before = await self._antenna_status(box_id, client)
+            if before["pending"]:
+                raise RadioError("pudełko czeka na potwierdzenie wcześniejszej zmiany anteny")
+            if before["active"] == active:
+                return "Ta antena jest już aktywna."
+            trial = secrets.randbelow(0x7fffffff) + 1
+            async with asyncio.timeout(ANTENNA_TIMEOUT_SEC):
+                try:
+                    reply = await client.request("POST", "/api/antenna", auth=True, retries=0, timeout=3,
+                                                 payload={"active": active, "trial_id": trial})
+                    if reply.get("ok") is not True:
+                        raise RadioError("pudełko nie przyjęło zmiany anteny")
+                except BoxUnreachable:
+                    # Pierwsza odpowiedź może zginąć podczas przełączania. Nie ponawiaj POST.
+                    pass
+                await asyncio.sleep(ANTENNA_SETTLE_SEC)
+                state = await self._antenna_status(box_id, client, retry=True)
+                if (state["active"] != active or not state["pending"] or state["trial_id"] != trial
+                        or not state["remaining_s"]):
+                    raise RadioError(ERRORS["antenna_trial_mismatch"])
+                confirming = True
+                try:
+                    reply = await client.request("POST", "/api/antenna/confirm", auth=True, retries=0, timeout=3,
+                                                 payload={"trial_id": trial})
+                    if reply.get("ok") is not True:
+                        raise RadioError("pudełko nie potwierdziło zapisu anteny")
+                except BoxUnreachable:
+                    pass  # o wyniku zapisu rozstrzyga odczyt stanu
+                final = await self._antenna_status(box_id, client, retry=True)
+                if final["active"] != active or final["pending"] or final["trial_id"] not in (0, trial):
+                    raise RadioError("pudełko nie potwierdziło trwałej zmiany anteny - sprawdź stan po 30 s")
+        except TimeoutError:
+            if confirming:
+                raise RadioError("nie udało się sprawdzić wyniku zapisu anteny - odśwież stan pudełka") from None
+            raise RadioError("brak łączności po zmianie anteny - po 30 s od próby pudełko przywróci poprzednią") from None
+        except BoxApiError as err:
+            if err.code == "storage_failed":
+                raise RadioError("nie udało się zapisać ustawienia anteny w pamięci pudełka") from None
+            if err.code == "busy":
+                raise RadioError("pudełko jest zajęte - spróbuj zmienić antenę za chwilę") from None
+            raise
+        finally:
+            self.busy.pop(box_id, None)
+        return "Potwierdzono łączność i zapisano wybór anteny."
+
     async def reboot(self, box_id: str) -> None:
         self._stored(box_id)
         if box_id in self.busy:
@@ -1677,6 +1770,8 @@ class RadioService:
         return plan
 
     def start_switch(self, plan: dict[str, Any]) -> asyncio.Task[None]:
+        if plan["box"] in self.busy:
+            raise RadioError("trwa operacja na radiu")
         self.job = {"running": True, "box": plan["box"], "mode": plan["mode"], "message": "Przełączanie radia Thread…",
                     "error": None, "done": False, "started": time.time()}
         self._job_task = asyncio.get_running_loop().create_task(self._switch(plan, self.job))
@@ -1901,6 +1996,7 @@ class RadioService:
             "zigbee_radio": self.store.zigbee_radio == box_id,
             "problem": self.problems.get(box_id),
             "busy": self.busy.get(box_id),
+            "antenna": _antenna(status) if pinned_box and stored.confirmed else None,
             "role": thread.get("role") or (advert.role if advert else None),
             "network_name": thread.get("network_name") or (advert.network_name if advert else None),
             "ext_panid": thread.get("ext_panid") or (advert.ext_panid if advert else None),

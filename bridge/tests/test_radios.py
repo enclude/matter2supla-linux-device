@@ -25,6 +25,8 @@ def fast(monkeypatch):
     monkeypatch.setattr(radios, "BUSY_DELAY_SEC", 0.01)
     monkeypatch.setattr(radios, "ATTACH_POLL_SEC", 0.01)
     monkeypatch.setattr(radios, "OTA_POLL_SEC", 0.01)
+    monkeypatch.setattr(radios, "ANTENNA_SETTLE_SEC", 0.01)
+    monkeypatch.setattr(radios, "ANTENNA_POLL_SEC", 0.01)
 
 
 @pytest.fixture
@@ -1203,3 +1205,68 @@ async def test_mdns_resolve_tasks_capped(monkeypatch):
     gate.set()
     await asyncio.sleep(0.01)
     assert not discovery._tasks
+
+
+async def test_web_antenna_only_on_pinned_box(tmp_path, box):
+    manager, client = await make_web(tmp_path)
+    svc = manager.radios
+    path = f"/api/radios/{BOX_ID}/antenna"
+    box.antenna = {"active": "internal", "pending": False, "remaining_s": 0, "trial_id": 0}
+    try:
+        svc.on_record(radios.SERVICE_TYPE, box.record()["name"], box.record())
+        await svc.poll_once()
+        assert svc.view()["boxes"][0]["antenna"] is None
+        assert (await client.post(path, json={"active": "external"})).status == 400
+        await svc.adopt(BOX_ID)
+        for bad in (None, "EXTERNAL", 1, []):
+            assert (await client.post(path, json={"active": bad})).status == 400
+        box.requests.clear()
+        box.antenna_busy = 1  # pierwsze GET po zmianie zgłasza busy
+        r = await client.post(path, json={"active": "external", "trial_id": 0})
+        assert r.status == 200 and (await r.json())["ok"]
+        expected = {"active": "external", "pending": False, "remaining_s": 0}
+        assert (await (await client.get("/api/radios")).json())["boxes"][0]["antenna"] == expected
+        assert "trial_id" not in json.dumps(svc.view())
+        token = svc.store.radios[BOX_ID].token
+        assert [p for _, p, _ in box.requests] == [
+            "/api/status", "/api/antenna", "/api/status", "/api/status", "/api/antenna/confirm", "/api/status",
+        ]
+        assert all(auth == f"Bearer {token}" for method, _, auth in box.requests if method == "POST")
+        assert not svc.busy
+    finally:
+        await client.close()
+
+
+async def test_antenna_rejects_unsupported_busy_and_unpinned(tmp_path, box):
+    svc = await adopted(tmp_path, box)
+    with pytest.raises(radios.RadioError, match="brak obsługi anteny"):
+        await svc.set_antenna(BOX_ID, "external")
+    box.antenna = {"active": "internal", "pending": False, "remaining_s": 0, "trial_id": 0}
+    box.chip = "esp32c5"
+    with pytest.raises(radios.RadioError, match="brak obsługi anteny"):
+        await svc.set_antenna(BOX_ID, "external")
+    box.chip = "esp32c6"
+    svc.busy[BOX_ID] = "OTA"
+    with pytest.raises(radios.RadioError, match="trwa operacja"):
+        await svc.set_antenna(BOX_ID, "external")
+    assert svc.busy.pop(BOX_ID) == "OTA"
+    svc.store.radios[BOX_ID].cert_sha256 = "12" * 32
+    with pytest.raises(radios.CertificateMismatch):
+        await svc.set_antenna(BOX_ID, "external")
+    assert not svc.busy and not any("antenna" in p for _, p, _ in box.requests)
+
+
+@pytest.mark.parametrize("failure", ["mismatch", "timeout", "unsaved"])
+async def test_antenna_does_not_confirm_wrong_trial_or_report_unsaved_switch(tmp_path, box, monkeypatch, failure):
+    box.antenna = {"active": "internal", "pending": False, "remaining_s": 0, "trial_id": 0}
+    svc = await adopted(tmp_path, box)
+    if failure == "timeout":
+        monkeypatch.setattr(radios, "ANTENNA_TIMEOUT_SEC", 0.2)
+        box.antenna_busy = 999
+    box.antenna_mismatch = failure == "mismatch"
+    box.antenna_save = failure != "unsaved"
+    with pytest.raises(radios.RadioError, match={"mismatch": "wygasła", "timeout": "30 s", "unsaved": "trwałej"}[failure]):
+        await svc.set_antenna(BOX_ID, "external")
+    assert not svc.busy
+    assert any(p == "/api/antenna/confirm" for _, p, _ in box.requests) == (failure == "unsaved")
+    assert "trial_id" not in json.dumps(svc.view())

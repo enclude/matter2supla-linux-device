@@ -1561,6 +1561,11 @@ def create_app(
         await manager.radios.reboot(radio_id(request))
         return web.json_response({"ok": True, "message": "Pudełko uruchamia się ponownie."})
 
+    async def radio_antenna(request: web.Request) -> web.Response:
+        data = await body(request)
+        message = await manager.radios.set_antenna(radio_id(request), data.get("active", ""))
+        return web.json_response({"ok": True, "message": message})
+
     async def radio_ota(request: web.Request) -> web.Response:
         box_id = radio_id(request)
         image = await request.read()
@@ -1822,6 +1827,7 @@ def create_app(
             web.post("/api/radios/{box_id}/adopt", radio_adopt),
             web.post("/api/radios/{box_id}/release", radio_release),
             web.post("/api/radios/{box_id}/reboot", radio_reboot),
+            web.post("/api/radios/{box_id}/antenna", radio_antenna),
             web.post("/api/radios/{box_id}/ota", radio_ota),
             web.post("/api/radios/{box_id}/thread", radio_thread),
             web.post("/api/radios/{box_id}/zigbee", radio_zigbee),
