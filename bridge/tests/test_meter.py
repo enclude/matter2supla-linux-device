@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 from m2s_bridge import meter
-from m2s_bridge.config import ConfigError, Device, load_config, parse_config
+from m2s_bridge.config import Config, ConfigError, Device, load_config, parse_config
 from m2s_bridge.core import BridgeCore
 from m2s_bridge.manager import Manager, ManagerError
 from m2s_bridge.supla_config import ChannelConflictError, build_supla_config, lock_entries, write_supla_config
@@ -343,3 +343,45 @@ def test_old_long_dash_suffixes_are_modernized_not_doubled(tmp_path):
     # ponowne uruchomienie niczego nie dokleja
     again = Manager(load_config(path), path, tmp_path / "supla" / "supla-device.yaml", "s.example.org", "u@example.org")
     assert [d.caption for d in again.config.devices] == captions
+
+
+async def test_manual_grillplats_adds_both_channels_once(tmp_path):
+    manager, _ = await make_manager(tmp_path, auto_add=False)
+    assert manager.snapshot()["candidates"][0]["with_meter"]
+    with pytest.raises(ManagerError, match="Odśwież"):
+        await manager.add_device(2, 1, "onoff", with_meter=False)
+    assert not manager.config.devices
+    await manager.add_device(2, 1, "onoff")
+    assert [(d.type, d.endpoint) for d in manager.config.devices] == [("onoff", 1), ("meter", 2)]
+    assert not manager.candidates()
+    doc = yaml.safe_load((tmp_path / "supla" / "supla-device.yaml").read_text())
+    assert doc["m2s"]["meter_links"] == [{"relay": 0, "meter": 1}]
+    assert doc["m2s"]["subdevices"][0]["channels"] == [0, 1]
+    held = build_supla_config(manager.config, "s", "m", exclude={1})
+    assert "meter_links" not in held["m2s"]
+
+
+async def test_manual_grillplats_held_meter_and_reversed_order(tmp_path):
+    manager, _ = await make_manager(tmp_path, auto_add=False, no_channel=[{"node_id": 2, "endpoint": 2}])
+    await manager.add_device(2, 1)
+    assert [d.type for d in manager.config.devices] == ["onoff"]
+    assert manager.candidates()[0]["caption"] == "GRILLPLATS Plug - licznik"
+    await manager.add_device(2, 2)
+    assert len(manager.config.devices) == 2
+    manager, _ = await make_manager(tmp_path / "other", auto_add=False)
+    await manager.add_device(2, 2)
+    await manager.add_device(2, 1)
+    assert [d.type for d in manager.config.devices] == ["meter", "onoff"]
+    config = build_supla_config(manager.config, "s", "m")
+    assert config["m2s"]["meter_links"] == [{"relay": 1, "meter": 0}]
+
+
+async def test_manual_other_model_does_not_create_meter_or_guess_links(tmp_path):
+    manager, _ = await make_manager(tmp_path, [plug_node(**{"0/40/4": 42})], auto_add=False)
+    await manager.add_device(2, 1)
+    assert len(manager.config.devices) == 1
+    plug = manager.config.devices[0]
+    other = Device(name="other", node_id=2, endpoint=3, type="onoff", supla_channel=2)
+    remote = Device(name="remote", node_id=3, endpoint=1, type="onoff", supla_channel=2)
+    for devices in ((plug, METER, other), (METER, remote)):
+        assert "meter_links" not in build_supla_config(Config(devices=devices), "s", "m")["m2s"]

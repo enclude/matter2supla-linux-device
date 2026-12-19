@@ -430,3 +430,44 @@ async def test_imported_devices_without_channels(tmp_path):
     finally:
         await listener.close()
         await runner.cleanup()
+
+
+async def test_manual_grillplats_pair_and_dual_relay_choice(tmp_path):
+    from test_meter import plug_node
+    from test_relay_cover import relay_node
+
+    manager, _, runner, listener = await panel(tmp_path, PANEL_PASSWORD, auto_add=False)
+    try:
+        for node in (plug_node(), relay_node()):
+            await manager.core.handle_event("node_added", node)
+        await manager.auto_add()
+        async with playwright_api.async_playwright() as p:
+            browser = await browser_or_skip(p)
+            page = await browser.new_page(viewport={"width": 412, "height": 915})
+            page.set_default_timeout(5000)
+            base = f"http://127.0.0.1:{listener.ports[0]}"
+            await page.goto(base + "/login")
+            await page.fill("#password", PANEL_PASSWORD)
+            await page.click("button")
+            await page.wait_for_url(base + "/")
+            await page.goto(base + "/#kanaly")
+            rows = page.locator("#candidates .item", has_text="Dual Relay")
+            await rows.first.wait_for()
+            assert await rows.count() == 2
+            assert await rows.get_by_text("Dodaj kanał", exact=True).count() == 2
+            assert not await page.get_by_text("Dodaj jako roletę", exact=True).count()
+            await rows.first.get_by_text("Szczegóły", exact=True).click()
+            await rows.first.get_by_text("Dodaj jako roletę", exact=True).wait_for()
+            assert not manager.config.devices
+            async with page.expect_event("dialog") as prompt:
+                click = asyncio.create_task(page.get_by_text("Dodaj z licznikiem", exact=True).click())
+            dialog = await prompt.value
+            assert "dwa kanały" in dialog.message
+            await dialog.accept()
+            await click
+            await page.locator("#devices .item.sub").wait_for()
+            assert [d.type for d in manager.config.devices] == ["onoff", "meter"]
+            await browser.close()
+    finally:
+        await listener.close()
+        await runner.cleanup()

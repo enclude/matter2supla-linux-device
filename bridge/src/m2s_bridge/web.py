@@ -941,6 +941,7 @@ def create_app(
             int(data["endpoint"]),
             kind if isinstance(kind, str) else None,
             None if down is None else int(down),
+            with_meter=data.get("with_meter") is True,
         )
         return web.json_response({"ok": True, "name": dev.name, "supla_channel": dev.supla_channel})
 

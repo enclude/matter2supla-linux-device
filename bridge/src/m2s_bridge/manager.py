@@ -454,6 +454,7 @@ class Manager:
     def candidates(self) -> list[dict[str, Any]]:
         """Endpointy węzłów Matter i Zigbee, które nie są jeszcze kanałami SUPLA."""
         mapped = self._mapped()
+        plugs = {d.node_id: d for d in self.config.devices if d.has_node and d.type == "onoff"}
         result: list[dict[str, Any]] = []
         for node_id, node in sorted(self.core.nodes.items()):
             attrs = node["attributes"]
@@ -501,6 +502,12 @@ class Manager:
                     **base, "endpoint": endpoint, "type": kind,
                     "caption": self._endpoint_caption(node_id, endpoint, multiple_endpoints),
                 }
+                # IKEA GRILLPLATS ma jeden przekaźnik i osobny licznik na EP 2.
+                if (kind == "onoff" and endpoint == 1 and not is_zigbee(node_id)
+                        and attrs.get("0/40/2") == 4476 and attrs.get("0/40/4") == 4096
+                        and 2 in meters and (node_id, 2, "meter") not in mapped
+                        and (node_id, 2) not in self.config.no_channel):
+                    entry["with_meter"] = True
                 can_be_channel = kind == "onoff" or (kind in SINGLE_LIGHTS and self.config.lights_as_channels)
                 in_groups = self._groups_of((node_id, endpoint)) if kind in SINGLE_LIGHTS else []
                 # `manual`: kanał nie powstanie sam, ale da się go dodać przyciskiem w panelu.
@@ -560,7 +567,9 @@ class Manager:
                 if (node_id, endpoint, "meter") in mapped:
                     continue
                 entry = {**base, "endpoint": endpoint, "type": "meter"}
-                if is_zigbee(node_id):
+                if plug := plugs.get(node_id):
+                    entry["caption"] = (plug.caption or plug.name) + METER_SUFFIX
+                elif is_zigbee(node_id):
                     entry["caption"] = self._endpoint_caption(node_id, endpoint, multiple_endpoints)
                 if (node_id, endpoint) in self.config.no_channel:
                     result.append(
@@ -729,10 +738,12 @@ class Manager:
             return added
 
     async def add_device(
-        self, node_id: int, endpoint: int, kind: str | None = None, endpoint_down: int | None = None
+        self, node_id: int, endpoint: int, kind: str | None = None, endpoint_down: int | None = None,
+        *, with_meter: bool | None = None,
     ) -> Device:
         async with self._change_lock:
-            for candidate in self.candidates():
+            candidates = self.candidates()
+            for candidate in candidates:
                 if (
                     candidate["node_id"] == node_id
                     and candidate["endpoint"] == endpoint
@@ -747,9 +758,17 @@ class Manager:
             if not candidate["supported"] and not candidate.get("manual"):
                 raise ManagerError(f"tego urządzenia nie można jeszcze dodać: {candidate['reason']}")
             devices = list(self.config.devices)
+            paired = candidate.get("with_meter", False)
+            if with_meter is not None and with_meter is not paired:
+                raise ManagerError("Zmieniła się dostępność licznika. Odśwież panel i potwierdź ponownie.")
             dev = self._device_for(candidate, devices)
+            devices.append(dev)
+            if paired:
+                companion = next(c for c in candidates if c["node_id"] == node_id
+                                 and c.get("type") == "meter" and c["endpoint"] == 2 and c["supported"])
+                devices.append(self._device_for(companion, devices))
             kept = [t for t in self.config.no_channel if t not in ((node_id, endpoint), (node_id, dev.endpoint_down))]
-            await self._apply(devices + [dev], kept)
+            await self._apply(devices, kept)
             return dev
 
     # --- grupy świateł ------------------------------------------------------

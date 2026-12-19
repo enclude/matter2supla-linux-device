@@ -2200,6 +2200,7 @@ function detailsBox(dev, options) {
     };
     tools.append(rename);
   }
+  if (options.coverAlternative) tools.append(addCandidateButton(options.coverAlternative));
   if (options.candidate?.can_remove) tools.append(removeCandidateButton(options.candidate));
   if (dev.virtual && !dev.detached) {
     const remove = el("button", null, "Usuń kanał wirtualny");
@@ -2671,8 +2672,12 @@ function renderChannelRows(state, members) {
 function addCandidateButton(c) {
   const relays = c.type === "cover_relays";
   const add = el("button", c.supported ? "dark" : null, relays ? "Dodaj jako roletę" : "Dodaj kanał");
-  const question = relays ? RELAY_COVER_CONFIRM(c) : ADD_CHANNEL_CONFIRM;
-  add.onclick = () => { if (confirm(question)) act(() => post("/api/devices", { node_id: c.node_id, endpoint: c.endpoint, type: c.type, endpoint_down: c.endpoint_down })); };
+  if (c.with_meter) add.textContent = "Dodaj z licznikiem";
+  else if (c.type === "meter") add.textContent = "Dodaj licznik";
+  const question = c.with_meter
+    ? "Dodać dwa kanały SUPLA dla GRILLPLATS? Gniazdko i licznik energii będą w jednym podurządzeniu. Ich typy są trwałe, a usunięcie obejmie oba kanały i ich historię."
+    : relays ? RELAY_COVER_CONFIRM(c) : ADD_CHANNEL_CONFIRM;
+  add.onclick = () => { if (confirm(question)) act(() => post("/api/devices", { node_id: c.node_id, endpoint: c.endpoint, type: c.type, endpoint_down: c.endpoint_down, with_meter: !!c.with_meter })); };
   add.disabled = readOnly();
   return add;
 }
@@ -2687,7 +2692,9 @@ function removeCandidateButton(c) {
 
 function renderCandidates(state, members) {
   // Gdy filtr ukryje grupę, jej światłami nadal można sterować na liście bez kanału.
-  const candidates = state.candidates.filter((c) => !members.has(c));
+  // Roleta to alternatywne użycie dwóch wyjść, dostępne w szczegółach przekaźnika.
+  const covers = new Map(state.candidates.filter(c => c.type === "cover_relays").map(c => [c.node_id, c]));
+  const candidates = state.candidates.filter(c => !members.has(c) && c.type !== "cover_relays");
   $("candidates-section").hidden = !candidates.length;
   const count = (rows) => new Set(rows.map((c) => c.node_id)).size;
   const online = candidates.filter((c) => c.available);
@@ -2717,7 +2724,9 @@ function renderCandidates(state, members) {
   }
   const codeShown = new Set();   // kod parowania raz na urządzenie (urządzenie może mieć kilka endpointów)
   keepFocus($("candidates"), () => $("candidates").replaceChildren(...visible.map((c) => {
-    if (c.control) return deviceItem(c.control, { key: "c/" + c.control.name, candidate: c });
+    const cover = covers.get(c.node_id);
+    const coverAlternative = c.type === "onoff" && cover && [cover.endpoint, cover.endpoint_down].includes(c.endpoint) ? cover : null;
+    if (c.control) return deviceItem(c.control, { key: "c/" + c.control.name, candidate: c, coverAlternative });
     const item = el("div", "item");
     const line = el("div", "line cand");
     const chan = el("div", "chan");
@@ -2728,7 +2737,7 @@ function renderCandidates(state, members) {
     title.append(...transportBadges(transportsOf(c)));
     info.append(title);
     const where = c.endpoint_down != null ? `, ep ${c.endpoint} i ${c.endpoint_down}` : (c.endpoint != null ? `, ep ${c.endpoint}` : "");
-    info.append(el("div", "meta", [c.type === "cover_relays" ? TYPE_LABEL.cover_relays : null, nodeName(c.node_id) + where].filter(Boolean).join(", ")));
+    info.append(el("div", "meta", [TYPE_LABEL[c.type] || null, nodeName(c.node_id) + where].filter(Boolean).join(", ")));
     info.append(el("div", "meta", [c.vendor || "?", c.caption ? c.product : null].filter(Boolean).join(" ")));
     const sum = el("div", "sum meta", c.reason || "");
     if (!c.reason) line.classList.add("no-sum");
@@ -2747,7 +2756,7 @@ function renderCandidates(state, members) {
     actions.append(rename);
     if (c.can_reconfigure) actions.append(reconfigureButton(c.node_id));
     actions.append(diagLink(c.node_id));
-    if (c.can_remove && c.type !== "cover_relays") actions.append(removeCandidateButton(c));
+    if (c.can_remove) actions.append(removeCandidateButton(c));
     line.append(info, chan, sum, actions, el("div", "tg"));
     item.append(line);
     if (c.transport === "matter" && !codeShown.has(c.node_id)) {
