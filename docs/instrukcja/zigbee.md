@@ -141,9 +141,13 @@ Przy pierwszym starcie łącznik nie uruchamia radia, tylko czeka na wybór w pa
 
 Urządzenia zostają w dotychczasowej sieci - bez ponownego parowania, o ile przejęcie się uda.
 
-1. **Zatrzymaj Zigbee2MQTT** i nie uruchamiaj go ponownie z tym samym radiem. Dwa koordynatory z tą samą siecią psują ją obu.
-2. Przygotuj kopię ZIP z Zigbee2MQTT do **8 MiB** lub skopiuj z katalogu danych plik `coordinator_backup.json` i opcjonalnie `configuration.yaml` albo `devices.yaml`.
-3. Przełóż dongle do hosta bramki (albo zostaw, jeśli to ten sam komputer). Zaloguj się do panelu przez HTTPS i wybierz „Sieć” → „Zigbee” → „Przejęcie sieci z Zigbee2MQTT”. W polu „Format kopii” wybierz „Archiwum ZIP z Zigbee2MQTT” albo „Osobne pliki z katalogu danych”. Wskaż kopię i wybierz „Przejmij sieć”.
+!!! warning "Zmiana koordynatora na ESP32"
+    Firmware `zigbee-ncp` ze stosem 2.0.5 nie zapisuje indywidualnych kluczy łącza z kopii. Część urządzeń może wymagać ponownego parowania. Jeśli zależy Ci na zachowaniu sparowań, wybierz dotychczasowy obsługiwany dongle.
+
+1. Pobierz aktualną kopię ZIP z Zigbee2MQTT do **8 MiB**. Jeśli używasz osobnych plików, po zatrzymaniu Zigbee2MQTT skopiuj z katalogu danych `coordinator_backup.json` i opcjonalnie `configuration.yaml` albo `devices.yaml`.
+2. **Zatrzymaj Zigbee2MQTT** i wyłącz automatyczne uruchamianie. Nie uruchamiaj dwóch koordynatorów tej samej sieci.
+3. Jeśli używasz tego samego dongla, udostępnij go hostowi bramki (w Proxmoxie przekaż go do kontenera). Jeśli przechodzisz na pudełko Wi-Fi, odłącz stary dongle bez resetowania go i wybierz pudełko bez sieci w „Radiach”.
+4. Zaloguj się do panelu przez HTTPS i wybierz „Sieć” → „Zigbee” → „Przejęcie sieci z Zigbee2MQTT”. W polu „Format kopii” wybierz „Archiwum ZIP z Zigbee2MQTT” albo „Osobne pliki z katalogu danych”. Wskaż kopię i wybierz „Przejmij sieć”.
 
 Przeglądarka wysyła cały wybrany ZIP do bramki. Archiwum może zawierać hasła i klucze, więc przechowuj je prywatnie. Łącznik odczytuje w pamięci `coordinator_backup.json` i opcjonalnie `devices.yaml` lub `configuration.yaml` z tego samego katalogu. Każdy z odczytywanych plików może mieć do **2 MiB** po rozpakowaniu. Z pliku YAML łącznik pobiera tylko adresy urządzeń i przypisane im nazwy (`friendly_name`). Archiwum nie jest zapisywane na dysku.
 
