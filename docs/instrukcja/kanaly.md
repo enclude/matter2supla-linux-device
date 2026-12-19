@@ -34,9 +34,19 @@ Bez hasła panelu przełączniki, suwaki i przyciski są wyłączone (panel tylk
 
 Nowo sparowane urządzenie obsługiwanego typu pojawia się tu **samo** jako kolejny kanał, a `supla-device` restartuje się z nową konfiguracją. Automat można wyłączyć (`auto_add: false` w `config/devices.yaml`) - wtedy kanał dodaje się przyciskiem „Dodaj kanał” na liście urządzeń bez kanału.
 
+## Gniazdko z licznikiem energii
+
+W IKEA GRILLPLATS przekaźnik zajmuje EP 1, a pomiary EP 2. Każdy ma osobny numer kanału SUPLA. Gdy automatyczne dodawanie kanałów jest wyłączone, w wersji 0.9.0 i starszych dodaj oba osobno w „Kanały” → „Urządzenia bez kanału”. Jeśli gniazdko już jest na liście kanałów, wybierz tylko EP 2 tego samego węzła. Nie usuwaj istniejącego przekaźnika.
+
+**W gałęzi rozwojowej po 0.9.0** przy GRILLPLATS wybierz **Dodaj z licznikiem**. Po potwierdzeniu powstaną dwa kanały. Przycisk pojawia się, gdy bramka wykryła wolny licznik i nie wykluczono go w panelu. Jeśli przekaźnik ma już kanał, użyj **Dodaj licznik**. Aktualizacja sama nie dopisuje brakujących liczników przy wyłączonym automatycznym dodawaniu.
+
+Pod wspólnym nagłówkiem w SUPLA Cloud nadal widać dwa kanały. Dodatkowo wersja rozwojowa przekazuje domyślne powiązanie, gdy urządzenie ma jeden przekaźnik i jeden licznik. Możesz je sprawdzić w ustawieniach przełącznika w Cloud w polu powiązanego kanału pomiarowego. Serwer zachowuje wcześniejszy wybór użytkownika.
+
 ## Podurządzenia SUPLA
 
 Od wersji 0.7.0 nowe urządzenie Matter lub Zigbee z kanałem dostaje w SUPLA własne podurządzenie. Gniazdko i jego licznik energii mają osobne numery kanałów pod wspólnym nagłówkiem. Bramka przesyła nazwę podurządzenia i wersję oprogramowania, jeśli urządzenie ją podało. Numery seryjne pozostają poza SUPLA.
+
+W gałęzi rozwojowej po 0.9.0 nowy przekaźnik otrzymuje jako podpis początkowy nazwę z panelu. Podpis już zarejestrowanego kanału edytuj w SUPLA Cloud. Jeśli zamiast nazwy podurządzenia widzisz tylko jego numer, odśwież stronę Cloud po rejestracji.
 
 Zastane samodzielne kanały zachowują numery, nazwy w SUPLA i historię. Nowe funkcje dopisane do takiego urządzenia również dostają samodzielne kanały. Grupy świateł i kanały wirtualne mają własne kanały poza podurządzeniami.
 
@@ -141,7 +151,7 @@ Na liście mogą się też pojawić
 - typy jeszcze nieobsługiwane (np. zamki, termostaty) - można je sparować i pobrać diagnostykę, na podstawie której dopisuje się obsługę;
 - światła z regulacją bieli przy `lights_as_channels: false` ([ustawienia](../informacje/jak-to-dziala.md#plik-configdevicesyaml)) - bez kanału SUPLA, ale z przełącznikiem oraz suwakami jasności i bieli w wierszu. Domyślnie takie światło dostaje kanał „ściemniacz CCT” i te same suwaki są w sekcji kanałów. Światło kolorowe (KAJPLATS CWS) dostaje kanał „ściemniacz CCT + RGB”, a w szczegółach ma dodatkowo selektor koloru: koło barwy i nasycenia (kąt to barwa, odległość od środka to nasycenie, środek jest biały), osiem gotowych kolorów i pole `#rrggbb` z podglądem. Kolor trafia do żarówki po puszczeniu myszy lub palca (w trakcie przeciągania widać tylko podgląd, a odświeżanie listy jest wstrzymane), a jasność reguluje suwak w wierszu. Wybór koloru przełącza żarówkę na tryb koloru, suwak bieli z powrotem na biel. Żarówka kolorowa sparowana przed tą funkcją jest rozpoznawana jako światło z regulacją bieli bez kanału; po aktualizacji łącznika zmienia rodzaj na „światło kolorowe” i kanał można jej dodać przyciskiem „Dodaj kanał”.
 - urządzenia sparowane z wyborem „Bez kanału SUPLA” - mają przycisk „Dodaj kanał”, a światła także suwaki w wierszu;
-- dwa przekaźniki jednego urządzenia, z których żaden nie ma kanału - oprócz wierszy obu przekaźników jest wiersz „dwa przekaźniki jako roleta” z przyciskiem „Dodaj jako roletę” (jeden kanał rolety zamiast dwóch kanałów przekaźników). Ten wiersz nie liczy się do `+N` przy zakładce.
+- dwa przekaźniki, np. TS0002 - domyślnie widzisz dwa niezależne przełączniki. W gałęzi rozwojowej po 0.9.0 opcja **Dodaj jako roletę** jest w szczegółach każdego z tych wyjść, dopóki oba są wolne. W 0.9.0 jest w osobnym wierszu. Użyj jej tylko dla napędu rolety.
 
 Pod urządzeniem Matter jest wiersz „Kod parowania” - zapisany kod z naklejki (Pokaż, Kopiuj, Usuń) albo „Dodaj kod”, tak jak w szczegółach kanału: [Zapisane kody parowania](../pierwsze-kroki/parowanie.md#zapisane-kody-parowania).
 
