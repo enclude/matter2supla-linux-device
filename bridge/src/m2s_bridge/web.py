@@ -895,6 +895,13 @@ def create_app(
         group = await manager.create_group(str(data.get("caption", "")), members(data), str(data.get("kind") or "light_group"))
         return web.json_response({"ok": True, "name": group.name, "supla_channel": group.supla_channel})
 
+    async def group_add_member(request: web.Request) -> web.Response:
+        data = await body(request)
+        await manager.add_group_member(
+            request.match_info["name"], int(data["node_id"]), int(data["endpoint"]), int(data["supla_channel"])
+        )
+        return web.json_response({"ok": True})
+
     async def group_members(request: web.Request) -> web.Response:
         data = await body(request)
         await manager.set_group_members(request.match_info["name"], members(data))
@@ -1910,6 +1917,7 @@ def create_app(
             web.post("/api/groups", group_create),
             web.post("/api/names", node_name),
             web.post("/api/groups/{name}/members", group_members),
+            web.post("/api/groups/{name}/members/add", group_add_member),
             web.post("/api/virtual", virtual_create),
             web.post("/api/virtual/{name}/remove", virtual_remove),
             web.post("/api/devices/{name}/command", device_command),

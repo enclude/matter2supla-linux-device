@@ -890,6 +890,14 @@ class Manager:
         async with self._change_lock:
             return await self._set_group_members(name, members)
 
+    async def add_group_member(self, name: str, node_id: int, endpoint: int, channel: int) -> Device:
+        """Dopisuje światło do aktualnego składu bez nadpisywania równoległych zmian."""
+        async with self._change_lock:
+            group = self._find_group(name)
+            if group.supla_channel != channel:
+                raise ManagerError("Kanał grupy zmienił się. Odśwież panel.")
+            return await self._set_group_members(name, [*group.members, (node_id, endpoint)])
+
     async def _set_group_members(self, name: str, members: list[tuple[int, int]]) -> Device:
         group = self._find_group(name)
         checked = tuple(self._check_members(members, group.type, group))

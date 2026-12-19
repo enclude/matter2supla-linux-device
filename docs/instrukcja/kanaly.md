@@ -90,12 +90,16 @@ Przy tworzeniu grupy wybierz zakres wspólnego sterowania i rozwiń „Pasujące
 
 ![Sekcja „Grupy świateł”](../img/panel-grupy.png)
 
-Grupa to **jeden kanał SUPLA** dla kilku świateł. Może łączyć Matter i Zigbee. Światło może zachować własny kanał lub należeć do grupy bez osobnego kanału.
+Grupa to **jeden kanał SUPLA** dla jednego lub kilku świateł. Może łączyć Matter i Zigbee. Światło może zachować własny kanał lub należeć do grupy bez osobnego kanału.
 
 - **Utwórz grupę** - tworzy pustą grupę, jeszcze bez kanału SUPLA. Kanał powstaje dopiero po dodaniu pierwszego światła (zaznaczeniem w składzie albo parowaniem z wyborem „Do grupy”), więc grupa utworzona na próbę niczego w SUPLA nie zajmuje. Raz nadany kanał zostaje, także gdy grupa znów będzie pusta.
-- **Zmień nazwę** - rozwiń grupę w zakładce „Grupy”, wpisz nową nazwę i wybierz **Zapisz nazwę**. Działa również dla pustej grupy. Zmiana zachowuje skład i numer kanału. Podpis już zarejestrowanego kanału zmienisz oddzielnie w SUPLA Cloud.
+- **Zmień nazwę** (gałąź rozwojowa po 0.9.0) - rozwiń grupę w zakładce „Grupy”, wybierz **Zmień nazwę**, wpisz nową nazwę i wybierz **Zapisz nazwę**. Działa również dla pustej grupy. Zmiana zachowuje skład i numer kanału. Podpis już zarejestrowanego kanału zmienisz oddzielnie w SUPLA Cloud.
 - **Skład** - po rozwinięciu grupy zaznacza się światła i zapisuje przyciskiem „Zapisz skład”. Lista składu pokazuje obecnych członków oraz pasujące lampy z urządzeń, które nie należą do innej grupy.
 - Światło bez własnego kanału po wyjęciu z grupy trafia na listę urządzeń bez kanału.
+
+**Sterownik IKEA TRÅDFRI Driver 10W** obsługuje grupę WW (sama jasność). W „Grupy” rozwiń istniejącą grupę WW lub utwórz nową, zaznacz sterownik i zapisz skład. Nie musisz dodawać mu osobnego kanału.
+
+W gałęzi rozwojowej po 0.9.0 możesz też zacząć w „Kanały” → „Urządzenia bez kanału”. Otwórz **Szczegóły** światła i wybierz **Przypisz do grupy**. Lista zawiera pasujące grupy i opcje utworzenia nowych. Dla sterownika z samą jasnością wybierz grupę WW lub **Nowa grupa WW**. Przed zapisem panel pokaże, czy powstanie kanał grupy.
 
 Od wersji 0.9.0 w grupie mogą być światła o różnych możliwościach. Każde musi obsługiwać pełny zakres regulacji grupy. Ta sama zasada obowiązuje przy zmianie składu i parowaniu z wyborem „Do grupy”, dla Matter i Zigbee. Urządzenie może należeć do jednej grupy. Jeśli ma kilka świateł, wszystkie przypisane endpointy muszą należeć do tej samej grupy.
 

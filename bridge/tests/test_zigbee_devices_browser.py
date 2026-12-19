@@ -251,3 +251,52 @@ async def test_zigbee_device_list_read_only_without_password(tmp_path):
         await runner.cleanup()
         await finish(task)
     assert not errors, errors
+
+
+async def test_driver_without_channel_creates_and_joins_ww_group(tmp_path):
+    from zigbee_fakes import dimmer_snapshot
+
+    driver = dimmer_snapshot()
+    driver.update(manufacturer="IKEA of Sweden", model="TRADFRI Driver 10W")
+    driver["endpoints"]["1"] = driver["endpoints"].pop("11")
+    gateway = FakeGateway([driver, dimmer_snapshot() | {"ieee": BULB2_IEEE}])
+    manager, _, task = await make(tmp_path, gateway, auto_add=False)
+    await manager.auto_add()
+    runner = web.AppRunner(create_app(manager, PANEL_PASSWORD))
+    await runner.setup()
+    listener = PanelListener(runner.server, None, lambda h: True)
+    await listener.start("127.0.0.1", 0)
+    try:
+        async with playwright_api.async_playwright() as p:
+            browser = await browser_or_skip(p)
+            page = await browser.new_page(viewport={"width": 412, "height": 915})
+            page.set_default_timeout(5000)
+            base = f"http://127.0.0.1:{listener.ports[0]}"
+            await page.goto(base + "/login")
+            await page.fill("#password", PANEL_PASSWORD)
+            await page.click("button")
+            await page.wait_for_url(base + "/")
+            for model in ("TRADFRI Driver 10W", "Bulb W"):
+                await page.goto(base + "/#kanaly")
+                row = page.locator("#candidates .item", has_text=model)
+                await row.get_by_text("Szczegóły", exact=True).click()
+                await row.get_by_text("Przypisz do grupy").click()
+                options = await page.locator("#lamp-group-target option").all_inner_texts()
+                if model == "TRADFRI Driver 10W":
+                    assert options == ["Nowa grupa WW"]
+                    await page.fill("#lamp-group-caption", "Półki")
+                    assert "Powstanie jeden" in await page.inner_text("#lamp-group-hint")
+                else:
+                    assert options == ["Półki · WW", "Nowa grupa WW"]
+                    assert "zachowa kanał" in await page.inner_text("#lamp-group-hint")
+                await page.click("#lamp-group-submit")
+                await page.wait_for_url(base + "/#grupy")
+                await page.locator("#groups summary", has_text="Półki").wait_for()
+            group, = manager.config.devices
+            assert group.type == "light_dimmer_group" and group.supla_channel == 0
+            assert [ep for _, ep in group.members] == [1, 11]
+            await browser.close()
+    finally:
+        await listener.close()
+        await runner.cleanup()
+        await finish(task)

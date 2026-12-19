@@ -402,3 +402,18 @@ async def test_group_rejects_members_without_required_controls(paths, kind, acce
         with pytest.raises(ManagerError):
             await manager.set_group_members(group.name, [*members, (other, 1)])
     assert manager._find_group(group.name).members == tuple(members)
+
+
+async def test_append_light_checks_channel_and_keeps_current_members(paths):
+    manager = await make_manager(paths, dimmer_node(3), dimmer_node(4))
+    group = await manager.create_group("Stół", [], "light_dimmer_group")
+    with pytest.raises(ManagerError, match="podaj nazwę grupy"):
+        await manager.set_caption(group.name, "  ")
+    first = await manager.add_group_member(group.name, 3, 1, -1)
+    with pytest.raises(ManagerError, match="Kanał grupy"):
+        await manager.add_group_member(group.name, 4, 1, -1)
+    await manager.add_group_member(group.name, 4, 1, first.supla_channel)
+    await manager.set_caption(group.name, "Jadalnia")
+    saved = next(d for d in load_config(paths[0]).devices if d.name == group.name)
+    assert saved.caption == "Jadalnia" and saved.supla_channel == first.supla_channel
+    assert saved.members == ((3, 1), (4, 1))

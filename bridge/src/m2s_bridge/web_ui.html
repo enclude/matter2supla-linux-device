@@ -590,6 +590,22 @@
     <p class="hint" id="candidates-hint-waiting" hidden>Po imporcie Matter odczyt funkcji może potrwać kilka minut. Nie paruj urządzeń ponownie.<span id="candidates-hint-offline" hidden> Sprawdź zasilanie urządzeń offline. Dla Thread sprawdź też radio i trasę IPv6 w zakładce <a href="#radia">Radia</a>.</span></p>
     <input type="text" id="candidate-filter" placeholder="Szukaj po nazwie, modelu lub adresie…" aria-label="Filtr urządzeń bez kanału" autocomplete="off" hidden>
     <div id="candidates"></div>
+    <dialog class="confirm" id="lamp-group" aria-labelledby="lamp-group-title">
+      <form>
+        <h3 id="lamp-group-title"></h3>
+        <label for="lamp-group-target">Grupa świateł</label>
+        <select id="lamp-group-target"></select>
+        <label id="lamp-group-field">Nazwa nowej grupy
+          <input type="text" id="lamp-group-caption" maxlength="100" required autocomplete="off">
+        </label>
+        <p class="hint" id="lamp-group-hint"></p>
+        <div id="lamp-group-status" role="alert"></div>
+        <div class="actions">
+          <button type="button" id="lamp-group-cancel">Anuluj</button>
+          <button class="primary" id="lamp-group-submit"></button>
+        </div>
+      </form>
+    </dialog>
     <p class="hint" id="candidates-hint-unsupported" hidden>Jeśli bramka nie obsługuje typu urządzenia, pobierz plik „Diagnostyka”. Pomoże dodać obsługę.</p>
   </section>
   </div>
@@ -618,7 +634,7 @@
         <select id="group-kind">
           <option value="light_group">Jasność i temperatura bieli</option>
           <option value="light_rgb_group">Jasność, temperatura bieli i kolor</option>
-          <option value="light_dimmer_group">Sama jasność</option>
+          <option value="light_dimmer_group">WW - sama jasność</option>
         </select>
         <p class="hint" id="group-kind-hint"></p>
         <p class="hint">Jedno urządzenie może należeć do jednej grupy. Pierwsze światło tworzy kanał SUPLA. Typu grupy nie można później zmienić.</p>
@@ -1816,7 +1832,7 @@ const openRows = new Set();  // rozwinięte wiersze - lista jest przebudowywana 
 const GROUP_LABEL = {
   light_group: "grupa z regulacją bieli",
   light_rgb_group: "grupa z regulacją koloru",
-  light_dimmer_group: "grupa z regulacją jasności",
+  light_dimmer_group: "grupa WW z regulacją jasności",
 };
 const TYPE_LABEL = { onoff: "gniazdko / przekaźnik", light_cct: "światło z regulacją bieli", light_dimmer: "ściemniacz (sama jasność)", light_rgb: "światło kolorowe (RGB + biel)", meter: "licznik energii", leak: "czujnik zalania", climate: "czujnik temperatury i wilgotności", co2: "czujnik CO2", pm25: "czujnik pyłu PM2.5", thermo: "czujnik temperatury", motion: "czujnik ruchu", contact: "czujnik otwarcia", cover: "roleta", cover_relays: "roleta (2 przekaźniki)", virtual_switch: "przełącznik wirtualny", virtual_dimmer: "ściemniacz wirtualny", virtual_cct: "żarówka wirtualna z regulacją bieli", virtual_rgb: "żarówka wirtualna RGB" };
 Object.assign(TYPE_LABEL, GROUP_LABEL);
@@ -2218,6 +2234,12 @@ function detailsBox(dev, options) {
     const remove = el("button", null, "Usuń kanał wirtualny");
     remove.onclick = () => { if (confirm(VIRTUAL_REMOVE_CONFIRM)) act(() => post(`/api/virtual/${encodeURIComponent(dev.name)}/remove`, {})); };
     tools.append(remove);
+  }
+  if (options.candidate && isLight(dev) && !groupMemberNodes(lastState.devices.filter(isGroup)).has(dev.node_id)) {
+    const assign = el("button", null, "Przypisz do grupy");
+    assign.disabled = readOnly();
+    assign.onclick = () => assignLamp(dev);
+    tools.append(assign);
   }
   if (dev.can_group && !dev.subdevice_id) {
     const toGroup = el("button", null, "Zamień w grupę");
@@ -2933,6 +2955,49 @@ $("group-kind").onchange = () => groupPreview(lastState.lights || [], lastState.
 
 function fitsGroup(light, kind) {
   return (light.compatible_groups ?? [light.kind]).includes(kind);
+}
+
+function assignLamp(dev) {
+  if (groupsDirty) { alert("Najpierw zapisz zmiany składu w zakładce Grupy."); return; }
+  const lamp = lastState.lights.find(l => l.node_id === dev.node_id && l.endpoint === dev.endpoint);
+  if (!lamp) { alert("Odśwież listę świateł."); return; }
+  const dialog = $("lamp-group"), select = $("lamp-group-target"), caption = $("lamp-group-caption");
+  const status = $("lamp-group-status"), submit = $("lamp-group-submit");
+  status.replaceChildren();
+  $("lamp-group-title").textContent = lamp.label;
+  const groups = lastState.devices.filter(g => isGroup(g) && fitsGroup(lamp, g.type));
+  select.replaceChildren(...groups.map(g => new Option(`${g.caption || g.name} · ${LIGHT_RANGE[g.type]}`, g.name)));
+  for (const kind of Object.keys(LIGHT_RANGE)) {
+    if (fitsGroup(lamp, kind)) select.add(new Option("Nowa grupa " + LIGHT_RANGE[kind], "new:" + kind));
+  }
+  caption.value = lamp.label;
+  const chosen = () => groups.find(g => g.name === select.value);
+  select.onchange = () => {
+    const group = chosen();
+    caption.disabled = !!group;
+    $("lamp-group-field").hidden = !!group;
+    const creates = !group || group.supla_channel < 0;
+    $("lamp-group-hint").textContent = (creates
+      ? "Powstanie jeden trwały kanał SUPLA dla grupy."
+      : "Grupa zachowa kanał SUPLA " + group.supla_channel + ".") + " Światło pozostanie bez osobnego kanału.";
+    submit.textContent = creates ? "Dodaj i utwórz kanał grupy" : "Dodaj do grupy";
+  };
+  select.onchange();
+  $("lamp-group-cancel").onclick = () => dialog.close();
+  dialog.querySelector("form").onsubmit = (event) => {
+    event.preventDefault();
+    const group = chosen(), member = { node_id: lamp.node_id, endpoint: lamp.endpoint };
+    act(async () => {
+      if (group) {
+        await post(`/api/groups/${encodeURIComponent(group.name)}/members/add`, { ...member, supla_channel: group.supla_channel });
+      } else {
+        await post("/api/groups", { caption: caption.value.trim(), kind: select.value.slice(4), members: [member] });
+      }
+      dialog.close();
+      showTab("grupy", true);
+    }, status);
+  };
+  dialog.showModal();
 }
 
 function renameGroup(group) {
