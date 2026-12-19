@@ -118,7 +118,22 @@ Przy pierwszym starcie łącznik nie uruchamia radia, tylko czeka na wybór w pa
 
 ### Kopia z Z2S (Zigbee2Supla)
 
-Wersja 0.6.0 nie obsługuje importu Z2S. Zachowaj wszystkie pliki z „Backup All Partitions”, w tym `zb_storage` i `spiffs`. Nie resetuj urządzeń ani starej bramki. [Co zawiera kopia i jak planujemy sprawdzić migrację](../dla-rozwijajacych/zigbee-koordynator-na-esp.md#8-import-z-kopii-z2s).
+**Funkcja eksperymentalna w wersji rozwojowej.** Potrzebujesz łącznika i firmware `zigbee-ncp` z obsługą importu oraz koordynatora podłączonego przez Wi-Fi. Wydanie 0.6.0 nie ma tej funkcji. Na XIAO ESP32-C6 sprawdzono import próbki Espressifa przez Wi-Fi i przywracanie poprzedniej sieci. Nie sprawdzono jeszcze prawdziwej kopii Z2S z urządzeniami.
+
+**Import zastąpi całą sieć Zigbee.** Na jednym koordynatorze działa jedna sieć. Urządzenia należące do dotychczasowej sieci bramki stracą z nią łączność. Jeśli chcesz mieć je w sieci Z2S, trzeba będzie je do niej dołączyć. Import nie zmienia Matter ani Thread. Nie przenosi z Z2S konta SUPLA, kanałów, nazw, grup ani akcji.
+
+1. W Z2S wybierz „Gateway Update Center” → „Partition Backup” → „Backup All Partitions”. Zachowaj wszystkie pliki, w tym `spiffs`. Zapisz adres IEEE **koordynatora Zigbee** (w zestawie S3 + C6 chodzi o C6). Adres MAC Wi-Fi nie wystarczy. Kopie zawierają klucze sieci. Przechowuj je prywatnie.
+2. **Wyłącz stary koordynator Z2S i pozostaw go wyłączonego.** Nie resetuj go ani urządzeń. Dwa koordynatory z tą samą tożsamością mogą zakłócić pracę sieci.
+3. Zakończ parowanie i aktualizacje Zigbee. Zaloguj się do panelu przez HTTPS. Wybierz „Sieć” → „Zigbee” → „Import sieci z Z2S (eksperymentalny)”.
+4. Wskaż obraz `zb_storage` o rozmiarze dokładnie **16 384 bajtów**. Wariant 64 KiB jest nieobsługiwany. Nie skracaj pliku. Wpisz dawny adres IEEE jako 16 cyfr szesnastkowych bez separatorów i potwierdź wyłączenie Z2S.
+5. Jeśli masz już sieć, wpisz `ZASTĄP`. Wybierz „Importuj sieć Z2S”. Bramka przed zmianą automatycznie zapisze kopię dotychczasowej sieci i lokalnej bazy Zigbee. Zaczekaj na restart radia i wynik w panelu.
+6. Wybudź urządzenia bateryjne. Sprawdź odczyty czujników, przyciski pilotów i sterowanie. Uruchomienie sieci nie gwarantuje powrotu wszystkich urządzeń. Część może wymagać ponownego parowania.
+
+![Import Z2S na bramce z działającą siecią Zigbee (przykładowe dane)](../img/panel-zigbee-z2s.png)
+
+**Powrót po zmianie lub przerwanym imporcie.** W tej samej sekcji na tym samym radiu wpisz `PRZYWRÓĆ` i wybierz „Przywróć poprzednią sieć Zigbee”. Jeśli radio było puste, wróci do stanu bez sieci. Możesz cofnąć tylko ostatni import. Kopia nie obejmuje indywidualnych kluczy łącza urządzeń ani zmian w samych urządzeniach. Powrót nie cofa liczników ramek w urządzeniach. Nie uruchamiaj ponownie starej bramki Z2S z tą samą siecią.
+
+[Co zawiera kopia i co sprawdzono na sprzęcie](../dla-rozwijajacych/zigbee-koordynator-na-esp.md#8-import-z-kopii-z2s).
 
 ### Przejęcie sieci z Zigbee2MQTT
 

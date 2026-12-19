@@ -140,6 +140,25 @@ Test regresji na płytce z RPi polegał na wysłaniu `status` zaraz po otwarciu 
 
 Po [próbie migracji danych Espressifa](../docs/dla-rozwijajacych/zigbee-koordynator-na-esp.md#8-import-z-kopii-z2s) wgrano czysty obraz z konsolą USB. Sprawdzono `HELLO`, `NET_INFO` i `PING` przez USB (3/3) i Wi-Fi z przypiętym certyfikatem TLS (10/10 bez wznowienia połączenia). Płytka była dodatkowym radiem bez sieci Zigbee. Nie mierzono pracy z urządzeniami końcowymi.
 
+W kolejnej próbie na XIAO ESP32-C6 sprawdzono OTA, import przez Wi-Fi i powrót do poprzedniej sieci. Przy tworzeniu sieci (FORM) na C6 firmware daje 802.15.4 wysoki priorytet na maksymalnie 5 s. Zwykły restart z zapisaną siecią nie wymaga tego okna.
+
+### Import sieci z Z2S przez Wi-Fi
+
+Wersja rozwojowa `zigbee-ncp` po 0.6.0. [Procedura w panelu](../docs/instrukcja/zigbee.md#kopia-z-z2s-zigbee2supla) obejmuje też kopię dotychczasowej sieci po stronie łącznika. Samo radio takiej kopii nie wykonuje.
+
+Uwierzytelniony `POST /api/zigbee/import-z2s` przez HTTPS przyjmuje dokładnie 16 397 bajtów (`application/octet-stream`).
+
+| Przesunięcie | Dane |
+| --- | --- |
+| 0 | Niezerowy identyfikator operacji, uint32 big-endian |
+| 4 | Jeden bajt, 0 dla pustego radia, 1 ze zgodą na zastąpienie sieci |
+| 5 | Dawny adres IEEE koordynatora, 8 bajtów little-endian |
+| 13 | Surowe `zb_storage` 16 KiB |
+
+Firmware sprawdza wolny obszar przed `ota_0`, zapisuje źródło i zleca restart. Odpowiedź `{"ok":true}` oznacza przyjęcie danych. Po restarcie migrator przenosi sieć do `zb_nvs`. Firmware kasuje źródło. Nie wgrywaj pliku bezpośrednio do `zb_nvs`.
+
+W `GET /api/status` pole `zigbee.z2s` przyjmuje wartości `ready`, `pending`, `ok` lub `failed`. Łącznik sprawdza, czy `zigbee.z2s_id` odpowiada żądaniu (8 cyfr szesnastkowych), wynik to `ok`, sieć jest uruchomiona i token nadal działa. Po utracie odpowiedzi nie ponawia zapisu. Nie rozpoczynaj importu podczas OTA ani przy otwartym parowaniu.
+
 ### Zmierzone na sprzęcie (ESP32-C5, 2026-12-18)
 
 ESP32-C5HR8 (16 MB flash, 8 MB PSRAM, mostek CH340) przy Raspberry Pi bramki testowej, firmware z `main` (wersja `dev`), sieć Zigbee na kanale 12 z jedną żarówką Adeo ZBEK-5 (router), Wi-Fi 2,4 GHz na kanale 11 (RSSI ok. -55 dBm).
