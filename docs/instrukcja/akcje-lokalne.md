@@ -11,7 +11,7 @@ Zakładka „Akcje” w panelu łączy urządzenia ze sobą bez SUPLA Cloud: prz
 Pilot paruje się jak każde urządzenie - Matter (np. IKEA BILRESA) w zakładce „Parowanie”, Zigbee przez otwarcie sieci Zigbee. Pilot **nie dostaje kanału SUPLA**: w zakładce „Kanały” stoi na liście urządzeń bez kanału z dopiskiem „pilot” i odnośnikiem „Przypisz przyciski”.
 
 - **Pilot Matter** (klaster Switch) pojawia się w zakładce „Akcje” od razu po sparowaniu. Układ wynika z liczby przycisków: dwa przyciski to „przycisk podwójny (I / O)”, dziewięć (pilot z pokrętłem, np. BILRESA scroll wheel: trzy części po obrót w prawo, w lewo i naciśnięcie) to „pokrętło”, inna liczba to lista przycisków.
-- **Pilot Zigbee** pojawia się po pierwszym naciśnięciu dowolnego przycisku, a każdy kolejny gest dopisuje się do listy, gdy go użyjesz (np. „włącz”, „jaśniej - przytrzymanie”, „scena 2”).
+- **Pilot Zigbee** pojawia się zaraz po sparowaniu (urządzenie, które wysyła polecenia włącz/wyłącz, a samo nie jest światłem ani gniazdkiem), a najpóźniej po pierwszym naciśnięciu dowolnego przycisku. Gesty znanych pilotów (IKEA E1743: włącz, wyłącz, jaśniej i ciemniej - przytrzymanie, puszczenie) są do wyboru od razu; u innych każdy gest dopisuje się do listy, gdy go użyjesz (np. „włącz”, „jaśniej - przytrzymanie”, „scena 2”).
 
 Gesty przycisku Matter:
 

@@ -51,7 +51,7 @@ Czym różni się od pudełka z samym radiem i od płytki z `ot_rcp`:
 
 #### Czy trzeba parować od nowa
 
-Zwykle **nie**. Łącznik wgrywa do pudełka sieć ze swojej bazy razem z adresem koordynatora, kluczem sieci, licznikiem ramek i kluczami łącza urządzeń - dla urządzeń to ten sam koordynator. Tak przeszła żarówka bramki testowej z płytki `ot_rcp` przy USB. Urządzenia zasilane z sieci odzywają się w ciągu kilku minut, urządzenia na baterii po swoim pierwszym raporcie albo po naciśnięciu przycisku (stos nie przyjmuje listy „dzieci” z kopii, więc dołączają ponownie same).
+Zwykle **nie**. Łącznik wgrywa do pudełka sieć ze swojej bazy razem z adresem koordynatora, kluczem sieci i licznikiem ramek - dla urządzeń to ten sam koordynator. Kluczy łącza poszczególnych urządzeń pudełko na obecnej wersji stosu nie przyjmuje: urządzenia z domyślnym kluczem (większość) działają dalej, urządzenie z własnym kluczem trzeba sparować ponownie. Tak przeszła żarówka bramki testowej z płytki `ot_rcp` przy USB. Urządzenia zasilane z sieci odzywają się w ciągu kilku minut, urządzenia na baterii po swoim pierwszym raporcie albo po naciśnięciu przycisku (stos nie przyjmuje listy „dzieci” z kopii, więc dołączają ponownie same).
 
 Parowanie od nowa jest potrzebne, gdy:
 
@@ -63,8 +63,8 @@ Jak sparować ponownie: zresetuj urządzenie według jego instrukcji (np. żaró
 
 #### Próba urządzeń na baterii i dołączania przez router
 
-!!! warning "Stan 2026-12-19: urządzenia na baterii jeszcze nie dołączają"
-    Pilot IKEA E1743 przy pudełku z koordynatorem nie dołączał (pętla: dołącza, po 2 s od nowa, nowy adres). Przyczyny: zmiana w stosie Zigbee Espressifa 2.1 (powtórne zgłoszenie urządzenia jest pomijane, klucz sieci nie jest wysyłany ponownie) i Wi-Fi przerywające ok. połowę nadań radia Zigbee na jednym układzie. Pudełko ma już wyższy priorytet radia przy otwartej sieci i diagnostykę radia; trwa próba ze starszą wersją stosu. Szczegóły i pomiary - [opis firmware](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#parowanie-urządzeń-na-baterii-2026-12-1819-w-toku). Urządzenia na baterii paruj na razie przez radio przy USB.
+!!! warning "Stan 2026-12-19: pilot na baterii sparowany, przyciski w trakcie sprawdzania"
+    Pilot IKEA E1743 sparował się przy pudełku z koordynatorem po przejściu firmware na starszą wersję stosu Zigbee Espressifa (2.0.5; w 2.1 urządzenie na baterii nie kończy dołączania). Naciśnięcia przycisków po sparowaniu nie dochodziły do łącznika - pilot wysyła je na swoją grupę, a koordynator nie był do niej dopisany; poprawione, sprawdzenie na sprzęcie w toku. Pilot sparowany przed poprawką: na liście urządzeń Zigbee „Rozpoznaj ponownie” i w trakcie kilka razy naciśnij przycisk pilota (budzi go). Dołączanie przez router jeszcze niesprawdzone. Szczegóły i pomiary - [opis firmware](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#parowanie-urządzeń-na-baterii-2026-12-1819).
 
 Do sprawdzenia przez właściciela (wymaga rąk przy urządzeniach); wynik warto zapisać razem z godziną, żeby dało się porównać z dziennikiem łącznika:
 
