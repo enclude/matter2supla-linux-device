@@ -31,6 +31,9 @@ Blokada (format 2, wcześniejszy plik z samym `channels` wczytuje się bez zmian
 - `channel_deletion` - domyślne wysyłanie flag usuwania, gdy `M2S_CHANNEL_DELETION` nie jest ustawione:
   `false` dla instalacji sprzed flag (blokada w formacie 1 albo z importu bramki ESP - urządzenie było
   już zarejestrowane bez nich, a serwer nie pozwala ich cofnąć), brak pola = włączone.
+- `subdevices` - opisy i zarezerwowane identyfikatory podurządzeń SUPLA. Kanał podurządzenia ma
+  `subdevice_id` oraz opcjonalne `identify` w `channels`. Brak identyfikatora przy zastanym kanale
+  pozostawia go samodzielnym.
 """
 
 from __future__ import annotations
@@ -40,12 +43,13 @@ import json
 import os
 import re
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
 import yaml
 
+from . import subdevices
 from .config import MAX_SUPLA_CHANNEL, Config, Device
 from .topics import command_topic, position_topic, set_topic, state_topic
 
@@ -257,6 +261,8 @@ def build_supla_config(
     device_name: str = "Matter2Supla",
     exclude: Iterable[int] = (),
     channel_deletion: bool | None = None,
+    *,
+    lock: ChannelLock | None = None,
 ) -> dict[str, Any]:
     """Dokument supla-device.yaml. `exclude` - numery pominięte w tym pliku (kanały wstrzymane do
     pierwszej udanej rejestracji, patrz `hold_new` w blokadzie)."""
@@ -281,14 +287,24 @@ def build_supla_config(
         supla["proto"] = PROTO_WITH_CCT
     if channel_deletion is None:
         channel_deletion = channel_deletion_enabled()
+    m2s: dict[str, Any] = {"channel_deletion": bool(channel_deletion)}
+    grouped, captions = subdevices.render(devices, lock) if lock is not None else ([], {})
+    if grouped:
+        m2s["subdevices"] = grouped
+    channels = []
+    for dev in devices:
+        channel = _channel(config, dev)
+        if dev.supla_channel in captions:
+            channel["initial_caption"] = captions[dev.supla_channel]
+        channels.append(channel)
     return {
         "name": device_name,
         "state_files_path": STATE_FILES_PATH,
         "supla": supla,
         # Opcja rozszerzenia m2s_device (pozostałe części supla-device jej nie czytają).
-        "m2s": {"channel_deletion": bool(channel_deletion)},
+        "m2s": m2s,
         "mqtt": mqtt,
-        "channels": [_channel(config, dev) for dev in devices],
+        "channels": channels,
     }
 
 
@@ -311,6 +327,7 @@ class ChannelLock:
     awaiting_cloud: set[int] = dataclasses.field(default_factory=set)
     channel_deletion: bool | None = None
     registered_for: str | None = None
+    subdevices: dict[int, dict[str, str]] = dataclasses.field(default_factory=dict)
 
     @property
     def held(self) -> set[int]:
@@ -335,6 +352,7 @@ class ChannelLock:
             "awaiting_cloud": sorted(self.awaiting_cloud),
             **({} if self.channel_deletion is None else {"channel_deletion": self.channel_deletion}),
             **({} if self.registered_for is None else {"registered_for": self.registered_for}),
+            **({"subdevices": self.subdevices} if self.subdevices else {}),
         }
 
 
@@ -392,6 +410,19 @@ def parse_lock(data: Any) -> ChannelLock:
                           else (False if "version" not in data and data.get("channels") else None)),
         registered_for=_identity(data.get("registered_for")),
     )
+    saved = data.get("subdevices", {})
+    if not isinstance(saved, dict):
+        raise ValueError("pole subdevices nie jest słownikiem")
+    for key, entry in saved.items():
+        if (not str(key).isascii() or not str(key).isdecimal() or not 1 <= int(key) <= subdevices.MAX_ID
+                or not isinstance(entry, dict) or not all(isinstance(value, str) for value in entry.values())):
+            raise ValueError("nieprawidłowy opis podurządzenia")
+        lock.subdevices[int(key)] = entry
+    for entry in lock.channels.values():
+        if "subdevice_id" in entry:
+            identifier = entry["subdevice_id"]
+            if type(identifier) is not int or identifier not in lock.subdevices:
+                raise ValueError("kanał odwołuje się do nieznanego podurządzenia")
     both = set(lock.channels) & set(lock.retired)
     if both:
         raise ValueError(f"numery jednocześnie aktywne i wycofane: {sorted(both)}")
@@ -470,23 +501,56 @@ def next_channel_number(config: Config, output: str | Path | None, devices: Iter
 
 
 def write_supla_config(
-    config: Config, output: str | Path, server: str, mail: str, force: bool = False
+    config: Config, output: str | Path, server: str, mail: str, force: bool = False,
+    *,
+    nodes: Mapping[int, dict[str, Any]] | None = None,
+    can_identify: Callable[[Device], bool] | None = None,
 ) -> Path:
     output = Path(output)
     old = load_lock(output) if not force else _load_lock_lenient(output)
     if old is not None and not force:
         check_lock(config, {str(n): e for n, e in old.channels.items()}, old.retired)
     lock = _next_lock(config, old, force)
+    if old is not None:
+        existing_numbers = old.used_numbers()
+    else:
+        try:
+            existing_numbers = _existing_channels(output)
+        except ValueError:
+            if not force:
+                raise
+            existing_numbers = set()
+    subdevices.update(config, _ordered(config), lock, existing_numbers, nodes or {}, can_identify)
     document = build_supla_config(config, server, mail, exclude=lock.held,
-                                  channel_deletion=channel_deletion_enabled(default=lock.channel_deletion))
+                                  channel_deletion=channel_deletion_enabled(default=lock.channel_deletion), lock=lock)
     output.parent.mkdir(parents=True, exist_ok=True)
     header = (
         "# Plik wygenerowany przez `m2s-bridge gen-supla-config` z devices.yaml - nie edytuj ręcznie.\n"
         "# Zawiera e-mail konta SUPLA: nie umieszczaj go w repozytorium.\n"
     )
-    _write_if_changed(output, header + yaml.safe_dump(document, sort_keys=False, allow_unicode=True))
+    yaml_text = header + yaml.safe_dump(document, sort_keys=False, allow_unicode=True)
+    # Utrwal przypisania przed opublikowaniem konfiguracji używanej do rejestracji.
     save_lock(output, lock)
+    _write_if_changed(output, yaml_text)
     return output
+
+
+def _existing_channels(output: Path) -> set[int]:
+    """Zastana konfiguracja bez blokady: zachowaj dotychczasowe samodzielne kanały."""
+    if not output.exists():
+        return set()
+    try:
+        previous = yaml.safe_load(output.read_text(encoding="utf-8"))
+    except yaml.YAMLError as err:
+        raise ChannelConflictError("nie można odczytać istniejącej konfiguracji SUPLA bez blokady") from err
+    channels = previous.get("channels", []) if isinstance(previous, dict) else []
+    if not isinstance(channels, list):
+        raise ChannelConflictError("nieprawidłowa lista kanałów w istniejącej konfiguracji SUPLA bez blokady")
+    return {
+        _number(entry.get("channel_number", index), "konfiguracja SUPLA")
+        for index, entry in enumerate(channels)
+        if isinstance(entry, dict)
+    }
 
 
 def _load_lock_lenient(output: Path) -> ChannelLock | None:
@@ -500,11 +564,15 @@ def _next_lock(config: Config, old: ChannelLock | None, force: bool) -> ChannelL
     active = {int(n): e for n, e in lock_entries(config).items()}
     if old is None:
         return ChannelLock(channels=active, new=set(active))
+    for number in set(active) & set(old.channels):
+        for key in ("subdevice_id", "identify"):
+            if key in old.channels[number]:
+                active[number][key] = old.channels[number][key]
     if force:
         # Świadome nadpisanie (np. po usunięciu całego urządzenia z SUPLA Cloud): kanały z pliku są
         # dla serwera nowe; wycofane numery dalej nie wracają, chyba że plik ich znowu używa.
         retired = {n: e for n, e in old.retired.items() if n not in active}
-        return ChannelLock(channels=active, retired=retired, new=set(active))
+        return ChannelLock(channels=active, retired=retired, new=set(active), subdevices=old.subdevices)
     added = set(active) - set(old.channels)
     return ChannelLock(
         channels=active,
@@ -515,6 +583,7 @@ def _next_lock(config: Config, old: ChannelLock | None, force: bool) -> ChannelL
         awaiting_cloud=set(old.awaiting_cloud),
         channel_deletion=old.channel_deletion,
         registered_for=old.registered_for,
+        subdevices=old.subdevices,
     )
 
 

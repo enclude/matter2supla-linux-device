@@ -60,6 +60,7 @@ from .supla_config import (
     set_hold_new,
     write_supla_config,
 )
+from .subdevices import METER_SUFFIX, SENSOR_CAPTION_SUFFIX
 from .topics import set_topic
 from .version import UpdateChecker
 from .zigbee_model import ZigbeeError, check_backup, z2m_names
@@ -113,11 +114,6 @@ _HOSTNAME = re.compile(r"(?=.{4,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0
 _MAIL = re.compile(r"[^@\s]{1,64}@[^@\s]{1,255}\.[^@\s.]{2,}")
 _ONOFF_PATH = re.compile(r"^(\d+)/6/0$")
 _SLUG = re.compile(r"[^a-z0-9]+")
-
-
-METER_SUFFIX = " - licznik"
-SENSOR_CAPTION_SUFFIX = {"leak": "", "climate": " - temperatura i wilgotność", "co2": " - CO2", "pm25": " - PM2.5",
-                         "thermo": " - temperatura", "motion": " - ruch", "contact": " - otwarcie"}
 
 
 def link_meter_captions(devices: list[Device]) -> list[Device]:
@@ -344,11 +340,15 @@ class Manager:
         """Podłącza sieć Zigbee: gotowe urządzenie (nowe albo po ponownym dołączeniu) -> wybór z panelu i kanały."""
         self.zigbee = service
         service.on_ready = self._zigbee_ready
-        service.on_connected = self.auto_add
+        service.on_connected = self._zigbee_connected
         service.on_remote_event = lambda key, data, model: self.remotes.zigbee_event(
             key, data, self._local_name(key, None) or model
         )
         self._attach_zigbee_updates(service)
+
+    async def _zigbee_connected(self) -> None:
+        if not await self.auto_add():
+            self.regenerate_supla()
 
     def _attach_zigbee_updates(self, service: Any) -> None:
         """Aktualizacje firmware Zigbee: ustawienia i stan w config/zigbee-updates.json, pliki w data/bridge/zigbee-ota."""
@@ -1596,7 +1596,10 @@ class Manager:
             log.warning(self.supla_error)
             return
         try:
-            write_supla_config(self.config, self.supla_output, self._supla_server, self._supla_mail)
+            write_supla_config(
+                self.config, self.supla_output, self._supla_server, self._supla_mail,
+                nodes=self.core.nodes, can_identify=self.core.can_identify,
+            )
             self.supla_error = None
         except (ChannelConflictError, ConfigError, ValueError, OSError) as err:
             self.supla_error = str(err)

@@ -69,13 +69,18 @@ async def connect(manager, *nodes):
 
 
 async def test_new_plug_becomes_channel_automatically(manager, paths):
-    await connect(manager, make_node(on=True))
+    node = make_node(on=True)
+    node["attributes"]["1/3/0"] = 0
+    await connect(manager, node)
     added = await manager.auto_add()
     assert [(d.name, d.supla_channel, d.caption) for d in added] == [("grillplats_1", 0, "GRILLPLATS")]
     # plik mapowania i konfiguracja SUPLA są zapisane i spójne
     assert load_config(paths[0]).devices == manager.config.devices
     supla = yaml.safe_load(paths[1].read_text(encoding="utf-8"))
     assert supla["channels"][0]["source"]["state_topic"] == "m2s/1/1/onoff/state"
+    assert supla["m2s"]["subdevices"] == [
+        {"id": 1, "name": "IKEA of Sweden GRILLPLATS", "channels": [0], "identify": True, "identify_channel": 0},
+    ]
     # łącznik od razu nasłuchuje komend i publikuje stan nowego kanału
     assert manager.mqtt.subscribed == ["m2s/1/1/onoff/set"]
     assert ("m2s/1/1/onoff/state", json.dumps({"state": 1})) in manager.mqtt.published

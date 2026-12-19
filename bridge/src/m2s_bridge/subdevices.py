@@ -1,0 +1,162 @@
+# SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+"""Grupowanie kanałów SUPLA należących do urządzeń Matter i Zigbee."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Mapping
+from typing import TYPE_CHECKING, Any
+
+from .config import GROUP_TYPES, VIRTUAL_TYPES, Config, Device
+
+if TYPE_CHECKING:
+    from .supla_config import ChannelLock
+
+MAX_ID = 255
+NAME_BYTES = 200
+SOFTWARE_VERSION_BYTES = 20
+
+FUNCTION_NAMES = {
+    "onoff": "Przełącznik",
+    "light_cct": "Światło",
+    "light_rgb": "Światło RGB",
+    "light_dimmer": "Ściemniacz",
+    "meter": "Licznik energii",
+    "leak": "Zalanie",
+    "climate": "Temperatura i wilgotność",
+    "co2": "CO₂",
+    "pm25": "PM2.5",
+    "thermo": "Temperatura",
+    "motion": "Ruch",
+    "contact": "Otwarcie",
+    "cover": "Roleta",
+    "cover_relays": "Roleta",
+}
+
+METER_SUFFIX = " - licznik"
+SENSOR_CAPTION_SUFFIX = {"leak": "", "climate": " - temperatura i wilgotność", "co2": " - CO2", "pm25": " - PM2.5",
+                         "thermo": " - temperatura", "motion": " - ruch", "contact": " - otwarcie"}
+
+
+def _text(value: Any, limit: int = NAME_BYTES) -> str:
+    if not isinstance(value, str):
+        return ""
+    text = " ".join("".join(c for c in value if c.isprintable() or c.isspace()).split())
+    return text.encode("utf-8")[:limit].decode("utf-8", errors="ignore")
+
+
+def _physical_node(dev: Device) -> int | None:
+    if dev.type in GROUP_TYPES or dev.type in VIRTUAL_TYPES:
+        return None
+    return dev.former_node_id if dev.detached else dev.node_id
+
+
+def _header(base: str, vendor: str, product: str) -> str:
+    if vendor and (product.casefold() == vendor.casefold() or product.casefold().startswith(vendor.casefold() + " ")):
+        model = product
+    else:
+        model = " ".join(p for p in (vendor, product) if p)
+    if base and base.casefold() not in (product.casefold(), model.casefold()):
+        if not model:
+            return _text(base)
+        model = _text(model, NAME_BYTES // 2)
+        base = _text(base, NAME_BYTES - len(model.encode("utf-8")) - 3)
+        return f"{base} ({model})"
+    return _text(model or base) or "Urządzenie"
+
+
+def update(
+    config: Config,
+    devices: list[Device],
+    lock: ChannelLock,
+    existing_numbers: set[int],
+    nodes: Mapping[int, dict[str, Any]],
+    can_identify: Callable[[Device], bool] | None,
+) -> None:
+    """Zachowuje przypisanie podurządzenia przy zamianie węzła i dopisuje tylko nieużywane kanały."""
+    identifiers = {
+        node: lock.channels[dev.supla_channel]["subdevice_id"]
+        for dev in devices
+        if (node := _physical_node(dev)) is not None
+        and "subdevice_id" in lock.channels[dev.supla_channel]
+    }
+    legacy_nodes = {
+        _physical_node(dev) for dev in devices
+        if dev.supla_channel in existing_numbers and "subdevice_id" not in lock.channels[dev.supla_channel]
+    }
+    next_id = max(lock.subdevices, default=0) + 1
+    members: dict[int, list[Device]] = {}
+    for dev in devices:
+        number = dev.supla_channel
+        entry = lock.channels[number]
+        node = _physical_node(dev)
+        if dev.type in GROUP_TYPES or dev.type in VIRTUAL_TYPES:
+            entry.pop("subdevice_id", None)
+            entry.pop("identify", None)
+            continue
+        identifier = entry.get("subdevice_id")
+        if identifier is None and dev.has_node and number not in existing_numbers and node not in legacy_nodes:
+            identifier = identifiers.get(node)
+            if identifier is None:
+                if next_id > MAX_ID:
+                    raise ValueError(f"wyczerpano identyfikatory podurządzeń SUPLA (1-{MAX_ID})")
+                identifiers[dev.node_id] = identifier = next_id
+                next_id += 1
+            entry["subdevice_id"] = identifier
+        if identifier is not None:
+            members.setdefault(identifier, []).append(dev)
+            if dev.detached or (can_identify is not None and nodes.get(node, {}).get("attributes")):
+                entry.pop("identify", None)
+                if not dev.detached and can_identify is not None and can_identify(dev):
+                    entry["identify"] = True
+
+    names = {node: name for node, endpoint, name in config.names if endpoint == 0}
+    for identifier, grouped in members.items():
+        # Licznik z odłączonym źródłem może mieć niższy numer od pozostałych kanałów.
+        primary = next((dev for dev in grouped if dev.has_node), grouped[0])
+        node = _physical_node(primary)
+        attrs = nodes.get(node, {}).get("attributes") or {}
+        saved = lock.subdevices.setdefault(identifier, {})
+        vendor = _text(attrs.get("0/40/1"))
+        product = _text(attrs.get("0/40/3"))
+        if (vendor and saved.get("vendor") not in (None, vendor)
+                or product and saved.get("product") not in (None, product)):
+            saved.pop("software_version", None)
+            saved.pop("label", None)
+        version = _text(attrs.get("0/40/10"), SOFTWARE_VERSION_BYTES)
+        for key, value in (("vendor", vendor), ("product", product), ("label", _text(attrs.get("0/40/5"))),
+                           ("software_version", version)):
+            if value:
+                saved[key] = value
+        suffix = METER_SUFFIX if primary.type == "meter" else SENSOR_CAPTION_SUFFIX.get(primary.type, "")
+        caption = _text(primary.caption)
+        if suffix:
+            caption = caption.removesuffix(suffix)
+        base = _text(names.get(node)) or caption or saved.get("label", "")
+        saved["name"] = _header(base, saved.get("vendor", ""), saved.get("product", ""))
+
+
+def render(devices: Iterable[Device], lock: ChannelLock) -> tuple[list[dict[str, Any]], dict[int, str]]:
+    """Tylko kanały, które trafią do YAML w tej rejestracji, i ich krótkie podpisy początkowe."""
+    entries: dict[int, dict[str, Any]] = {}
+    captions: dict[int, str] = {}
+    counts: dict[tuple[int, str], int] = {}
+    for dev in devices:
+        number = dev.supla_channel
+        channel = lock.channels[number]
+        identifier = channel.get("subdevice_id")
+        if identifier is None:
+            continue
+        saved = lock.subdevices[identifier]
+        group = entries.setdefault(identifier, {"id": identifier, "name": saved["name"], "channels": []})
+        group["channels"].append(number)
+        if saved.get("software_version"):
+            group["software_version"] = saved["software_version"]
+        if channel.get("identify") and "identify_channel" not in group:
+            group.update(identify=True, identify_channel=number)
+        function = FUNCTION_NAMES[dev.type]
+        key = (identifier, function)
+        counts[key] = count = counts.get(key, 0) + 1
+        captions[number] = f"{function} {count}" if count > 1 else function
+    return [entries[key] for key in sorted(entries)], captions

@@ -100,7 +100,7 @@ async def cloud_delete(manager, paths, number):
 
 async def test_generated_config_requests_channel_deletion_flags(manager, paths):
     document = yaml.safe_load(paths[1].read_text(encoding="utf-8"))
-    assert document["m2s"] == {"channel_deletion": True}
+    assert document["m2s"]["channel_deletion"] is True
 
 
 async def test_cloud_deleted_plug_keeps_meter_and_stays_paired(manager, paths):

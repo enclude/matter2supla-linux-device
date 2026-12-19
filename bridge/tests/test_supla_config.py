@@ -11,6 +11,9 @@ from m2s_bridge.supla_config import (
     LOCK_FILE_NAME,
     ChannelConflictError,
     build_supla_config,
+    load_lock,
+    mark_registered,
+    set_hold_new,
     write_supla_config,
 )
 
@@ -78,12 +81,13 @@ def test_written_yaml_keeps_payloads_as_strings(tmp_path):
     lock = json.loads((out.parent / LOCK_FILE_NAME).read_text(encoding="utf-8"))
     assert lock == {
         "version": 2,
-        "channels": {"0": {"type": "CustomRelay", "name": "a"}},
+        "channels": {"0": {"type": "CustomRelay", "name": "a", "subdevice_id": 1}},
         "retired": {},
         "registered": [],
         "new": [0],
         "hold_new": False,
         "awaiting_cloud": [],
+        "subdevices": {"1": {"name": "Urządzenie"}},
     }
 
 
@@ -113,3 +117,87 @@ def test_changed_channel_type_is_refused(tmp_path):
     )
     with pytest.raises(ChannelConflictError, match="zmienił typ"):
         write_supla_config(cfg(dev("a", 0)), out, "s", "m")
+
+
+def test_subdevices_keep_assignment_after_restart_and_replacement(tmp_path):
+    out = tmp_path / "supla-device.yaml"
+    plug = dev("plug", 0, node=8, caption="Pralka")
+    meter = dev("meter", 1, node=8, type="meter", measurements=["power"], caption="Pralka - licznik")
+    zigbee = dev("lamp", 2, node=0, transport="zigbee", ieee="02:00:00:00:00:00:00:01", type="light_dimmer")
+    zigbee.pop("node_id")
+    virtual = {"name": "virtual", "type": "virtual_switch", "supla_channel": 3, "caption": "Symulacja"}
+    group = {"name": "group", "type": "light_group", "supla_channel": 4, "caption": "Salon", "members": []}
+    config = cfg(plug, meter, zigbee, virtual, group)
+    firmware = "ó" * 11
+    nodes = {
+        8: {"attributes": {"0/40/1": "ACME", "0/40/3": "Smart Plug", "0/40/10": firmware}},
+        config.devices[2].node_id: {"attributes": {"0/40/1": "IKEA", "0/40/3": "Lamp"}},
+    }
+    write_supla_config(config, out, "s", "m", nodes=nodes, can_identify=lambda dev: dev.supla_channel == 0)
+    before = out.read_text(encoding="utf-8")
+    document = yaml.safe_load(before)
+    assert document["m2s"]["subdevices"] == [
+        {"id": 1, "name": "Pralka (ACME Smart Plug)", "channels": [0, 1],
+         "software_version": "ó" * 10, "identify": True, "identify_channel": 0},
+        {"id": 2, "name": "IKEA Lamp", "channels": [2]},
+    ]
+    assert [channel["initial_caption"] for channel in document["channels"]] == [
+        "Przełącznik", "Licznik energii", "Ściemniacz", "Symulacja", "Salon",
+    ]
+    write_supla_config(config, out, "s", "m")
+    assert out.read_text(encoding="utf-8") == before
+
+    replacement = cfg({**plug, "node_id": 15}, {**meter, "node_id": 15}, zigbee, virtual, group)
+    write_supla_config(replacement, out, "s", "m", nodes={15: {"attributes": {
+        "0/40/1": "ACME", "0/40/3": "Plug 2", "0/40/10": "2.0",
+    }}}, can_identify=lambda dev: False)
+    groups = yaml.safe_load(out.read_text(encoding="utf-8"))["m2s"]["subdevices"]
+    assert groups == [
+        {"id": 1, "name": "Pralka (ACME Plug 2)", "channels": [0, 1], "software_version": "2.0"},
+        {"id": 2, "name": "IKEA Lamp", "channels": [2]},
+    ]
+
+
+@pytest.mark.parametrize("old_source", ["lock", "yaml"])
+def test_existing_device_and_new_functions_stay_loose(tmp_path, old_source):
+    out = tmp_path / "supla-device.yaml"
+    if old_source == "lock":
+        (tmp_path / LOCK_FILE_NAME).write_text(
+            json.dumps({"channels": {"0": {"name": "plug", "type": "CustomRelay"}}}), encoding="utf-8"
+        )
+    else:
+        old = build_supla_config(cfg(dev("plug", 0, caption="Gniazdo")), "s", "m")
+        out.write_text(yaml.safe_dump(old), encoding="utf-8")
+    write_supla_config(cfg(
+        dev("plug", 0, caption="Gniazdo"),
+        dev("meter", 1, node=1, type="meter", measurements=["power"], caption="Gniazdo - licznik"),
+        dev("new_plug", 2, caption="Pralka"),
+    ), out, "s", "m")
+    document = yaml.safe_load(out.read_text(encoding="utf-8"))
+    assert document["m2s"]["subdevices"] == [{"id": 1, "name": "Pralka", "channels": [2]}]
+    assert [channel["initial_caption"] for channel in document["channels"]] == [
+        "Gniazdo", "Gniazdo - licznik", "Przełącznik",
+    ]
+
+
+def test_held_channel_does_not_expose_identify_until_registered(tmp_path):
+    out = tmp_path / "supla-device.yaml"
+    plug = dev("plug", 0, caption="Pralka")
+    meter = dev("meter", 1, node=1, type="meter", measurements=["power"])
+    write_supla_config(cfg(plug), out, "s", "m")
+    mark_registered(out, [0])
+    assert set_hold_new(out)
+
+    relay = dev("relay", 2, node=1, endpoint=2)
+    config = cfg(plug, meter, relay)
+    write_supla_config(config, out, "s", "m", nodes={1: {"attributes": {"2/3/0": 0}}},
+                       can_identify=lambda dev: dev.supla_channel == 2)
+    subdevice = yaml.safe_load(out.read_text(encoding="utf-8"))["m2s"]["subdevices"][0]
+    assert load_lock(out).held == {1, 2}
+    assert subdevice == {"id": 1, "name": "Pralka", "channels": [0]}
+
+    assert mark_registered(out, [0]) == (True, True)
+    write_supla_config(config, out, "s", "m")
+    subdevice = yaml.safe_load(out.read_text(encoding="utf-8"))["m2s"]["subdevices"][0]
+    assert subdevice == {"id": 1, "name": "Pralka", "channels": [0, 1, 2],
+                         "identify": True, "identify_channel": 2}
