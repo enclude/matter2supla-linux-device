@@ -28,17 +28,17 @@ Dla innych urządzeń sposób wejścia w tryb parowania i resetu podaje instrukc
 
 ![Parowanie w toku (przykładowe dane)](../img/panel-parowanie-trwa.png)
 
-1. Otwórz panel i wybierz „Dodaj urządzenie”. Jeśli widzisz wybór rodzaju urządzenia, zaznacz „Matter”.
+1. W „Kanałach” kliknij „Dodaj urządzenie”. Jeśli widzisz wybór rodzaju urządzenia, zaznacz „Matter”. Pojawi się formularz „Dodaj urządzenie Matter”.
 
    ![Panel WWW - parowanie](../img/panel-parowanie.png)
 2. Podaj kod: wpisz `MT:…` / kod numeryczny, naciśnij „Skanuj QR” ([niżej](#skanowanie-kodu-qr-aparatem); panel po `https://`) albo „Zrób zdjęcie” (telefon; panel musi być dostępny z LAN: [Panel WWW](../instrukcja/panel.md#z-sieci-lan---z-hasłem)). Kod QR jest na naklejce urządzenia.
-3. Pola z punktów 3-5 są w zwiniętej części **„Opcje”** pod przyciskami kodu; jej nagłówek pokazuje bieżący wybór (domyślnie „Osobny kanał SUPLA”). Opcjonalnie wpisz **„Nazwa”** (np. „Lampa salon”) - [niżej](#pole-nazwa).
-4. Pole „Urządzenie jest już w sieci…” zostaw **odznaczone** (parowanie przez Bluetooth).
-5. Wybierz w polu „Po sparowaniu”, co ma się stać z urządzeniem: osobny kanał SUPLA (domyślnie), dodanie światła do [grupy świateł](../instrukcja/kanaly.md#grupy-świateł), roleta na dwóch przekaźnikach, brak kanału albo zastąpienie urządzenia w istniejącym kanale ([niżej](#zamiana-urządzenia-i-ponowne-parowanie)). Kanał SUPLA jest trwały, więc światło przeznaczone tylko do grupy i podwójny przekaźnik sterujący roletą trzeba wskazać tu, przed parowaniem - z domyślnym wyborem każdy przekaźnik dostanie własny kanał i rolety z nich już nie będzie. Urządzenie sparowane „bez kanału” można zamienić w roletę później, z listy urządzeń bez kanału ([roleta na dwóch przekaźnikach](../informacje/urzadzenia.md#roleta-na-dwóch-przekaźnikach)).
+3. Wpisz nazwę urządzenia w polu „Nazwa (opcjonalnie)”, np. „Lampa salon”. Więcej opisuje [pole „Nazwa”](#pole-nazwa).
+4. W polu „Po sparowaniu” wybierz, co ma się stać z urządzeniem. Dostępne są osobny kanał SUPLA (domyślnie), dodanie światła do [grupy świateł](../instrukcja/kanaly.md#grupy-świateł), roleta na dwóch przekaźnikach, brak kanału i [zastąpienie urządzenia w istniejącym kanale](#zamiana-urządzenia-i-ponowne-parowanie). Numer i typ kanału SUPLA są trwałe. Wybierz grupę przed parowaniem światła, jeśli ma działać wyłącznie w grupie. Wybierz roletę przed parowaniem podwójnego przekaźnika, aby nie powstały osobne kanały przekaźników. Urządzenie sparowane „Bez kanału SUPLA” można zamienić w roletę później, z listy urządzeń bez kanału. [Roleta na dwóch przekaźnikach](../informacje/urzadzenia.md#roleta-na-dwóch-przekaźnikach).
+5. Jeśli parujesz przez Bluetooth, zostaw odznaczone pole „Urządzenie jest już w sieci…” w szczegółach „Bluetooth”.
 6. Przełącznik **„Zapisz kod parowania urządzenia”** (nad przyciskiem „Sparuj”, domyślnie włączony) zostaw włączony, jeśli bramka ma zapamiętać kod - [niżej](#zapisane-kody-parowania).
 7. „Sparuj”. Parowanie trwa do kilku minut (limit: 5 minut); wynik pojawi się pod formularzem.
 
-Po udanym parowaniu urządzenie obsługiwanego typu samo pojawia się w „Kanały SUPLA”, a `supla-device` restartuje się z nową konfiguracją. Sprawdź działanie przyciskami Włącz/Wyłącz, potem ustaw funkcję kanału w SUPLA Cloud.
+Kliknij „Lista urządzeń Matter”, aby sprawdzić, czy urządzenie jest sparowane. Jeśli wybrałeś „Osobny kanał SUPLA” i typ urządzenia jest obsługiwany, jego kanały pojawią się w „Kanały SUPLA”, a `supla-device` uruchomi się ponownie z nową konfiguracją. Sprawdź działanie przyciskami „Włącz” i „Wyłącz”, a następnie ustaw funkcję kanału w SUPLA Cloud.
 
 ### Skanowanie kodu QR aparatem
 
@@ -103,7 +103,7 @@ Parowanie:
 1. Otwórz panel na telefonie (`https://<adres-bramki>:8099`, zaloguj się) i wybierz „Dodaj urządzenie”. Jeśli widzisz wybór rodzaju urządzenia, zaznacz „Matter”. Ma być „Bluetooth: ten telefon”; w razie wątpliwości rozwiń „Bluetooth tego telefonu - diagnostyka” (wiersz „Kontroler w trybie pośrednika: tak”).
 2. Wprowadź urządzenie w tryb parowania (po resecie fabrycznym) i połóż telefon obok niego.
 3. Podaj kod: „Skanuj QR”, zdjęcie albo wpisanie ręczne.
-4. „Sparuj”, a w oknie Chrome wybierz urządzenie - często jako „Nieznane urządzenie” albo bez nazwy; to, które właśnie włączyłeś do prądu, zwykle jest na górze listy (najsilniejszy sygnał). Pole „Pokaż tylko urządzenia z usługą Matter” (w „Opcje”) zawęża listę - jeśli po jego zaznaczeniu urządzenia nie ma, odznacz je (część urządzeń nie podaje usługi w ogłoszeniu w formie, którą Chrome filtruje).
+4. Kliknij „Sparuj”, a w oknie Chrome wybierz urządzenie. Może się pojawić jako „Nieznane urządzenie” albo bez nazwy. Urządzenie, które właśnie włączyłeś do prądu, zwykle jest na górze listy (najsilniejszy sygnał). Pole „Pokaż tylko urządzenia z usługą Matter” w szczegółach „Bluetooth” zawęża listę. Jeśli po jego zaznaczeniu urządzenia nie ma, odznacz je.
 5. Do końca parowania (ok. 1,5 minuty) trzymaj telefon przy urządzeniu, nie wygaszaj ekranu (panel prosi o blokadę wygaszania) i nie przełączaj aplikacji. Postęp jest pod formularzem i w zakładce „Ustawienia” → „Logi”.
 
 ![Formularz Matter w widoku telefonu z komunikatem „Bluetooth: ten telefon” (atrapa Web Bluetooth)](../img/panel-ble-telefon.png){ width="390" }
@@ -129,7 +129,7 @@ Szczegóły i zasady: [Kanały: zamiana i odłączanie](../instrukcja/kanaly.md#
 Urządzenia Matter na Wi-Fi (np. moduł rolet Sonoff MINI-RBS) paruje się przez Bluetooth tak samo jak urządzenia Thread, ale w trakcie parowania kontroler musi przekazać im nazwę i hasło sieci Wi-Fi. Dlatego przed pierwszym takim parowaniem:
 
 1. W zakładce „Urządzenia” rozwiń „Wi-Fi dla urządzeń Matter”, wpisz nazwę sieci (SSID) i hasło, „Zapisz sieć Wi-Fi”. Łącznik zapisuje je u siebie i od razu przekazuje kontrolerowi Matter; później przekazuje je po każdym swoim uruchomieniu i zawsze, gdy kontroler ich nie ma (np. po odtworzeniu kontrolera od zera).
-2. Paruj jak zwykle (kod, „Sparuj”), z odznaczonym „Urządzenie jest już w sieci…”.
+2. Paruj jak zwykle (kod, „Sparuj”). W szczegółach „Bluetooth” zostaw odznaczone pole „Urządzenie jest już w sieci…”.
 
 Wymagania:
 

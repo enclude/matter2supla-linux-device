@@ -189,21 +189,21 @@ Dopisz końcówkę po ukośniku, np. `https://<adres-rpi>:8099/#logi`. Zapisane 
 
 ## Lista urządzeń
 
-W zakładce „Urządzenia” pod formularzem dodawania znajdziesz listę urządzeń Matter. Gniazdko z licznikiem ma jeden wiersz z odnośnikami do obu kanałów. Przy świetle możesz też przejść do jego grupy, a przy pilocie do przypisania przycisków. Od czterech urządzeń możesz wyszukiwać po nazwie, modelu lub numerze węzła.
+Kliknij „Lista urządzeń Matter” w formularzu dodawania, aby przejść do sparowanych urządzeń Matter. Gniazdko z licznikiem ma jeden wiersz z odnośnikami do obu kanałów. Przy świetle możesz też przejść do jego grupy, a przy pilocie do przypisania przycisków. Od czterech urządzeń możesz wyszukiwać po nazwie, modelu lub numerze węzła.
 
 ![Urządzenia Matter z odnośnikami do kanałów gniazdka, licznika i grupy świateł](../img/panel-urzadzenia-matter.png)
 
-Gdy działa sieć Zigbee, poniżej pojawia się [lista urządzeń Zigbee](zigbee.md#lista-urządzeń-zigbee), także tych bez kanału SUPLA. Ustawienia sieci i skan zakłóceń znajdziesz w „Sieć” → „Zigbee”.
+Gdy działa sieć Zigbee, przycisk „Lista urządzeń Zigbee” przenosi do [sparowanych urządzeń Zigbee](zigbee.md#lista-urządzeń-zigbee), także tych bez kanału SUPLA. Ustawienia sieci i skan zakłóceń znajdziesz w „Sieć” → „Zigbee”.
 
 ## Parowanie urządzenia
 
-W „Kanałach” wybierz „Dodaj urządzenie”. Domyślnie zobaczysz formularz Matter. Jeśli bramka obsługuje też Zigbee, możesz wybrać „Zigbee” i [otworzyć sieć](zigbee.md#parowanie). Okno Zigbee możesz również otworzyć [z SUPLA Cloud](zigbee.md#parowanie-z-supla-cloud).
+W „Kanałach” wybierz „Dodaj urządzenie”. Domyślnie zobaczysz formularz „Dodaj urządzenie Matter”. Jeśli bramka obsługuje też Zigbee, wybierz „Zigbee”, aby przejść do formularza „Dodaj urządzenie Zigbee” i [otworzyć sieć](zigbee.md#parowanie). Okno Zigbee możesz również otworzyć [z SUPLA Cloud](zigbee.md#parowanie-z-supla-cloud).
 
 ![Dodawanie urządzenia Matter](../img/panel-parowanie.png)
 
 Formularz przyjmuje kod `MT:…` albo kod numeryczny. Kod jest widoczny w polu (żeby dało się go sprawdzić przed parowaniem) i nie trafia do dziennika; po udanym parowaniu bramka zapisuje go przy urządzeniu, jeśli włączony jest przełącznik „Zapisz kod parowania urządzenia” (domyślnie tak; przycisk „i” obok wyjaśnia po co - [Zapisane kody parowania](../pierwsze-kroki/parowanie.md#zapisane-kody-parowania)). Kod można wpisać, zeskanować na żywo („Skanuj QR” - tylko po `https://`; podgląd z aparatu, kod odczytuje się sam: [Parowanie](../pierwsze-kroki/parowanie.md#skanowanie-kodu-qr-aparatem)) albo odczytać ze zdjęcia: „Zrób zdjęcie” (aparat telefonu) / „Wybierz z galerii”. Zdjęcie i klatki podglądu są dekodowane lokalnie w łączniku i nigdzie nie są zapisywane; limit rozmiaru zdjęcia to 12 MB (przeglądarka zmniejsza zdjęcie przed wysłaniem).
 
-Pola „Nazwa”, „Po sparowaniu” i „Urządzenie jest już w sieci…” są w zwiniętej części „Opcje” - jej nagłówek pokazuje bieżący wybór, więc na telefonie kod, przyciski aparatu i „Sparuj” mieszczą się na jednym ekranie. Pod „Opcje” panel pokazuje, czyj Bluetooth posłuży do parowania („Bluetooth: serwer” albo „Bluetooth: ten telefon”).
+Pola „Nazwa (opcjonalnie)” i „Po sparowaniu” są widoczne od razu w formularzach Matter i Zigbee. W formularzu Matter szczegóły „Bluetooth” zawierają ustawienia parowania bez Bluetootha i filtrowania urządzeń przy parowaniu przez telefon. Panel pokazuje, czy do parowania użyje Bluetootha serwera czy telefonu.
 
 Pole „Nazwa” (opcjonalne, do 100 znaków) nadaje urządzeniu nazwę w panelu. Dla nowego [podurządzenia SUPLA](kanaly.md#podurządzenia-supla) pojawia się ona w nagłówku wraz z producentem i modelem, jeśli bramka je zna. Kanały pod wspólnym nagłówkiem dostają krótkie podpisy funkcji, np. „Przełącznik” i „Licznik energii”. Jeśli zostawisz pole puste, bramka użyje dostępnych danych urządzenia.
 

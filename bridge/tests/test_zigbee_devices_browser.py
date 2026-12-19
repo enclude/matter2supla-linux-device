@@ -3,6 +3,7 @@
 
 """Lista urządzeń Zigbee (zakładka Urządzenia) w prawdziwym Chromium pod CSP panelu: urządzenia z kanałami i bez,
 powód braku kanału, rozwinięte szczegóły, przejście do wiersza kanału, panel bez hasła tylko do podglądu.
+Na telefonie także formularze parowania i przewijanie do list Matter oraz Zigbee.
 
 Urządzenia syntetyczne (zigbee_fakes.py). Bez Playwright i Chromium test jest pomijany (`M2S_CHROMIUM`);
 zrzut ekranu trafia do katalogu z `M2S_SHOT_DIR`, gdy jest ustawiony."""
@@ -19,8 +20,9 @@ playwright_api = pytest.importorskip("playwright.async_api")
 from m2s_bridge.panel_listener import PanelListener
 from m2s_bridge.web import create_app
 
-from conftest import PANEL_PASSWORD, wait_js
+from conftest import PANEL_PASSWORD, make_node, wait_js
 from test_channels_browser import browser_or_skip
+from test_manager import FakeClient
 from test_zigbee_manager import finish, join, make
 from zigbee_fakes import BULB2_IEEE, BULB_IEEE, FakeGateway, PLUG_IEEE, bulb_snapshot, contact_snapshot, plug_snapshot
 
@@ -72,7 +74,7 @@ async def test_zigbee_device_list(tmp_path):
             await page.locator("#zb-join-button:enabled").wait_for(timeout=5000)
             assert await page.locator("#zb-join-button").inner_text() == "Otwórz sieć na 5 min"
             assert await page.is_hidden("#zigbee-radio")
-            await page.click("#zigbee-panel a")
+            await page.click('#zigbee-panel a[href="#zigbee"]')
             await page.wait_for_selector("#zigbee-radio")
             assert await page.is_hidden("#zb-join-form")
             await page.click("#main-nav [data-tab=parowanie]")
@@ -122,6 +124,105 @@ async def test_zigbee_device_list(tmp_path):
         await runner.cleanup()
         await finish(task)
     assert not violations, violations
+    assert not errors, errors
+
+
+async def test_pairing_forms_and_device_shortcuts_on_mobile(tmp_path):
+    manager, task, runner, listener = await panel(tmp_path, PANEL_PASSWORD)
+    errors: list[str] = []
+    try:
+        await manager.start_zigbee_join(0)
+        client = FakeClient()
+        manager.matter_client = client
+        await manager.core.matter_connected(client, [make_node(on=False)])
+        radio = "ezsp"
+        async with playwright_api.async_playwright() as p:
+            browser = await browser_or_skip(p)
+            page = await browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+            page.on("pageerror", lambda err: errors.append(str(err)))
+
+            async def state(route):
+                data = await (await route.fetch()).json()
+                data["zigbee"]["radio"] = radio
+                await route.fulfill(json=data)
+
+            await page.route("**/api/state", state)
+            base = f"http://127.0.0.1:{listener.ports[0]}"
+            await login(page, base)
+            await page.goto(base + "/#parowanie")
+            expect = playwright_api.expect
+            heading = page.locator("#pair-heading")
+            await expect(heading).to_have_text("Dodaj urządzenie Matter")
+            await expect(page.locator("#commission-target")).to_be_visible()
+            await expect(page.locator("#commission-name")).to_be_visible()
+            await expect(page.locator("#network-only")).to_be_hidden()
+            await expect(page.locator("#commission-target")).to_have_value("channel")
+            await expect(page.locator("#pair-matter-list")).to_be_visible()
+            await expect(page.locator("#pair-zigbee-list")).to_be_visible()
+            await expect(page.locator("#matter-dev-count")).to_have_text("1")
+            await expect(page.locator("#zb-dev-count")).to_have_text("4")
+            assert await page.evaluate("document.documentElement.scrollWidth === document.documentElement.clientWidth")
+
+            await page.locator("#commission-target").select_option("none")
+            await page.locator("#commission-name").fill("Test Matter")
+            code = "34970112332"  # kod z testów, bez urządzenia
+            await page.locator("#code").fill(code)
+            await page.locator("#pair-zigbee").click()
+            await expect(heading).to_have_text("Dodaj urządzenie Zigbee")
+            await expect(page.locator("#commission-form")).to_be_hidden()
+            await expect(page.locator("#zb-join-target")).to_be_visible()
+            await expect(page.locator("#zb-join-name")).to_be_visible()
+            await expect(page.locator("#zb-join-target")).to_have_value("channel")
+            await expect(page.locator("#zb-ziggurat-hint")).to_be_hidden()
+            assert await page.evaluate("document.documentElement.scrollWidth === document.documentElement.clientWidth")
+            radio = "ziggurat"
+            await expect(page.locator("#zb-ziggurat-hint")).to_be_visible()
+            radio = "m2s-ncp"
+            await expect(page.locator("#zb-ziggurat-hint")).to_be_hidden()
+
+            # Obie listy są dostępne podczas parowania Zigbee, a skrót przewija do nagłówka listy.
+            for protocol in ("matter", "zigbee"):
+                await page.evaluate("window.scrollTo({top: 0, behavior: 'instant'})")
+                shortcut = page.locator(f"#pair-{protocol}-list")
+                await expect(shortcut).to_be_in_viewport(ratio=1)
+                await shortcut.tap()
+                await wait_js(page, "window.scrollY > 0", timeout=5000)
+                await expect(page.locator(f"#{protocol}-devices-section h2")).to_be_in_viewport(ratio=1)
+                await expect(page.locator("#tab-parowanie")).to_be_visible()
+                await expect(heading).to_have_text("Dodaj urządzenie Zigbee")
+
+            await page.locator("#zb-join-target").select_option("none")
+            await page.locator("#zb-join-name").fill("Test Zigbee")
+            async with page.expect_response("**/api/zigbee/permit") as pending:
+                await page.locator("#zb-join-button").click()
+            response = await pending.value
+            assert response.ok
+            assert response.request.post_data_json == {"seconds": 300, "target": "none", "name": "Test Zigbee"}
+            await expect(page.locator("#zb-join-name")).to_have_value("")
+            await expect(page.locator("#zb-join-stop")).to_be_visible()
+
+            await page.locator("#pair-matter").click()
+            await expect(heading).to_have_text("Dodaj urządzenie Matter")
+            await expect(page.locator("#zb-join-form")).to_be_hidden()
+            await expect(page.locator("#commission-target")).to_have_value("none")
+            await expect(page.locator("#commission-name")).to_have_value("Test Matter")
+            await expect(page.locator("#code")).to_have_value(code)
+            async with page.expect_response("**/api/commission") as pending:
+                await page.locator("#commission-button").click()
+            response = await pending.value
+            assert response.ok
+            assert response.request.post_data_json == {
+                "code": code, "network_only": True, "target": "none", "name": "Test Matter",
+            }
+            await expect(page.locator("#commission-status")).to_have_text("Sparowano.")
+            await expect(page.locator("#code")).to_have_value("")
+            await expect(page.locator("#commission-name")).to_have_value("")
+            assert ("commission_with_code", {"code": code, "network_only": True}) in client.calls
+            await browser.close()
+    finally:
+        await listener.close()
+        await runner.cleanup()
+        await finish(task)
     assert not errors, errors
 
 

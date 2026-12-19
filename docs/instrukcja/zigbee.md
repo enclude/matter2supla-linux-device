@@ -176,12 +176,12 @@ Przeglądarka wysyła cały wybrany ZIP do bramki. Archiwum może zawierać has�
 
 Wybierz „Sieć” → „Zigbee”, żeby sprawdzić kanał i liczbę urządzeń. Pod „Szczegóły sieci” znajdziesz radio, PAN ID, adres koordynatora i czas kopii sieci.
 
-![Dodawanie urządzenia Zigbee z rozwiniętymi opcjami](../img/panel-parowanie-zigbee.png)
+![Formularz dodawania urządzenia Zigbee](../img/panel-parowanie-zigbee.png)
 
-1. Wybierz „Kanały” → „Dodaj urządzenie” → „Zigbee”. Rozwiń „Opcje”, wpisz opcjonalnie nazwę i wybierz, co ma się stać po sparowaniu - te same możliwości co przy parowaniu Matter: osobny kanał SUPLA, do grupy świateł, bez kanału SUPLA.
+1. Wybierz „Kanały” → „Dodaj urządzenie” → „Zigbee”. W formularzu „Dodaj urządzenie Zigbee” opcjonalnie wpisz nazwę. W polu „Po sparowaniu” wybierz, co ma się stać po dołączeniu urządzenia, np. „Osobny kanał SUPLA”, dodanie do grupy świateł albo „Bez kanału SUPLA”.
 2. „Otwórz sieć na 5 min”, potem wprowadź urządzenie w tryb parowania według jego instrukcji (zwykle przytrzymanie przycisku albo kilkukrotne włączenie i wyłączenie zasilania).
    Przycisk odlicza czas do końca okna; „Zamknij sieć” kończy je wcześniej. Jedno otwarcie sieci w Zigbee trwa najwyżej 254 s, więc dłuższe okno łącznik przedłuża sam - otwiera sieć ponownie 30 s przed końcem poprzedniego otwarcia.
-3. Lista „Ostatnio dołączały” pokazuje postęp: dołącza, rozpoznawanie, gotowe. Rozpoznanie trwa zwykle kilkanaście sekund; urządzenie na baterii trzeba czasem budzić przyciskiem.
+3. Lista „Ostatnio dołączały” pokazuje postęp: dołącza, rozpoznawanie, gotowe. Rozpoznanie trwa zwykle kilkanaście sekund; urządzenie na baterii trzeba czasem budzić przyciskiem. Kliknij „Lista urządzeń Zigbee”, aby przejść do sparowanych urządzeń.
 
 **Urządzenia na baterii przy radiu Ziggurat (płytka ESP z `ot_rcp` przy USB albo wycofane pudełko z samym radiem) parować obok bramki, przy wyłączonych routerach Zigbee w pobliżu** (np. żarówkach wyjętych z prądu). Zaobserwowane 2026-12-18 przy pilocie IKEA TRADFRI E1743 i pudełku Zigbee:
 

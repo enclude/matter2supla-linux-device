@@ -600,7 +600,6 @@ async def main() -> None:
             await shot("parowanie", "#zigbee-devices-section", "panel-urzadzenia-zigbee")
             if wanted("parowanie-zigbee"):
                 await page.click("#pair-zigbee")
-                await page.click("#zb-join-options summary")
                 await shot("parowanie", "section:has(#zb-join-form)", "panel-parowanie-zigbee")
                 await page.click("#pair-matter")
         await shot("system", "#tab-system section:has(#supla-form)", "panel-konto-supla")

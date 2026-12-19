@@ -154,7 +154,7 @@ async def test_live_scan_through_server_frames(tmp_path):
 
 
 async def test_live_scan_with_barcode_detector_and_camera_release(tmp_path):
-    """Gałąź BarcodeDetector (atrapa) i zwalnianie aparatu: zmiana zakładki, tło, limit czasu, brak zgody."""
+    """Gałąź BarcodeDetector i zwalnianie aparatu po zmianie protokołu, zakładki, przejściu karty w tło i upływie czasu."""
     video = tmp_path / "blank.y4m"
     write_y4m(video, OTHER)   # obraz nie ma znaczenia - odczyt podaje atrapa detektora
     runner, listener, base = await start_panel(tmp_path)
@@ -163,11 +163,25 @@ async def test_live_scan_with_barcode_detector_and_camera_release(tmp_path):
         async with playwright_api.async_playwright() as p:
             browser, page = await open_pairing(p, base, video, [WATCH, FAKE_DETECTOR], errors)
             camera_on = "window.__cameraOn() && !document.getElementById('qr-live').hidden"
-            # zmiana zakładki zwalnia aparat
+            # Koordynator czekający na konfigurację wystarcza do wybrania protokołu Zigbee.
+            async def zigbee_state(route):
+                data = await (await route.fetch()).json()
+                data["zigbee"] = {"enabled": True, "state": "setup", "radio": "ziggurat", "path": "<radio-testowe>"}
+                await route.fulfill(json=data)
+
+            await page.route("**/api/state", zigbee_state)
             await page.click("#qr-live-button")
             await wait_js(page, camera_on)
             await wait_js(page, "window.__detectCalls > 0")
             assert await page.evaluate("window.__detectorFormats") == ["qr_code"]
+            await page.click("#pair-zigbee")
+            await wait_js(page, "!window.__cameraOn()")
+            assert await page.locator("#qr-live").is_hidden()
+            assert await page.evaluate("document.getElementById('qr-live-video').srcObject") is None
+            await page.click("#pair-matter")
+            # zmiana zakładki też zwalnia aparat
+            await page.click("#qr-live-button")
+            await wait_js(page, camera_on)
             await page.click(".tabs button[data-tab='kanaly']")
             await wait_js(page, "!window.__cameraOn()")
             assert await page.locator("#qr-live").is_hidden()

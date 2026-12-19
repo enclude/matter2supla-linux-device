@@ -431,6 +431,28 @@
     #actions-log .row > :nth-child(3) { grid-column: 1 / -1; }
     header .pills { order: 3; flex-basis: 100%; }
   }
+  #tab-parowanie [hidden] { display: none !important; }
+  .pair-head, .pair-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .pair-head { justify-content: space-between; }
+  .pair-head h2, .pair-head .protocols { margin: 0; }
+  .pair-head .protocols { background: var(--soft); border-radius: 12px; padding: 3px; flex: 0 1 300px; }
+  .pair-head button:not([aria-pressed=true]) { background: transparent; }
+  .pair-links { margin: 4px 0 16px; border-bottom: 1px solid var(--line); }
+  .pair-links button { border: none; padding: 5px 0; color: var(--brand); font-weight: 600; }
+  .pair-links button + button { margin-left: 12px; }
+  .pair-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .pair-fields .field > :is(input, select), #commission-form #code { max-width: none; }
+  #commission-form .field > .actions button { flex: 1; }
+  #commission-button, #zb-join-button { min-width: 180px; }
+  @media (max-width: 680px) {
+    .pair-head .protocols { flex: 1 1 100%; }
+    .pair-fields { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    .pair-links { gap: 4px; }
+    .pair-links button { flex: 1; font-size: 13px; }
+    .pair-links button + button { margin-left: 0; }
+    #commission-form .field > .actions button { padding: 6px 3px; }
+    #zb-join-form .actions button { width: 100%; }
+  }
 </style>
 </head>
 <body>
@@ -645,10 +667,16 @@
   <div class="tab" id="tab-parowanie" hidden>
   <div class="notice warn" id="pairing-account-notice" hidden>Aby zobaczyć kanały w SUPLA, uzupełnij konto w sekcji <a href="#system">Ustawienia / System</a>.</div>
   <section>
+    <div class="pair-head">
     <h2 id="pair-heading" tabindex="-1">Dodaj urządzenie Matter</h2>
     <div class="protocols" role="group" aria-label="Rodzaj urządzenia" id="protocols" hidden>
       <button type="button" id="pair-matter" aria-pressed="true" aria-controls="matter-panel">Matter</button>
       <button type="button" id="pair-zigbee" aria-pressed="false" aria-controls="zigbee-panel">Zigbee</button>
+    </div>
+    </div>
+    <div class="pair-links">
+      <button type="button" id="pair-matter-list">Lista urządzeń Matter ↓</button>
+      <button type="button" id="pair-zigbee-list" hidden>Lista urządzeń Zigbee ↓</button>
     </div>
     <div id="matter-panel">
     <form id="commission-form">
@@ -676,25 +704,27 @@
         <input type="file" id="qr-gallery" accept="image/*" hidden>
         <div id="qr-status"></div>
       </div>
-      <details id="commission-options" class="options">
-        <summary>Opcje: <span id="commission-options-summary">osobny kanał SUPLA</span></summary>
-        <div>
+      <div class="pair-fields">
           <div class="field">
             <label for="commission-name">Nazwa (opcjonalnie)</label>
             <input type="text" id="commission-name" maxlength="100" autocomplete="off" placeholder="np. Lampa salon">
-            <p class="hint">Nazwa kanałów w panelu i początkowa w SUPLA. Puste pole - nazwa z modelu. <a href="https://enclude.github.io/matter2supla-linux-device/pierwsze-kroki/parowanie/#pole-nazwa" target="_blank" rel="noopener">Więcej</a></p>
+            <p class="hint">Domyślnie użyjemy nazwy modelu. <a href="https://enclude.github.io/matter2supla-linux-device/pierwsze-kroki/parowanie/#pole-nazwa" target="_blank" rel="noopener">Więcej</a></p>
           </div>
           <div class="field">
             <label for="commission-target">Po sparowaniu</label>
             <select id="commission-target"><option value="channel">Osobny kanał SUPLA</option></select>
-            <p class="hint">Kanału SUPLA nie zmienisz później - światło do grupy wskaż przed parowaniem.</p>
+            <p class="hint">Typ kanału SUPLA jest stały. Grupę wybierz przed parowaniem.</p>
             <details class="more"><summary>Jak to działa?</summary>
               <p>„Roleta na dwóch przekaźnikach” daje jeden kanał rolety (niższy endpoint = góra) zamiast dwóch przekaźników. „Zastąp urządzenie w kanale…” podpina nowe urządzenie pod istniejące kanały - rodzaj musi się zgadzać. Urządzenie zresetowane i sparowane ponownie łącznik rozpoznaje sam i oddaje mu dawne kanały.</p>
             </details>
           </div>
+      </div>
+      <details id="commission-options" class="options">
+        <summary>Bluetooth <span class="meta" id="commission-options-summary"></span></summary>
+        <div>
           <div class="field">
             <label class="check"><input type="checkbox" id="network-only">
-              <span>Urządzenie jest już w sieci (udostępnione z innej aplikacji) - paruj bez Bluetootha</span></label>
+              <span>Paruj bez Bluetootha (urządzenie udostępnione z innej aplikacji)</span></label>
             <label class="check" id="ble-filter-label" hidden><input type="checkbox" id="ble-filter">
               <span>Pokaż tylko urządzenia z usługą Matter (gdy lista jest pusta - odznacz)</span></label>
           </div>
@@ -785,9 +815,7 @@
       <p class="hint"><span id="pair-zigbee-state"></span> <a href="#zigbee">Ustawienia sieci Zigbee</a></p>
     <div id="zigbee-join" hidden>
       <form id="zb-join-form">
-        <details id="zb-join-options" class="options">
-          <summary>Opcje: <span id="zb-join-options-summary">osobny kanał SUPLA</span></summary>
-          <div>
+        <div class="pair-fields">
             <div class="field">
               <label for="zb-join-name">Nazwa (opcjonalnie)</label>
               <input type="text" id="zb-join-name" maxlength="100" autocomplete="off" placeholder="np. Lampa salon">
@@ -797,13 +825,13 @@
               <label for="zb-join-target">Po sparowaniu</label>
               <select id="zb-join-target"></select>
             </div>
-          </div>
-        </details>
+        </div>
         <div class="actions" style="justify-content:flex-start">
           <button class="primary" id="zb-join-button">Otwórz sieć na 5 min</button>
           <button type="button" id="zb-join-stop" hidden>Zamknij sieć</button>
         </div>
-        <p class="hint">Rozpoznanie trwa kilkanaście sekund. Przy radiu ESP (Ziggurat) urządzenie na baterii paruj obok bramki, a routery Zigbee w pobliżu (np. żarówki) wyłącz na ten czas - dołączenie przez router się nie udaje.</p>
+        <p class="hint">Rozpoznanie urządzenia zwykle trwa kilkanaście sekund.</p>
+        <p class="hint" id="zb-ziggurat-hint" hidden>Przy radiu Ziggurat paruj urządzenia bateryjne obok bramki. Na czas parowania wyłącz pobliskie routery Zigbee, np. żarówki.</p>
       </form>
       <div id="zb-join-status"></div>
       <div id="zb-joining"></div>
@@ -2644,7 +2672,17 @@ function renderCandidates(state, members) {
 
 const TABS = Array.from(document.querySelectorAll("main > .tab"), tab => tab.id.slice(4));
 
+for (const protocol of ["matter", "zigbee"]) {
+  const section = $(protocol + "-devices-section");
+  section.tabIndex = -1;
+  $("pair-" + protocol + "-list").onclick = () => {
+    section.focus({preventScroll: true});
+    section.scrollIntoView({block: "start"});
+  };
+}
+
 function selectProtocol(zigbee) {
+  $("pair-heading").textContent = zigbee ? "Dodaj urządzenie Zigbee" : "Dodaj urządzenie Matter";
   $("matter-panel").hidden = zigbee;
   $("zigbee-panel").hidden = !zigbee;
   $("pair-matter").setAttribute("aria-pressed", String(!zigbee));
@@ -3585,7 +3623,8 @@ function renderZigbee(z) {
   $("zigbee-section").hidden = !on;
   $("network-zigbee").hidden = !on;
   $("protocols").hidden = !on;
-  $("pair-heading").textContent = on ? "Dodaj urządzenie" : "Dodaj urządzenie Matter";
+  $("pair-zigbee-list").hidden = !on || z.state !== "running";
+  $("zb-ziggurat-hint").hidden = !on || z.radio !== "ziggurat";
   if (!on) {
     $("zigbee-devices-section").hidden = true;
     if (!$("zigbee-panel").hidden) selectProtocol(false);
@@ -3907,24 +3946,10 @@ $("zb-move").onclick = () => {
   act(() => post("/api/zigbee/channel", { channel }), $("zb-radio-status"));
 };
 
-function optionsSummary(selectId, nameId, extra) {
-  const select = $(selectId);
-  const option = select.options[select.selectedIndex];
-  const parts = [option ? option.textContent : "Osobny kanał SUPLA"];
-  const name = $(nameId).value.trim();
-  if (name) parts.push(`„${name}”`);
-  if (extra) parts.push(extra);
-  return parts.join(", ");
-}
 function commissionOptionsSummary() {
-  // Zwinięte opcje parowania: w nagłówku widać, co się stanie po sparowaniu.
-  $("commission-options-summary").textContent = optionsSummary("commission-target", "commission-name", $("network-only").checked ? "bez Bluetootha" : "");
-  $("zb-join-options-summary").textContent = optionsSummary("zb-join-target", "zb-join-name");
+  $("commission-options-summary").textContent = $("network-only").checked ? "(parowanie przez sieć)" : "";
 }
-for (const id of ["commission-target", "commission-name", "network-only", "zb-join-target", "zb-join-name"]) {
-  $(id).addEventListener("input", commissionOptionsSummary);
-  $(id).addEventListener("change", commissionOptionsSummary);
-}
+$("network-only").addEventListener("change", commissionOptionsSummary);
 
 function renderVirtual(state) {
   // Licznik i blokada przycisku po osiągnięciu limitu; błąd zapisu pliku stanu jako ostrzeżenie.
