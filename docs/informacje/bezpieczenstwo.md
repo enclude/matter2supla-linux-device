@@ -23,7 +23,7 @@ Konto o uid 1000 na hoście to zwykle pierwsze konto utworzone przy instalacji s
 Panel bez hasła tylko do podglądu chroni przed siecią lokalną i przed stronami w przeglądarce, **nie przed kontami na hoście**. Usługi na pętli zwrotnej nie mają uwierzytelniania, więc każde konto z powłoką (także zwykłe, bez `sudo`) może przez nie zrobić to samo co łącznik:
 
 - WebSocket kontrolera Matter `127.0.0.1:5580` - parowanie, usuwanie i sterowanie urządzeniami Matter, odczyt danych sieci,
-- broker MQTT `127.0.0.1:1883` (anonimowy) - sterowanie każdym kanałem i podszycie się pod stan urządzeń w SUPLA,
+- broker MQTT `127.0.0.1:1883` (anonimowy) - sterowanie każdym kanałem, podszycie się pod stan urządzeń w SUPLA i otwarcie parowania Zigbee przy włączonym dodatku Zigbee,
 - REST border routera `127.0.0.1:8081` - odczyt i zmiana sieci Thread (w tym klucza sieci),
 - z dodatkiem Zigbee: serwer Ziggurat `127.0.0.1:9999` i port radia `127.0.0.1:6638` (płytka przy USB albo przekaźnik do pudełka Zigbee) - bezpośredni dostęp do radia Zigbee.
 

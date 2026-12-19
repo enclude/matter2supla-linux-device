@@ -6,6 +6,22 @@
 
 Urządzenia Zigbee mają te same tematy i formaty, tylko zamiast numeru węzła jest stały adres IEEE bez dwukropków, poprzedzony słowem `zigbee`: `m2s/zigbee/<ieee>/<endpoint>/<typ>/...`, np. `m2s/zigbee/00124b0000000a01/1/onoff/state`. Numer węzła Matter nigdy nie zawiera liter, więc tematy obu rodzajów się nie mieszają. Grupy i kanały wirtualne nie zależą od transportu (`m2s/group/...`, `m2s/virtual/...`).
 
+## Parowanie Zigbee z SUPLA Cloud
+
+Dodatki Compose dla Zigbee ustawiają w usłudze `supla` zmienną `M2S_ZIGBEE_PAIRING=1`. Przy lokalnym brokerze `127.0.0.1:1883` rozszerzenie `m2s_device` zgłasza flagę urządzenia `SUPLA_DEVICE_FLAG_CALCFG_SUBDEVICE_PAIRING` (`0x0200`). Polecenie `START_SUBDEVICE_PAIRING` dotyczy całej bramki. Nie wywołuje kontrolera Matter.
+
+Oba tematy są stałe, niezależne od `mqtt.topic_prefix`. Wiadomości mają QoS 0 bez retain. Identyfikator `<id>` to 16 małych cyfr szesnastkowych losowanych dla pojedynczej próby.
+
+| Temat | Treść | Znaczenie |
+| --- | --- | --- |
+| `m2s/bridge/zigbee/pair/request` | `<id>` | Otwórz sieć na 300 s z domyślnym przypisaniem kanałów. |
+| `m2s/bridge/zigbee/pair/result` | `<id> started` | Radio potwierdziło otwarcie. |
+| jak wyżej | `<id> busy` lub `<id> unavailable` | Trwa inne parowanie albo sieć nie jest gotowa. |
+| jak wyżej | `<id> success` lub `<id> timeout` | Pierwsze nowe urządzenie gotowe albo okno zamknięte bez wyniku. |
+| `m2s/bridge/zigbee/pair/request` | `<id> received` | Rozszerzenie przetworzyło wynik sukcesu. |
+
+Zapis konfiguracji nowych kanałów powoduje restart `supla-device`. Przed zapisem łącznik czeka na `received` najwyżej sekundę, aby rozszerzenie zdążyło wysłać wynik do SUPLA. Potwierdzenie dotyczy obsługi przez rozszerzenie, bez gwarancji dostarczenia do Cloud.
+
 ## Przekaźnik i gniazdko
 
 Dla gniazdka (typ `onoff`); `m2s` to domyślny `mqtt.topic_prefix`:

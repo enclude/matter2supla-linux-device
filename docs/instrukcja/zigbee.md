@@ -180,6 +180,14 @@ Wszystko inne działa jak dla urządzeń Matter: nazwy, „Znajdź” (klaster I
 
 **Usuń z sieci Zigbee** (na liście urządzeń bez kanału albo przy odłączaniu) wysyła do urządzenia polecenie opuszczenia sieci i usuwa je z bazy łącznika. Żeby użyć go ponownie, trzeba je sparować od nowa. Kanał SUPLA odłączonego urządzenia zostaje (offline), jak przy każdym odłączeniu.
 
+### Parowanie z SUPLA Cloud
+
+Jeśli bramka ma włączony dodatek Zigbee i jest już zarejestrowana w SUPLA, otwórz **Moja SUPLA** i wybierz bramkę. W szczegółach urządzenia kliknij przycisk parowania nowych urządzeń lub czujników. W ciągu 5 minut wprowadź urządzenie Zigbee w tryb parowania. Przycisk jest dostępny przy połączonej bramce i nie zajmuje kanału SUPLA.
+
+Bramka otwiera wyłącznie sieć Zigbee. **Matter** nadal parujesz z panelu bramki. Jeśli chcesz nadać nazwę, wskazać grupę, zastąpić urządzenie lub pominąć tworzenie kanału, rozpocznij parowanie w panelu. Polecenie z Cloud nie zmienia opcji trwającego parowania.
+
+Cloud dostaje wynik po rozpoznaniu pierwszego nowego urządzenia Zigbee. Sieć pozostaje otwarta do końca odliczania. Możesz zamknąć ją wcześniej przyciskiem „Zamknij sieć” w panelu. Jeśli po udanym parowaniu nie widzisz kanału, sprawdź [listę urządzeń Zigbee](#lista-urządzeń-zigbee). Nie każdy model udostępnia funkcję obsługiwaną przez SUPLA.
+
 ## Szczegóły urządzenia Zigbee
 
 W szczegółach kanału (zakładka „Kanały”, przycisk „Szczegóły”) urządzenie Zigbee ma, podobnie jak w Zigbee2MQTT:
