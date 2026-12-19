@@ -134,14 +134,15 @@ class Tree:
     def text(self, rel: str) -> str:
         return (self.root / rel).read_text()
 
-    def run(self, script: str, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+    def run(self, script: str, *args: str, env: dict[str, str] | None = None,
+            stdin: int = subprocess.DEVNULL) -> subprocess.CompletedProcess:
         full_env = {**os.environ, "M2S_SYSTEMD_DIR": str(self.root.parent / "test-units"),
                     "PATH": f"{self.bin}:{os.environ['PATH']}", "FAKE_LOG": str(self.log),
                     "FAKE_PY": sys.executable, "FAKE_ROOT": str(self.root), "FAKE_DATASET": DATASET,
                     "COMPOSE_PROFILES": "", **(env or {})}
         full_env.pop("COMPOSE_PROFILES")
         return subprocess.run(["bash", str(self.root / "host" / script), *args], env=full_env,
-                              capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+                              capture_output=True, text=True, timeout=120, stdin=stdin)
 
     def calls(self) -> str:
         return self.log.read_text() if self.log.exists() else ""
@@ -748,6 +749,28 @@ def test_factory_reset_does_not_follow_symlinks(tree, private):
     r = tree.run("factory-reset.sh", "--yes", env={"FAKE_PRIVATE": str(private)})
     assert r.returncode == 0, r.stderr + r.stdout
     assert (private / "new-identity").exists() and target.exists()      # nic nie usunięto w katalogu roota
+
+
+def test_backup_docker_exec_does_not_inherit_terminal(tree):
+    """Przy ręcznej aktualizacji timeout nie może zatrzymać się na odczycie terminala."""
+    (tree.bin / "docker").write_text(FAKE_DOCKER.replace('case "$*" in', """
+case "$*" in
+  "compose ps -q --status running bridge") echo bridge ;;
+  "compose exec -T bridge m2s-bridge "*)
+    if [ -t 0 ]; then echo "terminal: $*" >> "$FAKE_LOG"; fi
+    ;;
+"""))
+    master, slave = os.openpty()
+    try:
+        result = tree.run("backup.sh", stdin=slave)
+    finally:
+        os.close(slave)
+        os.close(master)
+    assert result.returncode == 0, result.stderr
+    calls = tree.calls()
+    for action in ("radio-dataset", "energy-backup", "zigbee-backup"):
+        assert f"compose exec -T bridge m2s-bridge {action}" in calls
+    assert "terminal:" not in calls
 
 
 def test_backup_rotation_does_not_split_names(tree):

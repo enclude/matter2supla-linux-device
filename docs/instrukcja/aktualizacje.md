@@ -133,6 +133,20 @@ sudo ./host/update.sh --yes       # bez pytania
 sudo ./host/update.sh --without-backup   # tylko gdy kopia stanu się nie udaje, a aktualizacja jest pilna
 ```
 
+### Kiedy kopia zatrzymuje się na odczycie sieci Thread
+
+Przy ręcznej aktualizacji z terminala w wersjach do 0.9.1 włącznie Docker może zatrzymać się w kroku 3/6 na „odczytuję sieć Thread”. Sprawdź w drugim terminalu `ps -eo pid,stat,tty,comm | grep -E "timeout|docker-compose"`. Stan `T` oznacza wstrzymanie procesu. Jeśli zatrzymał się także `timeout`, limit czasu nie zadziała.
+
+Przed rozpoczęciem kolejnej aktualizacji upewnij się, że poprzednia już nie działa. Możesz zlecić aktualizację z panelu lub wykonać poniższe polecenie po sprawdzeniu wersji przez `sudo ./host/update.sh --check`. Opcja `--yes` zatwierdza najnowsze wydanie bez pytania. Przekierowanie wejścia odłącza terminal i zachowuje kopię zapasową.
+
+```bash
+cd /opt/matter2supla && sudo ./host/update.sh --yes </dev/null
+```
+
+W gałęzi rozwojowej po 0.9.1 skrypt kopii sam odłącza wejście terminala. Na hoście Proxmox LXC 20 grudnia 2026 r. sprawdzono przejście z 0.8.4 do 0.9.0 bez terminala, z kopią stanu i archiwum projektu.
+
+### Pominięcie kopii
+
 **Pominięcie kopii z konsoli** jest dostępne od wersji 0.8.3. Opcję musi obsługiwać skrypt już zainstalowany na hoście. Możesz to sprawdzić poleceniem `./host/update.sh --help`.
 
 ```bash

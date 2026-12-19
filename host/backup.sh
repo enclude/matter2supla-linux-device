@@ -84,6 +84,10 @@ fi
 
 m2s_backup_dir "$DEST"   # root:1000 0750 - panel WWW (gid 1000) udostępnia kopie do pobrania
 
+# Kopia działa bez pytań. timeout tworzy grupę procesów w tle, a docker compose exec -T
+# nadal czyta stdin. Odczyt z terminala zatrzymałby całą grupę (SIGTTIN), także sam timeout.
+exec </dev/null
+
 # Dataset sieci Thread osobno, czytelnie: plik ustawień OTBR jest przypisany do konkretnego
 # dongla, a dataset pozwala odtworzyć tę samą sieć także na innym donglu albo na pudełku radiowym.
 # Źródło: działający otbr (dongle USB), a bez niego pudełko radiowe przez łącznik (m2s-bridge radio-dataset).
