@@ -103,6 +103,8 @@ nav:
       - Polecenia CLI: informacje/cli.md
       - Bezpieczeństwo: informacje/bezpieczenstwo.md
       - Dane diagnostyczne: informacje/dane-diagnostyczne.md
+  - Wydania:
+      - "0.6.0": wydania/v0.6.0.md
   - Dla rozwijających:
       - Architektura: dla-rozwijajacych/architektura.md
       - Pułapki integracji: dla-rozwijajacych/pulapki.md

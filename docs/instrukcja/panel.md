@@ -6,7 +6,7 @@ Panel jest częścią łącznika (`bridge`). Służy do wpisania konta SUPLA, pa
 
 ![Panel Matter2Supla - widok całości](../img/panel.png)
 
-Zrzuty pokazują panel z gałęzi `main` na [przykładowych danych](../dla-rozwijajacych/dokumentacja.md#zrzuty-panelu). W starszych wydaniach nazwy i położenie zakładek mogą się różnić.
+Zrzuty pokazują układ panelu z wersji 0.6.0 na [przykładowych danych](../dla-rozwijajacych/dokumentacja.md#zrzuty-panelu). W starszych wydaniach nazwy i położenie zakładek mogą się różnić.
 
 ## Zakładki
 

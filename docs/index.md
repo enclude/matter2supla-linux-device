@@ -38,7 +38,7 @@ Matter2Supla Linux łączy urządzenia **Matter** (Thread i Wi-Fi) oraz **Zigbee
 - `<adres-rpi>`, `<hasło>`, `svrXX.supla.org`, `<VMID>` itp. to symbole zastępcze: wstaw własne wartości.
 - Przy opisach zaznaczamy, co było **uruchomione na sprzęcie** (i na jakim), co tylko **sprawdzone testami** albo uruchomieniem bez urządzeń, a co jest **niesprawdzone**.
 - Zrzuty panelu pokazują przykładowe dane, nie prawdziwą instalację.
-- Nowy układ [panelu](instrukcja/panel.md#zakładki) opisujemy dla gałęzi `main`. W starszym wydaniu część funkcji ma osobne zakładki.
+- Nowy układ [panelu](instrukcja/panel.md#zakładki) obowiązuje od [wydania 0.6.0](wydania/v0.6.0.md). W starszych wersjach część funkcji ma osobne zakładki.
 
 !!! note "Skąd ten układ dokumentacji"
     Układ działów (Pierwsze kroki, Instrukcja, Informacje, Dla rozwijających) jest taki sam jak w dokumentacji [Matter2Supla ESP](https://enclude.github.io/matter2supla-esp/), żeby obie wersje bramki czytało się podobnie.

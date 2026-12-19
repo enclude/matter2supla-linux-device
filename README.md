@@ -2,6 +2,8 @@
 
 Bramka na Linuksie łączy urządzenia **Matter** (Thread i Wi-Fi) oraz **Zigbee** z SUPLA Cloud. Sterujesz nimi w aplikacji SUPLA i w lokalnym panelu WWW. Kanały należą do jednego urządzenia „Matter2Supla”.
 
+**[Wydanie 0.6.0](docs/wydania/v0.6.0.md)** wymaga [jednorazowego przeniesienia danych z wersji 0.5.x i starszych](docs/instrukcja/aktualizacje.md#aktualizacja-z-wersji-05x-i-starszych). Samo `host/update.sh` nie wystarczy.
+
 ```text
 GRILLPLATS / KAJPLATS / czujniki
    │ Matter over Thread (802.15.4)
