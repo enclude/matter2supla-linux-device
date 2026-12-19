@@ -20,6 +20,8 @@ Plik `backups/m2s-backup-RRRRMMDD-GGMMSS.tar.gz`:
 | `config/` | `devices.yaml` (mapowanie kanałów), `supla/` (konto, wygenerowana konfiguracja, `channels.lock.json`), `wifi.json` (nazwa i hasło sieci Wi-Fi dla urządzeń Matter na Wi-Fi, jeśli zapisane), `virtual-state.json` (stan kanałów wirtualnych), `fingerprints.json` (odciski certyfikatów urządzeń do rozpoznania po ponownym parowaniu), `pairing-codes.json` (zapisane kody parowania urządzeń Matter, prawa 0600 - [Zapisane kody parowania](../pierwsze-kroki/parowanie.md#zapisane-kody-parowania)), `radios.json` (przejęte pudełka radiowe i ich tokeny - bez nich odzyskanie pudełka wymaga dostępu do jego konsoli), `remotes.json` (piloty i przypisania gestów), `rules.json` (reguły czujników i progowe), `notify.json` (ustawienia i reguły powiadomień), `pushover.json` (klucze Pushover, prawa 0600) |
 | `.env` | ustawienia, w tym hasło panelu |
 
+Po imporcie z ESP skrypt może wypisać ostrzeżenie „pomijam data/esp-import”. Jeśli są tam tylko `import.env` i `summary.txt`, chodzi o pliki pomocnicze zakończonego importu. Parowania i aktywna sieć Thread trafiają do kopii z `data/matter` i `data/otbr`. Ostrzeżenia o pominięciu tych katalogów wymagają sprawdzenia przed odtworzeniem.
+
 Kod projektu i konfiguracja brokera w `mosquitto/` nie są kopiowane - pochodzą z repozytorium.
 
 Kopia z bramki ESP (plik `.m2s`) to inny format - przenosi się ją osobno, z panelu (sekcja „Import z bramki ESP”) albo skryptem `host/import-esp.sh`: [Przeniesienie z bramki ESP](import-z-esp.md).

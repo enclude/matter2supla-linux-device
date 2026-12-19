@@ -8,6 +8,8 @@ Nowe wersje bramki to obrazy kontenerów `bridge` i `supla-device` w GitHub Cont
 
 Na telefonie wybierz [„Menu”](panel.md#zakładki) → „Ustawienia”.
 
+**Proxmox LXC, 19 grudnia 2026 r.** Aktualizacja z 0.8.3 do 0.8.4 przez `./host/update.sh --yes 0.8.4` utworzyła kopię stanu i archiwum projektu. Po aktualizacji pliki `devices.yaml` i `channels.lock.json` były identyczne z kopiami, SUPLA potwierdziła rejestrację, a bramka odzyskała łączność z urządzeniami Matter i Zigbee. Oba harmonogramy systemd były aktywne. Nie czekano na pierwsze planowe wykonanie.
+
 **Sprawdzone na Raspberry Pi 4B (2026-12-19).** Polecenie `sudo ./host/update.sh --yes 0.7.0` przełączyło instalację z `edge` na wydanie z tej samej rewizji. Skrypt wykonał kopię i sprawdził działanie usług. SUPLA potwierdziła rejestrację wszystkich 17 dotychczasowych kanałów. Żarówka z sieci przeniesionej z Z2S była ponownie dostępna.
 
 **Wcześniejsze próby na Raspberry Pi 4B.** Pipeline wydał `v0.2.0` (obrazy `0.2.0` i `latest`, wydanie w GitHubie), a `sudo ./host/update.sh --yes` zaktualizował działającą instalację z obrazów zbudowanych lokalnie (katalog bez repozytorium git) w ok. 1,5 minuty - kopia trafiła do `backups-update/`, `.env` zmienił się tylko o linię `M2S_VERSION`, `config/`, tożsamość urządzenia SUPLA i sieć Thread zostały bez zmian, kanały wróciły same, panel pokazuje wersję. Po wydaniu `v0.2.1` panel na wersji 0.2.0 zgłosił dostępną aktualizację, a drugie uruchomienie skryptu przeniosło instalację z 0.2.0 na 0.2.1 z tym samym wynikiem. Bieżący skrypt (2026-12-17) sprawdzony w kontenerze testowym z systemd i prawdziwym Dockerem, z lokalnym rejestrem obrazów i lokalnym repozytorium w miejsce GitHuba: aktualizacja repozytorium git należącego do roota 0.6.0 -> 0.7.0 z uruchomieniem `host/post-update.sh` oraz wycofanie, gdy łącznik nowej wersji restartuje się w kółko (pliki, `.env` i obrazy wróciły, usługi działają w poprzedniej wersji). Przejście z wersji 0.5.x: [niżej](#aktualizacja-z-wersji-05x-i-starszych).
@@ -30,9 +32,10 @@ Wyłączenie w panelu przetrwa odtworzenie kopii i przywrócenie stanu początko
 
 Host restartuje działający kontener `bridge` we wtorek o losowej porze między 02:30 a 04:00 czasu lokalnego. Jeśli kontener jest zatrzymany, pozostaje zatrzymany. Przy zajętej blokadzie `logs/host.lock` host pomija restart. Systemd nie nadrabia restartu pominiętego podczas wyłączenia hosta.
 
-Poniższe polecenia pokazują na hoście godziny następnych uruchomień i dzienniki.
+Sprawdź strefę czasową hosta i terminy obu zadań. Kontener LXC może działać w UTC, nawet gdy przeglądarka pokazuje czas polski.
 
 ```bash
+date "+%F %T %Z (%z)"
 systemctl list-timers m2s-auto-update.timer m2s-bridge-restart.timer
 journalctl -u m2s-auto-update.service -u m2s-bridge-restart.service
 ```

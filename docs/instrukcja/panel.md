@@ -2,7 +2,7 @@
 
 Panel jest częścią łącznika (`bridge`). Służy do wpisania konta SUPLA, parowania urządzeń, sterowania i podglądu kanałów, pobierania diagnostyki i kopii zapasowych. Odświeża się sam co 2 sekundy.
 
-**Stan sprawdzenia.** Na Raspberry Pi 4B po wdrożeniu `cd993b2` (2026-12-19) potwierdzono działanie usług, rejestrację 17 kanałów SUPLA bez konfliktu, odpowiedź HTTPS i odczyt stanu po zalogowaniu. Nowy układ po zalogowaniu sprawdzono lokalnie w Chromium na atrapach. We wcześniejszym układzie na RPi sprawdzono też zapis konta, parowanie kodem i zdjęciem QR, sterowanie oraz kopie.
+**Stan sprawdzenia.** Na Raspberry Pi 4B po wdrożeniu `cd993b2` (2026-12-19) potwierdzono działanie usług, rejestrację 17 kanałów SUPLA bez konfliktu, odpowiedź HTTPS i odczyt stanu po zalogowaniu. W wydaniu 0.8.4 na Proxmox LXC sprawdzono po zalogowaniu wyszukiwanie urządzeń bez kanału, listy świateł przy tworzeniu grup, formularz Zigbee i tabele radia. Użyto Chromium przy szerokości 1440 px oraz emulacji telefonu przy 412 px. Nie sprawdzano fizycznego telefonu ani rozszerzenia do eksportu Markdown. We wcześniejszym układzie na RPi sprawdzono też zapis konta, parowanie kodem i zdjęciem QR, sterowanie oraz kopie.
 
 ![Panel Matter2Supla - widok całości](../img/panel.png)
 
