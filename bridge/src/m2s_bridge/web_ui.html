@@ -341,6 +341,7 @@
   .radio-card h3 { font-size: 15px; margin: 0 0 6px; }
   .radio-card .facts { margin: 6px 0 10px; }
   .radio-card .actions { justify-content: flex-start; flex-wrap: wrap; }
+  .radio-antenna { margin: 10px 0; padding: 8px 0; border-top: 1px solid var(--line); }
   .radio-card details { margin-top: 10px; }
   .radio-card .wizard { display: grid; gap: 10px; padding-top: 8px; }
   .radio-card .wizard label.choice { display: flex; gap: 8px; align-items: baseline; font-weight: normal; }
@@ -900,7 +901,7 @@
     <details class="more"><summary>Jak to działa?</summary><p>Bramka wykrywa radia w sieci lokalnej (mDNS). Radio możesz przejąć przez 15 minut od włączenia zasilania. Później łączy się tylko z przypisaną bramką.</p></details>
     <div id="radios-discovery"></div>
     <div id="radios-job"></div>
-    <div id="radios-status"></div>
+    <div id="radios-status" role="status"></div>
     <div id="radios-list"><p class="empty">Wczytywanie…</p></div>
   </section>
   <section>
@@ -3149,6 +3150,40 @@ function radioWizardBox(b, statusBox, saved) {
   return details;
 }
 
+function radioHasAntenna(b) {
+  return b?.ours && b.supported && b.reachable && !b.problem && ["internal", "external"].includes(b.antenna?.active);
+}
+
+function antennaControl(b) {
+  const { active, pending, remaining_s } = b.antenna;
+  const external = active === "external";
+  const next = external ? "internal" : "external";
+  const label = external ? "Włącz antenę wewnętrzną" : "Włącz antenę zewnętrzną";
+  const box = el("div", "radio-antenna");
+  const row = el("div", "actions");
+  const change = el("button", null, label + "…");
+  change.type = "button";
+  change.disabled = radioBusy || !!b.busy || pending;
+  change.onclick = async () => {
+    const body = [];
+    if (!external) body.push(textBlock("Przed zmianą podłącz antenę zewnętrzną do złącza U.FL na płytce."));
+    body.push(textBlock("Jeśli bramka nie potwierdzi połączenia w ciągu 30 s, radio wróci do poprzedniej anteny."));
+    if (!await confirmDialog({ title: label + "?", body, okLabel: "Przełącz" })) return;
+    const current = lastState.radios?.boxes?.find((r) => r.id === b.id);
+    const status = $("radios-status");
+    if (!radioHasAntenna(current) || current.busy || current.antenna.pending || current.antenna.active !== active) {
+      notice(status, "warn", "Stan radia się zmienił. Sprawdź antenę i spróbuj ponownie.");
+      return;
+    }
+    radioAct(status, async () => (await radioPost(`/api/radios/${b.id}/antenna`, { active: next })).message);
+  };
+  row.append(el("strong", null, "Antena " + (external ? "zewnętrzna" : "wewnętrzna")), change);
+  box.append(row);
+  if (pending) box.append(el("div", "notice warn",
+    `Trwa sprawdzanie połączenia. Bez potwierdzenia radio wróci do poprzedniej anteny za ${remaining_s} s.`));
+  return box;
+}
+
 function radioCard(b, data) {
   const card = el("div", "radio-card");
   const title = el("h3", null, b.name);
@@ -3170,6 +3205,7 @@ function radioCard(b, data) {
   }
   if (b.error && !b.problem) card.append(el("div", "meta", "Ostatni odczyt: " + b.error));
   card.append(radioFacts(b));
+  if (radioHasAntenna(b)) card.append(antennaControl(b));
   const actions = el("div", "actions");
   if (b.supported && !(b.rcp && !b.ours) && (!b.ours || b.problem === "reset" || b.problem === "token_rejected" || b.problem === "cert_changed")) {
     const adopt = el("button", "primary", b.ours ? "Przejmij ponownie" : "Przejmij");
@@ -3196,7 +3232,7 @@ function radioCard(b, data) {
     const diag = el("a", "button", "Diagnostyka");
     diag.href = `/api/radios/${b.id}/diagnostics`; diag.setAttribute("download", "");
     diag.title = "Pobierz tablice sąsiadów, dzieci i routerów oraz liczniki radia (JSON, bez klucza sieci)";
-    diag.hidden = !!(b.rcp || b.zncp);
+    if (!b.rcp && !b.zncp) actions.append(diag);
     const ota = el("button", null, "Aktualizuj firmware…"); ota.type = "button";
     const file = el("input"); file.type = "file"; file.accept = ".bin,application/octet-stream"; file.hidden = true;
     ota.onclick = () => file.click();
@@ -3227,7 +3263,7 @@ function radioCard(b, data) {
       if (!confirm(releaseText)) return;
       radioAct(statusBox, async () => (await radioPost(`/api/radios/${b.id}/release`, {})).message);
     };
-    actions.append(diag, ota, file, reboot, release);
+    actions.append(ota, file, reboot, release);
     if ((b.rcp || b.zncp) && !b.problem) {
       const zb = el("button", b.zigbee_radio ? null : "primary", b.zigbee_radio ? "Przestań używać jako radia Zigbee" : "Użyj jako radio Zigbee");
       zb.type = "button";
@@ -3240,6 +3276,9 @@ function radioCard(b, data) {
       };
       actions.append(zb);
     }
+  }
+  if (b.antenna?.pending || (b.antenna && b.busy)) {
+    for (const button of actions.querySelectorAll("button")) button.disabled = true;
   }
   card.append(actions, statusBox);
   if (b.ours && b.supported && !b.rcp && !b.zncp && !b.thread_radio && !b.problem) card.append(radioWizardBox(b, statusBox, b.has_dataset ? null : data.saved_network));
