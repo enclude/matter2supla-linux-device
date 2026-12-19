@@ -190,8 +190,8 @@ UNIT
 # trwa (ten skrypt uruchamia wtedy host/post-update.sh z nowej wersji) - skrypt zdjął je zresztą na początku.
 mkdir -p "$DIR/config"
 m2s_bridge_rm "$DIR/config/backup-request" "$DIR/config/maintenance-request" "$DIR/config/update-request" || true
-# esp_import: host/maintenance.sh obsługuje import kopii bramki ESP (ten sam wyłącznik co odtworzenie).
-printf 'backup=1\nmaintenance=%s\nupdate=%s\nesp_import=%s\n' "$MAINTENANCE" "$PANEL_UPDATE" "$MAINTENANCE" | m2s_bridge_write "$DIR/config/host-units" 644 \
+# esp_import=2 oznacza obsługę importu pełnego oraz samej sieci Thread i urządzeń Matter.
+printf 'backup=1\nmaintenance=%s\nupdate=%s\nesp_import=%s\n' "$MAINTENANCE" "$PANEL_UPDATE" "$((2 * MAINTENANCE))" | m2s_bridge_write "$DIR/config/host-units" 644 \
   || echo "UWAGA: nie zapisano config/host-units (panel nie pokaże przycisków kopii i odtworzenia)" >&2
 systemctl daemon-reload
 systemctl enable --now m2s-backup.timer m2s-backup-prune.timer m2s-backup-manual.path

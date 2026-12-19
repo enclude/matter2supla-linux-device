@@ -462,7 +462,7 @@ def test_install_units_and_refresh(tree):
     assert r.returncode == 0, r.stderr
     assert "PathExists=" + str(tree.root / "config/maintenance-request") in (units / "m2s-maintenance.path").read_text()
     assert "maintenance.sh --finish" in (units / "m2s-maintenance.service").read_text()
-    assert tree.text("config/host-units") == "backup=1\nmaintenance=1\nupdate=0\nesp_import=1\n"
+    assert tree.text("config/host-units") == "backup=1\nmaintenance=1\nupdate=0\nesp_import=2\n"
     (tree.root / "config/host-units").unlink()
     r = tree.run("post-update.sh", env=env)
     assert r.returncode == 0, r.stderr
@@ -1864,13 +1864,26 @@ case "$*" in
   *"import-esp --help"*) exit 0 ;;
   *--dry-run*) [ -n "${FAKE_DRY_FAIL:-}" ] && { echo "Błąd: zła suma kontrolna SHA-256" >&2; exit 3; }; echo "Kanały SUPLA: 1"; exit 0 ;;
   *"import-esp /import/kopia.m2s"*)
+    network=0
+    [[ "$*" == *--network-only* ]] && network=1
     while [ "$#" -gt 0 ]; do
       if [ "$1" = -v ]; then
         src="${2%%:*}"; dst="${2#*:}"; dst="${dst%%:*}"
         case "$dst" in
-          /m2s/data/esp-import) printf 'MATTER_VENDOR_ID=4939\nMATTER_FABRIC_ID=1\nM2S_IMPORT_NODES=1\nM2S_IMPORT_CHANNELS=1\n' > "$src/import.env" ;;
+          /m2s/data/esp-import)
+            printf 'MATTER_VENDOR_ID=4939\nMATTER_FABRIC_ID=1\nM2S_IMPORT_NODES=1\n' > "$src/import.env"
+            if [ "$network" = 1 ]; then
+              printf 'M2S_IMPORT_CHANNELS=0\nM2S_IMPORT_NETWORK_ONLY=1\n' >> "$src/import.env"
+            else
+              echo 'M2S_IMPORT_CHANNELS=1' >> "$src/import.env"
+            fi ;;
           /m2s/data/otbr) echo "$FAKE_DATASET" > "$src/dataset-active.txt" ;;
-          /m2s/config) mkdir -p "$src/supla"; printf '{"channels": {"0": {"type": "CustomRelay"}}}\n' > "$src/supla/channels.lock.json" ;;
+          /m2s/config)
+            if [ "$network" = 1 ]; then
+              printf 'devices: []\nauto_add: false\n' > "$src/devices.yaml"
+            else
+              mkdir -p "$src/supla"; printf '{"channels": {"0": {"type": "CustomRelay"}}}\n' > "$src/supla/channels.lock.json"
+            fi ;;
         esac
         shift
       fi
@@ -1929,6 +1942,56 @@ def test_maintenance_esp_import_with_wifi(tree):
     assert "--dry-run --with-wifi" in calls and "--replace --with-wifi" in calls
 
 
+def test_maintenance_esp_network_only_and_rollback(tree):
+    upload = esp_tree(tree)
+    tree.write("config/devices.yaml", "devices: []\n")
+    preserved = {path: tree.text(path) for path in (
+        "config/supla/account.json", "config/supla/channels.lock.json", "config/supla/identity.json",
+        "config/wifi.json", "data/supla/guid_auth.yaml", "data/zigbee/zigbee.db", "config/radios.json",
+    )}
+    esp_request(tree, network_only="1")
+    r = tree.run("maintenance.sh", env={"FAKE_SUPLA_CONFLICT": "1"})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert result(tree)["state"] == "ok" and "pominięto konto i kanały" in result(tree)["message"]
+    calls = tree.calls()
+    assert "--dry-run --network-only" in calls and "--replace --network-only" in calls
+    assert ":/m2s/data/supla" not in calls and "docker logs supla" not in calls
+    assert "docker compose up -d supla" in calls and "radio-dataset --set" in calls
+    assert not upload.exists() and not list(tree.root.rglob("*.m2s"))
+    with tarfile.open(next((tree.root / "backups-update").glob("m2s-backup-*.tar.gz"))) as pre:
+        assert not any(name.endswith(".m2s") for name in pre.getnames())
+    assert "auto_add: false" in tree.text("config/devices.yaml")
+    assert "MATTER_VENDOR_ID=4939" in tree.text(".env")
+    assert all(tree.text(path) == old for path, old in preserved.items())
+    safe = next(tree.root.glob("pre-import-*"))
+    assert not (safe / "data/supla").exists()
+    r = tree.run("import-esp.sh", "--yes", "--rollback", safe.name)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "MATTER_VENDOR_ID=" not in tree.text(".env")
+    assert tree.text("config/devices.yaml") == "devices: []\n"
+    assert all(tree.text(path) == old for path, old in preserved.items())
+
+
+def test_esp_network_only_checks_import_mode(tree):
+    esp_tree(tree, FAKE_DOCKER_IMPORT_OK.replace("M2S_IMPORT_NETWORK_ONLY=1", "M2S_IMPORT_NETWORK_ONLY=0"))
+    tree.write("config/devices.yaml", "devices: []\n")
+    esp_request(tree, network_only="1")
+    r = tree.run("maintenance.sh")
+    assert r.returncode == 1 and "nie potwierdził" in result(tree)["message"]
+    assert tree.text("data/supla/guid_auth.yaml") == GUID_OLD
+    assert tree.text("config/devices.yaml") == "devices: []\n"
+
+
+def test_esp_network_only_rejects_existing_supla_config_and_wifi(tree):
+    source = esp_tree(tree)
+    tree.write("config/supla/supla-device.yaml", "channels: []\n")
+    r = tree.run("import-esp.sh", "--network-only", "--with-wifi", "--yes", str(source))
+    assert r.returncode == 1 and "--with-wifi" in r.stderr
+    r = tree.run("import-esp.sh", "--network-only", "--yes", str(source))
+    assert r.returncode == 1 and "istnieje konfiguracja kanałów SUPLA" in r.stderr
+    assert "--replace" not in tree.calls()
+
+
 def test_maintenance_esp_import_refused_file_changes_nothing(tree):
     upload = esp_tree(tree)
     esp_request(tree)
@@ -1965,6 +2028,9 @@ def test_maintenance_esp_import_supla_conflict_gives_rollback_command(tree):
 
 @pytest.mark.parametrize("fields, data, message", [
     ({"with_wifi": "yes"}, ESP_FILE, "with_wifi"),
+    ({"with_wifi": "0", "network_only": "yes"}, ESP_FILE, "network_only"),
+    ({"with_wifi": "1", "network_only": "1"}, ESP_FILE, "network_only"),
+    ({"with_wifi": "0", "network_only": "1\nnetwork_only=0"}, ESP_FILE, "powtórzony klucz"),
     ({"with_wifi": "0", "force_empty_check": "1"}, ESP_FILE, "nieznany klucz"),
     ({"with_wifi": "0"}, b"to nie jest kopia ESP" * 4, "nie jest kopią bramki ESP"),
     ({"with_wifi": "0"}, ESP_FILE + b"x" * 262144, "nie można odczytać"),

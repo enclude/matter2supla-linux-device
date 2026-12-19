@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Import kopii zapasowej bramki ESP (plik .m2s z panelu bramki) do świeżej instalacji wersji Linux.
-# Po imporcie bramka Linux jest TYM SAMYM urządzeniem SUPLA (ten sam GUID i AUTHKEY, te same kanały)
+# Po pełnym imporcie bramka Linux jest TYM SAMYM urządzeniem SUPLA (ten sam GUID i AUTHKEY, te same kanały)
 # i tym samym kontrolerem Matter w tej samej sieci Thread - urządzeń nie paruje się od nowa.
 #
 # Warunki: świeża instalacja (host/install.sh, bez kanałów i bez sparowanych urządzeń) i bramka ESP
@@ -13,6 +13,7 @@
 # Opcje:
 #   --dry-run            tylko sprawdza plik i pokazuje podsumowanie (nic nie zatrzymuje ani nie zapisuje)
 #   --yes                bez pytań o potwierdzenie (także o wyłączenie bramki ESP)
+#   --network-only       tylko sieć Thread i urządzenia Matter, bez konta i kanałów SUPLA, bez --with-wifi
 #   --with-wifi          sieć Wi-Fi bramki ESP jako sieć dla urządzeń Matter over Wi-Fi (config/wifi.json)
 #   --force-empty-check  przyjmij niepusty data/matter bez sprawdzenia w kontrolerze, że nie ma w nim
 #                        urządzeń (np. gdy kontroler nie startuje). Kanały w config/devices.yaml blokują
@@ -43,15 +44,16 @@ cd "$DIR"
 . host/lib-safe-io.sh
 m2s_require_safe_layout
 
-DRY=0; YES=0; WIFI=0; FORCE_EMPTY=0; ROLLBACK=""; FILE=""
+DRY=0; YES=0; WIFI=0; NETWORK_ONLY=0; FORCE_EMPTY=0; ROLLBACK=""; FILE=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY=1 ;;
     --yes|-y) YES=1 ;;
     --with-wifi) WIFI=1 ;;
+    --network-only) NETWORK_ONLY=1 ;;
     --force-empty-check) FORCE_EMPTY=1 ;;
     --rollback) ROLLBACK="${2:?podaj katalog pre-import-*}"; shift ;;
-    -h|--help) sed -n '4,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '4,27p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "Nieznana opcja: $1" >&2; exit 1 ;;
     *) [ -z "$FILE" ] || { echo "Podaj jeden plik kopii" >&2; exit 1; }; FILE="$1" ;;
   esac
@@ -84,9 +86,21 @@ if [ "$DRY" != 1 ]; then
   m2s_host_lock 2>/dev/null || die "trwa inna praca na hoście (kopia zapasowa, odtworzenie albo aktualizacja) - spróbuj za kilka minut"
 fi
 
+if [ "$NETWORK_ONLY" = 1 ]; then
+  [ "$WIFI" = 0 ] || die "nie można łączyć --network-only z --with-wifi"
+  [ -z "$ROLLBACK" ] || die "przy --rollback tryb importu jest odczytywany z katalogu pre-import"
+fi
+
 # Pliki config/, które import zapisuje albo które opisują dotychczasową tożsamość SUPLA.
 CONFIG_FILES="devices.yaml virtual-state.json fingerprints.json remotes.json rules.json notify.json pushover.json wifi.json
 supla/account.json supla/supla-device.yaml supla/channels.lock.json supla/identity.json supla/identity-status.json"
+
+DATA_DIRS="matter supla"
+# Do ręcznego wycofania używamy znacznika w prywatnym katalogu roota.
+if [ "$NETWORK_ONLY" = 1 ] || { [ -n "$ROLLBACK" ] && [ -f "$ROLLBACK/network-only" ]; }; then
+  CONFIG_FILES="devices.yaml"
+  DATA_DIRS="matter"
+fi
 
 wait_otbr() {   # czeka, aż border router odpowie; kod 1 po minucie bez odpowiedzi
   local state=""
@@ -127,14 +141,14 @@ restore_from() {   # restore_from <katalog pre-import>: przywraca stan sprzed im
   # Od razu tylko dla roota: przeniesione tu drzewa łącznika nie są potem zmieniane rekurencyjnie (chmod -R).
   ( umask 077; mkdir -p "$failed/data/otbr" "$failed/config/supla" )
   chown -h 0:0 "$failed"; chmod 700 "$failed"
-  for item in matter supla esp-import; do
+  for item in $DATA_DIRS esp-import; do
     [ -e "data/$item" ] && mv "data/$item" "$failed/data/"
   done
   for item in $CONFIG_FILES; do
     config_aside "$item" "$failed/config/$item"
   done
   [ -f data/otbr/dataset-active.txt ] && mv data/otbr/dataset-active.txt "$failed/data/otbr/"
-  for item in matter supla; do
+  for item in $DATA_DIRS; do
     [ -e "$safe/data/$item" ] && mv "$safe/data/$item" "data/"
   done
   for item in $CONFIG_FILES; do
@@ -192,6 +206,9 @@ FILE="$(readlink -f "$FILE")"
 [ -f "$FILE" ] && [ -r "$FILE" ] || die "nie można odczytać $FILE"
 grep -q 'MATTER_VENDOR_ID' docker-compose.yml || die "docker-compose.yml nie przekazuje MATTER_VENDOR_ID - zaktualizuj bramkę (host/update.sh)"
 
+if [ "$NETWORK_ONLY" = 1 ] && m2s_bridge_exists config/supla/supla-device.yaml; then
+  die "istnieje konfiguracja kanałów SUPLA - import wymaga świeżej instalacji"
+fi
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 # Kontener łącznika działa jako uid 1000: kopia (z sekretami) tylko dla tego użytkownika. Katalog roboczy
@@ -201,6 +218,7 @@ mkdir -m 0700 "$WORK/root" "$WORK/otbr"
 chmod 711 "$WORK"
 IMPORT_ARGS=()
 [ "$WIFI" = 1 ] && IMPORT_ARGS+=(--with-wifi)
+[ "$NETWORK_ONLY" = 1 ] && IMPORT_ARGS+=(--network-only)
 
 # --- 1. próba w kontenerze łącznika: plik, wersja firmware, odwzorowanie (nic nie zapisuje) ---
 say "Sprawdzam kopię (próba bez zapisu)"
@@ -241,14 +259,16 @@ if [ -n "$MATTER_DATA" ]; then
 Uruchom usługi (docker compose up -d) i powtórz albo dodaj --force-empty-check, jeśli wiesz, że to świeża instalacja."
   fi
 fi
-if [ -s data/supla/guid_auth.yaml ]; then
+if [ "$NETWORK_ONLY" = 1 ]; then
+  echo "Tylko sieć Thread i urządzenia Matter. Konto i tożsamość SUPLA tej instalacji pozostaną bez zmian."
+elif [ -s data/supla/guid_auth.yaml ]; then
   echo "Ta instalacja ma już własną tożsamość SUPLA (data/supla/guid_auth.yaml) - zostanie odłożona na bok;"
   echo "jeśli zdążyła się zarejestrować, usuń to puste urządzenie w SUPLA Cloud."
 fi
 cat <<MSG
 
 Bramka ESP musi być WYŁĄCZONA NA STAŁE (odłączona od zasilania) - przed importem i po nim.
-Włączona bramka ESP z tą samą tożsamością SUPLA i tym samym kontrolerem Matter psułaby pracę obu.
+Włączona bramka ESP z tym samym kontrolerem Matter psułaby pracę obu.
 MSG
 confirm "Bramka ESP jest wyłączona i nie zostanie włączona. Kontynuować import?"
 
@@ -263,7 +283,8 @@ SAFE="pre-import-$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$SAFE/data/otbr" "$SAFE/config/supla"
 chmod 700 "$SAFE"
 cp -a .env "$SAFE/.env"
-for item in matter supla; do
+[ "$NETWORK_ONLY" = 0 ] || touch "$SAFE/network-only"
+for item in $DATA_DIRS; do
   [ -e "data/$item" ] && mv "data/$item" "$SAFE/data/"
 done
 for item in $CONFIG_FILES; do
@@ -276,9 +297,15 @@ done
 [ -f data/otbr/dataset-active.txt ] && cp -a data/otbr/dataset-active.txt "$SAFE/data/otbr/"
 rm -rf data/esp-import
 # data/ należy do roota: nowe katalogi nie mogą zostać podmienione, zanim dostaną właściciela uid 1000.
-mkdir -p data/matter data/supla data/esp-import data/otbr
-chown -h 1000:1000 data/matter data/supla data/esp-import config
-m2s_bridge_mkdir config/supla 700
+mkdir -p data/matter data/esp-import data/otbr
+chown -h 1000:1000 data/matter data/esp-import config
+SUPLA_MOUNT=()
+if [ "$NETWORK_ONLY" = 0 ]; then
+  mkdir -p data/supla
+  chown -h 1000:1000 data/supla
+  m2s_bridge_mkdir config/supla 700
+  SUPLA_MOUNT=(-v "$DIR/data/supla:/m2s/data/supla")
+fi
 echo "Dotychczasowy stan odłożony do $DIR/$SAFE"
 
 fail() {   # błąd po zmianach: przywrócenie stanu sprzed importu i start usług
@@ -297,7 +324,7 @@ say "Import"
 # Jako uid 1000 (użytkownik obrazu), tylko z katalogami, które import zapisuje; dataset Thread do $WORK/otbr.
 chown -h 1000:1000 "$WORK/otbr"
 docker compose run --rm --no-deps -T -v "$DIR/config:/m2s/config" -v "$DIR/data/matter:/m2s/data/matter" \
-  -v "$DIR/data/supla:/m2s/data/supla" -v "$DIR/data/esp-import:/m2s/data/esp-import" \
+  "${SUPLA_MOUNT[@]}" -v "$DIR/data/esp-import:/m2s/data/esp-import" \
   -v "$WORK/otbr:/m2s/data/otbr" -v "$WORK/kopia.m2s:/import/kopia.m2s:ro" bridge \
   import-esp /import/kopia.m2s --output-root /m2s --replace "${IMPORT_ARGS[@]}" 2>&1 | m2s_term_text \
   || fail "import nie powiódł się"
@@ -311,6 +338,10 @@ FABRIC="$(sed -n 's/^MATTER_FABRIC_ID=\([0-9]\{1,20\}\)$/\1/p' <<<"$IMPORT_ENV")
 NODES_EXPECTED="$(sed -n 's/^M2S_IMPORT_NODES=\([0-9]*\)$/\1/p' <<<"$IMPORT_ENV")"
 CHANNELS="$(sed -n 's/^M2S_IMPORT_CHANNELS=\([0-9]*\)$/\1/p' <<<"$IMPORT_ENV")"
 [ -n "$VENDOR" ] && [ -n "$FABRIC" ] || fail "brak MATTER_VENDOR_ID albo MATTER_FABRIC_ID w data/esp-import/import.env"
+if [ "$NETWORK_ONLY" = 1 ]; then
+  [ "$CHANNELS" = 0 ] && grep -qx 'M2S_IMPORT_NETWORK_ONLY=1' <<<"$IMPORT_ENV" \
+    || fail "łącznik nie potwierdził importu tylko sieci Thread i urządzeń Matter"
+fi
 # Przed pierwszym startem kontrolera: bez tych wartości matterjs-server utworzyłby nowy kontroler zamiast przejąć ten z kopii.
 set_env_var MATTER_VENDOR_ID "$VENDOR"
 set_env_var MATTER_FABRIC_ID "$FABRIC"
@@ -360,29 +391,34 @@ elif [ "$THREAD_OK" = 1 ]; then
 fi
 
 # --- 7. kontrola konfiguracji SUPLA, supla na końcu ---
-say "Sprawdzam konfigurację SUPLA"
-sleep 5
-LOCKED="$(m2s_bridge_read config/supla/channels.lock.json 16777216 2>/dev/null | grep -c '"type"' || true)"
-[ "$LOCKED" = "$CHANNELS" ] || fail "config/supla/channels.lock.json ma $LOCKED kanałów zamiast $CHANNELS"
-if docker logs bridge 2>&1 | grep -q 'konfiguracja SUPLA:'; then
-  docker logs bridge 2>&1 | grep 'konfiguracja SUPLA:' | tail -3 >&2
-  fail "łącznik zgłasza błąd konfiguracji SUPLA"
-fi
-docker compose up -d supla >/dev/null
-RESULT=""
-for _ in $(seq 1 45); do
-  SLOG="$(docker logs supla 2>&1 || true)"
-  if grep -q 'Channel conflict' <<<"$SLOG"; then RESULT=conflict; break; fi
-  if grep -q 'Incorrect device GUID\|Incorrect AuthKey\|Bad credentials\|Registration disabled\|Device limit exceeded\|Device is disabled\|ODMOWA STARTU' <<<"$SLOG"; then
-    RESULT=refused; break
+if [ "$NETWORK_ONLY" = 1 ]; then
+  # Entrypoint czeka na konfigurację, dopóki użytkownik nie doda pierwszego kanału.
+  docker compose up -d supla >/dev/null || fail "nie udało się uruchomić usługi SUPLA"
+  RESULT=network_only
+else
+  say "Sprawdzam konfigurację SUPLA"
+  sleep 5
+  LOCKED="$(m2s_bridge_read config/supla/channels.lock.json 16777216 2>/dev/null | grep -c '"type"' || true)"
+  [ "$LOCKED" = "$CHANNELS" ] || fail "config/supla/channels.lock.json ma $LOCKED kanałów zamiast $CHANNELS"
+  if docker logs bridge 2>&1 | grep -q 'konfiguracja SUPLA:'; then
+    docker logs bridge 2>&1 | grep 'konfiguracja SUPLA:' | tail -3 >&2
+    fail "łącznik zgłasza błąd konfiguracji SUPLA"
   fi
-  if grep -q 'Registered and ready' <<<"$SLOG"; then RESULT=ok; break; fi
-  sleep 2
-done
-if [ "$RESULT" = conflict ] || [ "$RESULT" = refused ]; then
-  docker compose stop supla >/dev/null
-  grep 'Channel conflict\|Incorrect\|Bad credentials\|disabled\|limit\|ODMOWA' <<<"$SLOG" | tail -3 >&2
-  cat >&2 <<MSG
+  docker compose up -d supla >/dev/null
+  RESULT=""
+  for _ in $(seq 1 45); do
+    SLOG="$(docker logs supla 2>&1 || true)"
+    if grep -q 'Channel conflict' <<<"$SLOG"; then RESULT=conflict; break; fi
+    if grep -q 'Incorrect device GUID\|Incorrect AuthKey\|Bad credentials\|Registration disabled\|Device limit exceeded\|Device is disabled\|ODMOWA STARTU' <<<"$SLOG"; then
+      RESULT=refused; break
+    fi
+    if grep -q 'Registered and ready' <<<"$SLOG"; then RESULT=ok; break; fi
+    sleep 2
+  done
+  if [ "$RESULT" = conflict ] || [ "$RESULT" = refused ]; then
+    docker compose stop supla >/dev/null
+    grep 'Channel conflict\|Incorrect\|Bad credentials\|disabled\|limit\|ODMOWA' <<<"$SLOG" | tail -3 >&2
+    cat >&2 <<MSG
 
 STOP: serwer SUPLA odrzucił urządzenie ($RESULT) - supla zatrzymane, żeby nie próbowało w kółko.
 Nic nie zostało usunięte ani w SUPLA Cloud, ani w bramce. Wycofanie:
@@ -390,7 +426,8 @@ Nic nie zostało usunięte ani w SUPLA Cloud, ani w bramce. Wycofanie:
 Potem możesz włączyć z powrotem bramkę ESP (ta bramka nie używa już jej tożsamości).
 Zgłoś problem razem z data/esp-import/summary.txt (bez sekretów) i fragmentem: docker logs supla
 MSG
-  exit 2
+    exit 2
+  fi
 fi
 
 # --- 8. raport ---
@@ -400,6 +437,7 @@ echo "Import zakończony."
 echo "  Węzły Matter: $NODES_FOUND przeniesionych (w kopii $NODES_EXPECTED), dostępnych teraz: $ONLINE"
 echo "  (urządzenia zgłaszają się po kilku minutach - sprawdź: docker compose exec bridge m2s-bridge nodes)"
 case "$RESULT" in
+  network_only) echo "  SUPLA: pominięto konto i kanały z kopii. Skonfiguruj SUPLA i dodaj kanały w panelu" ;;
   ok) echo "  SUPLA: Registered and ready - to samo urządzenie, kanałów: $CHANNELS" ;;
   *) echo "  SUPLA: brak potwierdzenia rejestracji po 90 s - sprawdź: docker logs supla (szukaj „Registered and ready”)" ;;
 esac

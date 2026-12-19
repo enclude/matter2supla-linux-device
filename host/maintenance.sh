@@ -26,7 +26,7 @@
 #   action=restore source=backups|update archive=<nazwa> scope=full|identity
 #   action=restore source=upload archive=upload scope=full|identity
 #   action=factory keep_identity=0|1 keep_thread=0|1
-#   action=esp_import with_wifi=0|1
+#   action=esp_import with_wifi=0|1 [network_only=0|1]
 #
 # Import kopii bramki ESP: plik (wszystkie sekrety bramki) jest czytany przez host/lib-safe-io.py z limitem 256 kB
 # do katalogu roboczego roota, a oryginał w config/ znika - przy każdym przebiegu tego skryptu, także po błędzie,
@@ -124,7 +124,10 @@ while IFS= read -r line; do
   [ -n "$line" ] || continue
   [[ "$line" =~ ^([a-z_]{1,32})=([A-Za-z0-9._-]{0,80})$ ]] || fail "niedozwolony wiersz zlecenia"
   case "${BASH_REMATCH[1]}" in
-    action|source|archive|scope|keep_identity|keep_thread|with_wifi|requested) REQ[${BASH_REMATCH[1]}]="${BASH_REMATCH[2]}" ;;
+    action|source|archive|scope|keep_identity|keep_thread|with_wifi|network_only|requested)
+      key="${BASH_REMATCH[1]}"
+      [ -z "${REQ[$key]+x}" ] || fail "powtórzony klucz zlecenia: $key"
+      REQ[$key]="${BASH_REMATCH[2]}" ;;
     *) fail "nieznany klucz zlecenia: ${BASH_REMATCH[1]}" ;;
   esac
 done <<< "$RAW"
@@ -157,6 +160,9 @@ fi
 if [ "$ACTION" = esp_import ]; then
   WITH_WIFI="${REQ[with_wifi]:-}"
   [[ "$WITH_WIFI" =~ ^[01]$ ]] || fail "niepoprawna wartość with_wifi"
+  NETWORK_ONLY="${REQ[network_only]-0}"
+  [[ "$NETWORK_ONLY" =~ ^[01]$ ]] || fail "niepoprawna wartość network_only"
+  [ "$NETWORK_ONLY" = 0 ] || [ "$WITH_WIFI" = 0 ] || fail "nie można łączyć network_only z with_wifi"
   m2s_bridge_exists "$ESP_UPLOAD" || fail "brak wysłanej kopii bramki ESP - wyślij plik w panelu jeszcze raz"
   ESP_COPY="$STAGE/kopia.m2s"
   # Odczyt bez podążania za dowiązaniami, z limitem, do nowego pliku roota; oryginał znika od razu.
@@ -167,10 +173,11 @@ if [ "$ACTION" = esp_import ]; then
   printf 'M2SBAK1\0' | cmp -s -n 8 - "$ESP_COPY" || fail "wysłany plik nie jest kopią bramki ESP (.m2s)"
   IMPORT_ARGS=(--yes)
   [ "$WITH_WIFI" = 1 ] && IMPORT_ARGS+=(--with-wifi)
+  [ "$NETWORK_ONLY" = 1 ] && IMPORT_ARGS+=(--network-only)
   OUT="$STAGE/import.out"
   : > "$OUT"
   result running "sprawdzanie pliku"
-  echo "Import kopii bramki ESP z panelu (sieć Wi-Fi z kopii: $WITH_WIFI)"
+  echo "Import kopii bramki ESP z panelu (tylko Thread i Matter: $NETWORK_ONLY, sieć Wi-Fi z kopii: $WITH_WIFI)"
   # Etapy host/import-esp.sh (wiersze „== …”) jako postęp dla panelu.
   "$DIR/host/import-esp.sh" "${IMPORT_ARGS[@]}" "$ESP_COPY" < /dev/null 2>&1 | while IFS= read -r line; do
     printf '%s\n' "$line"
