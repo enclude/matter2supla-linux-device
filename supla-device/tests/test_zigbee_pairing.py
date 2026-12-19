@@ -24,6 +24,7 @@ from paho.mqtt import client as mqtt
 
 REQUEST_TOPIC = "m2s/bridge/zigbee/pair/request"
 RESULT_TOPIC = "m2s/bridge/zigbee/pair/result"
+IDENTIFY_TOPIC = "m2s/bridge/subdevice/identify"
 CONFIG = """name: SUPLA test
 state_files_path: /test/state
 security_level: 2
@@ -64,6 +65,7 @@ def config(enabled: bool) -> str:
         "  subdevices:\n"
         f"  - id: 255\n    name: {SUBDEVICE_NAME}\n"
         f"    software_version: '{LONG_VERSION}'\n    channels: [1, 2]\n"
+        "    identify: true\n    identify_channel: 2\n"
     )
     for number in range(3, 15):
         groups += f"  - id: {number}\n    name: Grupa {number}\n    channels: [{number}]\n"
@@ -137,7 +139,9 @@ def mqtt_peer():
     events: queue.Queue[mqtt.MQTTMessage] = queue.Queue()
     subscribed = threading.Event()
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
-    client.on_connect = lambda c, *args: c.subscribe(REQUEST_TOPIC)
+    client.on_connect = lambda c, *args: c.subscribe(
+        [(REQUEST_TOPIC, 0), (IDENTIFY_TOPIC, 1)]
+    )
     client.on_subscribe = lambda *args: subscribed.set()
     client.on_message = lambda _, __, message: events.put(message)
     deadline = time.monotonic() + 5
@@ -173,6 +177,9 @@ def exercise_pairing(
     assert channel_count == len(channels)
     assert {number: subdevice for number, (subdevice, _) in channels.items()} == (
         SUBDEVICE_IDS if enabled else {0: 0}
+    )
+    assert {number for number, (_, flags) in channels.items() if flags & 0x8000} == (
+        {1, 2} if enabled else set()
     )
     send(connection, 1, 71, struct.pack("<iBBBH", 3, 60, 27, 1, 0))
     if enabled:
@@ -228,6 +235,32 @@ def exercise_pairing(
         pass
     else:
         raise AssertionError(f"Broker zapamiętał polecenie: {message.retain}")
+
+    def request_identify(number: int, channel: int, result: int, **fields: int) -> None:
+        request = struct.pack(
+            "<iiiBII", number, channel, 9310, fields.get("authorized", 1),
+            fields.get("data_type", 0), 0,
+        )
+        send(connection, number, 460, request)
+        _, response = receive(connection, 470)
+        assert struct.unpack("<iiiiI", response) == (number, channel, 9310, result, 0)
+
+    request_identify(9, 0, 102)
+    request_identify(10, 3, 102)
+    request_identify(11, 1, 104, authorized=0)
+    request_identify(12, 1, 0, data_type=1)
+    for number, channel in ((13, 1), (14, 2)):
+        request_identify(number, channel, 2)
+        message = events.get(timeout=2)
+        assert message.topic == IDENTIFY_TOPIC
+        assert message.payload == b"2" and not message.retain and message.qos == 0
+    client.subscribe(IDENTIFY_TOPIC, qos=1)
+    try:
+        message = events.get(timeout=0.5)
+    except queue.Empty:
+        pass
+    else:
+        raise AssertionError(f"Nieoczekiwane polecenie Identify: {message.retain}")
 
 
 def registration_channels(
@@ -355,7 +388,7 @@ def main() -> None:
         run_fixture(args.fixture == "1")
     else:
         run_in_docker(args.image)
-        print("Parowanie Zigbee i podurządzenia SUPLA przez MQTT / SRPC OK")
+        print("Parowanie Zigbee, podurządzenia SUPLA i Identify przez MQTT / SRPC OK")
 
 
 if __name__ == "__main__":

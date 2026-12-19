@@ -12,3 +12,5 @@ Skrypt uruchamia obraz SUPLA, Mosquitto i atrapę serwera SUPLA przez SRPC z TLS
 Sprawdza flagę rejestracji, odmowę przy braku autoryzacji lub odpowiedzi łącznika, potwierdzenie otwarcia, zajęte okno, powtórne polecenie, sukces i timeout. Urządzenie Zigbee i łącznik zastępuje testowy klient MQTT.
 
 Sprawdza też identyfikatory podurządzeń w rejestracji kanałów, flagi usuwania kanałów, nazwę i wersję przesłane oddzielnym komunikatem SRPC, puste pola kodu produktu i numeru seryjnego oraz odmowę uruchomienia przy powtórzonym kanale.
+
+Polecenie Identify dowolnego kanału w obsługiwanej grupie trafia na MQTT z numerem wybranego kanału. Test sprawdza flagę kanału, brak retain, odmowę dla innych grup, brak autoryzacji i odrzucenie danych polecenia.

@@ -28,6 +28,7 @@
 // Plik konfiguracji z opcją `m2s`: zmienna M2S_SUPLA_CONFIG. Brak opcji = flagi wyłączone.
 
 #include <SuplaDevice.h>
+#include <linux_mqtt_client.h>
 #include <supla-common/proto.h>
 #include <supla/channels/channel.h>
 #include <supla/device/channel_conflict_resolver.h>
@@ -47,6 +48,8 @@
 #include <cstring>
 #include <ctime>
 #include <exception>
+#include <map>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -56,6 +59,7 @@ namespace {
 constexpr int32_t kDeletionFlags =
     SUPLA_DEVICE_FLAG_ALWAYS_ALLOW_CHANNEL_DELETION |
     SUPLA_DEVICE_FLAG_BLOCK_ADDING_CHANNELS_AFTER_DELETION;
+constexpr char kIdentifyTopic[] = "m2s/bridge/subdevice/identify";
 
 template <size_t Size>
 void copySubdeviceText(const YAML::Node &node, char (&field)[Size],
@@ -198,6 +202,34 @@ class M2sDevice : public Supla::Element,
     return false;
   }
 
+  bool isOwnerOfSubDeviceId(int subdeviceId) const override {
+    return mqtt != nullptr && identifyChannels.count(subdeviceId) != 0;
+  }
+
+  int handleCalcfgFromServer(TSD_DeviceCalCfgRequest *request) override {
+    if (request->Command != SUPLA_CALCFG_CMD_IDENTIFY_SUBDEVICE) {
+      return SUPLA_CALCFG_RESULT_NOT_SUPPORTED;
+    }
+    if (request->SuperUserAuthorized != 1) {
+      return SUPLA_CALCFG_RESULT_UNAUTHORIZED;
+    }
+    auto channel = Supla::Channel::GetByChannelNumber(request->ChannelNumber);
+    if (channel == nullptr || mqtt == nullptr) {
+      return SUPLA_CALCFG_RESULT_NOT_SUPPORTED;
+    }
+    const auto target = identifyChannels.find(channel->getSubDeviceId());
+    if (target == identifyChannels.end()) {
+      return SUPLA_CALCFG_RESULT_NOT_SUPPORTED;
+    }
+    if (request->DataType != 0 || request->DataSize != 0 ||
+        !mqtt->isConnected() ||
+        mqtt->publish(kIdentifyTopic, std::to_string(target->second),
+                      MQTT_PUBLISH_QOS_0) != MQTT_OK) {
+      return SUPLA_CALCFG_RESULT_FALSE;
+    }
+    return SUPLA_CALCFG_RESULT_DONE;
+  }
+
   void iterateAlways() override {
     int8_t status = SuplaDevice.getCurrentStatus();
     if (status == lastStatus) {
@@ -289,10 +321,12 @@ class M2sDevice : public Supla::Element,
       return;
     }
     try {
-      const auto options = YAML::LoadFile(path)["m2s"];
+      const auto config = YAML::LoadFile(path);
+      const auto options = config["m2s"];
       if (!options) {
         return;
       }
+      readIdentifyMqtt(config["mqtt"]);
       readSubdevices(options["subdevices"]);
       if (options["channel_deletion"]) {
         deletionEnabled = options["channel_deletion"].as<bool>();
@@ -300,6 +334,17 @@ class M2sDevice : public Supla::Element,
     } catch (const std::exception &ex) {
       SUPLA_LOG_WARNING("M2S: cannot read option m2s.channel_deletion: %s",
                         ex.what());
+    }
+  }
+
+  void readIdentifyMqtt(const YAML::Node &broker) {
+    try {
+      if (broker && broker["host"].as<std::string>() == "127.0.0.1" &&
+          broker["port"].as<int>() == 1883) {
+        mqtt = Supla::LinuxMqttClient::getInstance();
+      }
+    } catch (const YAML::Exception &) {
+      SUPLA_LOG_WARNING("M2S: cannot read the local MQTT configuration");
     }
   }
 
@@ -349,6 +394,18 @@ class M2sDevice : public Supla::Element,
         }
         assignedIds[number] = id;
       }
+      const auto identify = device["identify"];
+      const auto identifyChannel = device["identify_channel"];
+      if (identify && identify.as<bool>()) {
+        const int number = identifyChannel.as<int>();
+        if (number < 0 || number >= SUPLA_CHANNELMAXCOUNT ||
+            assignedIds[number] != id) {
+          throw std::runtime_error("identify_channel must belong to its subdevice");
+        }
+        identifyChannels.emplace(id, number);
+      } else if (identifyChannel) {
+        throw std::runtime_error("identify_channel requires identify: true");
+      }
       subdevices.push_back(details);
     }
 
@@ -357,7 +414,11 @@ class M2sDevice : public Supla::Element,
       const int number = channel->getChannelNumber();
       if (number >= 0 && number < SUPLA_CHANNELMAXCOUNT &&
           assignedIds[number] != 0) {
-        channel->setSubDeviceId(static_cast<uint8_t>(assignedIds[number]));
+        const auto id = assignedIds[number];
+        channel->setSubDeviceId(static_cast<uint8_t>(id));
+        if (isOwnerOfSubDeviceId(id)) {
+          channel->setFlag(SUPLA_CHANNEL_FLAG_CALCFG_IDENTIFY_SUBDEVICE);
+        }
       }
     }
   }
@@ -396,6 +457,8 @@ class M2sDevice : public Supla::Element,
 
   std::string statusDir;
   std::vector<TDS_SubdeviceDetails> subdevices;
+  std::map<int, int> identifyChannels;
+  std::shared_ptr<Supla::LinuxMqttClient> mqtt;
   Supla::Protocol::SuplaSrpc *srpc = nullptr;
   size_t nextSubdevice = 0;
   bool deletionEnabled = false;
