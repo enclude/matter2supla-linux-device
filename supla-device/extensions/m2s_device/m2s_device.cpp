@@ -34,9 +34,12 @@
 #include <supla/device/register_device.h>
 #include <supla/element.h>
 #include <supla/log_wrapper.h>
+#include <supla/protocol/supla_srpc.h>
 #include <supla/sha256.h>
 #include <yaml-cpp/yaml.h>
 
+#include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
@@ -44,6 +47,7 @@
 #include <cstring>
 #include <ctime>
 #include <exception>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -52,6 +56,23 @@ namespace {
 constexpr int32_t kDeletionFlags =
     SUPLA_DEVICE_FLAG_ALWAYS_ALLOW_CHANNEL_DELETION |
     SUPLA_DEVICE_FLAG_BLOCK_ADDING_CHANNELS_AFTER_DELETION;
+
+template <size_t Size>
+void copySubdeviceText(const YAML::Node &node, char (&field)[Size],
+                       bool allowEmpty) {
+  const auto text = node.as<std::string>();
+  if (!node.IsScalar() || (!allowEmpty && text.empty()) ||
+      text.find('\0') != std::string::npos) {
+    throw std::runtime_error("invalid name or software version");
+  }
+  size_t end = std::min(text.size(), Size - 1);
+  // Nie przecinaj znaku UTF-8 przy skracaniu do rozmiaru pola SRPC.
+  while (end > 0 && end < text.size() &&
+         (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80) {
+    --end;
+  }
+  std::memcpy(field, text.data(), end);
+}
 
 struct LocalChannel {
   int number;
@@ -140,7 +161,7 @@ class M2sDevice : public Supla::Element,
   void onInit() override {
     // Jak w multi_ds_handler_base.cpp: flagi i resolver dopiero przy inicjalizacji elementów
     // (SuplaDevice.begin), przed pierwszą rejestracją.
-    deletionEnabled = readDeletionOption();
+    readOptions();
     if (deletionEnabled) {
       SuplaDevice.addFlags(kDeletionFlags);
       SUPLA_LOG_INFO(
@@ -161,8 +182,20 @@ class M2sDevice : public Supla::Element,
 
   void onRegistered(Supla::Protocol::SuplaSrpc *suplaSrpc) override {
     Element::onRegistered(suplaSrpc);
+    srpc = suplaSrpc;
+    nextSubdevice = 0;
     lastStatus = STATUS_REGISTERED_AND_READY;
     writeStatus(STATUS_REGISTERED_AND_READY, true);
+  }
+
+  bool iterateConnected() override {
+    if (srpc == nullptr || !srpc->isRegisteredAndReady() ||
+        nextSubdevice == subdevices.size()) {
+      return true;
+    }
+    // Kolejka SRPC ma ograniczoną pojemność. Wyślij jedno podurządzenie na obieg.
+    srpc->sendSubdeviceDetails(&subdevices[nextSubdevice++]);
+    return false;
   }
 
   void iterateAlways() override {
@@ -250,21 +283,83 @@ class M2sDevice : public Supla::Element,
   }
 
  private:
-  bool readDeletionOption() {
+  void readOptions() {
     const char *path = getenv("M2S_SUPLA_CONFIG");
     if (path == nullptr || path[0] == '\0') {
-      return false;
+      return;
     }
     try {
-      YAML::Node config = YAML::LoadFile(path);
-      if (config["m2s"] && config["m2s"]["channel_deletion"]) {
-        return config["m2s"]["channel_deletion"].as<bool>();
+      const auto options = YAML::LoadFile(path)["m2s"];
+      if (!options) {
+        return;
+      }
+      readSubdevices(options["subdevices"]);
+      if (options["channel_deletion"]) {
+        deletionEnabled = options["channel_deletion"].as<bool>();
       }
     } catch (const std::exception &ex) {
       SUPLA_LOG_WARNING("M2S: cannot read option m2s.channel_deletion: %s",
                         ex.what());
     }
-    return false;
+  }
+
+  void readSubdevices(const YAML::Node &devices) {
+    if (!devices) {
+      return;
+    }
+    try {
+      readSubdeviceList(devices);
+    } catch (const std::exception &ex) {
+      SUPLA_LOG_ERROR("M2S: invalid m2s.subdevices: %s", ex.what());
+      std::exit(EXIT_FAILURE);
+    }
+  }
+
+  void readSubdeviceList(const YAML::Node &devices) {
+    if (!devices.IsSequence() || devices.size() > 255) {
+      throw std::runtime_error("expected a list of at most 255 subdevices");
+    }
+    std::array<bool, 256> usedIds{};
+    std::array<int, SUPLA_CHANNELMAXCOUNT> assignedIds{};
+    for (const auto &device : devices) {
+      const int id = device["id"].as<int>();
+      if (id < 1 || id > 255 || usedIds[id]) {
+        throw std::runtime_error("invalid or duplicate id");
+      }
+      usedIds[id] = true;
+
+      TDS_SubdeviceDetails details{};
+      details.SubDeviceId = static_cast<uint8_t>(id);
+      copySubdeviceText(device["name"], details.Name, false);
+      if (device["software_version"]) {
+        copySubdeviceText(device["software_version"], details.SoftVer, true);
+      }
+
+      const auto channels = device["channels"];
+      if (!channels.IsSequence() || channels.size() == 0 ||
+          channels.size() > SUPLA_CHANNELMAXCOUNT) {
+        throw std::runtime_error("expected a nonempty list of channels");
+      }
+      for (const auto &item : channels) {
+        const int number = item.as<int>();
+        if (number < 0 || number >= SUPLA_CHANNELMAXCOUNT ||
+            assignedIds[number] != 0 ||
+            Supla::Channel::GetByChannelNumber(number) == nullptr) {
+          throw std::runtime_error("invalid, missing or duplicate channel");
+        }
+        assignedIds[number] = id;
+      }
+      subdevices.push_back(details);
+    }
+
+    for (auto channel = Supla::Channel::Begin(); channel != nullptr;
+         channel = channel->next()) {
+      const int number = channel->getChannelNumber();
+      if (number >= 0 && number < SUPLA_CHANNELMAXCOUNT &&
+          assignedIds[number] != 0) {
+        channel->setSubDeviceId(static_cast<uint8_t>(assignedIds[number]));
+      }
+    }
   }
 
   void writeStatus(int status, bool registered) {
@@ -300,6 +395,9 @@ class M2sDevice : public Supla::Element,
   }
 
   std::string statusDir;
+  std::vector<TDS_SubdeviceDetails> subdevices;
+  Supla::Protocol::SuplaSrpc *srpc = nullptr;
+  size_t nextSubdevice = 0;
   bool deletionEnabled = false;
   int8_t lastStatus = STATUS_UNKNOWN;
 };

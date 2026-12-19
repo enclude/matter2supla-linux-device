@@ -24,7 +24,7 @@ from paho.mqtt import client as mqtt
 
 REQUEST_TOPIC = "m2s/bridge/zigbee/pair/request"
 RESULT_TOPIC = "m2s/bridge/zigbee/pair/result"
-CONFIG = """name: Pairing test
+CONFIG = """name: SUPLA test
 state_files_path: /test/state
 security_level: 2
 supla:
@@ -35,17 +35,39 @@ mqtt:
   port: 1883
   use_ssl: false
 channels:
+"""
+CHANNEL = """\
 - type: BinaryParsed
   name: test
-  channel_number: 0
+  channel_number: {number}
   state: state
   source:
     type: MQTT
-    state_topic: test/state
+    state_topic: test/state/{number}
   parser:
     type: Json
     refresh_time_ms: 1000
 """
+SUBDEVICE_NAME = "Żarówka testowa"
+LONG_VERSION = "1" * 19 + "ą"
+# Więcej szczegółów niż mieści kolejka SRPC. Dwa kanały dzielą id 255.
+SUBDEVICE_IDS = {0: 0, 1: 255, 2: 255, **{n: n for n in range(3, 15)}}
+
+
+def config(enabled: bool) -> str:
+    if not enabled:
+        return CONFIG + CHANNEL.format(number=0)
+    channels = "".join(CHANNEL.format(number=n) for n in SUBDEVICE_IDS)
+    groups = (
+        "m2s:\n"
+        "  channel_deletion: true\n"
+        "  subdevices:\n"
+        f"  - id: 255\n    name: {SUBDEVICE_NAME}\n"
+        f"    software_version: '{LONG_VERSION}'\n    channels: [1, 2]\n"
+    )
+    for number in range(3, 15):
+        groups += f"  - id: {number}\n    name: Grupa {number}\n    channels: [{number}]\n"
+    return CONFIG + channels + groups
 
 
 def docker(*args: str) -> str:
@@ -145,9 +167,16 @@ def exercise_pairing(
 ) -> None:
     version, registration = receive(connection, 76)
     # Flags po Email, AuthKey, GUID, Name, SoftVer i ServerName w pakiecie G.
-    flags = struct.unpack_from("<I", registration, 256 + 16 + 16 + 201 + 21 + 65)[0]
+    flags, channel_count, channels = registration_channels(registration)
     assert version == 27 and bool(flags & 0x0200) == enabled
+    assert flags & 0x3000 == (0x3000 if enabled else 0)
+    assert channel_count == len(channels)
+    assert {number: subdevice for number, (subdevice, _) in channels.items()} == (
+        SUBDEVICE_IDS if enabled else {0: 0}
+    )
     send(connection, 1, 71, struct.pack("<iBBBH", 3, 60, 27, 1, 0))
+    if enabled:
+        check_details(connection)
     pairing_request(connection, 2, authorized=0)
     pairing_response(connection, 2, overall=104)
     assert events.empty()
@@ -201,6 +230,36 @@ def exercise_pairing(
         raise AssertionError(f"Broker zapamiętał polecenie: {message.retain}")
 
 
+def registration_channels(
+    registration: bytes,
+) -> tuple[int, int, dict[int, tuple[int, int]]]:
+    # TDS_SuplaRegisterDeviceHeader i następujące po nim TDS_SuplaDeviceChannel_E.
+    flags_offset = 256 + 16 + 16 + 201 + 21 + 65
+    flags, _, _, count = struct.unpack_from("<IHHB", registration, flags_offset)
+    channel = struct.Struct("<BiiiQBI8sBB")
+    channels = {}
+    for number, _, _, _, flags_ch, _, _, _, _, group in channel.iter_unpack(
+        registration[flags_offset + 9:]
+    ):
+        channels[number] = (group, flags_ch)
+    return flags, count, channels
+
+
+def check_details(connection: socket.socket) -> None:
+    expected = {
+        255: (SUBDEVICE_NAME, "1" * 19),
+        **{number: (f"Grupa {number}", "") for number in range(3, 15)},
+    }
+    for _ in range(len(expected)):
+        _, payload = receive(connection, 1260)
+        subdevice, raw_name, raw_version, product, serial = struct.unpack(
+            "<B201s21s51s51s", payload
+        )
+        assert product == bytes(51) and serial == bytes(51)
+        name, version = (raw.rstrip(b"\0").decode() for raw in (raw_name, raw_version))
+        assert (name, version) == expected.pop(subdevice)
+
+
 def run_fixture(enabled: bool) -> None:
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.load_cert_chain("/test/cert.pem", "/test/key.pem")
@@ -218,7 +277,6 @@ def run_in_docker(image: str) -> None:
         work.chmod(0o755)
         (work / "state").mkdir()
         (work / "state").chmod(0o777)
-        (work / "config.yaml").write_text(CONFIG)
         (work / "mosquitto.conf").write_text(
             "listener 1883 127.0.0.1\nallow_anonymous true\n"
         )
@@ -241,6 +299,7 @@ def run_in_docker(image: str) -> None:
             "eclipse-mosquitto:2", "mosquitto", "-c", "/tmp/test.conf",
         ):
             for enabled in (False, True):
+                (work / "config.yaml").write_text(config(enabled), encoding="utf-8")
                 ready = work / "fixture-ready"
                 ready.unlink(missing_ok=True)
                 server = subprocess.Popen(
@@ -268,6 +327,24 @@ def run_in_docker(image: str) -> None:
                         server.terminate()
                         server.wait(timeout=5)
 
+        (work / "config.yaml").write_text(
+            config(True).replace("channels: [1, 2]", "channels: [1, 1]"),
+            encoding="utf-8",
+        )
+        refused = subprocess.run(
+            ["docker", "run", "--rm", "--network", "none",
+             "--entrypoint", "supla-device-linux", "-v", f"{work}:/test",
+             "-e", "M2S_SUPLA_CONFIG=/test/config.yaml",
+             image, "-c", "/test/config.yaml"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        assert refused.returncode == 1, refused.stdout + refused.stderr
+        assert "invalid m2s.subdevices: invalid, missing or duplicate channel" in (
+            refused.stdout + refused.stderr
+        )
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -278,7 +355,7 @@ def main() -> None:
         run_fixture(args.fixture == "1")
     else:
         run_in_docker(args.image)
-        print("Zigbee pairing MQTT / SRPC OK")
+        print("Parowanie Zigbee i podurządzenia SUPLA przez MQTT / SRPC OK")
 
 
 if __name__ == "__main__":

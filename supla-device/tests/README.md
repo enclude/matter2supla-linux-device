@@ -1,4 +1,4 @@
-# Test parowania Zigbee przez SUPLA
+# Test parowania Zigbee i podurządzeń SUPLA
 
 Uruchom z katalogu głównego repozytorium. Potrzebne są Docker, OpenSSL i Python 3 z `paho-mqtt` 2.x (jest w środowisku testowym łącznika).
 
@@ -10,3 +10,5 @@ python supla-device/tests/test_zigbee_pairing.py
 Skrypt uruchamia obraz SUPLA, Mosquitto i atrapę serwera SUPLA przez SRPC z TLS we wspólnej przestrzeni sieciowej z samą pętlą zwrotną. Nie otwiera portów na hoście. Używa fikcyjnego konta i certyfikatu testowego, które usuwa wraz z kontenerami po sprawdzeniu. Potrzebuje obrazów `python:3.13-alpine` i `eclipse-mosquitto:2` (Docker pobierze je, jeśli ich nie ma).
 
 Sprawdza flagę rejestracji, odmowę przy braku autoryzacji lub odpowiedzi łącznika, potwierdzenie otwarcia, zajęte okno, powtórne polecenie, sukces i timeout. Urządzenie Zigbee i łącznik zastępuje testowy klient MQTT.
+
+Sprawdza też identyfikatory podurządzeń w rejestracji kanałów, flagi usuwania kanałów, nazwę i wersję przesłane oddzielnym komunikatem SRPC, puste pola kodu produktu i numeru seryjnego oraz odmowę uruchomienia przy powtórzonym kanale.
