@@ -158,7 +158,7 @@ Przeglądarka wysyła cały wybrany ZIP do bramki. Archiwum może zawierać has�
 !!! note "Próba na sprzęcie"
     2026-12-19 na XIAO ESP32-C6 z wariantem `z2m211` i Matter2Supla Linux 0.8.3 przejęto sieć z kopii Zigbee2MQTT 2.14.2. Po imporcie odczytano 60 z 60 wpisów kluczy łącza. Sprawdzono liczbę wpisów. Zgodność zawartości i trwałość po restarcie pozostają do sprawdzenia. Samoczynnie zgłosiło się 7 urządzeń.
 
-!!! note "Aktywne wykrywanie po 0.8.3"
+!!! note "Aktywne wykrywanie od wersji 0.8.4"
     30 sekund po uruchomieniu przejętej sieci łącznik zaczyna pytać w tle o aktualne adresy urządzeń z kopii (do 256). Wysyła jedno zapytanie ZDO co 5 sekund i pomija urządzenia, które już się zgłosiły. Podczas parowania wstrzymuje zapytania. Wykrywanie rusza tylko raz po imporcie. Restart kończy tę próbę. Urządzenie pojawia się na liście po wykryciu przez łącznik.
 
     Jeśli ZIP zawiera opcjonalny plik `database.db`, łącznik ogranicza zapytania do adresów IEEE występujących także w `coordinator_backup.json` i najpierw odpytuje routery. Jeśli pliku brakuje lub nie można go odczytać, używa listy z `coordinator_backup.json`. Funkcję sprawdzono w testach z atrapami. Aktualizacja bramki z wcześniej przejętą siecią nie uruchamia wykrywania.
