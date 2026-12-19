@@ -105,6 +105,7 @@ nav:
       - Dane diagnostyczne: informacje/dane-diagnostyczne.md
   - Dla rozwijających:
       - Architektura: dla-rozwijajacych/architektura.md
+      - Pułapki integracji: dla-rozwijajacych/pulapki.md
       - Tematy MQTT: dla-rozwijajacych/tematy-mqtt.md
       - Testy i wydania: dla-rozwijajacych/rozwoj.md
       - Pisanie dokumentacji: dla-rozwijajacych/dokumentacja.md
