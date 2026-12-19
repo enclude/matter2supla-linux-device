@@ -188,8 +188,8 @@ if [ "$ACTION" = esp_import ]; then
   rm -f -- "$ESP_COPY"
   SAFE="$(grep -aoE 'pre-import-[0-9]{8}-[0-9]{6}' "$OUT" | tail -1 || true)"
   ROLLBACK="${SAFE:+ Wycofanie na hoście: sudo ./host/import-esp.sh --rollback $SAFE}"
-  # Pierwszy „BŁĄD:” to przyczyna (po nim import-esp.sh opisuje przywracanie).
-  REASON="$(grep -a '^BŁĄD: ' "$OUT" | head -1 | sed 's/^BŁĄD: //')"
+  # Łącznik wypisuje „Błąd:” przed ogólnym komunikatem „BŁĄD:” skryptu.
+  REASON="$(sed -nE '/^(Błąd|BŁĄD): /{s/^[^:]+: //;p;q;}' "$OUT")"
   case "$RC" in
     0)
       SUMMARY="$(grep -aE '^  (Węzły Matter|SUPLA|Sieć Thread):' "$OUT" | sed 's/^  //' | paste -sd ';' - | sed 's/;/; /g')"

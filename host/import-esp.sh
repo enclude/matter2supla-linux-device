@@ -209,7 +209,8 @@ grep -q 'MATTER_VENDOR_ID' docker-compose.yml || die "docker-compose.yml nie prz
 if [ "$NETWORK_ONLY" = 1 ] && m2s_bridge_exists config/supla/supla-device.yaml; then
   die "istnieje konfiguracja kanałów SUPLA - import wymaga świeżej instalacji"
 fi
-WORK="$(mktemp -d)"
+# Usługa ma PrivateTmp=yes. Docker montuje ścieżki z hosta, gdzie prywatnego /tmp usługi nie widać.
+WORK="$(mktemp -d "$DIR/.m2s-import.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 # Kontener łącznika działa jako uid 1000: kopia (z sekretami) tylko dla tego użytkownika. Katalog roboczy
 # zostaje katalogiem roota (0711 - tylko przejście), więc uid 1000 nie podmieni w nim wpisów.
@@ -236,7 +237,7 @@ docker compose run --rm --no-deps -T -v "$WORK:/import:ro" bridge \
   import-esp /import/kopia.m2s --output-root /import/root --dry-run "${IMPORT_ARGS[@]}" 2>&1 | m2s_term_text
 STATUS=$?
 set -e
-[ "$STATUS" = 0 ] || die "import niemożliwy (powody wyżej) - niczego nie zmieniono"
+[ "$STATUS" = 0 ] || die "import niemożliwy (szczegóły w dzienniku)"
 [ "$DRY" = 1 ] && { echo "Próba (--dry-run): niczego nie zmieniono."; exit 0; }
 
 # --- 2. sprawdzenie instalacji ---

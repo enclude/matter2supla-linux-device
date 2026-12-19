@@ -2011,6 +2011,10 @@ def test_maintenance_esp_import_success(tree):
     calls = tree.calls()
     assert "lib-safe-io.py config read esp-import-upload.m2s 262144" in calls
     assert "import-esp /import/kopia.m2s --output-root /import/root --dry-run" in calls
+    work = re.search(r"-v (\S+):/import:ro ", calls)
+    assert work and Path(work[1]).parent == tree.root  # poza prywatnym /tmp usługi systemd
+    assert f"-v {work[1]}/kopia.m2s:/import/kopia.m2s:ro " in calls
+    assert not Path(work[1]).exists()
     assert "import-esp /import/kopia.m2s --output-root /m2s --replace" in calls
     assert "--with-wifi" not in calls and "--force-empty-check" not in calls
     assert "MATTER_VENDOR_ID=4939" in tree.text(".env")
@@ -2083,7 +2087,8 @@ def test_maintenance_esp_import_refused_file_changes_nothing(tree):
     r = tree.run("maintenance.sh", env={"FAKE_DRY_FAIL": "1"})
     assert r.returncode == 1
     res = result(tree)
-    assert res["state"] == "error" and "niczego nie zmieniono" in res["message"], res
+    assert res["state"] == "error" and res["message"] == "zła suma kontrolna SHA-256 - niczego nie zmieniono", res
+    assert not list(tree.root.glob(".m2s-import.*"))
     assert not upload.exists()
     assert tree.text("data/supla/guid_auth.yaml") == GUID_OLD and "--replace" not in tree.calls()
 

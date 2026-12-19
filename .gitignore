@@ -6,6 +6,8 @@ backups-update/
 backups-upload/
 logs/
 pre-restore-*/
+/.m2s-import.*/
+/.m2s-maintenance.*/
 # config/ należy do łącznika i nie ma w nim plików z repozytorium (wzory: devices.example.yaml, mosquitto/)
 /config/
 

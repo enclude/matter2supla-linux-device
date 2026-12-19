@@ -135,6 +135,7 @@ Pełny import odmawia (i niczego nie zapisuje), gdy plik jest uszkodzony albo z 
 ## Gdy coś pójdzie nie tak
 
 - **Błąd przed zmianami** (próba, sprawdzenie instalacji): nic nie zostało zmienione.
+- **„Nie można odczytać /import/kopia.m2s” i „No such file or directory” w wersji 0.8.2.** Usługa panelu zapisuje plik w prywatnym katalogu tymczasowym, którego Docker nie widzi. W wersji rozwojowej po 0.8.2 importer korzysta z osobnego katalogu w katalogu projektu i usuwa go po próbie. Po aktualizacji wyślij plik ponownie. Nie trzeba zmieniać uprawnień pliku ani wyłączać izolacji usługi.
 - **Błąd w trakcie importu** (kontroler nie przejął danych, brak datasetu, błąd konfiguracji SUPLA): skrypt sam przywraca stan sprzed importu z `pre-import-*`, przełącza dongle z powrotem na poprzednią sieć Thread i uruchamia usługi.
 - **„Channel conflict” albo odrzucenie przez serwer SUPLA:** skrypt od razu zatrzymuje `supla` (żeby nie próbowało w kółko) i wypisuje polecenie wycofania. Niczego nie usuwaj w SUPLA Cloud - urządzenie z bramki ESP jest nietknięte.
 
