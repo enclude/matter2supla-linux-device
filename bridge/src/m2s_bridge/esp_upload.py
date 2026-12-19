@@ -122,7 +122,7 @@ def preview(plan: esp_import.ImportPlan) -> dict[str, Any]:
         "ok": plan.ok,
         "network_only": plan.network_only,
         "firmware": plan.firmware[:40],
-        "known_firmware": esp_import.KNOWN_FIRMWARE,
+        "known_firmware": esp_import.KNOWN_NETWORK_FIRMWARE if plan.network_only else esp_import.KNOWN_FIRMWARE,
         "problems": [p[:400] for p in plan.problems[:30]],
         "notes": [n[:400] for n in plan.notes[:30]],
         "stats": dict(plan.stats) if plan.ok else {},

@@ -21,7 +21,9 @@ Jeśli przenosisz też [sieć Zigbee z Z2S](zigbee.md#kopia-z-z2s-zigbee2supla),
 
 Na telefonie wybierz [„Menu”](panel.md#zakładki) → „Ustawienia”.
 
-!!! warning "Sprawdzone na kopiach syntetycznych"
+!!! warning "Zakres sprawdzenia"
+    Podgląd importu samej sieci i sparowań sprawdzono na rzeczywistej kopii 0.1.40, bez zapisu do bramki.
+
     W próbie z 2026-12-19 odizolowany `matterjs-server` przyjął testowy kontroler z kopii bez danych SUPLA. Po imporcie samej sieci i sparowań jego API zwróciło 18 węzłów. Panel sprawdzono w Chromium, a skrypty hosta z atrapą Dockera. Powrót fizycznych urządzeń z rzeczywistej kopii ESP pozostaje [do sprawdzenia](#co-musi-potwierdzić-pierwsza-próba).
 
 ## Zanim zaczniesz
@@ -29,7 +31,7 @@ Na telefonie wybierz [„Menu”](panel.md#zakładki) → „Ustawienia”.
 - **Świeża instalacja** wersji Linux ([Instalacja](../pierwsze-kroki/instalacja.md)) z gotowym radiem Thread - donglem USB albo [pudełkiem radiowym](../pierwsze-kroki/pudelko-radiowe.md). Bez kanałów i bez sparowanych urządzeń: import odmawia, gdy w `config/devices.yaml` są kanały albo kontroler Matter ma urządzenia.
 - **Aktualna kopia z bramki ESP** - zrobiona tuż przed przeniesieniem, w panelu bramki (kopia zapasowa, pobranie pliku). Plik zawiera wszystkie sekrety bramki - przenoś go bezpiecznie i usuń, gdy nie będzie potrzebny.
 - **Przed importem odłącz bramkę ESP i pozostaw ją wyłączoną.** W obu trybach obie bramki miałyby tę samą tożsamość kontrolera Matter. Przy pełnej migracji używałyby również tej samej tożsamości SUPLA.
-- Wersja bramki ESP nie nowsza niż ta, którą zna importer (stała `KNOWN_FIRMWARE`, dziś 0.1.38). Kopię z nowszego firmware import odrzuca - wtedy najpierw aktualizacja bramki Linux.
+- **Wersja kopii ESP.** Pełna migracja obsługuje firmware do 0.1.38. Od 0.1.39 ESP zapisuje także numery kanałów usuniętych z SUPLA. Od wersji Linux 0.8.1 dla kopii 0.1.39 i 0.1.40 wybierz **Tylko sieć Thread i sparowane urządzenia Matter**. Ten tryb nie przenosi kanałów SUPLA.
 
 Import można zrobić z panelu WWW albo poleceniem na hoście. Obie drogi kończą się tym samym skryptem `host/import-esp.sh`.
 

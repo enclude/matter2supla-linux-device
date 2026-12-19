@@ -71,9 +71,12 @@ log = logging.getLogger(__name__)
 
 # ---- zgodność z firmware ---------------------------------------------------------------------------------------------------
 
-# Najnowsza wersja firmware bramki ESP, której układy rekordów zna importer (jak KNOWN_FIRMWARE w file.js).
+# Najnowsza wersja firmware ESP obsługiwana przy pełnej migracji z kanałami SUPLA.
 # Plik z nowszej wersji jest odrzucany: nowy rodzaj kanału albo zmieniony rekord mógłby dać inne kanały SUPLA.
 KNOWN_FIRMWARE = "0.1.38"
+# Od 0.1.39 SUPLA pamięta usunięte numery kanałów. Rekordy sparowań Matter i sieci
+# Thread pozostały zgodne, a import samej sieci nie odtwarza żadnych kanałów.
+KNOWN_NETWORK_FIRMWARE = "0.1.40"
 
 MAGIC = b"M2SBAK1\x00"
 HEADER = 64
@@ -288,16 +291,21 @@ def version_tuple(text: str) -> tuple[int, int, int] | None:
     return (int(match[1]), int(match[2]), int(match[3])) if match else None
 
 
-def check_firmware(firmware: str) -> tuple[list[str], list[str]]:
+def check_firmware(firmware: str, *, network_only: bool = False) -> tuple[list[str], list[str]]:
     """(problemy, uwagi) dla wersji firmware z nagłówka."""
-    known = version_tuple(KNOWN_FIRMWARE)
+    limit = KNOWN_NETWORK_FIRMWARE if network_only else KNOWN_FIRMWARE
+    known = version_tuple(limit)
     found = version_tuple(firmware)
     if found is None:
         return [], [f"wersja firmware „{firmware}” nie jest numerem wydania (wersja rozwojowa?) - układ rekordów "
-                    f"przyjęty jak w {KNOWN_FIRMWARE}"]
+                    f"przyjęty jak w {limit}"]
     if known is not None and found > known:
-        return [f"kopia z firmware {firmware}, nowszego niż znany importerowi {KNOWN_FIRMWARE} - zaktualizuj "
-                f"bramkę Linux albo zrób kopię na firmware {KNOWN_FIRMWARE}"], []
+        network_limit = version_tuple(KNOWN_NETWORK_FIRMWARE)
+        if not network_only and network_limit is not None and found <= network_limit:
+            return [f"pełny import z firmware nowszego niż {limit} nie obsługuje jeszcze usuniętych kanałów SUPLA. "
+                    "Wybierz „Tylko sieć Thread i sparowane urządzenia Matter” i ponownie wskaż plik."], []
+        return [f"kopia z firmware {firmware}, nowszego niż obsługiwany w tym trybie {limit} - "
+                "zaktualizuj bramkę Linux"], []
     return [], []
 
 
@@ -890,7 +898,7 @@ def _build_plan(
         return ImportPlan(firmware="?", network_only=network_only, problems=[str(err)])
     plan = ImportPlan(firmware=backup.firmware, network_only=network_only)
     problems, notes = plan.problems, plan.notes
-    bad, extra = check_firmware(backup.firmware)
+    bad, extra = check_firmware(backup.firmware, network_only=network_only)
     problems += bad
     notes += extra
     if backup.kind == KIND_RESET:

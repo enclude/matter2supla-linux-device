@@ -275,10 +275,13 @@ def test_mask_server_and_preview_without_secrets():
 async def test_network_only_keeps_preview_mode_until_confirmation(tmp_path):
     client, cfg, _ = await panel(tmp_path, units=UNITS_ON.replace("esp_import=1", "esp_import=2"))
     try:
-        r = await client.post(UPLOAD + "?network_only=1", data=eb.full().build(), headers=OCTET)
+        backup = eb.full()
+        backup.firmware = "0.1.40"
+        r = await client.post(UPLOAD + "?network_only=1", data=backup.build(), headers=OCTET)
         assert r.status == 200
         preview = (await r.json())["preview"]
         assert preview["ok"] and preview["network_only"]
+        assert preview["known_firmware"] == preview["firmware"] == "0.1.40"
         assert preview["stats"]["channels"] == 0 and preview["stats"]["nodes"] > 0
         assert not preview["stats"]["supla_mail"] and not preview["stats"]["supla_server"]
         view = (await (await client.get("/api/state")).json())["esp_import"]

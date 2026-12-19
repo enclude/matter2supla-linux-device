@@ -579,7 +579,18 @@ def test_network_only_still_checks_backup_and_fresh_installation():
         plan_of(eb.minimal().remove("openthread", "OT0100"), network_only=True),
         plan_of(eb.minimal().remove("CHIP_KVS", "f/1/r"), network_only=True),
         plan_of(eb.full().remove("m2s", "groups"), network_only=True),
-        plan_of(eb.minimal(firmware="v0.1.39"), network_only=True),
+        plan_of(eb.minimal(firmware="v0.1.41"), network_only=True),
         esp_import.build_plan(b"broken", network_only=True),
     ):
         assert plan.network_only and not plan.ok and not plan.files
+
+
+@pytest.mark.parametrize("version", ["v0.1.39", "0.1.40"])
+def test_network_only_ignores_retired_supla_channels(version):
+    backup = eb.minimal(firmware=version)
+    backup.blob("m2s", "devs", eb.entry(12, 1, 0) + eb.entry(0, 1, 0, flags=3))
+    backup.blob("m2s", "chret", bytes(24)).blob("m2s", "chst", bytes(40))
+    plan = plan_of(backup, network_only=True)
+    assert plan.ok and plan.stats["nodes"] == 1 and plan.stats["channels"] == 0
+    full = plan_of(backup)
+    assert not full.ok and not full.files and "Tylko sieć Thread" in full.problems[0]

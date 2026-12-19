@@ -579,7 +579,7 @@ fi
 [ -n "$UPDATE_CHECK" ] || UPDATE_CHECK=on
 if [ "$TTY" = 1 ]; then
   out "Domyślnie: codzienna kopia zapasowa $([ "$TIMER_INSTALLED" = 1 ] && echo "(harmonogram bez zmian)" || echo "o 03:30"),"
-  out "odtwarzanie z panelu $([ "$MAINTENANCE" = on ] && echo "włączone" || echo "wyłączone"), aktualizacja z panelu $([ "$PANEL_UPDATE" = on ] && echo "włączona" || echo "wyłączona"),"
+  out "import .m2s i odtwarzanie z panelu $([ "$MAINTENANCE" = on ] && echo "włączone" || echo "wyłączone"), aktualizacja z panelu $([ "$PANEL_UPDATE" = on ] && echo "włączona" || echo "wyłączona"),"
   out "informacja o nowych wydaniach, usuwanie kanałów w SUPLA Cloud: $DELETION."
   if yesno "Zmienić te ustawienia?" n; then
     while :; do
@@ -589,7 +589,7 @@ if [ "$TTY" = 1 ]; then
     done
     out "Odtwarzanie kopii i stan początkowy z panelu uruchamiają skrypt jako root - hasło panelu daje wtedy pełną"
     out "kontrolę nad tym komputerem. Kopie zapasowe działają bez tego."
-    if yesno "Włączyć odtwarzanie i stan początkowy z panelu?" "$([ "$MAINTENANCE" = on ] && echo t || echo n)"; then MAINTENANCE=on; else MAINTENANCE=off; fi
+    if yesno "Włączyć import .m2s, odtwarzanie kopii i stan początkowy z panelu?" "$([ "$MAINTENANCE" = on ] && echo t || echo n)"; then MAINTENANCE=on; else MAINTENANCE=off; fi
     out "Przycisk „Aktualizuj” w panelu instaluje tylko najnowsze wydanie z oficjalnego repozytorium, najpierw robi"
     out "kopię, a przy błędzie wraca do poprzedniej wersji. Bez niego aktualizacja tylko z konsoli (host/update.sh)."
     if yesno "Włączyć aktualizację bramki z panelu?" "$([ "$PANEL_UPDATE" = on ] && echo t || echo n)"; then PANEL_UPDATE=on; else PANEL_UPDATE=off; fi
@@ -622,7 +622,7 @@ SUMMARY=(
   "Bluetooth:         $(case "$BLUETOOTH" in phone) echo "telefon" ;; host) echo "adapter tego komputera" ;; *) echo "bez" ;; esac)"
   "Konto SUPLA:       $(if [ -n "$SUPLA_SERVER" ]; then echo "$SUPLA_SERVER, e-mail podany"; elif [ "$HAS_ACCOUNT" = 1 ]; then echo "bez zmian"; else echo "później w panelu"; fi)"
   "Kopia zapasowa:    $(case "${BACKUP:-}" in off) echo "bez harmonogramu" ;; '') [ "$TIMER_INSTALLED" = 1 ] && echo "bez zmian" || echo "codziennie 03:30" ;; *) echo "codziennie $BACKUP" ;; esac)"
-  "Odtwarzanie z panelu: $([ "$MAINTENANCE" = on ] && echo włączone || echo wyłączone); aktualizacja z panelu: $([ "$PANEL_UPDATE" = on ] && echo włączona || echo wyłączona)"
+  "Import .m2s i odtwarzanie z panelu: $([ "$MAINTENANCE" = on ] && echo włączone || echo wyłączone); aktualizacja z panelu: $([ "$PANEL_UPDATE" = on ] && echo włączona || echo wyłączona)"
   "Nowe wydania:      $([ "$UPDATE_CHECK" = on ] && echo "informacja w panelu" || echo "bez sprawdzania"); usuwanie kanałów: $DELETION"
 )
 section "Podsumowanie"
