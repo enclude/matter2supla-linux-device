@@ -2,7 +2,7 @@
 
 Instalacja odpowiada wdrożeniu uruchomionemu na **Raspberry Pi 4B z Raspberry Pi OS (Debian 13, arm64)**, z siecią przewodową zarządzaną przez NetworkManager. Na innych modelach i dystrybucjach kroki powinny być takie same, ale nie były sprawdzane. Różnice dla maszyny wirtualnej: [Maszyna wirtualna na Proxmox](proxmox-vm.md).
 
-Zanim zaczniesz, wgraj firmware radia: [Radio Thread](radio.md).
+Zanim zaczniesz, wybierz [sprzęt](sprzet.md). Dla dongla Thread wgraj [firmware `ot_rcp`](radio.md), a dla pudełka Wi-Fi - [firmware routera granicznego Thread](pudelko-radiowe.md). Samo Matter over Wi-Fi nie wymaga radia Thread.
 
 ## Instalacja jednym poleceniem
 
@@ -44,7 +44,7 @@ Opcje dla `install.sh` (`curl ... | sudo bash -s -- OPCJE`): `--edge` (gałąź 
 | Konto SUPLA (serwer i e-mail) | później w panelu |
 | Kopia zapasowa, odtwarzanie z panelu, aktualizacja z panelu, informacja o wydaniach, usuwanie kanałów | codziennie 03:30, wyłączone, włączona (w istniejącej instalacji - bez zmian), tak, automatycznie |
 
-Wykrywanie radia: kreator przegląda porty szeregowe USB (`/sys/class/tty`, nazwy stałe z `/dev/serial/by-id`) i rozpoznaje mostki płytek ESP (CH340 `1a86:7523`, CH343 `1a86:55d3`, CP210x, natywne USB Espressif `303a:1001`) oraz dongle Sonoff. Na płytkach ESP pyta konsolę pudełka (`status`), a gdy nie odpowiada - zadaje dongle'owi `ot_rcp` zapytanie Spinel o wersję. Port otwiera bez przełączania linii DTR i RTS (płytka się nie resetuje) i nie dotyka portów otwartych przez inny program (np. `otbr`). Płytek nie wgrywa: firmware wgrywa się stroną [matter2supla.zjawa.tech](https://matter2supla.zjawa.tech).
+Wykrywanie radia: kreator przegląda porty szeregowe USB (`/sys/class/tty`, nazwy stałe z `/dev/serial/by-id`) i rozpoznaje mostki płytek ESP (CH340 `1a86:7523`, CH343 `1a86:55d3`, CP210x, natywne USB Espressif `303a:1001`) oraz dongle Sonoff. Na płytkach ESP najpierw wysyła zapytanie Spinel o wersję, a polecenie konsoli pudełka (`status`) tylko wtedy, gdy płytka nie odpowiedziała jak `ot_rcp`. Pomija porty zajęte i używane według `.env`. Po otwarciu wolnego portu natychmiast wyłącza DTR i RTS; krótki impuls jądra może jednak zresetować płytkę ([zasady wykrywania](pudelko-radiowe.md#ustawienie-przez-kabel-usb-kreator)). Płytek nie wgrywa: firmware wgrywa się stroną [matter2supla.zjawa.tech](https://matter2supla.zjawa.tech).
 
 Pudełko przy kablu: kreator ustawia mu Wi-Fi z konsoli, a po starcie usług przejmuje je przez panel łącznika z odciskiem certyfikatu odczytanym kablem - opis i powód: [Pudełko radiowe](pudelko-radiowe.md#ustawienie-przez-kabel-usb-kreator).
 
@@ -60,7 +60,7 @@ Każdą odpowiedź można podać opcją; z `--yes` reszta to wartości wykryte i
 sudo ./host/wizard.sh --yes --iface=eth0 --thread=box --bluetooth=phone --secrets-stdin < sekrety.txt
 ```
 
-Pełna lista: `sudo ./host/wizard.sh --help` - m.in. `--panel=lan|local`, `--password=generate|keep`, `--thread=box|usb|none`, `--thread-port=`, `--box-port=`, `--box-wifi=ask|matter|keep|skip`, `--box-thread=new|move|none`, `--no-adopt`, `--zigbee=none|usb|esp`, `--zigbee-port=`, `--zigbee-radio=znp|ezsp`, `--bluetooth=phone|host|none`, `--backup=GG:MM|off`, `--host-maintenance=on|off`, `--panel-update=on|off`, `--update-check=on|off`, `--channel-deletion=auto|on|off`, `--log=`.
+Pełna lista: `sudo ./host/wizard.sh --help` - m.in. `--panel=lan|local`, `--password=generate|keep`, `--thread=box|usb|none`, `--thread-port=`, `--box-port=`, `--box-wifi=ask|matter|keep|skip`, `--box-thread=new|move|none`, `--no-adopt`, `--zigbee=none|ncp|ncp-usb|usb|esp`, `--zigbee-port=`, `--zigbee-radio=znp|ezsp`, `--bluetooth=phone|host|none`, `--backup=GG:MM|off`, `--host-maintenance=on|off`, `--panel-update=on|off`, `--update-check=on|off`, `--channel-deletion=auto|on|off`, `--log=`.
 
 ### Silnik instalacji: `host/install.sh`
 
@@ -72,7 +72,7 @@ sudo ./host/install.sh --lan [interfejs]
 
 - `--lan`: panel WWW dostępny z sieci lokalnej, z wylosowanym hasłem (zapisanym w `.env`); bez tej opcji panel działa tylko na samym urządzeniu;
 - `interfejs`: interfejs LAN; domyślnie ten, przez który wychodzi trasa domyślna;
-- opcje kreatora: `--thread=usb|box`, `--thread-device=PORT`, `--zigbee=usb|esp|none` (`box` - wycofane pudełko Zigbee po Wi-Fi - działa w istniejących instalacjach z ostrzeżeniem), `--zigbee-device=PORT`, `--zigbee-radio=znp|ezsp`, `--bluetooth=host|phone|none`, `--backup=GG:MM|off`, `--host-maintenance=on|off`, `--panel-update=on|off`, `--update-check=on|off`, `--channel-deletion=auto|on|off`, `--secrets-stdin` (hasło panelu i konto SUPLA). Każda zmienia tylko swoje ustawienie; bez nich istniejąca konfiguracja zostaje.
+- opcje kreatora: `--thread=usb|box`, `--thread-device=PORT`, `--zigbee=ncp|ncp-usb|usb|esp|none` (`box` - wycofane pudełko Zigbee po Wi-Fi - działa w istniejących instalacjach z ostrzeżeniem), `--zigbee-device=PORT`, `--zigbee-radio=znp|ezsp`, `--bluetooth=host|phone|none`, `--backup=GG:MM|off`, `--host-maintenance=on|off`, `--panel-update=on|off`, `--update-check=on|off`, `--channel-deletion=auto|on|off`, `--secrets-stdin` (hasło panelu i konto SUPLA). Każda zmienia tylko swoje ustawienie; bez nich istniejąca konfiguracja zostaje.
 
 Skrypt wykonuje punkty 2 oraz 4-10 tej instrukcji i włącza codzienną kopię zapasową. Jest bezpieczny do ponownego uruchomienia: `config/devices.yaml` nie zmienia, w istniejącym `.env` dopisuje najwyżej brakujące ustawienia (`M2S_VERSION`, `COMPOSE_PROFILES`, hasło panelu przy `--lan`) i te podane opcjami, a sieci Thread, która już istnieje, nie tworzy od nowa. Radio wybiera sam: dongle, gdy podłączony jest dokładnie jeden adapter szeregowy USB (albo istnieje `/dev/thread-rcp`), w przeciwnym razie pudełko radiowe w sieci ([Pudełko radiowe](pudelko-radiowe.md)); wybór wymusza `--thread=usb` albo `--thread=box`. Z `--thread-device` zapisuje podany port (np. `/dev/serial/by-id/...`) jako `RCP_DEVICE` zamiast tworzyć regułę udev.
 
@@ -153,7 +153,7 @@ Jeśli RPi jest podłączone kablem, wyłącz Wi-Fi: dwa interfejsy w tej samej 
 sudo nmcli radio wifi off
 ```
 
-Bluetooth jest potrzebny do parowania urządzeń bezpośrednio do własnej sieci Thread. Zainstaluj BlueZ i odblokuj adapter (na RPi bywał zablokowany programowo):
+Przy parowaniu Matter przez adapter hosta zainstaluj BlueZ i odblokuj adapter (na RPi bywał zablokowany programowo). Przy [Bluetoothie telefonu](parowanie.md#bluetooth-telefonu-zamiast-serwera) ten krok nie jest potrzebny:
 
 ```bash
 sudo apt install bluez
@@ -161,6 +161,8 @@ sudo rfkill unblock bluetooth
 ```
 
 ## 6. Stała nazwa portu dongla (udev)
+
+Ten krok dotyczy tylko dongla Thread USB. Dla pudełka przejdź do [jego konfiguracji](pudelko-radiowe.md).
 
 Wepnij dongle (port USB 2.0, przez przedłużacz) i sprawdź identyfikatory mostka USB-UART:
 
@@ -201,7 +203,7 @@ Uzupełnij `.env`:
 | `TZ` | strefa czasowa, domyślnie `Europe/Warsaw` |
 | `MATTER_VENDOR_ID`, `MATTER_FABRIC_ID` | nie wpisuj ręcznie; dopisuje je [przeniesienie z bramki ESP](../instrukcja/import-z-esp.md) (kontroler Matter z bramki ESP) i od tej chwili muszą zostać - bez nich kontroler założyłby nowy, pusty fabric |
 
-Dla parowania przez Bluetooth dopisz do `.env` wiersz, który na stałe dołącza dodatek `docker-compose.bluetooth.yml`:
+Dla parowania przez Bluetooth hosta dopisz do `.env` wiersz, który na stałe dołącza dodatek `docker-compose.bluetooth.yml`:
 
 ```bash
 COMPOSE_FILE=docker-compose.yml:docker-compose.bluetooth.yml
@@ -209,9 +211,13 @@ COMPOSE_FILE=docker-compose.yml:docker-compose.bluetooth.yml
 
 Dodatek przekazuje kontrolerowi Matter magistralę D-Bus hosta (`/run/dbus`), przez którą rozmawia z BlueZ. Bez tego wiersza trzeba by każde polecenie `docker compose` pisać z `-f docker-compose.yml -f docker-compose.bluetooth.yml`.
 
+Dla Bluetootha telefonu użyj zamiast niego dodatku `docker-compose.ble-proxy.yml` ([instrukcja](parowanie.md#bluetooth-telefonu-zamiast-serwera)). Zachowaj w `COMPOSE_FILE` także dodatki Zigbee, jeśli ich używasz.
+
 Plik `.env` zawiera sekrety i nie trafia do repozytorium.
 
 ## 8. Sieć Thread
+
+Poniższe polecenia dotyczą dongla USB (`COMPOSE_PROFILES=usb-thread` w `.env`). Dla pudełka pozostaw `COMPOSE_PROFILES=` puste i skonfiguruj sieć [na pudełku](pudelko-radiowe.md). Nie twórz nowej sieci, jeśli przenosisz dotychczasową.
 
 Uruchom sam border router i utwórz nową sieć:
 
@@ -246,6 +252,8 @@ Czego się spodziewać:
 - jeśli `matter-server` restartuje się z błędem `Unknown interface`, w `.env` jest zła nazwa `INFRA_IF`.
 
 ## 10. Dataset Thread dla kontrolera
+
+Polecenie poniżej jest dla dongla USB. Dla pudełka dataset przekazuje panel podczas [wyboru radia Thread](pudelko-radiowe.md). Przy samych urządzeniach Matter over Wi-Fi dataset nie jest potrzebny.
 
 Kontroler Matter musi znać dane sieci Thread, żeby przekazać je urządzeniu podczas parowania przez Bluetooth:
 

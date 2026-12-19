@@ -1,14 +1,15 @@
 # Matter2Supla Linux
 
-Matter2Supla Linux to bramka między urządzeniami **Matter** (przez Thread i przez Wi-Fi) a systemem [SUPLA](https://www.supla.org). Działa na komputerze z Linuksem w sieci domowej (sprawdzona na Raspberry Pi 4B), a radiem Thread jest płytka **ESP32-C5** albo **ESP32-C6** podłączona przez USB. Nie potrzebujesz huba producenta.
+Matter2Supla Linux łączy urządzenia **Matter** (Thread i Wi-Fi) oraz **Zigbee** z [SUPLA](https://www.supla.org). Działa na komputerze z Linuksem w sieci domowej. Możesz użyć radia przy USB albo osobnego pudełka w sieci Wi-Fi.
 
 ## Co robi bramka
 
-- Jest kontrolerem Matter i border routerem Thread: urządzenia parujesz przez Bluetooth komputera prosto do własnej sieci Thread, nie z hubem producenta.
-- Tworzy kanał SUPLA dla każdej funkcji urządzenia. Wszystkie kanały należą do jednego urządzenia SUPLA „Matter2Supla”, więc gniazdko, żarówka albo czujnik wyglądają w aplikacji SUPLA jak każde inne urządzenie SUPLA.
+- Obsługuje [parowanie Matter](pierwsze-kroki/parowanie.md) przez Bluetooth serwera lub telefonu. W sieci Thread routerem granicznym jest pudełko ESP albo serwer z radiem USB.
+- Obsługuje [Zigbee](instrukcja/zigbee.md) bez Zigbee2MQTT. W panelu dodasz urządzenia, sprawdzisz stan sieci i przypiszesz działania do przycisków pilota.
+- Udostępnia obsługiwane funkcje jako [kanały](instrukcja/kanaly.md) jednego urządzenia SUPLA „Matter2Supla”. Piloty działają bez własnego kanału.
 - Działa w obie strony: stany i pomiary idą do SUPLA, a włączanie, ściemnianie, biel i kolor wracają do urządzenia.
 - Ma własny panel WWW: parowanie kodem, skanowaniem kodu QR aparatem albo zdjęciem kodu, także przez Bluetooth telefonu, lista kanałów ze sterowaniem, grupy świateł, kanały wirtualne, zamiana i odłączanie urządzeń, dziennik, diagnostyka i kopie zapasowe.
-- Codziennie robi kopię zapasową. Panel informuje o nowym wydaniu, a aktualizację uruchamiasz jednym poleceniem na komputerze, bez kasowania ustawień.
+- Codziennie tworzy [kopię zapasową](instrukcja/kopia-zapasowa.md). [Aktualizację bramki](instrukcja/aktualizacje.md) uruchomisz na serwerze lub po włączeniu tej funkcji w panelu.
 - Składa się z gotowych, otwartych projektów (OpenThread Border Router, `matterjs-server`, Mosquitto, `supla-device`) uruchamianych w Dockerze. Własny jest łącznik między nimi i panel.
 
 ![Panel: kanały SUPLA (przykładowe dane)](img/panel-kanaly.png)
@@ -19,7 +20,7 @@ Matter2Supla Linux to bramka między urządzeniami **Matter** (przez Thread i pr
 
 - **Pierwszy raz?** Zacznij od [Wybierz sprzęt](pierwsze-kroki/sprzet.md), potem idź po kolei przez dział „Pierwsze kroki”.
 - **Czy moje urządzenie jest obsługiwane?** Sprawdź [Obsługiwane urządzenia](informacje/urzadzenia.md): rodzaje kanałów i stan sprawdzenia każdego z nich.
-- **Coś nie działa?** Zajrzyj do [Rozwiązywanie problemów](instrukcja/rozwiazywanie-problemow.md) albo do zakładki „Logi” w [panelu](instrukcja/panel.md#logi).
+- **Coś nie działa?** Sprawdź „Ustawienia” → [„Logi”](instrukcja/panel.md#logi) i zajrzyj do [Rozwiązywania problemów](instrukcja/rozwiazywanie-problemow.md).
 
 </div>
 
@@ -37,6 +38,7 @@ Matter2Supla Linux to bramka między urządzeniami **Matter** (przez Thread i pr
 - `<adres-rpi>`, `<hasło>`, `svrXX.supla.org`, `<VMID>` itp. to symbole zastępcze: wstaw własne wartości.
 - Przy opisach zaznaczamy, co było **uruchomione na sprzęcie** (i na jakim), co tylko **sprawdzone testami** albo uruchomieniem bez urządzeń, a co jest **niesprawdzone**.
 - Zrzuty panelu pokazują przykładowe dane, nie prawdziwą instalację.
+- Nowy układ [panelu](instrukcja/panel.md#zakładki) opisujemy dla gałęzi `main`. W starszym wydaniu część funkcji ma osobne zakładki.
 
 !!! note "Skąd ten układ dokumentacji"
     Układ działów (Pierwsze kroki, Instrukcja, Informacje, Dla rozwijających) jest taki sam jak w dokumentacji [Matter2Supla ESP](https://enclude.github.io/matter2supla-esp/), żeby obie wersje bramki czytało się podobnie.

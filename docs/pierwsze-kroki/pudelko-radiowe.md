@@ -60,7 +60,9 @@ Zakładka „Sieć” → „Radia” pokazuje pudełka znalezione w sieci (nazw
 
 ![Zakładka „Sieć” → „Radia”](../img/panel-radia.png)
 
-Kliknij **Przejmij**. Pudełko bez właściciela przyjmuje nowego właściciela przez **15 minut od włączenia zasilania** (płytka z włączonym przyciskiem: dopiero po krótkim naciśnięciu przycisku); potem odpowiada już tylko bramce, która je przejęła. Bramka zapisuje token pudełka w `config/radios.json` (uprawnienia 0600, w kopii zapasowej, nigdy w odpowiedziach panelu ani w dzienniku) i rozpoznaje pudełko po identyfikatorze.
+Na ilustracji bramka już przejęła pudełko Thread. Przycisk przy drugim pudełku dotyczy Zigbee. Ostrzeżenie o braku trasy dotyczy konfiguracji sieci na hoście.
+
+Przy swoim pudełku **Thread** kliknij **Przejmij**. Pudełko bez właściciela przyjmuje nowego właściciela przez **15 minut od włączenia zasilania** (płytka z włączonym przyciskiem: dopiero po krótkim naciśnięciu przycisku); potem odpowiada już tylko bramce, która je przejęła. Bramka zapisuje token pudełka w `config/radios.json` (uprawnienia 0600, w kopii zapasowej, nigdy w odpowiedziach panelu ani w dzienniku) i rozpoznaje pudełko po identyfikatorze.
 
 Pudełko rozmawia z bramką wyłącznie przez **HTTPS**. Przy pierwszym starcie tworzy własny klucz i certyfikat (zostają po restarcie i aktualizacji, nowe są dopiero po resecie fabrycznym). Okienko przejęcia pokazuje **odcisk certyfikatu** (SHA-256, np. `AB:CD:…`). Bramka zapamiętuje dokładnie ten certyfikat i od tej pory nie wyśle tokenu żadnemu urządzeniu z innym - pod żadnym adresem.
 

@@ -1,6 +1,6 @@
 # Plan: koordynator Zigbee na ESP32 sterowany przez Wi-Fi
 
-Stan na 2026-12-18 wieczorem: etapy 1-3 zrobione, bramka 1 zaliczona na sprzęcie, bramka 2 zaliczona w kilkugodzinnym pomiarze (bez prób z urządzeniami na baterii) - [Stan realizacji](#stan-realizacji). Uzasadnienie i źródła: [studium](zigbee-koordynator-na-esp.md).
+Stan na 2026-12-19. Na ESP32-C5 sprawdzono przejęcie sieci, kilkugodzinną pracę, sparowanie pilota E1743 przy koordynatorze i odbiór gestów także przez żarówkę. Osobną próbą pozostaje pierwsze dołączenie przez router. [Stan realizacji](#stan-realizacji). Uzasadnienie i źródła: [studium](zigbee-koordynator-na-esp.md).
 
 ## Cel
 
@@ -85,7 +85,7 @@ Decyzje właściciela do realizacji (2026-12-18): płytka ESP32-C5 z bramki test
 
 | Punkt | Stan |
 | --- | --- |
-| [Układ panelu](../instrukcja/panel.md#zakładki) | 2026-12-19. Parowanie Zigbee w „Urządzeniach”, konfiguracja sieci w „Sieć” → „Zigbee”. Weryfikacja lokalna, bez próby na sprzęcie. |
+| [Układ panelu](../instrukcja/panel.md#zakładki) | 2026-12-19. Parowanie Zigbee w „Urządzeniach”, konfiguracja sieci w „Sieć” → „Zigbee”. Na RPi 4B po wdrożeniu `014243d` sprawdzono usługi, rejestrację SUPLA i stronę logowania. Widoki po zalogowaniu sprawdzono lokalnie w Chromium. [Zrzuty na danych przykładowych](dokumentacja.md#zrzuty-panelu). |
 | Etap 0 | pominięty (decyzja właściciela) |
 | 1.1 Firmware | **na sprzęcie (ESP32-C5)**: rodzaj `zigbee-ncp` w `radio-firmware/thread-br` (esp-zigbee-lib 2.0.5 od 2026-12-19 - 2.1.x nie paruje urządzeń na baterii; binarna, Apache-2.0), protokół M2S-ZNCP przez TLS (port 6639) i port szeregowy; zbudowany też dla ESP32-C6 (nieuruchomiony). Ustalenia ze stosu (surowe APS i ZDO, PAN ID i licznik ramek utrwalane przez pudełko, klucze łącza, brak wpisu dzieci, pamięć) - [opis firmware](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#ustalenia-ze-stosu-esp-zigbee-sdk-211). Testy czystego C: 2780 sprawdzeń (ramki, dekoder, parsery na złośliwych danych, kolejka zdarzeń) |
 | 1.2 Sterownik `zigpy` | **na sprzęcie**: radio `m2s-ncp` (`zncp.py` - klient protokołu, `zncp_radio.py` - `ControllerApplication`), `zha` przez własną klasę bramki (`m2s-ncp` nie jest w `RadioType` biblioteki `zha`). Testy z atrapą pudełka (także przez prawdziwy TLS z przypiętym certyfikatem) |

@@ -14,7 +14,7 @@ Pracując w WSL na dysku Windows (`/mnt/c/…`), trzymaj środowisko wirtualne p
 
 Testy używają atrap kontrolera Matter i MQTT (`tests/conftest.py`).
 
-Testy Zigbee działają bez bibliotek radia: `tests/zigbee_fakes.py` to atrapa bramki `zha` ze zmyślonymi urządzeniami (gniazdko z pomiarem, żarówka CCT, ściemniacz, czujnik otwarcia). Testy z prawdziwymi bibliotekami (`tests/test_zigbee_zha.py`: nazwy komend i atrybutów `zigpy`, konfiguracja `zha`, maska kanałów, kopia sieci) wymagają dodatku `zigbee` i bez niego są pomijane:
+Testy Zigbee działają bez bibliotek radia: `tests/zigbee_fakes.py` to atrapa bramki `zha` ze zmyślonymi urządzeniami (gniazdko z pomiarem, żarówka CCT, ściemniacz, czujnik otwarcia). Testy z prawdziwymi bibliotekami (`tests/test_zigbee_zha.py`: nazwy komend i atrybutów `zigpy`, konfiguracja `zha`, maska kanałów, kopia sieci) wymagają Pythona 3.12 i dodatku `zigbee` i bez niego są pomijane:
 
 ```bash
 .venv/bin/pip install -e ".[dev,zigbee]"
@@ -22,6 +22,18 @@ Testy Zigbee działają bez bibliotek radia: `tests/zigbee_fakes.py` to atrapa b
 ```
 
 Pipeline (`.github/workflows/docker.yml`) uruchamia testy dwa razy: bez bibliotek Zigbee (łącznik ma działać bez nich) i z nimi. Wersje `zha`, `zigpy` i bibliotek radia są przypięte w `pyproject.toml`, bo API `zha` zmienia się między wersjami.
+
+## Testy panelu w Chromium
+
+W katalogu `bridge/`, w środowisku z dodatkiem `dev`, doinstaluj Playwright i Chromium. Testy używają lokalnego serwera z atrapami.
+
+```bash
+.venv/bin/python -m pip install playwright
+.venv/bin/python -m playwright install chromium
+.venv/bin/pytest -rs tests/*_browser.py
+```
+
+Dla własnego pliku wykonywalnego ustaw `M2S_CHROMIUM`. Bez Playwright lub dostępnej przeglądarki testy mogą zostać pominięte. Sprawdź podsumowanie `-rs`. Po zmianie panelu [odśwież jego zrzuty](dokumentacja.md#zrzuty-panelu).
 
 ## Test z prawdziwym brokerem
 
@@ -53,12 +65,14 @@ Budowa obu obrazów była sprawdzona na x86-64 i na arm64 (Raspberry Pi 4B).
 
 ## Wydawanie nowej wersji
 
-1. Podnieś `version` w `bridge/pyproject.toml` (i `__version__` w `bridge/src/m2s_bridge/__init__.py`).
-2. Opis wydania dla użytkowników (co trzeba zrobić przy aktualizacji, zmiany zachowania) zapisz w `docs/wydania/v0.3.0.md` - pipeline wstawi go na początek notatek wydania, a panel prowadzi do nich z komunikatu „Dostępna wersja”. Bez pliku wydanie ma same notatki automatyczne. Wzór: `docs/wydania/v0.6.0.md` (przejście z 0.5.x).
-3. Utwórz i wypchnij tag: `git tag v0.3.0 && git push origin v0.3.0`.
-4. Pipeline uruchamia testy, buduje oba obrazy dla amd64 i arm64, publikuje tagi `0.3.0` i `latest`, a na końcu tworzy wydanie z notatkami. Dopiero wtedy panel i `update.sh` widzą nową wersję - obrazy są już wtedy dostępne.
+Tag i wydanie wymagają wyraźnej zgody właściciela. Poniżej `X.Y.Z` oznacza uzgodniony nowy numer.
 
-Tag spoza schematu `vX.Y.Z` (np. `v0.3.0-rc1`) buduje obrazy tylko z tagiem commita, bez `latest` i bez wydania.
+1. Podnieś `version` w `bridge/pyproject.toml` (i `__version__` w `bridge/src/m2s_bridge/__init__.py`).
+2. Opis wydania dla użytkowników (co trzeba zrobić przy aktualizacji, zmiany zachowania) zapisz w `docs/wydania/vX.Y.Z.md` - pipeline wstawi go na początek notatek wydania, a panel prowadzi do nich z komunikatu „Dostępna wersja”. Bez pliku wydanie ma same notatki automatyczne. Wzór: `docs/wydania/v0.6.0.md` (przejście z 0.5.x).
+3. Utwórz i wypchnij tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+4. Pipeline uruchamia testy, buduje oba obrazy dla amd64 i arm64, publikuje tagi `X.Y.Z` i `latest`, a na końcu tworzy wydanie z notatkami. Dopiero wtedy panel i `update.sh` widzą nową wersję - obrazy są już wtedy dostępne.
+
+Tag spoza schematu `vX.Y.Z` (np. `vX.Y.Z-rc1`) buduje obrazy tylko z tagiem commita, bez `latest` i bez wydania.
 
 ## Zasady
 

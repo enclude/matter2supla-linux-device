@@ -1,19 +1,21 @@
 # Jak działa bramka
 
-Bramka to pięć usług w kontenerach Dockera na jednym hoście. Ta strona opisuje, co która robi, kiedy kanał SUPLA jest offline, dlaczego kanałów nie da się usuwać oraz gdzie leżą pliki i jakie porty są otwarte. Format tematów MQTT między łącznikiem a `supla-device`: [Tematy MQTT](../dla-rozwijajacych/tematy-mqtt.md).
+Bramka to usługi w kontenerach Dockera na jednym hoście. Liczba usług zależy od wybranych radii. Ta strona opisuje, co która robi, kiedy kanał SUPLA jest offline, jak działa usuwanie kanałów oraz gdzie leżą pliki i jakie porty są otwarte. Format tematów MQTT między łącznikiem a `supla-device`: [Tematy MQTT](../dla-rozwijajacych/tematy-mqtt.md).
 
 ## Usługi
 
 | Usługa (`docker compose`) | Obraz | Rola |
 | --- | --- | --- |
-| `otbr` | `openthread/border-router` | border router Thread; rozmawia z donglem przez port szeregowy |
+| `otbr` | `openthread/border-router` | border router Thread tylko w profilu `usb-thread`; rozmawia z donglem przez port szeregowy. Przy pudełku Thread router działa na płytce |
 | `matter-server` | `ghcr.io/matter-js/matterjs-server:stable` | kontroler Matter z API WebSocket |
 | `mqtt` | `eclipse-mosquitto:2` | broker dla lokalnych usług stosu |
-| `bridge` | budowany z `bridge/` | łącznik Matter ⇄ MQTT, generator konfiguracji SUPLA, panel WWW |
+| `bridge` | budowany z `bridge/` | łącznik Matter i Zigbee ⇄ MQTT, generator konfiguracji SUPLA, panel WWW |
 | `supla` | budowany z `supla-device/` | `supla-device` dla Linuksa - wirtualne urządzenie w SUPLA Cloud |
 | `zigbee-serial`, `ziggurat` | obraz łącznika, `ghcr.io/zigpy/ziggurat-addon` | tylko z dodatkiem `docker-compose.zigbee-esp.yml`: port płytki ESP jako gniazdo TCP i stos radiowy Zigbee nad nim ([Zigbee](../instrukcja/zigbee.md)) |
 
 Przepływ: urządzenie Matter ⇄ `matter-server` ⇄ `bridge` ⇄ MQTT ⇄ `supla` ⇄ SUPLA Cloud. Urządzenia Zigbee (dodatek) obsługuje sam `bridge`: radio ⇄ `bridge` ⇄ MQTT ⇄ `supla`.
+
+Przy pudełku Zigbee `zigbee-ncp` sieć i koordynator działają na płytce, a `bridge` łączy się z nimi przez TLS (port 6639 pudełka) albo USB. Usługi `zigbee-serial` i `ziggurat` są potrzebne tylko w wariancie ESP `ot_rcp` po USB. Wybór: [Zigbee](../instrukcja/zigbee.md).
 
 ## Dostępność (offline)
 
@@ -99,10 +101,13 @@ Wpis na liście `devices`: `name` (litery, cyfry, `_`, `-`), opcjonalny `caption
 | `config/supla/supla-device.yaml` | wygenerowana konfiguracja `supla-device` - nie edytuj ręcznie | nie |
 | `config/supla/channels.lock.json` | blokada kanałów: aktywne, usunięte i przyjęte przez serwer numery | nie |
 | `config/supla/supla-status.json`, `conflict-report.json` | stan rejestracji i raport konfliktu kanałów od `supla-device` | nie |
+| `config/radios.json` | przejęte pudełka, przypięte certyfikaty i tokeny dostępu | nie |
+| `config/wifi.json` | sieć Wi-Fi przekazywana urządzeniom Matter przy parowaniu | nie |
+| `config/pairing-codes.json` | zapisane kody parowania Matter, jeśli włączono ich zapamiętywanie | nie |
 | `config/virtual-state.json` | stan kanałów wirtualnych | nie |
 | `config/fingerprints.json` | odciski certyfikatów urządzeń (rozpoznanie po ponownym parowaniu) | nie |
 | `mosquitto/mosquitto.conf` | konfiguracja brokera (katalog roota, poza `config/`, który może zmieniać łącznik) | tak |
-| `data/otbr` | sieć Thread | nie |
+| `data/otbr` | sieć Thread przy donglu USB; przy pudełku sieć jest na płytce i w kopii bramki | nie |
 | `data/matter` | tożsamość kontrolera Matter i parowania | nie |
 | `data/supla` | GUID / AUTHKEY urządzenia SUPLA | nie |
 | `data/bridge` | historia liczników energii `energy.db` ([Wykresy energii](../instrukcja/energia.md)) | nie |

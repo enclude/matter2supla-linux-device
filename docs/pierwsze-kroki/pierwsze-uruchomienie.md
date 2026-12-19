@@ -1,6 +1,6 @@
 # Pierwsze uruchomienie
 
-Po instalacji wszystkie usługi działają, sieć Thread istnieje, ale bramka nie zna jeszcze konta SUPLA. Wpisujesz je w panelu WWW i sprawdzasz, czy bramka jest gotowa do parowania.
+Po instalacji usługi działają. Przy donglu USB instalator zakłada sieć Thread; przy pudełku trzeba je jeszcze przejąć i wybrać jako radio Thread ([instrukcja](pudelko-radiowe.md)). Jeśli nie podałeś konta SUPLA w kreatorze, bramka go jeszcze nie zna. Wpisujesz je w panelu WWW i sprawdzasz, czy bramka jest gotowa do parowania.
 
 ## 1. Pozwól na nowe urządzenia w SUPLA Cloud
 
@@ -50,7 +50,7 @@ To samo z wiersza poleceń:
 docker compose run --rm bridge nodes
 ```
 
-Pierwszy wiersz powinien zawierać `dataset Thread ustawiony: True` i `Bluetooth: True`. Jeśli nie:
+Przy parowaniu Matter over Thread kontroler powinien mieć `dataset Thread ustawiony: True`. `Bluetooth: True` dotyczy adaptera serwera; przy Bluetoothie telefonu sprawdź w formularzu parowania „Bluetooth: ten telefon” i tryb pośrednika ([instrukcja](parowanie.md#bluetooth-telefonu-zamiast-serwera)). Przy samym Matter over Wi-Fi dataset nie jest potrzebny, a przy samym Zigbee żaden z tych dwóch warunków nie jest wymagany. Jeśli konfigurujesz parowanie przez adapter serwera:
 
 - dataset: [Instalacja, krok 10](instalacja.md#10-dataset-thread-dla-kontrolera),
 - Bluetooth: [Instalacja, kroki 5 i 7](instalacja.md#5-wi-fi-i-bluetooth) oraz [Rozwiązywanie problemów](../instrukcja/rozwiazywanie-problemow.md#kontroler-nie-ma-bluetootha).

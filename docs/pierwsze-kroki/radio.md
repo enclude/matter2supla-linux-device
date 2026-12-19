@@ -1,6 +1,6 @@
 # Radio Thread: wgraj firmware
 
-Płytka ESP32-C5 albo ESP32-C6 pracuje jako **RCP** (Radio Co-Processor): samo radio 802.15.4, którym przez port szeregowy steruje border router (`otbr`) na hoście. Wgrywasz na nią niezmieniony przykład `examples/openthread/ot_rcp` z ESP-IDF; w tym repozytorium nie ma własnego firmware radia. Jaką płytkę wybrać i jak ją podłączyć: [Wybierz sprzęt](sprzet.md#radio-thread).
+Płytka ESP32-C5 albo ESP32-C6 pracuje jako **RCP** (Radio Co-Processor): samo radio 802.15.4, którym przez port szeregowy steruje border router (`otbr`) na hoście. Wgrywasz na nią niezmieniony przykład `examples/openthread/ot_rcp` z ESP-IDF; jest to wariant dongla USB. Dla pudełka w Wi-Fi użyj własnego firmware z tego repozytorium: [Pudełko radiowe Thread](pudelko-radiowe.md). Jaką płytkę wybrać i jak ją podłączyć: [Wybierz sprzęt](sprzet.md#radio-thread).
 
 !!! warning "Wgranie kasuje płytkę"
     **Wgranie `ot_rcp` kasuje całą pamięć płytki**: dotychczasowy firmware i jego dane (np. parowania, jeśli płytka pracowała wcześniej jako samodzielna bramka). Tej operacji nie da się cofnąć.
