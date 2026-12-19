@@ -206,6 +206,7 @@ esp_err_t zncp_erase_network(void);
 bool zncp_serial_byte(uint8_t b, bool at_line_start);
 void zncp_serial_reset(void);
 bool zncp_set_coex(int idle, int txrx, int txrx_at);  // jak rcp_set_coex; inne niż domyślne wraca samo
+bool zncp_set_aps_log(int sec);                      // konsola: każda ramka APS w dzienniku przez SEK s
 bool zncp_set_join_boost(int sec, int txrx);          // podwyższony priorytet 802.15.4 po skojarzeniu urządzenia
 void zncp_wifi_down(void);                            // utrata Wi-Fi: koegzystencja wraca do domyślnej
 void zncp_radio_stat(bool clear);                     // statystyka nadawania/odbioru 802.15.4

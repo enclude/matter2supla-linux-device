@@ -385,8 +385,41 @@ void zncp_radio_record(void)
 
 // ---------------- stos: wywołania zwrotne ----------------
 
+static int64_t s_aps_log_until_us;  // konsola `aps-log SEK`: każda ramka APS w dzienniku do tej chwili
+
+bool zncp_set_aps_log(int sec)
+{
+    if (sec < 0 || sec > 1800) {
+        return false;
+    }
+    s_aps_log_until_us = sec ? esp_timer_get_time() + (int64_t)sec * 1000000 : 0;
+    printf("Dziennik ramek APS: %s\n", sec ? "włączony" : "wyłączony");
+    if (sec) {
+        printf("  przez %d s\n", sec);
+    }
+    return true;
+}
+
+static void aps_log(const ezb_apsde_data_ind_t *ind)
+{
+    if (!s_aps_log_until_us || esp_timer_get_time() > s_aps_log_until_us) {
+        s_aps_log_until_us = 0;
+        return;
+    }
+    ESP_LOGI(TAG, "APS: status %d, od 0x%04x:%u do %s 0x%04x:%u, profil 0x%04x, klaster 0x%04x, %u B, lqi %u, "
+             "zabezp. %u",
+             (int)ind->status,
+             ind->src_address.addr_mode == EZB_ADDR_MODE_EXT ? 0xFFFF : ind->src_address.u.short_addr,
+             ind->src_endpoint, ind->dst_address.addr_mode == EZB_ADDR_MODE_GROUP ? "grupy" : "adresu",
+             ind->dst_address.addr_mode == EZB_ADDR_MODE_GROUP ? ind->dst_address.u.group_addr.group
+             : ind->dst_address.addr_mode == EZB_ADDR_MODE_SHORT ? ind->dst_address.u.short_addr : 0xFFFE,
+             ind->dst_endpoint, ind->profile_id, ind->cluster_id, (unsigned)ind->asdu_length, ind->lqi,
+             ind->security_status);
+}
+
 static bool aps_indication(const ezb_apsde_data_ind_t *ind)
 {
+    aps_log(ind);
     if (ind->status != 0) {
         return false;
     }
@@ -1096,11 +1129,10 @@ static void handle_request(req_t *r)
             break;
         }
         if (group == 0) {
-            // Stos odrzuca grupę 0 w tablicy (EZB_ERR_INV_ARG), a zha dopisuje do niej koordynator, gdy pilot
-            // Lightlink nie poda swoich grup. Potwierdzamy, żeby konfiguracja nie stawała; przyciski i tak
-            // dochodzą po powiązaniu (bind) pilota z koordynatorem.
-            ESP_LOGW(TAG, "grupa 0x0000, punkt %u: stos nie przyjmuje grupy 0 - pominięte", ep);
-            respond_status(r->link, r->cmd, r->id, M2S_ZNCP_OK);
+            // Stos odrzuca grupę 0 w tablicy (EZB_ERR_INV_ARG) - ramki na nią nie dojdą, więc nie udajemy, że
+            // się udało. Łącznik wiąże piloty z inną grupą (0x0385).
+            ESP_LOGW(TAG, "grupa 0x0000, punkt %u: stos nie przyjmuje grupy 0 - odrzucone", ep);
+            respond_status(r->link, r->cmd, r->id, M2S_ZNCP_E_INVALID);
             break;
         }
         ezb_err_t e = add ? ezb_aps_group_table_add(group, ep) : ezb_aps_group_table_remove(group, ep);

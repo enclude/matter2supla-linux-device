@@ -238,6 +238,7 @@ static void cmd_help(void)
            "  join-boost SEK [TXRX]        priorytet 802.15.4 przy otwartej sieci i SEK po dołączeniu (domyślnie 20 2, 0 wył.)\n"
            "  radio-stat [clear]           statystyka 802.15.4 (w tym przerwania przez Wi-Fi)\n"
            "  radio-rec                    ostatnie ramki i przerwania 802.15.4\n"
+           "  aps-log SEK                  każda ramka APS w dzienniku przez SEK s (najwyżej 1800, 0 wył.)\n"
            "  unclaim yes                  zwalnia pudełko: kasuje sieć Zigbee i token, restart z oknem przejęcia\n"
            "  claim-window                 otwiera okno przejęcia (pudełko bez właściciela i bez sieci)\n"
            "  reboot                       restart\n"
@@ -450,6 +451,10 @@ static void handle_line(char *line)
         zncp_radio_stat(argc > 1 && !strcmp(argv[1], "clear"));
     } else if (!strcmp(cmd, "radio-rec")) {
         zncp_radio_record();
+    } else if (!strcmp(cmd, "aps-log")) {
+        if (argc < 2 || !zncp_set_aps_log(atoi(argv[1]))) {
+            printf("Użycie: aps-log SEKUNDY (najwyżej 1800, 0 wyłącza)\n");
+        }
 #endif
     } else if (!strcmp(cmd, "unclaim")) {
         if (argc > 1 && !strcmp(argv[1], "yes")) {
