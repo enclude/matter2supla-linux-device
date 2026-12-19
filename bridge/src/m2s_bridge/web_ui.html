@@ -839,13 +839,28 @@
         <div>
           <p class="hint">Przed przejęciem <strong>zatrzymaj Zigbee2MQTT</strong> i nie uruchamiaj go ponownie z tym samym radiem - dwa koordynatory jednej sieci psują ją obu. Przejęcie to metoda nieoficjalna: zwykle urządzenia zasilane z sieci odzywają się same w ciągu minut, urządzenia na baterii - po pierwszym raporcie; część urządzeń może wymagać ponownego parowania. Kopię Zigbee2MQTT zapisuje sam w swoim katalogu danych.</p>
           <div class="field">
-            <label for="zb-backup">Plik <code>coordinator_backup.json</code> z katalogu danych Zigbee2MQTT</label>
-            <input type="file" id="zb-backup" accept=".json,application/json">
+            <label for="zb-takeover-format">Format kopii</label>
+            <select id="zb-takeover-format">
+              <option value="zip">Archiwum ZIP z Zigbee2MQTT</option>
+              <option value="files">Osobne pliki z katalogu danych</option>
+            </select>
           </div>
-          <div class="field">
-            <label for="zb-names">Nazwy urządzeń (opcjonalnie): <code>configuration.yaml</code> albo <code>devices.yaml</code> z Zigbee2MQTT</label>
-            <input type="file" id="zb-names" accept=".yaml,.yml,text/yaml">
-            <p class="hint">Z pliku brane są tylko adresy urządzeń i ich <code>friendly_name</code> - hasła i klucze z pliku nie są czytane ani zapisywane.</p>
+          <div id="zb-zip-files">
+            <div class="field">
+              <label for="zb-backup-zip">Kopia Zigbee2MQTT (.zip, do 8 MiB)</label>
+              <input type="file" id="zb-backup-zip" accept=".zip,application/zip">
+            </div>
+          </div>
+          <div id="zb-separate-files" hidden>
+            <div class="field">
+              <label for="zb-backup">Plik <code>coordinator_backup.json</code> z katalogu danych Zigbee2MQTT</label>
+              <input type="file" id="zb-backup" accept=".json,application/json">
+            </div>
+            <div class="field">
+              <label for="zb-names">Nazwy urządzeń (opcjonalnie): <code>configuration.yaml</code> albo <code>devices.yaml</code> z Zigbee2MQTT</label>
+              <input type="file" id="zb-names" accept=".yaml,.yml,text/yaml">
+              <p class="hint">Z pliku brane są tylko adresy urządzeń i ich <code>friendly_name</code>.</p>
+            </div>
           </div>
           <button type="button" class="primary" id="zb-takeover">Przejmij sieć</button>
         </div>
@@ -1608,7 +1623,11 @@ let wifiDirty = false;
 let firstState = true;
 
 async function post(path, payload) {
-  const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+  return postBody(path, "application/json", JSON.stringify(payload));
+}
+
+async function postBody(path, contentType, body) {
+  const response = await fetch(path, { method: "POST", headers: { "Content-Type": contentType }, body });
   const data = await response.json().catch(() => ({}));
   if (response.status === 401) { location.href = "/login"; throw new Error("wymagane logowanie"); }
   if (!response.ok) throw new Error(data.error || ("błąd " + response.status));
@@ -3816,14 +3835,31 @@ function readFile(input) {
   if (!file) return Promise.resolve(null);
   return file.text();
 }
-$("zb-takeover").onclick = () => act(async () => {
+$("zb-takeover-format").onchange = () => {
+  const zip = $("zb-takeover-format").value === "zip";
+  $("zb-zip-files").hidden = !zip;
+  $("zb-separate-files").hidden = zip;
+};
+
+async function zbTakeoverUpload() {
+  if ($("zb-takeover-format").value === "zip") {
+    const file = $("zb-backup-zip").files[0];
+    if (!file) throw new Error("wybierz archiwum ZIP z Zigbee2MQTT");
+    if (file.size > 8 * 1024 * 1024) throw new Error("archiwum ZIP może mieć najwyżej 8 MiB");
+    return () => postBody("/api/zigbee/setup/zip", "application/zip", file);
+  }
   const text = await readFile($("zb-backup"));
   if (!text) throw new Error("wybierz plik coordinator_backup.json");
   let backup;
   try { backup = JSON.parse(text); } catch (err) { throw new Error("plik kopii nie jest poprawnym JSON"); }
   const names = await readFile($("zb-names"));
+  return () => post("/api/zigbee/setup", { mode: "takeover", backup, names });
+}
+
+$("zb-takeover").onclick = () => act(async () => {
+  const upload = await zbTakeoverUpload();
   if (!confirm("Przejąć sieć Zigbee2MQTT? Zigbee2MQTT musi być zatrzymany i nie może wrócić z tym samym radiem. Sieć (klucz, PAN ID, kanał) zostanie zapisana do radia łącznika.")) return;
-  const r = await post("/api/zigbee/setup", { mode: "takeover", backup, names });
+  const r = await upload();
   const s = r.summary;
   notice($("zb-setup-status"), "ok", `Przejmowanie sieci: kanał ${s.channel}, PAN ${s.pan_id}, urządzeń w kopii: ${s.devices}, nazw z Zigbee2MQTT: ${s.names}.`);
 });
