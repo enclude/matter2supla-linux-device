@@ -34,6 +34,7 @@ UPLOAD_MAX = esp_import.FILE_MAX   # tyle przyjmuje parse_backup; host czyta z t
 STAGED_TTL_SEC = 30 * 60
 UNITS_KEY = "esp_import"   # config/host-units: host/maintenance.sh obsługuje action=esp_import
 UNITS_VERSION = 1
+NETWORK_ONLY_VERSION = 2
 ACTION = "esp_import"
 ESP_OFF_FIELD = "esp_off"
 
@@ -99,8 +100,19 @@ def expire(config_dir: Path | None, now: float | None = None) -> bool:
     return removed
 
 
-def plan_for(data: bytes, existing_devices_yaml: str | None, with_wifi: bool = False) -> esp_import.ImportPlan:
-    return esp_import.build_plan(data, existing_devices_yaml=existing_devices_yaml, include_wifi=with_wifi)
+def check_network_only(config_dir: Path, with_wifi: bool = False) -> None:
+    if with_wifi:
+        raise EspUploadError("import samej sieci Thread i urządzeń Matter nie obejmuje danych Wi-Fi")
+    if mt.host_units(config_dir).get(UNITS_KEY, 0) < NETWORK_ONLY_VERSION:
+        raise EspUploadError("ten tryb importu wymaga aktualizacji skryptów hosta i odświeżenia jednostek")
+
+
+def plan_for(
+    data: bytes, existing_devices_yaml: str | None, with_wifi: bool = False, network_only: bool = False,
+) -> esp_import.ImportPlan:
+    return esp_import.build_plan(
+        data, existing_devices_yaml=existing_devices_yaml, include_wifi=with_wifi, network_only=network_only,
+    )
 
 
 def preview(plan: esp_import.ImportPlan) -> dict[str, Any]:
@@ -108,6 +120,7 @@ def preview(plan: esp_import.ImportPlan) -> dict[str, Any]:
     nie zawierają sekretów (patrz opis `esp_import`), mogą zawierać nazwy kanałów - jak wynik `--dry-run`."""
     return {
         "ok": plan.ok,
+        "network_only": plan.network_only,
         "firmware": plan.firmware[:40],
         "known_firmware": esp_import.KNOWN_FIRMWARE,
         "problems": [p[:400] for p in plan.problems[:30]],
@@ -158,6 +171,7 @@ def view(
     running = bool(result and result.get("state") == "running" and mt.now_minus(result.get("started")) < 3600)
     return {
         "host": host_state(units),
+        "network_only_supported": units.get(UNITS_KEY, 0) >= NETWORK_ONLY_VERSION,
         "upload_limit": UPLOAD_MAX,
         "staged": {
             "size": info.st_size,
@@ -182,11 +196,15 @@ def check_conditions(conditions: list[dict[str, Any]]) -> None:
             raise EspUploadError(f"import niemożliwy - niespełniony warunek: {c['label']}")
 
 
-def request_import(config_dir: Path | None, with_wifi: bool) -> None:
+def request_import(config_dir: Path | None, with_wifi: bool, network_only: bool = False) -> None:
     """Zlecenie dla hosta. Plik musi już leżeć w config/; host sprawdza go od nowa."""
     if config_dir is None:
         raise EspUploadError("import wymaga katalogu konfiguracji na dysku")
     if staged_info(config_dir) is None:
         raise EspUploadError("brak wysłanej kopii bramki ESP - wyślij plik jeszcze raz")
     mt.check_ready(config_dir)
-    mt.write_request(config_dir, {"action": ACTION, "with_wifi": "1" if with_wifi else "0"})
+    fields = {"action": ACTION, "with_wifi": "1" if with_wifi else "0"}
+    if network_only:
+        check_network_only(config_dir, with_wifi)
+        fields["network_only"] = "1"
+    mt.write_request(config_dir, fields)

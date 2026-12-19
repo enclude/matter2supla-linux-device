@@ -131,6 +131,7 @@
   .field > input[type=text], .field > input[type=password], .field > select { max-width: 560px; }
   .check { display: flex; gap: 8px; align-items: flex-start; font-weight: 400; font-size: 13px; }
   .check input { margin-top: 4px; accent-color: var(--accent); }
+  #esp-wifi-label[hidden] { display: none; }
   .esp-conditions { margin: 0 0 12px; padding-left: 20px; font-size: 13px; }
   .esp-conditions .bad { color: var(--bad); }
   .hint { font-size: 12px; color: var(--muted); margin: 4px 0 0; }
@@ -1028,10 +1029,18 @@
 
   <section id="esp-section">
     <h2>Import z bramki ESP</h2>
-    <p class="lead">Tylko na świeżej instalacji. Kopia .m2s przenosi tożsamość SUPLA, kontroler Matter i sieć Thread bez ponownego parowania.</p>
+    <p class="lead">Na świeżej instalacji możesz przejąć sieć Thread i sparowane urządzenia Matter z kopii .m2s.</p>
     <div id="esp-status"></div>
     <div id="esp-actions" hidden>
       <ul id="esp-conditions" class="esp-conditions"></ul>
+      <div class="field">
+        <label for="esp-mode">Zakres importu</label>
+        <select id="esp-mode" aria-describedby="esp-mode-hint">
+          <option value="full">Pełna migracja z tożsamością i kanałami SUPLA</option>
+          <option value="network" disabled>Tylko sieć Thread i sparowane urządzenia Matter</option>
+        </select>
+        <p id="esp-mode-hint" class="hint"></p>
+      </div>
       <div class="actions" style="justify-content:flex-start; flex-wrap:wrap">
         <button type="button" id="esp-pick">Wybierz plik kopii (.m2s)…</button>
       </div>
@@ -1323,7 +1332,11 @@ let espSending = false;
 function espPreviewBlocks(preview) {
   const st = preview.stats || {};
   const kinds = Object.entries(st.kinds || {}).map(([k, n]) => `${k}: ${n}`).join(", ");
-  const lines = [
+  const lines = preview.network_only ? [
+    `Kopia z firmware ${preview.firmware}.`,
+    `Sieć Thread z kopii, kanał ${st.thread_channel}.`,
+    `Urządzenia Matter: ${st.nodes}.`,
+  ] : [
     `Kopia z firmware ${preview.firmware}.`,
     `Kanały SUPLA: ${st.channels}${kinds ? ` (${kinds})` : ""}${st.detached ? `, odłączone: ${st.detached}` : ""}.`,
     `Urządzenia Matter: ${st.nodes}${st.nodes_without_channel ? ` (w tym bez kanału: ${st.nodes_without_channel})` : ""}.`,
@@ -1389,8 +1402,30 @@ function renderEspImport(state) {
   $("esp-conditions").replaceChildren(...(info.conditions || []).map((c) =>
     el("li", c.ok ? null : "bad", `${c.ok ? "tak" : "nie"} - ${c.label}`)));
   const busyNow = !!info.busy || espSending;
-  const staged = info.staged;
-  $("esp-pick").disabled = busyNow;
+  const staged = info.staged?.preview ? info.staged : null;
+  if (info.staged && !staged && !busyNow) {
+    notice(status, "warn", "Brak podglądu. Wybierz zakres importu i wyślij plik ponownie.");
+  }
+  const mode = $("esp-mode");
+  const supported = info.network_only_supported === true;
+  mode.options[1].disabled = !supported;
+  mode.disabled = busyNow || !!staged || !supported;
+  if (staged) {
+    const value = staged.preview.network_only ? "network" : "full";
+    if (mode.value !== value) {
+      $("esp-off").checked = false;
+      $("esp-wifi").checked = false;
+      mode.value = value;
+    }
+  }
+  $("esp-mode-hint").textContent = !supported
+    ? "Import bez SUPLA wymaga aktualizacji hosta. Uruchom sudo ./host/post-update.sh i odśwież panel."
+    : (mode.value === "network"
+      ? "Pominiemy konto i tożsamość SUPLA, kanały, grupy, reguły, akcje pilotów, powiadomienia i dane Wi-Fi."
+      : "Przeniesiesz też konto SUPLA, dotychczasowe kanały, grupy, reguły i akcje pilotów.")
+      + (staged ? " Aby zmienić zakres, anuluj import." : "");
+  const unsupported = mode.value === "network" && !supported;
+  $("esp-pick").disabled = busyNow || unsupported;
   $("esp-pick").textContent = staged ? "Wybierz inny plik…" : "Wybierz plik kopii (.m2s)…";
   $("esp-preview").hidden = !staged || !staged.preview;
   if (staged && staged.preview) {
@@ -1398,14 +1433,15 @@ function renderEspImport(state) {
     $("esp-preview-body").replaceChildren(
       textBlock(el("strong", null, "Do przeniesienia:")), ...espPreviewBlocks(staged.preview),
       el("p", "hint", `Plik czeka na potwierdzenie do ${until}, potem zostanie usunięty.`));
-    $("esp-wifi-label").hidden = !(staged.preview.stats || {}).wifi_in_backup;
-    $("esp-start").disabled = busyNow || !info.ready || !$("esp-off").checked;
+    $("esp-wifi-label").hidden = !!staged.preview.network_only || !(staged.preview.stats || {}).wifi_in_backup;
+    $("esp-start").disabled = busyNow || unsupported || !info.ready || !$("esp-off").checked;
     $("esp-cancel").disabled = busyNow;
   }
 }
 
 async function espUploadFile(file) {
-  const response = await fetch("/api/maintenance/esp-import/upload", {
+  const query = $("esp-mode").value === "network" ? "?network_only=1" : "";
+  const response = await fetch("/api/maintenance/esp-import/upload" + query, {
     method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file,
   });
   const data = await response.json().catch(() => ({}));
@@ -1416,6 +1452,10 @@ async function espUploadFile(file) {
 
 function bindEspImport() {
   const input = $("esp-file");
+  $("esp-mode").onchange = () => {
+    espRejected = null;
+    if (lastState) renderEspImport(lastState);
+  };
   $("esp-pick").onclick = () => { input.value = ""; input.click(); };
   input.onchange = async () => {
     const file = input.files[0];
@@ -1446,12 +1486,17 @@ function bindEspImport() {
 
   $("esp-start").onclick = async () => {
     const info = (lastState && lastState.esp_import) || {};
-    if (!info.staged || !$("esp-off").checked) return;
-    const withWifi = !$("esp-wifi-label").hidden && $("esp-wifi").checked;
+    if (!info.staged?.preview || !$("esp-off").checked) return;
+    const networkOnly = !!info.staged.preview.network_only;
+    if (networkOnly && info.network_only_supported !== true) return;
+    const withWifi = !networkOnly && !$("esp-wifi-label").hidden && $("esp-wifi").checked;
     const answer = await confirmDialog({
-      title: "Zaimportować kopię bramki ESP?", okLabel: "Importuj", danger: true,
+      title: networkOnly ? "Przenieść tylko Thread i urządzenia Matter?" : "Zaimportować kopię bramki ESP?",
+      okLabel: "Importuj", danger: true,
       body: [
-        textBlock("Ta bramka stanie się bramką z kopii: tym samym urządzeniem w SUPLA Cloud, tym samym kontrolerem Matter w tej samej sieci Thread."),
+        textBlock(networkOnly
+          ? "Bramka przejmie kontroler Matter i sieć Thread. Konto, tożsamość i kanały SUPLA z kopii zostaną pominięte. Kanały dodasz ręcznie."
+          : "Bramka stanie się tym samym urządzeniem w SUPLA Cloud i przejmie kontroler Matter oraz sieć Thread z kopii."),
         listBlock([
           "host zrobi pełną kopię obecnego stanu i zatrzyma usługi - panel będzie niedostępny przez kilka minut",
           "przy błędzie host sam przywróci stan sprzed importu",
@@ -1461,7 +1506,9 @@ function bindEspImport() {
       ],
     });
     if (!answer) return;
-    act(() => post("/api/maintenance/esp-import/start", { esp_off: true, with_wifi: withWifi }), $("esp-status"));
+    act(() => post("/api/maintenance/esp-import/start", {
+      esp_off: true, with_wifi: withWifi, network_only: networkOnly,
+    }), $("esp-status"));
   };
 
   $("esp-cancel").onclick = () => {

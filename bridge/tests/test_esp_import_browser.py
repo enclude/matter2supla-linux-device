@@ -40,7 +40,8 @@ def text_of(element_id: str) -> str:
     return f"document.getElementById('{element_id}').textContent"
 
 
-async def test_esp_import_section_flow(tmp_path):
+@pytest.mark.parametrize("network_only", [False, True])
+async def test_esp_import_section_flow(tmp_path, network_only):
     cfg = tmp_path / "config"
     cfg.mkdir()
     (cfg / mt.HOST_UNITS_NAME).write_text("backup=1\nmaintenance=1\nupdate=0\nesp_import=1\n")
@@ -68,6 +69,15 @@ async def test_esp_import_section_flow(tmp_path):
             await wait_js(page, "!document.getElementById('esp-actions').hidden")
             conditions = await page.locator("#esp-conditions").inner_text()
             assert "tak - świeża instalacja" in conditions and "nie -" not in conditions
+            mode = page.locator("#esp-mode")
+            assert await mode.is_disabled() and await mode.input_value() == "full"
+            assert "aktualizacji hosta" in await page.locator("#esp-mode-hint").inner_text()
+            (cfg / mt.HOST_UNITS_NAME).write_text("backup=1\nmaintenance=1\nupdate=0\nesp_import=2\n")
+            await page.reload()
+            await wait_js(page, "!document.getElementById('esp-mode').disabled")
+            assert await mode.input_value() == "full"
+            if network_only:
+                await mode.select_option("network")
             # plik z nowszego firmware: lista powodów, nic nie zostaje
             await page.set_input_files("#esp-file", str(bad))
             await wait_js(page, text_of("esp-status") + ".includes('Kopia odrzucona')")
@@ -78,20 +88,35 @@ async def test_esp_import_section_flow(tmp_path):
             await page.set_input_files("#esp-file", str(good))
             await wait_js(page, "!document.getElementById('esp-preview').hidden")
             preview = await page.locator("#esp-preview-body").inner_text()
-            assert "Kanały SUPLA: 21" in preview and "przekaźnik: 2" in preview and "s***.example.org" in preview
+            assert await mode.is_disabled()
+            if network_only:
+                assert "Urządzenia Matter:" in preview and "Sieć Thread z kopii" in preview
+                assert "Konto SUPLA:" not in preview and "s***.example.org" not in preview and "undefined" not in preview
+                assert await page.locator("#esp-wifi-label").is_hidden()
+                await page.reload()
+                await wait_js(page, "!document.getElementById('esp-preview').hidden")
+                assert await mode.input_value() == "network"
+            else:
+                assert "Kanały SUPLA: 21" in preview and "przekaźnik: 2" in preview and "s***.example.org" in preview
+                assert await page.locator("#esp-wifi-label").is_visible()
             assert "svr1.example.org" not in preview and "test@example.org" not in preview
             assert "Kopia odrzucona" not in await page.locator("#esp-status").inner_text()
-            assert await page.locator("#esp-wifi-label").is_visible()
             assert await page.locator("#esp-start").is_disabled()
             await page.check("#esp-off")
             await wait_js(page, "!document.getElementById('esp-start').disabled")
-            await page.check("#esp-wifi")
+            if not network_only:
+                await page.check("#esp-wifi")
             await page.click("#esp-start")
             dialog = page.locator("#confirm-dialog")
             await dialog.wait_for()
             body = await dialog.inner_text()
-            assert "tym samym urządzeniem w SUPLA Cloud" in body and "nie włączaj już nigdy" in body
-            assert "sieć Wi-Fi bramki ESP zostanie zapisana" in body
+            assert "nie włączaj już nigdy" in body
+            if network_only:
+                assert "Kanały dodasz ręcznie" in body and "tym samym urządzeniem" not in body
+                assert "dane Wi-Fi bramki ESP zostaną pominięte" in body
+            else:
+                assert "tym samym urządzeniem w SUPLA Cloud" in body
+                assert "sieć Wi-Fi bramki ESP zostanie zapisana" in body
             await page.click("#confirm-cancel")
             assert not (cfg / mt.REQUEST_NAME).exists()
             await page.click("#esp-start")
@@ -99,7 +124,8 @@ async def test_esp_import_section_flow(tmp_path):
             await page.click("#confirm-ok")
             await wait_js(page, text_of("esp-status") + ".includes('Zlecenie przekazane hostowi')")
             request = dict(line.split("=", 1) for line in (cfg / mt.REQUEST_NAME).read_text().splitlines())
-            assert request["action"] == "esp_import" and request["with_wifi"] == "1"
+            assert request["action"] == "esp_import" and request["with_wifi"] == ("0" if network_only else "1")
+            assert request.get("network_only", "0") == ("1" if network_only else "0")
             assert await page.locator("#esp-pick").is_disabled() and await page.locator("#esp-start").is_disabled()
             # host podejmuje zlecenie (plik i zlecenie znikają), postęp, potem wynik
             (cfg / mt.REQUEST_NAME).unlink()

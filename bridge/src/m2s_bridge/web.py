@@ -1282,19 +1282,16 @@ def create_app(
         return esp_upload.preconditions(manager.config, manager.core.matter is not None, len(manager._matter_nodes()),
                                         auth.configured, mt.host_units(config_dir))
 
+    def esp_stamp() -> tuple[int, int, int] | None:
+        info = esp_upload.staged_info(config_dir)
+        return (info.st_mtime_ns, info.st_size, info.st_ino) if info is not None else None
+
     async def esp_import_view() -> dict[str, Any]:
         esp_upload.expire(config_dir)
-        info = esp_upload.staged_info(config_dir)
-        stamp = (info.st_mtime_ns, info.st_size, info.st_ino) if info is not None else None
-        if stamp is None:
+        stamp = esp_stamp()
+        # Tryb wybiera użytkownik podczas wysyłania. Nie zakładaj pełnego importu po zmianie pliku.
+        if stamp != esp_staged["stamp"]:
             esp_staged.update(stamp=None, preview=None)
-        elif stamp != esp_staged["stamp"] and config_dir is not None:
-            try:
-                data = await asyncio.to_thread(esp_upload.read_staged, config_dir)
-                plan = await asyncio.to_thread(esp_upload.plan_for, data, esp_existing_yaml())
-                esp_staged.update(stamp=stamp, preview=esp_upload.preview(plan))
-            except mt.MaintenanceError:
-                esp_staged.update(stamp=None, preview=None)
         return esp_upload.view(config_dir, manager.config, manager.core.matter is not None,
                                len(manager._matter_nodes()), auth.configured,
                                esp_staged["preview"] if stamp is not None else None)
@@ -1305,6 +1302,12 @@ def create_app(
             raise ManagerError("import wymaga katalogu konfiguracji na dysku")
         if esp_upload.host_state(mt.host_units(config_dir)) != "ok":
             raise ManagerError("import z panelu wymaga zleceń dla hosta (M2S_HOST_MAINTENANCE=1) - opis w sekcji importu")
+        modes = request.query.getall("network_only", ["0"])
+        if modes not in (["0"], ["1"]):
+            raise ManagerError("nieprawidłowy tryb importu")
+        network_only = modes == ["1"]
+        if network_only:
+            esp_upload.check_network_only(config_dir)
         mt.check_ready(config_dir)   # nie podmieniamy pliku, gdy zlecenie czeka albo trwa
         limit = esp_upload.UPLOAD_MAX
         length = request.content_length
@@ -1325,7 +1328,9 @@ def create_app(
                 if size == 0:
                     raise ManagerError("pusty plik")
                 data = b"".join(chunks)
-                plan = await asyncio.to_thread(esp_upload.plan_for, data, esp_existing_yaml())
+                plan = await asyncio.to_thread(
+                    esp_upload.plan_for, data, esp_existing_yaml(), network_only=network_only,
+                )
                 result = esp_upload.preview(plan)
                 if not plan.ok:
                     esp_upload.clear(config_dir)   # także plik czekający z poprzedniej wysyłki
@@ -1340,9 +1345,7 @@ def create_app(
             except BaseException:
                 part.unlink(missing_ok=True)
                 raise
-        info = esp_upload.staged_info(config_dir)
-        if info is not None:
-            esp_staged.update(stamp=(info.st_mtime_ns, info.st_size, info.st_ino), preview=result)
+        esp_staged.update(stamp=esp_stamp(), preview=result)
         log.warning("panel: wysłano kopię bramki ESP do importu (%d B, firmware %s) - czeka na potwierdzenie",
                     size, result["firmware"])
         return web.json_response({"ok": True, "preview": result, "conditions": esp_conditions()})
@@ -1355,18 +1358,33 @@ def create_app(
         with_wifi = data.get("with_wifi") is True
         if config_dir is None:
             raise ManagerError("import wymaga katalogu konfiguracji na dysku")
-        esp_upload.check_conditions(esp_conditions())
-        raw = await asyncio.to_thread(esp_upload.read_staged, config_dir)
-        plan = await asyncio.to_thread(esp_upload.plan_for, raw, esp_existing_yaml(), with_wifi)
-        if not plan.ok:
-            esp_upload.clear(config_dir)
-            raise ManagerError("kopia odrzucona: " + "; ".join(plan.problems[:5]))
-        esp_upload.request_import(config_dir, with_wifi)
+        if upload_lock.locked():
+            raise ManagerError("inny plik jest właśnie wysyłany")
+        async with upload_lock:
+            esp_upload.check_conditions(esp_conditions())
+            mt.check_ready(config_dir)
+            esp_upload.expire(config_dir)
+            raw = await asyncio.to_thread(esp_upload.read_staged, config_dir)
+            preview = esp_staged["preview"]
+            network_only = data.get("network_only", False)
+            if not preview or network_only is not preview["network_only"]:
+                raise ManagerError("tryb importu nie zgadza się z podglądem - wyślij plik ponownie")
+            if network_only:
+                esp_upload.check_network_only(config_dir, with_wifi)
+            plan = await asyncio.to_thread(esp_upload.plan_for, raw, esp_existing_yaml(), with_wifi, network_only)
+            if not plan.ok:
+                esp_upload.clear(config_dir)
+                raise ManagerError("kopia odrzucona: " + "; ".join(plan.problems[:5]))
+            if esp_stamp() != esp_staged["stamp"]:
+                raise ManagerError("plik zmienił się po podglądzie - wyślij plik ponownie")
+            esp_upload.request_import(config_dir, with_wifi, network_only)
         log.warning("panel: zlecono import kopii bramki ESP (firmware %s, sieć Wi-Fi: %s)",
                     plan.firmware[:40], "tak" if with_wifi else "nie")
         return web.json_response({"ok": True})
 
     async def esp_import_cancel(request: web.Request) -> web.Response:
+        if upload_lock.locked():
+            raise ManagerError("trwa wysyłanie lub sprawdzanie pliku")
         view = await esp_import_view()
         if view["pending"] or view["running"]:
             raise ManagerError("import jest już przekazany hostowi - plik usunie host")

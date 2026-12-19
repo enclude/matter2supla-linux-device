@@ -270,3 +270,58 @@ def test_mask_server_and_preview_without_secrets():
     assert preview["ok"] and preview["stats"]["nodes"] == 1 and preview["stats"]["thread_channel"] == 15
     assert not any(s in repr(preview) for s in SECRETS)
     assert esp_upload.preview(esp_upload.plan_for(b"x", None))["stats"] == {}
+
+
+async def test_network_only_keeps_preview_mode_until_confirmation(tmp_path):
+    client, cfg, _ = await panel(tmp_path, units=UNITS_ON.replace("esp_import=1", "esp_import=2"))
+    try:
+        r = await client.post(UPLOAD + "?network_only=1", data=eb.full().build(), headers=OCTET)
+        assert r.status == 200
+        preview = (await r.json())["preview"]
+        assert preview["ok"] and preview["network_only"]
+        assert preview["stats"]["channels"] == 0 and preview["stats"]["nodes"] > 0
+        assert not preview["stats"]["supla_mail"] and not preview["stats"]["supla_server"]
+        view = (await (await client.get("/api/state")).json())["esp_import"]
+        assert view["network_only_supported"] and view["staged"]["preview"] == preview
+        for fields in ({}, {"network_only": False}, {"network_only": 1},
+                       {"network_only": True, "with_wifi": True}):
+            r = await client.post(START, json={"esp_off": True, **fields})
+            assert r.status == 400 and not (cfg / mt.REQUEST_NAME).exists()
+        r = await client.post(START, json={"esp_off": True, "network_only": True})
+        assert r.status == 200, await r.text()
+        req = read_request(cfg)
+        assert req["action"] == "esp_import" and req["with_wifi"] == "0" and req["network_only"] == "1"
+    finally:
+        await client.close()
+
+
+async def test_network_only_cannot_fall_back_to_full_import(tmp_path):
+    client, cfg, _ = await panel(tmp_path)
+    try:
+        assert not (await (await client.get("/api/state")).json())["esp_import"]["network_only_supported"]
+        for query in ("network_only=1", "network_only=true", "network_only=0&network_only=1"):
+            r = await client.post(UPLOAD + "?" + query, data=eb.minimal().build(), headers=OCTET)
+            assert r.status == 400 and not esp_upload.staged_path(cfg).exists()
+        await client.post(UPLOAD, data=eb.minimal().build(), headers=OCTET)
+        r = await client.post(START, json={"esp_off": True, "network_only": True})
+        assert r.status == 400 and not (cfg / mt.REQUEST_NAME).exists()
+    finally:
+        await client.close()
+
+
+def test_network_only_cli(tmp_path, capsys):
+    from m2s_bridge import cli
+
+    backup = tmp_path / "source.m2s"
+    backup.write_bytes(eb.full().build())
+    target = tmp_path / "target"
+    args = ["import-esp", str(backup), "--network-only", "--output-root", str(target)]
+    assert cli.main([*args, "--dry-run"]) == 0 and not target.exists()
+    target.mkdir()
+    assert cli.main(args) == 0
+    assert (target / "data/matter/chip.json").exists()
+    assert (target / "data/otbr/dataset-active.txt").exists()
+    assert not (target / "config/supla").exists() and not (target / "data/supla").exists()
+    assert "M2S_IMPORT_NETWORK_ONLY=1" in (target / "data/esp-import/import.env").read_text()
+    out = capsys.readouterr().out
+    assert not any(secret in out for secret in SECRETS)
