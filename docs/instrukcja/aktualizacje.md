@@ -2,7 +2,7 @@
 
 Nowe wersje bramki to obrazy kontenerów `bridge` i `supla-device` w GitHub Container Registry. Panel informuje o nowym wydaniu, a aktualizację uruchamiasz ręcznie: jednym poleceniem na hoście albo - po włączeniu na hoście - przyciskiem „Aktualizuj” w panelu ([niżej](#aktualizacja-z-panelu)); ustawienia, parowania i tożsamość SUPLA zostają.
 
-**Przejście z 0.8.0 lub 0.8.1 na [0.8.2](../wydania/v0.8.2.md).** Jeśli panel zgłasza „Host nie podjął zlecenia aktualizacji”, w konsoli hosta jako root wykonaj `cd /opt/matter2supla && ./host/update.sh 0.8.2`. Potwierdź aktualizację. Skrypt wykona kopię i odświeży jednostki systemd. W poprzednich wydaniach skrypt aktualizacji z panelu nie miał prawa wykonywania.
+**Przejście z 0.8.0 lub 0.8.1 na [0.8.3](../wydania/v0.8.3.md).** Jeśli panel zgłasza „Host nie podjął zlecenia aktualizacji”, w konsoli hosta jako root wykonaj `cd /opt/matter2supla && ./host/update.sh 0.8.3`. Potwierdź aktualizację. Skrypt wykona kopię i odświeży jednostki systemd. W poprzednich wydaniach skrypt aktualizacji z panelu nie miał prawa wykonywania.
 
 **Przejście z 0.6.0 na [0.7.0](../wydania/v0.7.0.md).** Użyj zwykłej aktualizacji. Zachowaj kopię z plikiem `config/supla/channels.lock.json`. Dotychczasowe kanały zachowają numery i układ w Cloud. [Podurządzenia](kanaly.md#podurządzenia-supla) pojawią się przy dodawaniu nowych urządzeń. Do [importu Z2S](zigbee.md#kopia-z-z2s-zigbee2supla) potrzebujesz też firmware koordynatora Wi-Fi z obsługą importu. Aktualizacja hosta nie wgrywa go na radio.
 
@@ -107,7 +107,7 @@ sudo ./host/update.sh --yes       # bez pytania
 sudo ./host/update.sh --without-backup   # tylko gdy kopia stanu się nie udaje, a aktualizacja jest pilna
 ```
 
-**Pominięcie kopii z konsoli** jest dostępne w wersji rozwojowej po 0.8.2. Opcję musi obsługiwać skrypt już zainstalowany na hoście. Możesz to sprawdzić poleceniem `./host/update.sh --help`.
+**Pominięcie kopii z konsoli** jest dostępne od wersji 0.8.3. Opcję musi obsługiwać skrypt już zainstalowany na hoście. Możesz to sprawdzić poleceniem `./host/update.sh --help`.
 
 ```bash
 sudo ./host/update.sh --skip-backup
@@ -143,7 +143,7 @@ Skrypt uruchamia wyłącznie użytkownik - z konsoli albo przyciskiem w panelu (
 
 ### Postęp aktualizacji
 
-W wersji rozwojowej po 0.8.2 skrypt pokazuje procent całej aktualizacji i bieżącego kroku, np. `3/6 [41% całości, 50% kroku] Kopia zapasowa - kompresuję dane`. Każdy z sześciu kroków ma równą wagę. Procent zmienia się po wykonaniu czynności, więc nie określa pozostałego czasu ani liczby przesłanych bajtów. Przy tworzeniu kopii zobaczysz oddzielnie przygotowanie baz, pakowanie, kompresję i sprawdzanie archiwum. Podczas obserwacji usług skrypt podaje też liczbę sekund. Panel pobiera te same komunikaty z dziennika.
+Od wersji 0.8.3 skrypt pokazuje procent całej aktualizacji i bieżącego kroku, np. `3/6 [41% całości, 50% kroku] Kopia zapasowa - kompresuję dane`. Każdy z sześciu kroków ma równą wagę. Procent zmienia się po wykonaniu czynności, więc nie określa pozostałego czasu ani liczby przesłanych bajtów. Przy tworzeniu kopii zobaczysz oddzielnie przygotowanie baz, pakowanie, kompresję i sprawdzanie archiwum. Podczas obserwacji usług skrypt podaje też liczbę sekund. Panel pobiera te same komunikaty z dziennika.
 
 ### Co robi, krok po kroku
 

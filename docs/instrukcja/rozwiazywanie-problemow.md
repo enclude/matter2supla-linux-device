@@ -136,7 +136,7 @@ W dzienniku systemd zobaczysz datę i godzinę również dla starszych wersji br
 sudo journalctl -u m2s-maintenance.service -n 50 -o short-iso --no-pager
 ```
 
-W wersji rozwojowej po 0.8.2 każdy nowy wiersz w `logs/maintenance.log` i jego kopii w `config/maintenance.log` zaczyna się od czasu lokalnego hosta z przesunięciem względem UTC, np. `[2026-12-19 19:41:21 +0100]`. Starsze wpisy w pliku pozostają bez daty. Aby śledzić kolejną próbę na żywo, uruchom na hoście
+Od wersji 0.8.3 każdy nowy wiersz w `logs/maintenance.log` i jego kopii w `config/maintenance.log` zaczyna się od czasu lokalnego hosta z przesunięciem względem UTC, np. `[2026-12-19 19:41:21 +0100]`. Starsze wpisy w pliku pozostają bez daty. Aby śledzić kolejną próbę na żywo, uruchom na hoście
 
 ```bash
 sudo tail -n 50 -F /opt/matter2supla/logs/maintenance.log

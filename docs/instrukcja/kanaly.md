@@ -125,7 +125,7 @@ Szczegóły (tematy MQTT, typy kanałów, plik stanu): [Tematy MQTT](../dla-rozw
 
 Po [imporcie sieci i sparowań z ESP](import-z-esp.md) bramka może znać tylko nazwę urządzenia. **Offline** oznacza, że kontroler nie ma z nim kontaktu. Sprawdź zasilanie, a dla Thread także radio i trasę IPv6 w „Sieć” → „Radia”. **Online - bramka czeka na opis funkcji** oznacza, że urządzenie jest dostępne, ale brakuje jeszcze danych do dobrania kanału. Odczekaj kilka minut. Nie paruj urządzenia ponownie.
 
-W wersji rozwojowej po 0.8.2 rozpoznanym urządzeniem możesz sterować lokalnie bez zakładania kanału SUPLA. Użyj przełącznika przy gniazdku, przekaźniku lub świetle, suwaków przy świetle albo przycisków rolety z własnym sterownikiem. **Dodaj kanał** wybierz, gdy chcesz udostępnić urządzenie w SUPLA. Nazwę, diagnostykę i opcje usuwania znajdziesz w „Szczegółach”.
+Od wersji 0.8.3 rozpoznanym urządzeniem możesz sterować lokalnie bez zakładania kanału SUPLA. Użyj przełącznika przy gniazdku, przekaźniku lub świetle, suwaków przy świetle albo przycisków rolety z własnym sterownikiem. **Dodaj kanał** wybierz, gdy chcesz udostępnić urządzenie w SUPLA. Nazwę, diagnostykę i opcje usuwania znajdziesz w „Szczegółach”.
 
 Na liście mogą się też pojawić
 

@@ -28,7 +28,7 @@ Na telefonie wybierz [„Menu”](panel.md#zakładki) → „Ustawienia”.
 
 ## Zanim zaczniesz
 
-- **Świeża instalacja** wersji Linux ([Instalacja](../pierwsze-kroki/instalacja.md)) z radiem Thread - donglem USB albo [pudełkiem radiowym](../pierwsze-kroki/pudelko-radiowe.md). Po 0.8.2 pudełko można wybrać także po imporcie. Bez kanałów i bez sparowanych urządzeń: import odmawia, gdy w `config/devices.yaml` są kanały albo kontroler Matter ma urządzenia.
+- **Świeża instalacja** wersji Linux ([Instalacja](../pierwsze-kroki/instalacja.md)) z radiem Thread - donglem USB albo [pudełkiem radiowym](../pierwsze-kroki/pudelko-radiowe.md). Od wersji 0.8.3 pudełko można wybrać także po imporcie. Bez kanałów i bez sparowanych urządzeń: import odmawia, gdy w `config/devices.yaml` są kanały albo kontroler Matter ma urządzenia.
 - **Aktualna kopia z bramki ESP** - zrobiona tuż przed przeniesieniem, w panelu bramki (kopia zapasowa, pobranie pliku). Plik zawiera wszystkie sekrety bramki - przenoś go bezpiecznie i usuń, gdy nie będzie potrzebny.
 - **Przed importem odłącz bramkę ESP i pozostaw ją wyłączoną.** W obu trybach obie bramki miałyby tę samą tożsamość kontrolera Matter. Przy pełnej migracji używałyby również tej samej tożsamości SUPLA.
 - **Wersja kopii ESP.** Pełna migracja obsługuje firmware do 0.1.38. Od 0.1.39 ESP zapisuje także numery kanałów usuniętych z SUPLA. Od wersji Linux 0.8.1 dla kopii 0.1.39 i 0.1.40 wybierz **Tylko sieć Thread i sparowane urządzenia Matter**. Ten tryb nie przenosi kanałów SUPLA.
@@ -47,7 +47,7 @@ W zakładce „Ustawienia” → „System”, sekcja „Import z bramki ESP”:
 3. Sprawdź podgląd. Przy imporcie samej sieci i sparowań zobaczysz wersję firmware, kanał Thread i liczbę urządzeń Matter. Pełny import pokazuje też dane o kanałach i konfiguracji SUPLA. Aby zmienić zakres, anuluj podgląd i wyślij plik ponownie.
 4. Zaznacz „Bramka ESP jest odłączona od zasilania i nie będzie już włączana”. Tylko przy pełnej migracji możesz przenieść dane Wi-Fi, jeśli są w kopii. Wybierz „Importuj…” i potwierdź zakres.
 5. Host wykona kopię dotychczasowego stanu i na kilka minut zatrzyma usługi. Po ich uruchomieniu sprawdź wynik oraz liczbę przejętych urządzeń. Zapisz polecenie wycofania.
-6. W wersji rozwojowej po 0.8.2, jeśli wynik prosi o wybór radia, otwórz **Radia**. Przejmij pudełko Thread, jeśli jeszcze nie należy do bramki. Rozwiń **Wgraj sieć Thread z kopii ESP**, sprawdź nazwę i kanał sieci, wybierz **Wykonaj** i potwierdź. Zastąpienie innej sieci wymaga dodatkowego potwierdzenia. Po dołączeniu sprawdź sekcję **Trasa do sieci Thread**. Nie musisz kopiować klucza sieci ani ponawiać importu.
+6. Od wersji 0.8.3, jeśli wynik prosi o wybór radia, otwórz **Radia**. Przejmij pudełko Thread, jeśli jeszcze nie należy do bramki. Rozwiń **Wgraj sieć Thread z kopii ESP**, sprawdź nazwę i kanał sieci, wybierz **Wykonaj** i potwierdź. Zastąpienie innej sieci wymaga dodatkowego potwierdzenia. Po dołączeniu sprawdź sekcję **Trasa do sieci Thread**. Nie musisz kopiować klucza sieci ani ponawiać importu.
 7. Otwórz **Kanały → Urządzenia bez kanału**. Sprawdź liczbę urządzeń online i wypróbuj [sterowanie lokalne](kanaly.md). Poczekaj na odczyt funkcji urządzeń, zanim zdecydujesz, które dodać do SUPLA.
 
 Po aktualizacji instalacji z wcześniejszym importem ESP i bez przypisanego radia bramka może zaoferować zapisaną sieć w zakładce **Radia**. Wymaga to zachowanych danych importu i zgodności z aktualnym kontrolerem. Jeśli radio już działa, pozostaw jego ustawienia bez zmian.
@@ -86,7 +86,7 @@ Właściwy import po kolei:
 4. dotychczasowe `data/matter`, przy pełnej migracji także `data/supla` i pliki z `config/`, które import zastępuje, trafiają do katalogu `pre-import-RRRRMMDD-GGMMSS/`,
 5. import w kontenerze łącznika (`m2s-bridge import-esp`) - wszystko albo nic,
 6. `MATTER_VENDOR_ID` i `MATTER_FABRIC_ID` kontrolera z kopii w `.env` (przed pierwszym startem kontrolera),
-7. sieć Thread z kopii: na donglu przez `ot-ctl dataset set active`, na przypisanym pudełku przez `m2s-bridge radio-dataset --set --if-empty` (po 0.8.2). Gdy brakuje radia, nie odpowiada ono lub ma inną sieć, bramka zapisuje sieć do wyboru w panelu. Plik `config/esp-thread.txt` zawiera klucz sieci, ma prawa 0600 i jest usuwany po udanym wgraniu w panelu,
+7. sieć Thread z kopii: na donglu przez `ot-ctl dataset set active`, na przypisanym pudełku przez `m2s-bridge radio-dataset --set --if-empty` (od wersji 0.8.3). Gdy brakuje radia, nie odpowiada ono lub ma inną sieć, bramka zapisuje sieć do wyboru w panelu. Plik `config/esp-thread.txt` zawiera klucz sieci, ma prawa 0600 i jest usuwany po udanym wgraniu w panelu,
 8. start kontrolera Matter i łącznika; skrypt sprawdza w dzienniku kontrolera, że przejął kontroler z kopii, i liczy węzły,
 9. przy imporcie samej sieci i urządzeń usługa SUPLA czeka na konfigurację kanałów. Przy pełnej migracji następuje kontrola konfiguracji SUPLA i dopiero na końcu start `supla`; skrypt czeka do 90 s na „Registered and ready”.
 
@@ -139,7 +139,7 @@ Pełny import odmawia (i niczego nie zapisuje), gdy plik jest uszkodzony albo z 
 ## Gdy coś pójdzie nie tak
 
 - **Błąd przed zmianami** (próba, sprawdzenie instalacji): nic nie zostało zmienione.
-- **„Nie można odczytać /import/kopia.m2s” i „No such file or directory” w wersji 0.8.2.** Usługa panelu zapisuje plik w prywatnym katalogu tymczasowym, którego Docker nie widzi. W wersji rozwojowej po 0.8.2 importer korzysta z osobnego katalogu w katalogu projektu i usuwa go po próbie. Po aktualizacji wyślij plik ponownie. Nie trzeba zmieniać uprawnień pliku ani wyłączać izolacji usługi.
+- **„Nie można odczytać /import/kopia.m2s” i „No such file or directory” w wersji 0.8.2.** Usługa panelu zapisuje plik w prywatnym katalogu tymczasowym, którego Docker nie widzi. Od wersji 0.8.3 importer korzysta z osobnego katalogu w katalogu projektu i usuwa go po próbie. Po aktualizacji wyślij plik ponownie. Nie trzeba zmieniać uprawnień pliku ani wyłączać izolacji usługi.
 - **Błąd w trakcie importu** (kontroler nie przejął danych, brak datasetu, błąd konfiguracji SUPLA): skrypt sam przywraca stan sprzed importu z `pre-import-*`, przełącza dongle z powrotem na poprzednią sieć Thread i uruchamia usługi.
 - **„Channel conflict” albo odrzucenie przez serwer SUPLA:** skrypt od razu zatrzymuje `supla` (żeby nie próbowało w kółko) i wypisuje polecenie wycofania. Niczego nie usuwaj w SUPLA Cloud - urządzenie z bramki ESP jest nietknięte.
 

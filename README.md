@@ -2,7 +2,7 @@
 
 Bramka na Linuksie łączy urządzenia **Matter** (Thread i Wi-Fi) oraz **Zigbee** z SUPLA Cloud. Sterujesz nimi w aplikacji SUPLA i w lokalnym panelu WWW. Kanały należą do jednego urządzenia „Matter2Supla”.
 
-**[Wydanie 0.8.2](docs/wydania/v0.8.2.md)** naprawia uruchamianie aktualizacji i importu ESP z panelu. Z wersji 0.8.0 i 0.8.1 przejdź na 0.8.2 [z konsoli hosta](docs/instrukcja/aktualizacje.md).
+**[Wydanie 0.8.3](docs/wydania/v0.8.3.md)** dodaje import ZIP z Zigbee2MQTT i sterowanie bez kanału SUPLA. Poprawia import z ESP i obsługę tras Thread w kontenerach Proxmox. Z wersji 0.8.0 i 0.8.1 przejdź na 0.8.3 [z konsoli hosta](docs/instrukcja/aktualizacje.md).
 
 **[Wydanie 0.8.1](docs/wydania/v0.8.1.md)** pozwala [przenieść sieć Thread i sparowane urządzenia Matter](docs/instrukcja/import-z-esp.md#który-tryb-wybrać) także z ESP 0.1.39 i 0.1.40. Dodaje grupy świateł z samą regulacją jasności oraz wybór anteny na XIAO ESP32-C6 z odpowiednim firmware.
 
@@ -108,8 +108,8 @@ Co obsługuje łącznik:
 | [Piloty Matter i Zigbee](docs/instrukcja/akcje-lokalne.md#piloty) | Na RPi z koordynatorem ESP32-C5 sprawdzono parowanie IKEA E1743 i odbiór gestów także przez żarówkę (2026-12-19). Sterowanie kanałem przez pilota sprawdzono tylko na atrapach. |
 | Reguły lokalne: zdarzenia czujników (z warunkiem, oknem godzinowym i wyłączeniem po czasie) i progi pomiarów z histerezą, ochrona przed pętlą ([opis](docs/instrukcja/akcje-lokalne.md#reguły-czujników)) | napisane i sprawdzone testami jednostkowymi oraz wyrenderowaniem panelu; na sprzęcie niesprawdzone |
 | Powiadomienia Pushover: urządzenie niedostępne i jego powrót, słaba bateria, zalanie, nowa wersja, pudełko radiowe, błąd SUPLA, reguły powiadomień, godziny ciszy ([opis](docs/instrukcja/powiadomienia.md)) | napisane i sprawdzone testami jednostkowymi z atrapą serwera Pushover oraz wyrenderowaniem panelu; prawdziwa wysyłka niesprawdzona |
-| [Tylko sieć Thread i sparowania Matter](docs/instrukcja/import-z-esp.md) | Kopie do 0.1.40. Na PCT 2026-12-19 po ręcznym ustawieniu radia i trasy IPv6 kontroler zobaczył 21 węzłów i odczytał stan OnOff żarówki KAJPLATS bez ponownego parowania. Automatyczna konfiguracja trasy i wybór zaimportowanej sieci w panelu po 0.8.2 przeszły testy z atrapami. |
-| [Sterowanie bez kanału SUPLA](docs/instrukcja/kanaly.md) | Po 0.8.2 światła, gniazdka, przekaźniki i rolety z własnym sterownikiem. Testy z atrapami i w Chromium. |
+| [Tylko sieć Thread i sparowania Matter](docs/instrukcja/import-z-esp.md) | Kopie do 0.1.40. Na PCT 2026-12-19 po ręcznym ustawieniu radia i trasy IPv6 kontroler zobaczył 21 węzłów i odczytał stan OnOff żarówki KAJPLATS bez ponownego parowania. Automatyczna konfiguracja trasy i wybór zaimportowanej sieci w panelu od wersji 0.8.3 przeszły testy z atrapami. |
+| [Sterowanie bez kanału SUPLA](docs/instrukcja/kanaly.md) | Od wersji 0.8.3 światła, gniazdka, przekaźniki i rolety z własnym sterownikiem. Testy z atrapami i w Chromium. |
 | Przeniesienie z bramki ESP: import kopii `.m2s` jako to samo urządzenie SUPLA (GUID, kanały) i ten sam kontroler Matter w tej samej sieci Thread, bez ponownego parowania ([opis](docs/instrukcja/import-z-esp.md)) | napisane i sprawdzone testami na syntetycznych kopiach, przejęciem wygenerowanego kontrolera przez `matterjs-server` 1.6.1 (bez radia) i przebiegiem skryptu z atrapą Dockera; z prawdziwą kopią i na sprzęcie nieuruchomione |
 | Inne czujniki i typy urządzeń | nieobsługiwane - można sparować i pobrać zrzut diagnostyczny |
 
