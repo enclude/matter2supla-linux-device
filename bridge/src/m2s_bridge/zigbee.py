@@ -44,6 +44,7 @@ log = logging.getLogger(__name__)
 
 RETRY_MIN_SEC = 5.0
 RETRY_MAX_SEC = 120.0
+RETRY_MAX_BOX_SEC = 15.0  # pudełko przez Wi-Fi: zwykle wraca samo po chwili (restart, przerwa Wi-Fi)
 RECONCILE_SEC = 10.0  # dostępność i zmiany, których nie zgłosiło zdarzenie
 BACKUP_EVERY_SEC = 6 * 3600
 BACKUP_FIRST_SEC = 120.0
@@ -311,6 +312,29 @@ def _controller_class(radio: str) -> Any:
     return RadioType[radio].controller
 
 
+def _identify_done(task: asyncio.Task[Any]) -> None:
+    if task.cancelled():
+        return
+    err = task.exception()  # odebrany - bez „Task exception was never retrieved” w dzienniku
+    if err is not None:
+        log.info("Zigbee: mignięcie po sparowaniu (%s) nie doszło: %s - zwykle urządzenie na baterii już śpi",
+                 task.get_name().removesuffix(" trigger_effect identify"), _describe(err))
+
+
+def quiet_identify_on_join(gateway: Any) -> None:
+    """`zha` po sparowaniu każe urządzeniu mignąć (Identify) w osobnym zadaniu bez obsługi błędu; urządzenie
+    na baterii zwykle już śpi i błąd doręczenia trafiał do dziennika jako nieobsłużony wyjątek zadania."""
+    original = gateway.async_create_task
+
+    def create_task(target: Any, name: str | None = None, eager_start: bool = False) -> asyncio.Task[Any]:
+        task = original(target, name=name, eager_start=eager_start)
+        if name and name.endswith("trigger_effect identify"):
+            task.add_done_callback(_identify_done)
+        return task
+
+    gateway.async_create_task = create_task
+
+
 async def create_gateway(settings: ZigbeeSettings, data_dir: Path, channel: int | None) -> Any:
     """Uruchamia `zha.Gateway`: radio, sieć (nowa na podanym kanale, gdy radio jej nie ma), urządzenia z bazy."""
     if settings.radio == "m2s-ncp":
@@ -321,6 +345,7 @@ async def create_gateway(settings: ZigbeeSettings, data_dir: Path, channel: int 
         from zha.application.gateway import Gateway
 
     gateway = await Gateway.async_from_config(build_zha_data(settings, data_dir, channel))
+    quiet_identify_on_join(gateway)
     await gateway.async_initialize()
     await gateway.async_initialize_devices_and_entities()
     return gateway
@@ -543,7 +568,11 @@ class ZigbeeService:
                 async with asyncio.timeout(delay):
                     await self._wake.wait()
             self._wake.clear()
-            delay = min(delay * 2, RETRY_MAX_SEC)
+            delay = min(delay * 2, self.retry_max_sec())
+
+    def retry_max_sec(self) -> float:
+        """Najdłuższa przerwa między próbami startu radia: pudełko przez sieć krótko, radio przy USB dłużej."""
+        return RETRY_MAX_BOX_SEC if self.settings.radio == "m2s-ncp" else RETRY_MAX_SEC
 
     async def _start(self) -> None:
         self.data_dir.mkdir(parents=True, exist_ok=True)

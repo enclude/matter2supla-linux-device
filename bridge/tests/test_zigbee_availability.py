@@ -527,3 +527,43 @@ async def test_pairing_window_renewed_once_not_every_second(data_dir, monkeypatc
     assert app.permits == [3, 3]  # jedno przedłużenie, sięga końca okna
     assert service._permit_task is None or service._permit_task.done()
     await stop(task)
+
+
+async def test_identify_on_join_failure_is_logged_not_unhandled(caplog):
+    """Mignięcie po sparowaniu do uśpionego pilota kończyło się „Task exception was never retrieved”."""
+    import gc
+    import logging
+
+    zb_exceptions = pytest.importorskip("zigpy.exceptions")
+
+    class Gw:
+        def __init__(self):
+            self.loop = asyncio.get_running_loop()
+
+        def async_create_task(self, target, name=None, eager_start=False):
+            return self.loop.create_task(target, name=name)
+
+    async def fails():
+        raise zb_exceptions.DeliveryError("pudełko Zigbee: nadanie nieudane")
+
+    gw = Gw()
+    zb.quiet_identify_on_join(gw)
+    unhandled = []
+    asyncio.get_running_loop().set_exception_handler(lambda loop, ctx: unhandled.append(ctx))
+    with caplog.at_level(logging.INFO, logger="m2s_bridge.zigbee"):
+        task = gw.async_create_task(fails(), name="(0x0AA1,TRADFRI on/off switch) trigger_effect identify")
+        await asyncio.sleep(0.01)
+        assert task.done()
+        del task
+        gc.collect()
+        await asyncio.sleep(0)
+    assert not unhandled
+    assert "mignięcie po sparowaniu ((0x0AA1,TRADFRI on/off switch)) nie doszło" in caplog.text
+
+
+def test_retry_cap_short_for_network_box():
+    """Po dłuższej przerwie Wi-Fi pudełka łącznik czekał do 120 s na kolejną próbę."""
+    box = zb.ZigbeeService(ZigbeeSettings(radio="m2s-ncp", path="box:///config/radios.json"), core=None)
+    usb = zb.ZigbeeService(ZigbeeSettings(radio="znp", path="/dev/zigbee"), core=None)
+    assert box.retry_max_sec() <= 15
+    assert usb.retry_max_sec() == zb.RETRY_MAX_SEC
