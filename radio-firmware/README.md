@@ -313,6 +313,14 @@ M2S_XIAO=1 M2S_KINDS=zigbee-ncp bash radio-firmware/build-docker.sh /tmp/m2s-xia
 
 Obraz `m2s-zigbee-ncp-esp32c6-xiao.bin` jest do pierwszego wgrania od adresu 0, a `m2s-zigbee-ncp-esp32c6-xiao-ota.bin` do OTA. Konsola używa USB Serial/JTAG. Według [instrukcji Seeed](https://wiki.seeedstudio.com/xiao_esp32c6_getting_started/) GPIO3 w stanie niskim włącza przełącznik. Po 100 ms GPIO14 wybiera antenę zewnętrzną (1, domyślnie) lub wewnętrzną (0). W zwykłym obrazie przełącznik jest wyłączony.
 
+Do prób migracji z Zigbee2MQTT z indywidualnymi kluczami łącza służy osobny wariant XIAO z esp-zigbee-lib 2.1.1. Zbuduj go do osobnego katalogu. Zwykłe wydanie pozostaje przy 2.0.5 z powodu problemów z dołączaniem urządzeń bateryjnych na 2.1.x ([esp-zigbee-sdk #951](https://github.com/espressif/esp-zigbee-sdk/issues/951)).
+
+```bash
+M2S_Z2M_KEYS=1 M2S_XIAO=1 M2S_KINDS=zigbee-ncp bash radio-firmware/build-docker.sh /tmp/m2s-xiao-z2m211
+```
+
+Przez OTA wgraj wyłącznie `m2s-zigbee-ncp-esp32c6-xiao-z2m211-ota.bin`. Przed importem sprawdź końcówkę wersji `-xiao-z2m211`. W tym wariancie KEY_SET potwierdza wpis po odczycie klucza i sprawdzeniu obu liczników w stosie. Nie potwierdza to trwałości danych po zaniku zasilania. Nie wracaj na 2.0.5 z działającą siecią bez osobnej kopii i planu przejścia.
+
 Wariant XIAO dodaje do `GET /api/status` obiekt `antenna` z polami `active`, `pending`, `remaining_s` i `trial_id` (0 poza próbą). Oba polecenia wymagają tokenu przejętego pudełka i HTTPS z przypiętym odciskiem.
 
 1. `POST /api/antenna` z `{"active":"internal","trial_id":123}` rozpoczyna próbę zmiany. Dozwolone wartości to `internal` i `external`. Łącznik losuje numer od 1 do 2147483647.

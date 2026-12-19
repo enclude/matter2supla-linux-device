@@ -144,6 +144,8 @@ Urządzenia zostają w dotychczasowej sieci - bez ponownego parowania, o ile prz
 !!! warning "Zmiana koordynatora na ESP32"
     Firmware `zigbee-ncp` ze stosem 2.0.5 nie zapisuje indywidualnych kluczy łącza z kopii. Część urządzeń może wymagać ponownego parowania. Jeśli zależy Ci na zachowaniu sparowań, wybierz dotychczasowy obsługiwany dongle.
 
+    Dla XIAO ESP32-C6 dostępny jest [eksperymentalny wariant z obsługą kluczy](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#xiao-esp32-c6). Wersję z końcówką `-xiao-z2m211` wgraj przed importem. Na tym stosie występowały problemy z nowym parowaniem urządzeń na baterii. Zapis całej tabeli na XIAO i jej trwałość po restarcie wymagają potwierdzenia na sprzęcie.
+
 1. Pobierz aktualną kopię ZIP z Zigbee2MQTT do **8 MiB**. Jeśli używasz osobnych plików, po zatrzymaniu Zigbee2MQTT skopiuj z katalogu danych `coordinator_backup.json` i opcjonalnie `configuration.yaml` albo `devices.yaml`.
 2. **Zatrzymaj Zigbee2MQTT** i wyłącz automatyczne uruchamianie. Nie uruchamiaj dwóch koordynatorów tej samej sieci.
 3. Jeśli używasz tego samego dongla, udostępnij go hostowi bramki (w Proxmoxie przekaż go do kontenera). Jeśli przechodzisz na pudełko Wi-Fi, odłącz stary dongle bez resetowania go i wybierz pudełko bez sieci w „Radiach”.
