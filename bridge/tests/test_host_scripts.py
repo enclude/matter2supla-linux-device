@@ -1482,6 +1482,13 @@ def test_compose_otbr_rest_and_web_only_on_loopback():
     assert env["OT_REST_LISTEN_ADDR"] == "127.0.0.1" and env["OT_WEB_LISTEN_ADDR"] == "127.0.0.1"
 
 
+def test_only_zigbee_addons_enable_cloud_pairing():
+    for path in REPO.glob("docker-compose*.yml"):
+        services = yaml.safe_load(path.read_text())["services"]
+        flag = services.get("supla", {}).get("environment", {}).get("M2S_ZIGBEE_PAIRING")
+        assert flag == ("1" if path.name.startswith("docker-compose.zigbee-") else None), path
+
+
 @pytest.mark.parametrize("addon", ["docker-compose.zigbee-esp.yml", "docker-compose.zigbee-box.yml"])
 def test_compose_zigbee_helpers_without_kernel_privileges(addon):
     """R4 L13: kontenery pomocnicze dodatków Zigbee (obraz łącznika, uid 1000) bez uprawnień jądra, jak łącznik.
@@ -1490,6 +1497,10 @@ def test_compose_zigbee_helpers_without_kernel_privileges(addon):
     for name, service in compose["services"].items():
         if name in ("bridge", "ziggurat"):
             continue
+        if name == "supla":
+            # Dodatek ustawia tylko flagę. Uprawnienia kontenera pochodzą z bazy.
+            base = yaml.safe_load((REPO / "docker-compose.yml").read_text())
+            service = {**base["services"]["supla"], **service}
         assert service.get("cap_drop") == ["ALL"], name
         assert "no-new-privileges:true" in service.get("security_opt", []), name
         if service.get("devices"):

@@ -18,6 +18,9 @@ x-logging: &logging      # jak w docker-compose.yml (kotwice YAML nie przechodzÄ
     max-file: "2"
 
 services:
+  supla:
+    environment:
+      M2S_ZIGBEE_PAIRING: "1"
   zigbee-link:
     image: ghcr.io/enclude/matter2supla-bridge:${M2S_VERSION:-latest}
     build: ./bridge

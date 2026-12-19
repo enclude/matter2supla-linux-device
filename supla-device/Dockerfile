@@ -18,7 +18,7 @@ RUN git init -q supla-device && cd supla-device \
 # Własne rozszerzenia (dodatkowe typy kanałów): MatterLight - ściemniacz z regulacją bieli
 # (w tym samym rozszerzeniu MatterRgbLight i MatterDimmer - sam ściemniacz), MatterMeter - jednofazowy licznik energii, MatterCover - roleta Matter, MatterRelayCover - roleta
 # na dwóch przekaźnikach (silnik czasowy RollerShutter z supla-device); m2s_device - flagi usuwania kanałów
-# w SUPLA Cloud, raport konfliktu kanałów i stan rejestracji dla łącznika.
+# w SUPLA Cloud, raport konfliktu kanałów, stan rejestracji i parowanie Zigbee przez lokalny MQTT.
 COPY extensions /src/m2s-extensions
 WORKDIR /src/supla-device/extras/examples/linux/build
 RUN cmake -DCMAKE_BUILD_TYPE=Release \

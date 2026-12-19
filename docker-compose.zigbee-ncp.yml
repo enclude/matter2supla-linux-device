@@ -9,6 +9,9 @@
 # Zamiast pozostałych dodatków Zigbee (tylko jeden naraz). Użycie na stałe w .env:
 #   COMPOSE_FILE=docker-compose.yml:docker-compose.zigbee-ncp.yml
 services:
+  supla:
+    environment:
+      M2S_ZIGBEE_PAIRING: "1"
   bridge:
     environment:
       M2S_ZIGBEE_RADIO: "m2s-ncp"

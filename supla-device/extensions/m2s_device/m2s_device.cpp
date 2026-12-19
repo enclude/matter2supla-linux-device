@@ -309,10 +309,13 @@ class M2sDevice : public Supla::Element,
 namespace Supla {
 namespace Linux {
 
+void initZigbeePairing();
+
 void initM2sDeviceExtension() {
   // Element bez kanału: wywoływany przy inicjalizacji, rejestracji i w każdej pętli.
   // initExtensions() działa przed wczytaniem kanałów i przed SuplaDevice.begin().
   new M2sDevice();
+  initZigbeePairing();
 }
 
 }  // namespace Linux

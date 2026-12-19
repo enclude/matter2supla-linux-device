@@ -7,6 +7,9 @@
 #   COMPOSE_FILE=docker-compose.yml:docker-compose.zigbee-usb.yml
 # Radio EZSP (Silicon Labs, np. Sonoff ZBDongle-E): M2S_ZIGBEE_RADIO=ezsp w .env - niesprawdzone.
 services:
+  supla:
+    environment:
+      M2S_ZIGBEE_PAIRING: "1"
   bridge:
     environment:
       M2S_ZIGBEE_RADIO: "${M2S_ZIGBEE_RADIO:-znp}"
