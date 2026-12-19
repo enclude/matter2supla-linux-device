@@ -20,7 +20,7 @@ Plik `backups/m2s-backup-RRRRMMDD-GGMMSS.tar.gz`:
 
 Kod projektu nie jest kopiowany - pochodzi z repozytorium.
 
-Kopia z bramki ESP (plik `.m2s`) to inny format - przenosi się ją osobnym skryptem: [Przeniesienie z bramki ESP](import-z-esp.md).
+Kopia z bramki ESP (plik `.m2s`) to inny format - przenosi się ją osobno, z panelu (sekcja „Import z bramki ESP”) albo skryptem `host/import-esp.sh`: [Przeniesienie z bramki ESP](import-z-esp.md).
 
 !!! warning "Kopia zawiera wszystkie sekrety instalacji"
     Kto ją ma, może przejąć kontrolę nad urządzeniami Matter i podszyć się pod urządzenie SUPLA. Przechowuj ją poza tym urządzeniem, w miejscu z ograniczonym dostępem.
@@ -129,6 +129,7 @@ Plik `config/maintenance-request` to wiersze `klucz=wartość`:
 | odtworzenie kopii z listy | `action=restore`, `source=backups` albo `update`, `archive=<nazwa>`, `scope=full` albo `identity` |
 | odtworzenie wysłanego pliku | `action=restore`, `source=upload`, `archive=upload`, `scope=full` albo `identity` |
 | stan początkowy | `action=factory`, `keep_identity=0` albo `1`, `keep_thread=0` albo `1` |
+| import kopii bramki ESP | `action=esp_import`, `with_wifi=0` albo `1`; plik w `config/esp-import-upload.m2s` ([Przeniesienie z bramki ESP](import-z-esp.md#z-panelu-www)) |
 
 Każde zlecenie ma też `requested=<czas uniksowy>`. `host/maintenance.sh` czyta najwyżej 1 kB i odrzuca zlecenie, gdy:
 
@@ -137,7 +138,7 @@ Każde zlecenie ma też `requested=<czas uniksowy>`. `host/maintenance.sh` czyta
 - kopii nie ma w `backups/` albo `backups-update/` (pliki `m2s-upload-…` nie są przyjmowane z listy), nie jest zwykłym plikiem z jednym dowiązaniem albo nie da się jej odczytać z prawami łącznika (uid 1000),
 - zlecenie jest starsze niż godzina.
 
-Żadna wartość ze zlecenia nie jest wykonywana jako polecenie ani używana jako ścieżka. Zlecenie jest usuwane przed wykonaniem, więc wykonuje się raz.
+Żadna wartość ze zlecenia nie jest wykonywana jako polecenie ani używana jako ścieżka. Zlecenie jest usuwane przed wykonaniem, więc wykonuje się raz. Wysłana kopia bramki ESP (`config/esp-import-upload.m2s`) jest usuwana przy każdym przebiegu `host/maintenance.sh` - także przy innym zleceniu, po błędzie i po przerwaniu (`--finish`); przy imporcie host czyta ją najpierw (najwyżej 256 kB, z prawami łącznika) do własnego katalogu roboczego.
 
 Skrypty hosta działają jako `root`, a `config/` i katalogi danych łącznika (`data/matter`, `data/supla`, `data/bridge`, `data/zigbee`) może zmieniać łącznik. Dlatego host nigdy nie otwiera w nich plików po nazwie. Każdy odczyt, zapis, usunięcie i pakowanie idzie przez pomocnika `host/lib-safe-io.py` (`python3`). Pomocnik startuje jako root i sam, zanim cokolwiek otworzy, przechodzi na prawa łącznika: nowa sesja bez terminala roota, bez grup, uid i gid 1000, `PR_SET_NO_NEW_PRIVS`, `PR_SET_DUMPABLE=0` (proces łącznika nie podłączy się do niego debuggerem); przy błędzie któregokolwiek kroku odmawia pracy. Każde wywołanie ma limit czasu. Pomocnik:
 

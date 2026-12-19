@@ -3,7 +3,7 @@
 Kopię zapasową z [bramki ESP](https://enclude.github.io/matter2supla-esp/) (plik `.m2s` z jej panelu) można wczytać do świeżej instalacji wersji Linux. Po imporcie bramka Linux jest **tym samym urządzeniem SUPLA** (ten sam GUID i AUTHKEY, te same numery i typy kanałów - historia, nazwy, sceny i harmonogramy w SUPLA Cloud zostają) i **tym samym kontrolerem Matter** w tej samej sieci Thread, więc urządzeń nie paruje się od nowa.
 
 !!! danger "Stan: nigdy nie uruchomione z prawdziwą kopią ani na sprzęcie"
-    Import jest napisany i sprawdzony wyłącznie na **syntetycznych** kopiach: testy jednostkowe (wszystkie 19 rodzajów kanałów, grupy, piloty, reguły, powiadomienia, uszkodzone pliki), przejęcie wygenerowanego kontrolera przez prawdziwy obraz `matterjs-server` 1.6.1 w wyrzucanym kontenerze (bez radia i bez urządzeń) oraz przebieg `host/import-esp.sh` z atrapą Dockera. Nikt jeszcze nie przeniósł w ten sposób prawdziwej bramki - pierwsza próba to [etap 0](#co-musi-potwierdzić-pierwsza-próba). Zrób ją na bramce testowej, nie na domowej.
+    Import jest napisany i sprawdzony wyłącznie na **syntetycznych** kopiach: testy jednostkowe (wszystkie 19 rodzajów kanałów, grupy, piloty, reguły, powiadomienia, uszkodzone pliki), przejęcie wygenerowanego kontrolera przez prawdziwy obraz `matterjs-server` 1.6.1 w wyrzucanym kontenerze (bez radia i bez urządzeń) oraz przebieg `host/import-esp.sh` z atrapą Dockera. Import z panelu (2026-12-19) jest sprawdzony tak samo: testami łącznika, przeglądarką z atrapą hosta i przebiegiem `host/maintenance.sh` z atrapą Dockera - na prawdziwym hoście nie był uruchamiany. Nikt jeszcze nie przeniósł w ten sposób prawdziwej bramki - pierwsza próba to [etap 0](#co-musi-potwierdzić-pierwsza-próba). Zrób ją na bramce testowej, nie na domowej.
 
 ## Zanim zaczniesz
 
@@ -12,7 +12,26 @@ Kopię zapasową z [bramki ESP](https://enclude.github.io/matter2supla-esp/) (pl
 - **Bramka ESP wyłączona na stałe** - odłączona od zasilania przed importem i już niewłączana. Dwie bramki z tą samą tożsamością SUPLA, tym samym kontrolerem Matter i tą samą siecią Thread przeszkadzałyby sobie nawzajem (SUPLA rozłącza poprzednie połączenie, urządzenia Matter rozmawiałyby z dwoma kontrolerami naraz).
 - Wersja bramki ESP nie nowsza niż ta, którą zna importer (stała `KNOWN_FIRMWARE`, dziś 0.1.38). Kopię z nowszego firmware import odrzuca - wtedy najpierw aktualizacja bramki Linux.
 
-## Przebieg
+Import można zrobić z panelu WWW albo poleceniem na hoście. Obie drogi kończą się tym samym skryptem `host/import-esp.sh`.
+
+## Z panelu WWW
+
+!!! note "Domyślnie wyłączone"
+    Import z panelu działa przez te same zlecenia dla hosta co odtworzenie kopii: dopiero po dopisaniu `M2S_HOST_MAINTENANCE=1` do `.env` i `sudo ./host/install-backup-timer.sh --refresh` ([Bezpieczeństwo](../informacje/bezpieczenstwo.md#zlecenia-z-panelu-do-hosta-domyślnie-wyłączone)). Wymaga hasła panelu. Bez tego sekcja pokazuje, jak to włączyć, i polecenie do uruchomienia na hoście.
+
+W zakładce „System”, sekcja „Import z bramki ESP”:
+
+1. Sekcja pokazuje warunki: hasło panelu, włączone zlecenia dla hosta, brak kanałów i urządzeń w `config/devices.yaml`, kontroler Matter działa i nie ma sparowanych urządzeń.
+2. „Wybierz plik kopii (.m2s)…” wysyła plik do bramki (najwyżej 256 kB). Łącznik sprawdza go tymi samymi funkcjami co próba z konsoli (sygnatura, suma SHA-256, wersja firmware, rodzaje kanałów, tożsamość SUPLA, kontroler Matter, dataset Thread). Plik odrzucony - lista powodów i plik od razu usunięty.
+3. Poprawny plik czeka na potwierdzenie (najwyżej 30 minut). Podgląd pokazuje wersję firmware, liczbę kanałów według rodzaju, kanały odłączone, liczbę urządzeń Matter, grup, pilotów, reguł i powiadomień, serwer SUPLA i e-mail częściowo ukryte, kanał sieci Thread i uwagi importera. GUID, AUTHKEY, klucze i hasła nie są pokazywane.
+4. Zaznacz „Bramka ESP jest odłączona od zasilania i nie będzie już włączana” (bez tego przycisk „Importuj…” jest nieaktywny); jeśli kopia ma dane Wi-Fi, można zaznaczyć ich przeniesienie (`--with-wifi`). Potem „Importuj…” i potwierdzenie.
+5. Panel zapisuje zlecenie dla hosta, a host uruchamia `sudo ./host/import-esp.sh --yes` na kopii pliku (przebieg niżej). Panel pokazuje etapy, dopóki łącznik działa; usługi stoją przez kilka minut. Po powrocie panel pokazuje wynik: liczbę przeniesionych węzłów, wynik rejestracji w SUPLA i polecenie wycofania - albo przyczynę błędu i informację, czy stan sprzed importu został przywrócony.
+
+Plik zawiera wszystkie sekrety bramki ESP. Bramka trzyma go tylko na czas importu: host usuwa go przy każdym zleceniu (także nieudanym), panel - po anulowaniu („Anuluj i usuń plik”), po 30 minutach bez potwierdzenia i przy restarcie łącznika. Nie trafia do kopii zapasowych ani do raportów strony `/dev`.
+
+Różnice wobec konsoli: z panelu nie ma `--force-empty-check` (gdy kontroler Matter nie odpowiada, import odmawia) ani `--rollback`. Po odrzuceniu urządzenia przez serwer SUPLA panel pokazuje polecenie wycofania do uruchomienia na hoście.
+
+## Z konsoli
 
 Skopiuj plik na serwer (np. `scp kopia.m2s <użytkownik>@<adres-serwera>:`), potem w katalogu projektu:
 
@@ -35,6 +54,8 @@ Właściwy import po kolei:
 8. start kontrolera Matter i łącznika; skrypt sprawdza w dzienniku kontrolera, że przejął kontroler z kopii, i liczy węzły,
 9. kontrola konfiguracji SUPLA i dopiero na końcu start `supla`; skrypt czeka do 90 s na „Registered and ready”.
 
+Import (poza `--dry-run`) i `--rollback` biorą wspólną blokadę hosta `logs/host.lock`: w trakcie kopii zapasowej, odtworzenia albo aktualizacji odmawiają.
+
 Na końcu raport: ile węzłów przeniesiono i ile już odpowiada (urządzenia na baterii zgłaszają się później), wynik rejestracji w SUPLA, gdzie leżą podsumowanie (`data/esp-import/summary.txt`), stan sprzed importu i kopia.
 
 Opcje:
@@ -42,7 +63,7 @@ Opcje:
 | Opcja | Znaczenie |
 | --- | --- |
 | `--dry-run` | tylko sprawdzenie i podsumowanie |
-| `--yes` | bez pytań (także o wyłączenie bramki ESP) |
+| `--yes` | bez pytań (także o wyłączenie bramki ESP); z panelu ustawiane zawsze - pytanie zastępuje pole wyboru w panelu |
 | `--with-wifi` | sieć Wi-Fi bramki ESP zapisana jako sieć dla [urządzeń Matter na Wi-Fi](../pierwsze-kroki/parowanie.md#urządzenia-matter-na-wi-fi) (`config/wifi.json`); bez tej opcji dane Wi-Fi są pomijane |
 | `--force-empty-check` | przyjmij niepusty `data/matter`, gdy kontroler nie odpowiada i nie da się sprawdzić, że nie ma w nim urządzeń; kanały w `config/devices.yaml` blokują import zawsze, a dotychczasowe dane i tak trafiają do kopii i do `pre-import-*` |
 | `--rollback <katalog>` | wycofanie importu (niżej) |

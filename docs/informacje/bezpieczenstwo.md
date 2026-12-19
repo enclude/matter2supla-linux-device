@@ -9,7 +9,7 @@ Ta strona opisuje granice zaufania w bramce: kto może co zmienić, co jest chro
 | Strefa | Kto w niej działa | Co może |
 | --- | --- | --- |
 | host (root) | skrypty `host/*.sh` uruchamiane przez systemd albo ręcznie, Docker | wszystko |
-| kontener `bridge` (uid 1000) | łącznik i panel WWW | `config/`, `data/bridge`, `data/zigbee` (z dodatkiem Zigbee), tylko odczyt: `data/matter`, `backups/`, `backups-update/`; sterowanie wszystkimi urządzeniami; zlecenie kopii dla hosta, przy `M2S_PANEL_UPDATE=1` aktualizacji do najnowszego wydania, a przy `M2S_HOST_MAINTENANCE=1` także odtworzenia i stanu początkowego |
+| kontener `bridge` (uid 1000) | łącznik i panel WWW | `config/`, `data/bridge`, `data/zigbee` (z dodatkiem Zigbee), tylko odczyt: `data/matter`, `backups/`, `backups-update/`; sterowanie wszystkimi urządzeniami; zlecenie kopii dla hosta, przy `M2S_PANEL_UPDATE=1` aktualizacji do najnowszego wydania, a przy `M2S_HOST_MAINTENANCE=1` także odtworzenia, stanu początkowego i importu kopii bramki ESP |
 | kontener `supla` (uid 1000) | `supla-device` | konfiguracja pisana przez łącznik; kanały typu `Cmd` uruchamiają polecenia w tym kontenerze - ma więc te same prawa co łącznik i nie ma uprawnień jądra |
 | kontener `mqtt` (uid 1883) | Mosquitto | konfiguracja w `mosquitto/` należy do roota (tylko do odczytu), system plików kontenera tylko do odczytu |
 | użytkownik panelu | każdy, kto zna hasło panelu | to samo co łącznik, przez przeglądarkę |
@@ -181,6 +181,20 @@ sudo ./host/install-backup-timer.sh --refresh
 Włącza tylko dokładnie `1` (odczyt jak w `docker compose`: cudzysłowy, spacje i komentarz po ` #` są dozwolone, liczy się ostatni wpis); każda inna wartość albo brak zmiennej to wyłączenie. Wyłączone: `host/install-backup-timer.sh` nie instaluje `m2s-maintenance.path` (i wyłącza ją, jeśli była), `host/maintenance.sh` odmawia pracy nawet uruchomiony ręcznie, a panel pokazuje polecenia do wykonania na hoście i sposób włączenia. W istniejących instalacjach `host/post-update.sh` wyłącza tę jednostkę przy aktualizacji, jeśli w `.env` nie ma `M2S_HOST_MAINTENANCE=1`, i wypisuje o tym komunikat. Codzienne i ręczne kopie działają zawsze; odtwarzanie i stan początkowy są dostępne z konsoli (`host/restore.sh`, `host/factory-reset.sh`).
 
 Aktualizacja z panelu ma osobny wyłącznik i osobny opis - [wyżej](#aktualizacja-z-panelu).
+
+### Import kopii bramki ESP z panelu
+
+Trzecie zlecenie tej samej drogi (`action=esp_import`, ten sam wyłącznik `M2S_HOST_MAINTENANCE=1`, ta sama jednostka, blokada `logs/host.lock` i plik wyniku). Panel przyjmuje plik `.m2s` (najwyżej 256 kB) tylko od zalogowanego użytkownika z hasłem panelu, po sprawdzeniu `Origin` i typu treści, i zapisuje go w `config/esp-import-upload.m2s` (0600). Łącznik sprawdza plik tylko po to, żeby od razu pokazać podgląd i powody odrzucenia; zlecenie niesie wyłącznie `action`, `with_wifi=0|1` i czas.
+
+Host niczego od łącznika nie przyjmuje na wiarę:
+
+- plik czyta przez `host/lib-safe-io.py` (bez dowiązań, zwykły plik z jednym dowiązaniem, limit 256 kB) do katalogu roboczego roota i sprawdza sygnaturę; oryginał w `config/` usuwa przy każdym przebiegu `host/maintenance.sh` - także po błędzie, przy innym zleceniu, przy wyłączonych zleceniach i w `--finish`,
+- całą kontrolę robi od nowa `host/import-esp.sh`: próba importu w kontenerze łącznika z obrazu (kod obrazu należy do roota, nie do łącznika), świeża instalacja (kanały w `config/devices.yaml` blokują zawsze, kontroler Matter musi działać i nie mieć urządzeń - z panelu bez `--force-empty-check`), dataset Thread jako liczba szesnastkowa, `MATTER_VENDOR_ID` i `MATTER_FABRIC_ID` w `.env` tylko jako liczby,
+- przed zmianami robi pełną kopię stanu, a przy błędzie przywraca stan sprzed importu.
+
+**Dlaczego `--yes`.** Skrypt z konsoli pyta tylko o jedno: czy bramka ESP jest wyłączona na stałe. Host i tak nie umie tego sprawdzić, więc z panelu to pytanie zastępuje obowiązkowe pole wyboru (bez niego łącznik nie zapisze zlecenia) i okno potwierdzenia. Przejęty łącznik mógłby oczywiście to pole pominąć - ale niczego więcej `--yes` nie wyłącza.
+
+**Co może przejęty łącznik (albo ktoś z hasłem panelu) przy włączonych zleceniach:** na świeżej instalacji (bez kanałów i bez urządzeń) podstawić tożsamość SUPLA, kontroler Matter i sieć Thread z dowolnej poprawnej kopii `.m2s`. To mniej niż odtworzenie wysłanej kopii zapasowej, które ta sama droga już dopuszcza; jedyna nowa rzecz to dataset Thread ustawiany radiu (sprawdzany jako liczba szesnastkowa, `ot-ctl dataset set active`) - odtworzenie wysłanej kopii też przyjmuje dataset z archiwum. Na instalacji z kanałami albo sparowanymi urządzeniami import odmawia.
 
 Jednostki systemd bramki działają z `UMask=0077`, `NoNewPrivileges=yes` i `PrivateTmp=yes`. `ProtectHome` nie jest włączone, bo polecenie `docker` korzysta z `/root/.docker`. Usługi uruchamiane przez jednostki `.path` nie mają limitu startów (`StartLimitIntervalSec=0`), więc seria zleceń nie wyłączy jednostki `.path` na stałe.
 

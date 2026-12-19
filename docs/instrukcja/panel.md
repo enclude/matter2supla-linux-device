@@ -20,7 +20,7 @@ Zrzuty ekranu pokazują panel na przykładowych danych (skrypt [`docs/img/make_s
 | **Parowanie** | formularz parowania (kod, skanowanie aparatem albo zdjęcie kodu QR, nazwa, cel parowania, zapis kodu parowania), zapisane kody parowania, sieć Wi-Fi dla urządzeń Matter na Wi-Fi, dataset sieci Thread, sieć Zigbee (gdy włączona: stan, kreator, parowanie, kanał radiowy - [Zigbee](zigbee.md)): [niżej](#parowanie-urządzenia) |
 | **Radia** | pudełka radiowe Thread w sieci: przejęcie, wybór radia Thread (nowa sieć, przeniesienie z dongla, kopia), trasa do sieci Thread na serwerze, aktualizacja firmware, inne routery graniczne Thread w domu: [Pudełko radiowe w sieci](../pierwsze-kroki/pudelko-radiowe.md). Wykrzyknik przy zakładce oznacza problem z przejętym pudełkiem (zniknęło z sieci, odrzuca token). Napisane i sprawdzone testami, bez prawdziwego pudełka |
 | **Aktualizacje** | wersja bramki: zainstalowana i najnowsza, „Sprawdź teraz”, przycisk „Aktualizuj” (po włączeniu na hoście), postęp, wynik i historia: [Aktualizacja z panelu](aktualizacje.md#aktualizacja-z-panelu). Niżej wersje firmware urządzeń Matter, sprawdzanie i aktualizacja z potwierdzeniem, postęp i wyniki: [Aktualizacje](aktualizacje.md#firmware-urządzeń-matter). Liczba przy zakładce to liczba dostępnych aktualizacji urządzeń, „…” - aktualizacja w toku |
-| **System** | konto SUPLA ([Pierwsze uruchomienie](../pierwsze-kroki/pierwsze-uruchomienie.md#3-wpisz-konto-supla)), kopie zapasowe, odtworzenie, stan początkowy i tożsamość SUPLA ([niżej](#kopie-zapasowe)); na dole odnośnik do strony [Diagnostyka](#diagnostyka-strona-dev) |
+| **System** | konto SUPLA ([Pierwsze uruchomienie](../pierwsze-kroki/pierwsze-uruchomienie.md#3-wpisz-konto-supla)), kopie zapasowe, odtworzenie, stan początkowy, import z bramki ESP i tożsamość SUPLA ([niżej](#kopie-zapasowe)); na dole odnośnik do strony [Diagnostyka](#diagnostyka-strona-dev) |
 | **Logi** | dziennik kontrolera Matter i łącznika: [niżej](#logi) |
 
 Wybrana zakładka jest zapisana w adresie strony (np. `#grupy`), więc odświeżenie jej nie zmienia. Gdy adres nie wskazuje zakładki, panel wybiera ją sam przy otwarciu: bez wpisanego konta SUPLA „System” (tam jest formularz konta), z kontem na telefonie (ekran dotykowy, wąskie okno) „Parowanie”, a na komputerze „Kanały”. Dopóki konta nie ma, zakładka „Parowanie” pokazuje żółtą informację „Brak konta SUPLA”.
@@ -250,6 +250,10 @@ Niżej lista kopii z przyciskami „Pobierz” i „Odtwórz…”. Na liście s
 - „Stan początkowy…” - czyści bramkę. Domyślnie zostają tożsamość SUPLA i sieć Thread. Wymaga wpisania słowa `RESET`.
 
 Przed każdą z tych operacji host robi kopię obecnego stanu. Usługi stoją przez kilka minut, a po powrocie panel pokazuje wynik. Bez jednostek systemd na hoście zamiast przycisków jest polecenie do uruchomienia. Opis: [Odtworzenie z panelu](kopia-zapasowa.md#odtworzenie-z-panelu), [Stan początkowy](kopia-zapasowa.md#stan-początkowy).
+
+### Import z bramki ESP
+
+Przeniesienie bramki ESP z jej pliku kopii (`.m2s`) do świeżej instalacji - to samo urządzenie SUPLA, ten sam kontroler Matter i sieć Thread, bez ponownego parowania. Sekcja pokazuje warunki (hasło panelu, zlecenia dla hosta włączone, brak kanałów i urządzeń), po wysłaniu pliku - powody odrzucenia albo podgląd bez sekretów (liczby kanałów według rodzaju, urządzeń, grup, pilotów i reguł; serwer i e-mail SUPLA częściowo ukryte). Import rusza dopiero po zaznaczeniu „Bramka ESP jest odłączona od zasilania i nie będzie już włączana” i potwierdzeniu; wykonuje go host (`host/import-esp.sh`), panel pokazuje etapy i wynik. Domyślnie wyłączone, jak odtwarzanie (`M2S_HOST_MAINTENANCE=1`). Opis: [Przeniesienie z bramki ESP](import-z-esp.md#z-panelu-www).
 
 ### Tożsamość SUPLA
 
