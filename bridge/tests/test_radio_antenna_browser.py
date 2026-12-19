@@ -1,14 +1,56 @@
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-"""Przełączanie anteny w Chromium. Tylko przykładowe stany i atrapa API."""
+"""Lista pudełek radiowych i przełączanie anteny w Chromium na danych testowych."""
+
+from types import SimpleNamespace
 
 import pytest
 
 playwright_api = pytest.importorskip("playwright.async_api")
 
 from conftest import PANEL_PASSWORD
+from m2s_bridge import radios
+from radio_fakes import BOX_ID, OTHER_ID, FakeBox
 from test_channels_browser import browser_or_skip, panel
+
+
+async def test_radios_hide_after_quarter_hour(tmp_path, monkeypatch):
+    now = radios.time.time()
+    monkeypatch.setattr(radios, "time", SimpleNamespace(time=lambda: now))
+    manager, _, runner, listener = await panel(tmp_path, None)
+    service = manager.radios
+    record = FakeBox().record(port=443)
+    service.on_record(radios.SERVICE_TYPE, record["name"], record)
+    service.store.radios[OTHER_ID] = radios.StoredRadio(OTHER_ID, "test", name="Zapamiętane pudełko")
+    try:
+        async with playwright_api.async_playwright() as p:
+            browser = await browser_or_skip(p)
+            page = await browser.new_page()
+            now += 900
+            await page.goto(f"http://127.0.0.1:{listener.ports[0]}/#radia")
+            cards = page.locator("#radios-list .radio-card")
+            await cards.nth(1).wait_for()
+            assert await page.locator("#count-radia").text_content() == "2"
+
+            now += 1
+            await page.evaluate("refresh()")
+            assert await cards.count() == 0
+            assert await page.locator("#count-radia").text_content() == ""
+            known = {box["id"]: box for box in service.view()["boxes"]}
+            assert known[BOX_ID]["seen_mdns"]
+            assert known[OTHER_ID]["seen_at"] is None
+            assert OTHER_ID in service.store.radios
+
+            service.on_record(radios.SERVICE_TYPE, record["name"], record)
+            await page.evaluate("refresh()")
+            assert await cards.count() == 1
+            assert await page.locator("#count-radia").text_content() == "1"
+            assert BOX_ID in service.boxes
+            await browser.close()
+    finally:
+        await listener.close()
+        await runner.cleanup()
 
 
 async def test_radio_antenna_control(tmp_path):

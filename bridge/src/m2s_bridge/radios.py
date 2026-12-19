@@ -1939,7 +1939,7 @@ class RadioService:
                 **{k: mle.get(k) for k in ("detached_role", "partition_id_changes", "parent_changes")},
                 "at": self.diagnostics_at.get(box_id)}
 
-    def _box_view(self, box_id: str) -> dict[str, Any]:
+    def _box_view(self, box_id: str, now: float) -> dict[str, Any]:
         advert = self.boxes.get(box_id)
         stored = self.store.radios.get(box_id)
         status = self.status.get(box_id) or {}
@@ -1972,6 +1972,7 @@ class RadioService:
         if repin and pinned is None:
             cert = None   # nowego odcisku nie podpowiadamy - właściciel przepisuje go z konsoli pudełka
         moved = self.moved.get(box_id)
+        seen_at = max(advert.seen_at if advert else 0, self.status_at.get(box_id, 0)) or None
         return {
             "id": box_id,
             "name": self.name_of(box_id),
@@ -1984,7 +1985,9 @@ class RadioService:
             "api": api,
             "address": (self.address_of(box_id) or ("", 0))[0],
             "seen_mdns": box_id in self._box_names.values(),
-            "seen_at": max(advert.seen_at if advert else 0, self.status_at.get(box_id, 0)) or None,
+            "seen_at": seen_at,
+            # Po restarcie liczymy ciszę od startu, dopóki pudełko się nie odezwie.
+            "seen_age_s": max(0.0, now - (seen_at or self._started_at)),
             "reachable": box_id in self.status and box_id not in self.status_error,
             "error": self.status_error.get(box_id),
             "claimed": claimed,
@@ -2054,7 +2057,8 @@ class RadioService:
         """Stan dla panelu - bez tokenów i datasetów."""
         ids = sorted(set(self.boxes) | set(self.store.radios),
                      key=lambda i: (i not in self.store.radios, self.name_of(i).lower()))
-        boxes = [self._box_view(i) for i in ids]
+        now = time.time()
+        boxes = [self._box_view(i, now) for i in ids]
         box_names = {b["name"] for b in boxes}
         ours = next((b["ext_panid"] for b in boxes if b["thread_radio"]), None)
         if ours is None and self.otbr_info is not None:

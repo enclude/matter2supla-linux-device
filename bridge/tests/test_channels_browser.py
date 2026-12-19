@@ -242,6 +242,8 @@ async def test_inline_controls_read_only_without_password(tmp_path):
 async def test_panel_works_under_content_security_policy(tmp_path):
     """R4 L10: CSP z nonce dla skryptu i stylu, skróty atrybutów style - żadna zakładka nie łamie zasad."""
     manager, client, runner, listener = await panel(tmp_path, PANEL_PASSWORD)
+    await manager.core.handle_event("node_added", fixture_node("ikea-grillplats-plug.json", 2))
+    await manager.auto_add()
     violations: list[str] = []
     errors: list[str] = []
     try:
@@ -328,3 +330,43 @@ async def test_transport_badges(tmp_path):
         await listener.close()
         await runner.cleanup()
     assert not errors, errors
+
+
+async def test_energy_tab_and_disabled_zigbee_map(tmp_path):
+    _, _, runner, listener = await panel(tmp_path, None)
+    meter = False
+    try:
+        async with playwright_api.async_playwright() as p:
+            browser = await browser_or_skip(p)
+            page = await browser.new_page()
+            page.set_default_timeout(6000)
+
+            async def status(route):
+                data = await (await route.fetch()).json()
+                if meter:
+                    data["devices"].append(dict(name="licznik", type="meter", supla_channel=1, detached=True,
+                                                caption="Licznik", state="unavailable"))
+                await route.fulfill(json=data)
+
+            await page.route("**/api/state", status)
+            base = f"http://127.0.0.1:{listener.ports[0]}"
+            await page.goto(base + "/#energia")
+            await page.wait_for_url(base + "/#kanaly")
+            assert await page.locator("#nav-energy").is_hidden()
+            await page.goto(base + "/#mapa")
+            await page.locator("#tab-mapa").wait_for()
+            assert await page.locator("#map-net").is_hidden()
+            meter = True
+            await page.evaluate("refresh()")
+            await page.locator("#nav-energy").click()
+            await page.locator("#tab-energia").wait_for()
+            await page.reload()
+            await page.locator("#tab-energia").wait_for()
+            meter = False
+            await page.evaluate("refresh()")
+            await page.wait_for_url(base + "/#kanaly")
+            assert await page.locator("#nav-energy").is_hidden()
+            await browser.close()
+    finally:
+        await listener.close()
+        await runner.cleanup()

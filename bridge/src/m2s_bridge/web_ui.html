@@ -52,7 +52,7 @@
   #logout:hover { background: var(--nav-hover); }
   section { background: var(--card); border-radius: 10px; padding: 14px 16px; margin: 12px 0; box-shadow: var(--shadow); }
   .tabs, .protocols { display: flex; flex-wrap: wrap; gap: 6px; }
-  .tabs[hidden], .protocols[hidden] { display: none; }
+  .tabs[hidden], .tabs button[hidden], .protocols[hidden], .seg[hidden] { display: none; }
   .tabs button, .protocols button { flex: 1 1 auto; min-height: 44px; border: 0; border-radius: 10px; padding: 8px 10px; font-size: 14px; font-weight: 600; background: var(--nav); color: var(--nav-ink); }
   .tabs button:hover:not(:disabled), .protocols button:hover:not(:disabled) { background: var(--nav-hover); }
   .tabs button[aria-current], .tabs button[aria-current]:hover, .protocols button[aria-pressed=true], .protocols button[aria-pressed=true]:hover { background: var(--accent); color: var(--accent-ink); }
@@ -451,7 +451,7 @@
     <button data-tab="akcje"><span class="long-name">Automatyzacje</span><span class="short-name">Akcje</span></button>
     <button id="menu-toggle" aria-expanded="false" aria-controls="more-nav">Menu ☰</button>
     <div id="more-nav">
-      <button data-tab="energia">Energia</button>
+      <button id="nav-energy" data-tab="energia" hidden>Energia</button>
       <button data-tab="parowanie">Urządzenia</button>
       <button data-tab="radia">Sieć <span class="count" id="count-radia"></span></button>
       <button data-tab="system">Ustawienia <span class="count" id="count-aktualizacje"></span></button>
@@ -531,6 +531,7 @@
         <select id="group-kind">
           <option value="light_group">Z regulacją bieli (np. KAJPLATS WS)</option>
           <option value="light_rgb_group">Kolorowe (np. KAJPLATS CWS)</option>
+          <option value="light_dimmer_group">Sama jasność (np. TRÅDFRI WW)</option>
         </select>
         <p class="hint">Jeden kanał SUPLA dla kilku świateł tego samego rodzaju. Kanał powstaje z pierwszym światłem; rodzaju grupy nie zmienisz później.</p>
       </div>
@@ -1520,10 +1521,10 @@ function bindEspImport() {
 }
 
 
-const GROUP_KINDS = { light_group: "light_cct", light_rgb_group: "light_rgb" };  // rodzaj grupy -> rodzaj jej świateł
+const GROUP_KINDS = { light_group: "light_cct", light_rgb_group: "light_rgb", light_dimmer_group: "light_dimmer" };  // rodzaj grupy -> rodzaj jej świateł
 const isGroup = (dev) => dev.type in GROUP_KINDS;
 const LIGHT_KINDS = ["light_cct", "light_rgb", "light_dimmer", "virtual_dimmer", "virtual_cct", "virtual_rgb"];
-const DIMMER_KINDS = ["light_dimmer", "virtual_dimmer"];  // sama jasność, bez bieli
+const DIMMER_KINDS = ["light_dimmer", "light_dimmer_group", "virtual_dimmer"];  // sama jasność, bez bieli
 const ZIGBEE_BASE = 1n << 64n;  // klucze urządzeń Zigbee w łączniku: 2^64 + adres IEEE (config.ZIGBEE_KEY_BASE)
 function ieeeOf(nodeId) {
   // Adres IEEE z klucza urządzenia Zigbee (tekst, bo przekracza zakres liczb JavaScript); null dla węzła Matter.
@@ -1658,7 +1659,13 @@ function diagLink(nodeId) {
 
 const sliderHold = {};  // nazwa urządzenia -> czas ostatniego ruchu suwakiem (nie nadpisujemy w trakcie)
 const openRows = new Set();  // rozwinięte wiersze - lista jest przebudowywana co 2 s
-const TYPE_LABEL = { onoff: "gniazdko / przekaźnik", light_cct: "światło z regulacją bieli", light_dimmer: "ściemniacz (sama jasność)", light_rgb: "światło kolorowe (RGB + biel)", meter: "licznik energii", leak: "czujnik zalania", climate: "czujnik temperatury i wilgotności", co2: "czujnik CO2", pm25: "czujnik pyłu PM2.5", thermo: "czujnik temperatury", motion: "czujnik ruchu", contact: "czujnik otwarcia", light_group: "grupa świateł", light_rgb_group: "grupa świateł kolorowych", cover: "roleta", cover_relays: "roleta (2 przekaźniki)", virtual_switch: "przełącznik wirtualny", virtual_dimmer: "ściemniacz wirtualny", virtual_cct: "żarówka wirtualna z regulacją bieli", virtual_rgb: "żarówka wirtualna RGB" };
+const GROUP_LIGHT_LABEL = {
+  light_group: "świateł z regulacją bieli",
+  light_rgb_group: "świateł kolorowych",
+  light_dimmer_group: "świateł z samą regulacją jasności",
+};
+const TYPE_LABEL = { onoff: "gniazdko / przekaźnik", light_cct: "światło z regulacją bieli", light_dimmer: "ściemniacz (sama jasność)", light_rgb: "światło kolorowe (RGB + biel)", meter: "licznik energii", leak: "czujnik zalania", climate: "czujnik temperatury i wilgotności", co2: "czujnik CO2", pm25: "czujnik pyłu PM2.5", thermo: "czujnik temperatury", motion: "czujnik ruchu", contact: "czujnik otwarcia", cover: "roleta", cover_relays: "roleta (2 przekaźniki)", virtual_switch: "przełącznik wirtualny", virtual_dimmer: "ściemniacz wirtualny", virtual_cct: "żarówka wirtualna z regulacją bieli", virtual_rgb: "żarówka wirtualna RGB" };
+for (const [kind, label] of Object.entries(GROUP_LIGHT_LABEL)) TYPE_LABEL[kind] = "grupa " + label;
 const VIRTUAL_REMOVE_CONFIRM = "Usunąć kanał wirtualny? Kanał zostanie w SUPLA jako wolny (offline) i przejmie go następny kanał wirtualny tego rodzaju (SUPLA zachowa nazwę nadaną w Cloud). Żeby usunąć kanał z SUPLA całkiem, użyj „Usuń z SUPLA…”.";
 const RENAME_PROMPT = "Podaj nazwę w panelu. Kanał otrzymuje nazwę w SUPLA przy pierwszej rejestracji, np. po zmianie konta lub serwera.";
 const RENAME_SUBDEVICE_PROMPT = " Podczas rejestracji Cloud aktualizuje też nagłówek podurządzenia.";
@@ -2617,6 +2624,12 @@ async function refreshLogs(force) {
 
 function showTab(name, remember) {
   // Zachowujemy adresy zakładek także po przeniesieniu ich do podmenu.
+  if (name === "energia" && $("nav-energy").hidden) {
+    // Przy wejściu przez #energia poczekaj na pierwszy odczyt kanałów.
+    if (firstState) return;
+    name = "kanaly";
+    remember = true;
+  }
   if (!TABS.includes(name)) name = TABS[0];
   for (const tab of TABS) $("tab-" + tab).hidden = tab !== name;
   document.body.dataset.tab = name;
@@ -2699,7 +2712,7 @@ function renderGroups(state) {
   if (!groups.length) { box.replaceChildren(el("p", "empty", "Brak grup.")); return; }
   box.replaceChildren(...groups.map((group) => {
     const details = el("details");
-    details.append(el("summary", null, `${group.caption || group.name} · ${group.type === "light_rgb_group" ? "kolorowe · " : ""}${group.supla_channel < 0 ? "jeszcze bez kanału" : "kanał " + group.supla_channel} · świateł: ${group.members.length}`));
+    details.append(el("summary", null, `${group.caption || group.name} · ${TYPE_LABEL[group.type]} · ${group.supla_channel < 0 ? "jeszcze bez kanału" : "kanał " + group.supla_channel} · świateł: ${group.members.length}`));
     const inner = el("div");
     const member = (l) => group.members.some((m) => m.node_id === l.node_id && m.endpoint === l.endpoint);
     const boxes = lights.filter((l) => l.kind === group.type).map((l) => {
@@ -2711,7 +2724,7 @@ function renderGroups(state) {
       label.append(input, el("span", null, `${l.label} · ${nodeName(l.node_id)} · ${where}` + (l.available ? "" : " · niedostępne")));
       return label;
     });
-    if (!boxes.length) inner.append(el("p", "empty", group.type === "light_rgb_group" ? "Nie ma jeszcze sparowanych świateł kolorowych." : "Nie ma jeszcze sparowanych świateł z regulacją bieli (bez koloru)."));
+    if (!boxes.length) inner.append(el("p", "empty", `Brak sparowanych ${GROUP_LIGHT_LABEL[group.type]}.`));
     const save = el("button", null, "Zapisz skład");
     const status = el("div");
     save.onclick = () => act(async () => {
@@ -2959,6 +2972,11 @@ $("matter-dev-filter").addEventListener("input", () => renderMatterDevices(lastS
 
 function render(state) {
   lastState = state;
+  // Odłączony licznik nadal ma kanał i historię pomiarów.
+  const hasMeter = state.devices.some(d => d.type === "meter" && d.supla_channel >= 0);
+  $("nav-energy").hidden = !hasMeter;
+  if (firstState && location.hash === "#energia") showTab(hasMeter ? "energia" : "kanaly", true);
+  else if (!hasMeter && !$("tab-energia").hidden) showTab("kanaly", true);
   if (!$("tab-parowanie").hidden) renderMatterDevices(state);
   const pills = [
     ["MQTT", state.mqtt_connected],
@@ -3076,7 +3094,7 @@ function radioFacts(b) {
   } else if (b.zncp) {
     const z = b.zncp;
     facts.push(["Rodzaj", "koordynator Zigbee"]);
-    facts.push(["Sieć Zigbee", z.network === "up" ? `działa${z.channel ? " · kanał " + z.channel : ""}${z.panid != null ? " · PAN ID 0x" + z.panid.toString(16).padStart(4, "0") : ""}` : z.network === "forming" ? "tworzenie" : z.network === "none" ? "brak - bramka wgra ją z kopii" : "?"]);
+    facts.push(["Sieć Zigbee", z.network === "up" ? `działa${z.channel ? " · kanał " + z.channel : ""}${z.panid != null ? " · PAN ID 0x" + z.panid.toString(16).padStart(4, "0") : ""}` : z.network === "forming" ? "tworzenie" : z.network === "none" ? "brak skonfigurowanej sieci" : "?"]);
     if (z.neighbors != null) facts.push(["Sąsiedzi / dzieci", `${z.neighbors} / ${z.children ?? "?"}`]);
     facts.push(["Połączenie z bramką", z.connected === true ? `połączone${z.link === "serial" ? " przez USB" : z.client ? " z " + z.client : ""}${z.connected_s != null ? " od " + Math.floor(z.connected_s / 60) + " min" : ""}` : z.connected === false ? "brak" : "?"]);
     if (z.sessions != null) facts.push(["Sesje / odrzucone / utracone zdarzenia", `${z.sessions} / ${z.rejected ?? "?"} / ${z.events_lost ?? "?"}`]);
@@ -3311,8 +3329,9 @@ function radioCard(b, data) {
 let routeDetailsOpen = false;
 function renderRadios(data) {
   const boxes = data.boxes || [];
+  const visibleBoxes = boxes.filter((b) => (b.seen_age_s ?? 0) <= 15 * 60);
   const problems = boxes.filter((b) => b.problem).length;
-  $("count-radia").textContent = problems ? "!" : (boxes.length || "");
+  $("count-radia").textContent = problems ? "!" : (visibleBoxes.length || "");
   $("count-radia").className = "count" + (problems ? " alert" : "");
   if (problems) {
     const bad = boxes.filter((b) => b.problem).map((b) => `${b.name}: ${(RADIO_PROBLEM[b.problem] || b.problem).split(/ - |, choć|\. /)[0].replace(/\.$/, "")}`).join("; ");
@@ -3334,15 +3353,25 @@ function renderRadios(data) {
   } else {
     $("radios-job").replaceChildren();
   }
-  if (!boxes.length) {
-    $("radios-list").replaceChildren(el("p", "empty", disc.state === "running"
+  const list = $("radios-list");
+  if (!visibleBoxes.length) {
+    list.replaceChildren(el("p", "empty", disc.state === "running"
       ? "Nie znaleziono pudełek. Sprawdź, czy pudełko jest włączone i połączone z tą samą siecią Wi-Fi/LAN co serwer (diodą albo na stronie wgrywania firmware)."
       : "Nie znaleziono pudełek (wykrywanie mDNS nie działa)."));
   } else {
     // Bez przebudowy, gdy użytkownik pisze w kreatorze (pole tekstowe straciłoby kursor).
     const active = document.activeElement;
-    if (!(active && $("radios-list").contains(active) && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.tagName === "SELECT"))) {
-      $("radios-list").replaceChildren(...boxes.map((b) => radioCard(b, data)));
+    if (active && list.contains(active) && ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName)) {
+      const visibleIds = new Set(visibleBoxes.map((b) => b.id));
+      for (const card of Array.from(list.children)) {
+        if (!visibleIds.has(card.dataset.radioId)) card.remove();
+      }
+    } else {
+      list.replaceChildren(...visibleBoxes.map((b) => {
+        const card = radioCard(b, data);
+        card.dataset.radioId = b.id;
+        return card;
+      }));
     }
   }
   const route = data.route;
@@ -3477,6 +3506,7 @@ function renderZigbee(z) {
     if (!$("tab-zigbee").hidden) showTab("radia", true);
   }
   $("map-net").hidden = !on;
+  if (!on && mapUi.net === "zigbee") $("map-net").querySelector('[data-net="thread"]').click();
   if (!on) return;
   $("pills").append(statusPill("Zigbee" + (z.state === "running" ? "" : " - " + (ZB_STATE[z.state] || z.state)), z.state === "running", "zigbee"));
   if (!zbChannelsFilled) {
@@ -5002,6 +5032,7 @@ const qText = (q) => (q == null ? "nieznana" : QUALITY[q]);
 
 async function mapLoad(refresh) {
   if (mapUi.busy) return;
+  const requestedNet = mapUi.net;
   mapUi.busy = true;
   $("map-refresh").disabled = true;
   if (refresh) $("map-state").textContent = "Odczyt tablic sąsiadów z urządzeń (do kilkudziesięciu sekund)…";
@@ -5012,6 +5043,7 @@ async function mapLoad(refresh) {
     if (response.status === 401) { location.href = "/login"; return; }
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "błąd " + response.status);
+    if (requestedNet !== mapUi.net) return;
     mapUi.data = data;
     mapRender();
     // Pierwsze otwarcie mapy po starcie łącznika: dane kontrolera mogą mieć dobę - odczyt od razu.
@@ -5025,6 +5057,7 @@ async function mapLoad(refresh) {
   } finally {
     mapUi.busy = false;
     $("map-refresh").disabled = false;
+    if (requestedNet !== mapUi.net) mapLoad(false);
   }
 }
 $("map-refresh").onclick = () => mapLoad(true);
@@ -5052,7 +5085,9 @@ function mapRender() {
     : r ? `Odczyt z urządzeń o ${time(r.at)}: odpowiedziało ${r.read}${r.failed ? `, bez odpowiedzi ${r.failed}` : ""}${r.skipped_sleepy ? `, pominięte na baterii ${r.skipped_sleepy}` : ""} (${NUM(r.duration_s, 1)} s).`
     : "Dane z pamięci kontrolera (odczytuje je sam raz na dobę).";
   const notes = [...d.notes];
-  if (d.border_router && d.border_router.configured && !d.border_router.found) notes.push("Border router nie odpowiada przez REST - na mapie jest jako router spoza kontrolera (zwykle lider sieci).");
+  if (d.border_router?.configured && !d.border_router.found && d.nodes.length) {
+    notes.push("Brak danych z routera granicznego Thread. Sprawdź radio w zakładce „Sieć → Radia”. Mapa pokazuje dane z urządzeń.");
+  }
   $("map-notes").replaceChildren(...notes.map((n) => el("div", "notice warn", n)));
   if (mapUi.selected && !d.nodes.some((n) => n.id === mapUi.selected)) mapUi.selected = null;
   if (!d.nodes.length) {
