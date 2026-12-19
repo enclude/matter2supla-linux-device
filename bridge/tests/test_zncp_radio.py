@@ -82,6 +82,11 @@ async def test_restores_backup_with_keys(box, tmp_path, keys_api):
             key_table=[zigpy.state.Key(key=t.KeyData(b"\x11" * 16), partner_ieee=BULB, tx_counter=22009,
                                        rx_counter=139265)],
             children=[], nwk_addresses={BULB: t.NWK(0xA228)}))
+    # Tablica większa niż jedna odpowiedź KEYS_GET (16 wpisów).
+    for i in range(1, 60):
+        backup.network_info.key_table.append(zigpy.state.Key(
+            key=t.KeyData(bytes([i]) * 16), partner_ieee=t.EUI64(i.to_bytes(8, "little")),
+            tx_counter=22009 + i, rx_counter=139265 + i))
     app = await zncp_radio.ControllerApplication.new(config=_config(tmp_path), auto_form=False, start_radio=False)
     try:
         await app.connect()
@@ -93,9 +98,14 @@ async def test_restores_backup_with_keys(box, tmp_path, keys_api):
         if not keys_api:
             assert box.keys == []
             return
-        assert [(k.ieee, k.tx_counter) for k in box.keys] == [(BULB.serialize(), 22009)]
+        assert len(box.keys) == 60
         await app.load_network_info(load_devices=True)
-        assert app.state.network_info.key_table[0].partner_ieee == BULB
+        restored = app.state.network_info.key_table
+        assert len(restored) == 60
+        for saved, original in zip(restored, backup.network_info.key_table, strict=True):
+            assert saved.partner_ieee == original.partner_ieee
+            assert saved.key == original.key
+            assert (saved.tx_counter, saved.rx_counter) == (original.tx_counter, original.rx_counter)
     finally:
         await app.shutdown()
 

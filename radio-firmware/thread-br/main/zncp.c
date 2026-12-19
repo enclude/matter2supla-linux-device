@@ -1042,8 +1042,16 @@ static void do_key_set(const req_t *r)
     }
     ezb_secur_remove_device_key_pair(&k.device_address);
     ezb_err_t e = ezb_secur_set_device_key_pair(&k);
+    // Potwierdź dopiero po odczycie wpisu z tablicy stosu. Nie wypisuj kluczy w dzienniku.
+    ezb_secur_device_key_pair_info_t saved = {0};
+    bool verified = e == EZB_ERR_NONE &&
+                    ezb_secur_get_device_key_pair(&k.device_address, &saved) == EZB_ERR_NONE &&
+                    memcmp(saved.link_key, k.link_key, sizeof(k.link_key)) == 0 &&
+                    saved.outgoing_frame_cntr >= k.outgoing_frame_cntr &&
+                    saved.incoming_frame_cntr >= k.incoming_frame_cntr;
+    memset(&saved, 0, sizeof(saved));
     memset(&k, 0, sizeof(k));
-    respond_status(r->link, r->cmd, r->id, e == EZB_ERR_NONE ? M2S_ZNCP_OK : M2S_ZNCP_E_STACK);
+    respond_status(r->link, r->cmd, r->id, verified ? M2S_ZNCP_OK : M2S_ZNCP_E_STACK);
 #endif
 }
 
