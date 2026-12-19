@@ -18,6 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from . import relay_cover
+from .config import GROUP_LIGHT_TYPES, GROUP_MEMBER_TYPE
 
 # Rodzaje, których brak w nowym urządzeniu nie blokuje zamiany (kanał zostaje odłączony).
 OPTIONAL_KINDS = ("meter",)
@@ -99,3 +100,26 @@ def match(targets: list[Slot], found: list[Slot]) -> Match:
             "typu kanału SUPLA nie wolno zmienić"
         )
     return Match(mapping=mapping, missing=tuple(missing), unused=tuple(s for s in found if s not in used))
+
+
+def match_group_lights(channels: Match, memberships: list[tuple[int, str]]) -> dict[int, Slot]:
+    """Zachowaj własne kanały świateł. Dla pozostałych wystarczą możliwości wymagane przez grupę."""
+    allowed: dict[int, set[str]] = {}
+    for endpoint, group in memberships:
+        # Starsze konfiguracje mogą zawierać to samo światło w kilku grupach.
+        allowed.setdefault(endpoint, set(GROUP_LIGHT_TYPES[group])).intersection_update(GROUP_LIGHT_TYPES[group])
+    own = {old.endpoint: new for old, new in channels.mapping.items() if old.kind in GROUP_MEMBER_TYPE.values()}
+    free = list(channels.unused)
+    result = {}
+    # Najpierw grupy o największych wymaganiach, żeby np. nie zająć jedynej lampy RGB dla grupy WW.
+    for endpoint in sorted(allowed, key=lambda e: len(allowed[e])):
+        slot = own.get(endpoint)
+        if slot is None:
+            candidates = [s for s in free if s.kind in allowed[endpoint]]
+            if candidates:
+                slot = min(candidates, key=lambda s: s.endpoint != endpoint)
+                free.remove(slot)
+        if slot is None or slot.kind not in allowed[endpoint]:
+            raise ReplaceError(f"nowe urządzenie nie obsługuje funkcji wymaganych przez grupę (endpoint {endpoint})")
+        result[endpoint] = slot
+    return result

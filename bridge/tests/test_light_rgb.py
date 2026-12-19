@@ -175,13 +175,14 @@ async def test_rgb_group_state_and_commands_fan_out(paths):  # noqa: F811
     assert sorted(a[0] for a in levels) == [14, 18]
 
 
-async def test_groups_stay_homogeneous(paths):  # noqa: F811
+async def test_group_requires_matching_capabilities(paths):  # noqa: F811
     manager = await rgb_manager(paths, cws_at(14), bulb_node_at(3))
     await manager.auto_add()
     with pytest.raises(ManagerError):
         await manager.create_group("Mieszana", [(14, 1), (3, 1)], "light_rgb_group")
-    with pytest.raises(ManagerError):
-        await manager.create_group("Biel", [(14, 1)], "light_group")
+    white = await manager.create_group("Biel", [(14, 1)], "light_group")
+    assert white.members == ((14, 1),)
+    await manager.set_group_members(white.name, [])
     with pytest.raises(ManagerError):
         await manager.create_group("Nieznana", [], "nonsense")
     group = await manager.create_group("Kolor", [(14, 1)], "light_rgb_group")
@@ -193,3 +194,41 @@ def bulb_node_at(node_id):
     node = bulb_node()
     node["node_id"] = node_id
     return node
+
+
+async def test_group_claims_the_whole_device_until_last_output_removed(paths):
+    lamp = cws_at(14)
+    attrs = lamp["attributes"]
+    attrs.update({"2/" + key[2:]: value for key, value in attrs.items() if key.startswith("1/")})
+    manager = await rgb_manager(paths, lamp)
+    await manager.auto_add()
+    first = await manager.create_group("Jasność", [(14, 1)], "light_dimmer_group")
+    second = await manager.create_group("Biel", [])
+    before = paths[0].read_bytes()
+    with pytest.raises(ManagerError, match="należy już"):
+        await manager.create_group("Trzecia", [(14, 1)])
+    with pytest.raises(ManagerError, match="należy już"):
+        await manager.set_group_members(second.name, [(14, 2)])
+    with pytest.raises(ManagerError, match="należy już"):
+        await manager.convert_to_group(manager.config.devices[0].name)
+    assert paths[0].read_bytes() == before
+    assert manager._find_group(second.name).supla_channel == -1
+    await manager.set_group_members(first.name, [(14, 1), (14, 2)])
+    await manager.set_group_members(first.name, [(14, 2)])
+    with pytest.raises(ManagerError, match="należy już"):
+        await manager.set_group_members(second.name, [(14, 1)])
+    await manager.set_group_members(first.name, [])
+    assert (await manager.set_group_members(second.name, [(14, 1)])).members == ((14, 1),)
+
+
+async def test_pair_rgb_into_dimmer_keeps_individual_color_controls(paths):
+    manager = await rgb_manager(paths)
+    group = await manager.create_group("Jasność", [], "light_dimmer_group")
+    await manager._assign_new_node(14, cws_at(14), "group:" + group.name)
+    await manager.auto_add()
+    assert len(manager.config.devices) == 1
+    view, = manager.snapshot()["devices"]
+    assert view["type"] == "light_dimmer_group"
+    member = view["members"][0]["device"]
+    assert member["type"] == "light_rgb" and member["supla_channel"] == -1
+    assert member["color"] and member["temperature"] is not None

@@ -25,6 +25,7 @@ from . import device_settings as ds
 from . import z2s
 from . import replace as replacing
 from .config import (
+    GROUP_LIGHT_TYPES,
     GROUP_MEMBER_TYPE,
     MAX_TRANSITION,
     TRANSITION_TYPES,
@@ -754,7 +755,7 @@ class Manager:
     # --- grupy świateł ------------------------------------------------------
 
     def lights(self) -> list[dict[str, Any]]:
-        """Światła, które mogą należeć do grupy (także te już w grupach); `kind` to rodzaj grupy, do której pasują."""
+        """Światła z pełnym rodzajem sterowania w `kind` oraz listą zgodnych grup w `compatible_groups`."""
         own = {(d.node_id, d.endpoint): d for d in self.config.devices if d.type in SINGLE_LIGHTS}
         found: dict[tuple[int, int], dict[str, Any]] = {}
         for node_id, node in sorted(self.core.nodes.items()):
@@ -773,6 +774,7 @@ class Manager:
                 )
                 found[(node_id, endpoint)] = {
                     "kind": LIGHT_TO_GROUP[member_type],
+                    "compatible_groups": [g for g in GROUP_TYPES if member_type in GROUP_LIGHT_TYPES[g]],
                     "label": label,
                     "available": bool(node["available"]),
                     "supla_channel": dev.supla_channel if dev else None,
@@ -781,24 +783,31 @@ class Manager:
             for target in group.members:
                 found.setdefault(
                     target,
-                    {"kind": group.type, "label": "nieznane urządzenie", "available": False, "supla_channel": None},
+                    {"kind": group.type, "compatible_groups": [], "label": "nieznane urządzenie", "available": False, "supla_channel": None},
                 )
         return [
             {"node_id": str(node_id), "endpoint": endpoint, **info}
             for (node_id, endpoint), info in sorted(found.items())
         ]
 
+    def _other_group(self, node_id: int, current: Device | None = None) -> Device | None:
+        # Przynależność dotyczy całego urządzenia, także gdy ma kilka niezależnych wyjść.
+        return next((g for g in self.groups() if g is not current and any(n == node_id for n, _ in g.members)), None)
+
     def _check_members(
-        self, members: list[tuple[int, int]], current: tuple[tuple[int, int], ...] = (), kind: str = GROUP_TYPE
+        self, members: list[tuple[int, int]], kind: str, current: Device | None = None
     ) -> list[tuple[int, int]]:
         members = list(dict.fromkeys(members))
         if len(members) > MAX_GROUP_MEMBERS:
             raise ManagerError(f"grupa może mieć najwyżej {MAX_GROUP_MEMBERS} świateł")
         for node_id, endpoint in members:
-            if (node_id, endpoint) in current:
+            if current is not None and (node_id, endpoint) in current.members:
                 continue  # światło już w grupie zostaje, nawet gdy chwilowo nie odpowiada
+            other = self._other_group(node_id, current)
+            if other is not None:
+                raise ManagerError(f"Urządzenie należy już do grupy „{other.caption or other.name}”. Najpierw usuń je z tej grupy.")
             node = self.core.nodes.get(node_id)
-            if node is None or endpoint_type(node["attributes"], endpoint) != GROUP_MEMBER_TYPE[kind]:
+            if node is None or endpoint_type(node["attributes"], endpoint) not in GROUP_LIGHT_TYPES[kind]:
                 raise ManagerError(
                     f"węzeł {node_id} endpoint {endpoint} nie pasuje do rodzaju świateł w tej grupie"
                 )
@@ -838,7 +847,7 @@ class Manager:
             devices = list(self.config.devices)
             if kind not in GROUP_TYPES:
                 raise ManagerError("nieznany rodzaj grupy")
-            checked = tuple(self._check_members(members, (), kind))
+            checked = tuple(self._check_members(members, kind))
             channel = self._next_channel(devices) if checked else NO_CHANNEL
             taken = {d.name for d in devices} | {d.name for d in self._extras}
             counter = 1
@@ -864,7 +873,7 @@ class Manager:
 
     async def _set_group_members(self, name: str, members: list[tuple[int, int]]) -> Device:
         group = self._find_group(name)
-        checked = tuple(self._check_members(members, group.members, group.type))
+        checked = tuple(self._check_members(members, group.type, group))
         updated = dataclasses.replace(group, members=checked)
         if group.supla_channel == NO_CHANNEL and checked:
             # Pierwsze światło: dopiero teraz grupa zajmuje (nieusuwalny) kanał SUPLA.
@@ -1230,9 +1239,9 @@ class Manager:
                 return Slot(dev.type, dev.former_endpoint or 0)
             return Slot(dev.type, dev.endpoint, dev.endpoint_down)
 
-        targets = [target_of(d) for d in own] + [Slot(GROUP_MEMBER_TYPE[g.type], m[1]) for g, m in memberships]
         try:
-            result = replacing.match(targets, node_slots(attrs))
+            result = replacing.match([target_of(d) for d in own], node_slots(attrs))
+            group_slots = replacing.match_group_lights(result, [(m[1], g.type) for g, m in memberships])
         except ReplaceError as err:
             raise ManagerError(f"{err}. Nic nie zmieniono.") from None
         own_ids = {id(d) for d in own}
@@ -1268,9 +1277,8 @@ class Manager:
                     )
                     moved += 1
             elif dev.type in GROUP_TYPES and old_node is not None and any(n == old_node for n, _ in dev.members):
-                kind = GROUP_MEMBER_TYPE[dev.type]
                 members = [
-                    (new_node, result.mapping[Slot(kind, e)].endpoint) if n == old_node else (n, e)
+                    (new_node, group_slots[e].endpoint) if n == old_node else (n, e)
                     for n, e in dev.members
                 ]
                 dev = dataclasses.replace(dev, members=tuple(dict.fromkeys(members)))
@@ -1278,9 +1286,11 @@ class Manager:
             new_devices.append(dev)
         used = {(new_node, s.endpoint) for s in result.mapping.values()}
         used |= {(new_node, s.endpoint_down) for s in result.mapping.values() if s.endpoint_down is not None}
+        used.update((new_node, slot.endpoint) for slot in group_slots.values())
+        unused = [s for s in result.unused if s not in group_slots.values()]
         no_channel = [t for t in self.config.no_channel if t not in used]
         # Pozostałe funkcje nowego urządzenia: bez kanału (można je dodać z listy), jak w wersji ESP.
-        no_channel += [(new_node, s.endpoint) for s in result.unused if (new_node, s.endpoint) not in used]
+        no_channel += [(new_node, s.endpoint) for s in unused if (new_node, s.endpoint) not in used]
         if old_node is not None and old_node != new_node and old_node in self.core.nodes:
             # Stare urządzenie zostaje w kontrolerze jako zapasowe, bez kanału.
             no_channel += [(old_node, e) for e in node_endpoints(self.core.nodes[old_node]["attributes"])]
@@ -1290,7 +1300,7 @@ class Manager:
             message = f"Węzeł {new_node} przejął kanały {'węzła ' + str(old_node) if old_node else 'odłączonego urządzenia'} (kanały i miejsca w grupach: {moved})."
         if detached_meters:
             message += " Nowe urządzenie nie mierzy energii, więc kanał licznika zostaje odłączony (offline)."
-        if result.unused:
+        if unused:
             message += " Pozostałe funkcje nowego urządzenia są bez kanału - można je dodać z listy urządzeń."
         return ReplacePlan(devices=new_devices, no_channel=no_channel, message=message)
 
@@ -1435,6 +1445,8 @@ class Manager:
             group_type = LIGHT_TO_GROUP.get(dev.type)
             if group_type is None or not dev.has_node or dev.supla_channel == NO_CHANNEL:
                 raise ManagerError("w grupę można zamienić tylko kanał pojedynczego światła Matter lub Zigbee")
+            if self._other_group(dev.node_id):
+                raise ManagerError("Urządzenie należy już do grupy. Najpierw usuń je z tej grupy.")
             if SUPLA_TYPES[group_type] != SUPLA_TYPES[dev.type]:
                 raise ManagerError("grupa ma inny typ kanału SUPLA niż to światło")  # pilnuje trwałości kanału
             group = Device(
@@ -2109,9 +2121,9 @@ class Manager:
             if target == TARGET_COVER_RELAYS:
                 return await self._add_cover_relays(node_id, attributes, endpoints, held)
             group = self._find_group(target[len(TARGET_GROUP_PREFIX):])
-            lights = [(node_id, e) for e in endpoints if endpoint_type(attributes, e) == GROUP_MEMBER_TYPE[group.type]]
+            lights = [(node_id, e) for e in endpoints if endpoint_type(attributes, e) in GROUP_LIGHT_TYPES[group.type]]
             if not lights:
-                return "To urządzenie nie trafiło do grupy (grupa przyjmuje tylko światła tego samego rodzaju, co jej dotychczasowe)."
+                return "To urządzenie nie trafiło do grupy, bo nie obsługuje wymaganych funkcji światła."
             await self._set_group_members(group.name, list(group.members) + lights)
             return f"Światło dodane do grupy „{group.caption or group.name}”."
 
@@ -2568,7 +2580,7 @@ class Manager:
         if dev.type in GROUP_TYPES:
             # Światła grupy z własnym widokiem (stan, suwaki, nazwa do komend) - panel pokazuje je pod grupą.
             by_target = {
-                (d.node_id, d.endpoint): d for d in self.core.devices if d.type == GROUP_MEMBER_TYPE[dev.type]
+                (d.node_id, d.endpoint): d for d in self.core.devices if d.type in SINGLE_LIGHTS
             }
             members = []
             for node_id, endpoint in dev.members:
@@ -2628,7 +2640,7 @@ class Manager:
             # Zamiana i odłączanie (panel liczy z tego przyciski); odcisk = czy rozpoznamy urządzenie po ponownym parowaniu.
             view["replace_options"] = self.replace_options(dev)
             view["can_detach"] = dev.has_node
-            view["can_group"] = dev.has_node and dev.type in LIGHT_TO_GROUP
+            view["can_group"] = dev.has_node and dev.type in LIGHT_TO_GROUP and self._other_group(dev.node_id) is None
             view["fingerprint"] = dev.has_node and self.fingerprints.has(dev.node_id)
         if dev.type in TRANSITION_TYPES and any(d is dev for d in self.config.devices):
             # ustawienie łącznika (devices.yaml), nie urządzenia: czas przejścia komend jasności i barwy

@@ -17,7 +17,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from m2s_bridge import zigbee as zb
 from conftest import PANEL_AUTH, PANEL_PASSWORD
 from m2s_bridge.config import load_config, parse_config, zigbee_key
-from m2s_bridge.manager import Manager
+from m2s_bridge.manager import Manager, ManagerError
 from m2s_bridge.web import create_app
 from m2s_bridge.zigbee_model import ZigbeeSettings
 
@@ -179,6 +179,8 @@ async def test_mixed_group_and_native_zigbee_group(tmp_path):
     members = [(zigbee_key(BULB_IEEE), 1), (zigbee_key(BULB2_IEEE), 1), (4, 1)]
     group = await manager.create_group("Salon", members)
     assert group.members == tuple(members)
+    with pytest.raises(ManagerError, match="należy już"):
+        await manager.create_group("Druga", [members[0]], "light_dimmer_group")
     await service.sync_groups()
     zgroups = list(gateway.application_controller.groups.values())
     assert len(zgroups) == 1 and len(zgroups[0].members) == 2

@@ -31,8 +31,14 @@ GROUP_TYPE = "light_group"
 RGB_GROUP_TYPE = "light_rgb_group"
 DIMMER_GROUP_TYPE = "light_dimmer_group"
 GROUP_TYPES = (GROUP_TYPE, RGB_GROUP_TYPE, DIMMER_GROUP_TYPE)
-# Grupa jest jednorodna: każdy rodzaj grupy ma swój rodzaj świateł i własny typ kanału SUPLA.
-GROUP_MEMBER_TYPE = {GROUP_TYPE: "light_cct", RGB_GROUP_TYPE: "light_rgb", DIMMER_GROUP_TYPE: "light_dimmer"}
+# Pierwszy typ określa zakres poleceń grupy i odpowiadający mu kanał pojedynczego światła.
+# Pozostałe obsługują te same polecenia, a dodatkowe funkcje zachowują przy sterowaniu indywidualnym.
+GROUP_LIGHT_TYPES = {
+    GROUP_TYPE: ("light_cct", "light_rgb"),
+    RGB_GROUP_TYPE: ("light_rgb",),
+    DIMMER_GROUP_TYPE: ("light_dimmer", "light_cct", "light_rgb"),
+}
+GROUP_MEMBER_TYPE = {group: kinds[0] for group, kinds in GROUP_LIGHT_TYPES.items()}
 # Kanały z własnym czasem przejścia komend jasności i barwy (pole `transition`, dziesiąte części sekundy).
 TRANSITION_TYPES = ("light_cct", "light_rgb", "light_dimmer", *GROUP_TYPES)
 MAX_TRANSITION = 600  # 60 s

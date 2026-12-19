@@ -293,6 +293,29 @@ async def test_replace_moves_group_membership_and_own_channel(paths):
     lock_ok(manager, paths)
 
 
+async def test_replace_white_light_in_dimmer_group(paths):
+    manager = await make(paths, cct(3))
+    await manager.create_group("Jasność", [(3, 1)], "light_dimmer_group")
+    await manager.core.handle_event("node_added", cct(7))
+    await manager._apply(list(manager.config.devices), list(manager.config.no_channel) + [(7, 1)])
+    await manager.replace_device("kajplats_e27_ws_globe_1521lm_3", 7)
+    assert by_channel(manager)[0][:3] == ("light_cct", 7, 1)
+    assert manager.groups()[0].members == ((7, 1),)
+    lock_ok(manager, paths)
+
+
+def test_replace_light_without_own_channel_respects_all_previous_groups():
+    from m2s_bridge.replace import match_group_lights
+
+    rgb = Slot("light_rgb", 2)
+    white = Slot("light_cct", 1)
+    result = match([], [rgb, white])
+    groups = [(2, "light_dimmer_group"), (1, "light_group"), (1, "light_rgb_group")]
+    assert match_group_lights(result, groups) == {1: rgb, 2: white}
+    with pytest.raises(ReplaceError):
+        match_group_lights(match([], [white]), groups)
+
+
 async def test_replace_relay_cover(paths):
     manager = await make(paths, relay_node(4), auto_add=False)
     await manager.add_device(4, 1, "cover_relays", 2)

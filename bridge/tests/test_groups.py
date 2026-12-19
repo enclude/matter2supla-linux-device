@@ -8,6 +8,7 @@ import json
 import pytest
 import yaml
 
+from m2s_bridge import light
 from m2s_bridge.config import ConfigError, Device, load_config, parse_config
 from m2s_bridge.core import BridgeCore
 from m2s_bridge.manager import Manager, ManagerError
@@ -53,10 +54,10 @@ class Recorder:
         return [p for t, p in self.published if t == topic][-1]
 
 
-async def make_core(*nodes):
+async def make_core(*nodes, group=GROUP):
     recorder = Recorder()
     core = BridgeCore(parse_config({}), recorder)
-    core.set_devices([GROUP])
+    core.set_devices([group])
     core.recorder, core.sender = recorder, Sender()
     await core.matter_connected(core.sender, list(nodes))
     return core
@@ -179,7 +180,9 @@ async def test_group_is_one_channel_and_singles_stay(paths):
     assert snapshot["devices"][1]["last_seen"] is not None and snapshot["devices"][0]["product"]
     assert snapshot["devices"][1]["members_available"] == 1
     assert snapshot["lights"] == [
-        {"node_id": "3", "endpoint": 1, "kind": "light_group", "label": manager.config.devices[0].caption, "available": True, "supla_channel": 0}
+        {"node_id": "3", "endpoint": 1, "kind": "light_group",
+         "compatible_groups": ["light_group", "light_dimmer_group"],
+         "label": manager.config.devices[0].caption, "available": True, "supla_channel": 0}
     ]
     with pytest.raises(ManagerError):
         await manager.set_group_members(group.name, [(9, 1)])  # nie ma takiego światła
@@ -249,8 +252,8 @@ async def test_removed_member_does_not_get_channel_by_itself(paths):
     assert saved["devices"][0]["members"] == [{"node_id": 3, "endpoint": 1}]
 
 
-async def test_group_accepts_only_its_own_kind_of_device(paths):
-    # Grupa jest jednorodna: ściemniacz z regulacją bieli. Gniazdko (ani inny rodzaj światła) nie wejdzie.
+async def test_light_group_rejects_plugs(paths):
+    # Gniazdko nie obsługuje wspólnych poleceń grupy świateł.
     manager = await make_manager(paths, node(3), make_node(7, on=True))
     group = await manager.create_group("Salon", [(3, 1)])
     with pytest.raises(ManagerError):
@@ -323,8 +326,8 @@ async def test_dimmer_group_channel_and_commands(paths):
     with pytest.raises(ManagerError, match="osobną grupę"):
         await manager.convert_to_group(single.name)
     group = await manager.create_group("Jasność", [(3, 1), (4, 1)], "light_dimmer_group")
-    with pytest.raises(ManagerError):
-        await manager.set_group_members(group.name, [(5, 1)])
+    group = await manager.set_group_members(group.name, [(3, 1), (4, 1), (5, 1)])
+    assert group.members == ((3, 1), (4, 1), (5, 1))
     config = load_config(paths[0])
     channels = build_supla_config(config, "svr.example.org", "a@example.org")["channels"]
     assert channels[group.supla_channel]["type"] == channels[single.supla_channel]["type"] == "MatterDimmer"
@@ -337,3 +340,65 @@ async def test_dimmer_group_channel_and_commands(paths):
     assert sorted((n, c) for n, c, _ in sender.sent) == [(3, "MoveToLevelWithOnOff"), (4, "MoveToLevelWithOnOff")]
     await core.matter_disconnected()
     assert recorder.last(f"m2s/group/{group.name}/state") == "-1 0"
+
+
+async def test_dimmer_group_uses_brightness_only_for_ww_ws_and_cws():
+    from test_light_rgb import cws_at
+
+    group = Device(**{**GROUP.__dict__, "type": "light_dimmer_group", "members": ((3, 1), (4, 1), (5, 1))})
+    core = await make_core(
+        dimmer_node(3), node(4, level=127),
+        cws_at(5, **{"1/768/8": light.COLOR_MODE_HS, "1/8/0": 64}), group=group,
+    )
+    assert core.recorder.last(STATE) == "1 100"
+    await core.handle_mqtt(SET, b"42 95")
+    assert sorted((n, command, payload["level"]) for n, command, payload in core.sender.sent) == [
+        (n, "MoveToLevelWithOnOff", light.percent_to_level(42)) for n in (3, 4, 5)
+    ]
+    for node_id in (3, 4):
+        await core.handle_event("attribute_updated", [node_id, "1/6/0", False])
+    assert core.recorder.last(STATE) == "1 25"
+    core.sender.sent.clear()
+    await core.handle_mqtt(SET, b"0")
+    assert core.sender.sent == [(5, "Off", None)]
+
+
+async def test_white_group_switches_cws_to_white_at_unchanged_temperature():
+    from test_light_rgb import cws_at
+
+    # 370 miredów to 46 w skali SUPLA dla KAJPLATS CWS.
+    core = await make_core(node(3, on=False), cws_at(4, **{"1/768/8": light.COLOR_MODE_HS}))
+    assert core.recorder.last(STATE) == "1 100 46"
+    await core.handle_mqtt(SET, b"42 -1")
+    assert sorted((n, command) for n, command, _ in core.sender.sent) == [
+        (3, "MoveToLevelWithOnOff"), (4, "MoveToLevelWithOnOff"),
+    ]
+    core.sender.sent.clear()
+    await core.handle_mqtt(SET, b"42 46")
+    commands = [(command, payload) for n, command, payload in core.sender.sent if n == 4]
+    assert [command for command, _ in commands] == ["MoveToColorTemperature", "MoveToLevelWithOnOff"]
+    assert commands[0][1] == {
+        "colorTemperatureMireds": 370, "transitionTime": light.TRANSITION,
+        "optionsMask": light.EXECUTE_IF_OFF, "optionsOverride": light.EXECUTE_IF_OFF,
+    }
+
+
+@pytest.mark.parametrize(
+    ("kind", "accepted", "rejected"),
+    [
+        ("light_dimmer_group", [3, 4, 5], [6]),
+        ("light_group", [4, 5], [3, 6]),
+        ("light_rgb_group", [5], [3, 4, 6]),
+    ],
+)
+async def test_group_rejects_members_without_required_controls(paths, kind, accepted, rejected):
+    from test_light_rgb import cws_at
+
+    manager = await make_manager(paths, dimmer_node(3), node(4), cws_at(5), make_node(6, on=True))
+    members = [(n, 1) for n in accepted]
+    group = await manager.create_group("Światła", members, kind)
+    assert group.members == tuple(members)
+    for other in rejected:
+        with pytest.raises(ManagerError):
+            await manager.set_group_members(group.name, [*members, (other, 1)])
+    assert manager._find_group(group.name).members == tuple(members)

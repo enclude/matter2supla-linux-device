@@ -199,7 +199,7 @@ class BridgeCore:
 
     @staticmethod
     def members_of(group: Device) -> list[Device]:
-        """Światła grupy jako urządzenia swojego rodzaju (bez kanału, tylko do odczytu i komend)."""
+        """Widok świateł ograniczony do wspólnych funkcji grupy. Indywidualne sterowanie korzysta z pełnego typu."""
         return [
             Device(
                 name=f"{group.name}:{node_id}/{endpoint}",
@@ -1084,8 +1084,16 @@ class BridgeCore:
         ok = True
         if (temperature is not None and not 0 <= temperature <= 100) or dev.type == DIMMER_TYPE:
             temperature = None
-        if temperature is not None and temperature != current["temperature"]:
-            low, high = light.mireds_range(self._attributes(dev) or {}, dev.endpoint)
+        attrs = self._attributes(dev) or {}
+        # CWS w grupie WS może nadal świecić kolorem mimo zapamiętanej docelowej temperatury.
+        color_lamp = light.is_color_capable(attrs, dev.endpoint)
+        if color_lamp and brightness == 0:
+            temperature = None
+        if temperature is not None and (
+            temperature != current["temperature"]
+            or (color_lamp and attrs.get(light.color_mode_path(dev.endpoint)) != light.COLOR_MODE_CT)
+        ):
+            low, high = light.mireds_range(attrs, dev.endpoint)
             ok &= await self._invoke(
                 dev,
                 light.COLOR_CLUSTER,
