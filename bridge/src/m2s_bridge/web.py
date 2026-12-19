@@ -1406,6 +1406,13 @@ def create_app(
         log.warning("panel: zlecono aktualizację bramki %s -> %s", manager.updates.current, data.get("target"))
         return web.json_response({"ok": True})
 
+    async def gateway_update_automatic(request: web.Request) -> web.Response:
+        data = await body(request)
+        enabled = data.get("enabled")
+        gu.set_auto_update(config_dir, enabled, auth.configured)
+        log.info("panel: automatyczne aktualizacje bramki %s", "włączone" if enabled else "wyłączone")
+        return web.json_response({"ok": True})
+
     async def gateway_update_check(request: web.Request) -> web.Response:
         """„Sprawdź teraz”: jedno zapytanie o najnowsze wydanie (najwyżej raz na minutę)."""
         await body(request)
@@ -1882,6 +1889,7 @@ def create_app(
             web.post("/api/maintenance/esp-import/start", esp_import_start),
             web.post("/api/maintenance/esp-import/cancel", esp_import_cancel),
             web.post("/api/update/start", gateway_update_start),
+            web.post("/api/update/automatic", gateway_update_automatic),
             web.post("/api/update/check", gateway_update_check),
             web.post("/api/qr", qr),
             web.post(QR_FRAME_PATH, qr_frame),

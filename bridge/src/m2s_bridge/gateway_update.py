@@ -14,7 +14,10 @@ odczytane przez łącznik z GitHuba). Host sam odczytuje najnowsze wydanie z ofi
 i aktualizuje tylko wtedy, gdy to ta sama wersja i jest nowsza od zainstalowanej - żadnych adresów,
 gałęzi ani opcji z łącznika.
 
-Stan i historię prób host zapisuje w `config/update-status.json`, a koniec dziennika w `config/update.log`.
+Harmonogram działa niezależnie od zleceń ręcznych. Panel może zapisać rezygnację
+w `config/auto-update.disabled`. Termin, źródło wydania i zasady aktualizacji ustala host.
+
+Stan i historię prób zleconych z panelu host zapisuje w `config/update-status.json`, a koniec dziennika w `config/update.log`.
 Te pliki leżą w katalogu, do którego piszą też inne kontenery (`supla`), więc są czytane jak dane z
 zewnątrz: bez dowiązań, z limitem rozmiaru, każde pole sprawdzane. Plik przetrwa restart łącznika, który
 sama aktualizacja powoduje - panel pokazuje postęp i wynik, gdy łącznik wróci.
@@ -26,6 +29,7 @@ import json
 import os
 import re
 import stat
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -38,6 +42,8 @@ STATUS_NAME = "update-status.json"
 LOG_NAME = "update.log"
 UNITS_KEY = "update"
 UNITS_VERSION = 1
+AUTO_UPDATE_KEY = "auto_update"
+AUTO_UPDATE_DISABLED_NAME = "auto-update.disabled"
 
 REQUEST_STALE_SEC = 120        # po tym czasie host nie podjął zlecenia (jednostka nie działa)
 MIN_GAP_SEC = 15 * 60          # jak M2S_PANEL_UPDATE_GAP_MIN w host/panel-update.sh
@@ -164,10 +170,57 @@ def _pending(config_dir: Path | None, now: float) -> tuple[bool, bool]:
     return True, now - info.st_mtime > REQUEST_STALE_SEC
 
 
+def _auto_update_reason(support: int | None, password_set: bool) -> str | None:
+    if support == 0:
+        return "na hoście ustawiono M2S_AUTO_UPDATE=0 w pliku .env"
+    if not support:
+        return "host nie ma jeszcze obsługi automatycznych aktualizacji"
+    if not password_set:
+        return "zmiana ustawienia wymaga hasła panelu"
+    return None
+
+
+def _auto_update_enabled(config_dir: Path | None, support: int | None) -> bool:
+    if config_dir is None or not support:
+        return False
+    try:
+        (config_dir / AUTO_UPDATE_DISABLED_NAME).lstat()
+    except FileNotFoundError:
+        return True
+    except OSError:
+        pass  # gdy host nie może sprawdzić pliku, pomija aktualizację
+    return False
+
+
+def set_auto_update(config_dir: Path | None, enabled: Any, password_set: bool) -> None:
+    """Zapisuje rezygnację z aktualizacji według harmonogramu hosta."""
+    if config_dir is None:
+        raise UpdateError("ustawienie wymaga katalogu konfiguracji na dysku")
+    if not isinstance(enabled, bool):
+        raise UpdateError("enabled musi mieć wartość true albo false")
+    reason = _auto_update_reason(mt.host_units(config_dir).get(AUTO_UPDATE_KEY), password_set)
+    if reason:
+        raise UpdateError(reason)
+    marker = config_dir / AUTO_UPDATE_DISABLED_NAME
+    if enabled:
+        marker.unlink(missing_ok=True)
+        return
+    fd, filename = tempfile.mkstemp(prefix=f".{marker.name}-", dir=config_dir)
+    temp = Path(filename)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(b"1\n")
+        temp.replace(marker)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
 def view(config_dir: Path | None, version: dict[str, Any], password_set: bool, now: float | None = None) -> dict[str, Any]:
     """Pole `gateway_update` w stanie panelu: czy przycisk działa (a jeśli nie - dlaczego), postęp, historia."""
     now = time.time() if now is None else now
     units = mt.host_units(config_dir)
+    auto_support = units.get(AUTO_UPDATE_KEY)
+    auto_reason = _auto_update_reason(auto_support, password_set)
     status = read_status(config_dir)
     pending, stale = _pending(config_dir, now)
     current, latest = version.get("current"), version.get("latest")
@@ -177,6 +230,11 @@ def view(config_dir: Path | None, version: dict[str, Any], password_set: bool, n
         "supported": units.get(UNITS_KEY, 0) >= UNITS_VERSION,
         # jednostki kopii są (nowe skrypty hosta), a aktualizacji z panelu nie: wyłączona (domyślnie, M2S_PANEL_UPDATE)
         "disabled": "backup" in units and units.get(UNITS_KEY) == 0,
+        "auto_update": {
+            "enabled": _auto_update_enabled(config_dir, auto_support),
+            "can_change": auto_reason is None,
+            "reason": auto_reason,
+        },
         "release": parse_version(current) is not None,
         "current": current,
         "latest": latest,

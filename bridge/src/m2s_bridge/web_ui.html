@@ -944,7 +944,15 @@
     </div>
     <div id="gw-hint"></div>
     <div id="gw-status"></div>
-    <details class="more"><summary>Jak to działa?</summary><p>„Aktualizuj” instaluje wyłącznie najnowsze wydanie z oficjalnego repozytorium projektu - host sam sprawdza na GitHubie, które to jest. Najpierw robi kopię zapasową stanu (lista kopii: zakładka System, „sprzed aktualizacji”), potem podmienia pliki projektu i obrazy łącznika i supla-device i przez ok. minutę sprawdza, czy usługi działają. Gdy coś zawiedzie, sam wraca do poprzedniej wersji. Obrazy kontrolera Matter, border routera i brokera MQTT nie są aktualizowane. Na hoście to samo robi <code>sudo ./host/update.sh</code>.</p></details>
+    <div class="field" id="gw-auto-field" hidden>
+      <label><input type="checkbox" id="gw-auto" aria-describedby="gw-auto-schedule gw-auto-reason" disabled> Automatycznie aktualizuj bramkę</label>
+      <p class="hint" id="gw-auto-schedule">W pierwszą środę miesiąca między 04:15 a 04:45 czasu hosta bramka może zainstalować nowsze stabilne wydanie. Najpierw tworzy kopię zapasową. Podczas aktualizacji nastąpi krótka przerwa w działaniu usług.</p>
+      <p class="hint" id="gw-auto-reason" hidden></p>
+      <div id="gw-auto-status" role="status"></div>
+    </div>
+    <details class="more"><summary>Jak to działa?</summary><p>„Aktualizuj” instaluje wyłącznie najnowsze wydanie z oficjalnego repozytorium projektu - host sam sprawdza na GitHubie, które to jest. Najpierw robi kopię zapasową stanu (lista kopii: zakładka System, „sprzed aktualizacji”), potem podmienia pliki projektu i obrazy łącznika i supla-device i przez ok. minutę sprawdza, czy usługi działają. Gdy coś zawiedzie, sam wraca do poprzedniej wersji. Obrazy kontrolera Matter, border routera i brokera MQTT nie są aktualizowane. Na hoście to samo robi <code>sudo ./host/update.sh</code>.</p>
+      <p>Wersje rozwojowe wymagają ręcznej aktualizacji. Niezależnie od aktualizacji host restartuje działający łącznik we wtorki między 02:30 a 04:00. Jeśli trwa kopia zapasowa lub inne zadanie serwisowe, host pomija restart.</p>
+    </details>
     <details class="more" id="gw-log-box"><summary>Dziennik ostatniej aktualizacji</summary><pre id="gw-log"></pre></details>
     <div id="gw-history"></div>
   </section>
@@ -2864,6 +2872,15 @@ function renderGatewayUpdate(state) {
   const button = $("gw-update");
   button.disabled = !gw.can_update || busy;
   button.textContent = gw.available && gw.latest ? `Aktualizuj do ${gw.latest}…` : "Aktualizuj…";
+  const automatic = gw.auto_update;
+  $("gw-auto-field").hidden = !automatic;
+  if (automatic) {
+    const toggle = $("gw-auto");
+    toggle.checked = automatic.enabled;
+    toggle.disabled = !automatic.can_change || busy;
+    $("gw-auto-reason").hidden = !automatic.reason;
+    $("gw-auto-reason").textContent = automatic.reason ? automatic.reason + "." : "";
+  }
   // Wyjaśnienie, gdy przycisk nie działa; polecenie dla hosta, gdy trzeba coś na nim włączyć.
   const hint = $("gw-hint");
   if (gw.can_update || !gw.reason || gw.reason === "zainstalowana wersja jest aktualna" || gw.running || gw.pending) {
@@ -2953,6 +2970,14 @@ async function startGatewayUpdate() {
 }
 
 $("gw-update").onclick = () => startGatewayUpdate();
+$("gw-auto").onchange = (event) => {
+  const toggle = event.currentTarget;
+  const enabled = toggle.checked;
+  toggle.checked = lastState.gateway_update.auto_update.enabled;
+  if (busy) return;
+  toggle.disabled = true;
+  act(() => post("/api/update/automatic", { enabled }), $("gw-auto-status"));
+};
 $("gw-check").onclick = () => act(() => post("/api/update/check", {}), null);   // wynik w wierszu wersji, błąd w oknie
 $("gw-log-box").addEventListener("toggle", async () => {
   if (!$("gw-log-box").open) return;

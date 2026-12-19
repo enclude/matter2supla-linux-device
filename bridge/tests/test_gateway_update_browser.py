@@ -73,6 +73,8 @@ async def test_gateway_update_button_flow(tmp_path):
             await wait_js(page, "!document.getElementById('gw-update').disabled")
             assert await page.locator("#gw-update").inner_text() == "Aktualizuj do 0.7.0…"
             assert "Zainstalowana: 0.6.0" in await page.locator("#gw-info").inner_text()
+            assert await page.locator("#gw-auto").is_disabled()
+            assert "nie ma jeszcze obsługi" in await page.locator("#gw-auto-reason").inner_text()
             # okno potwierdzenia: skok wersji, kopia, przerwa ok. minuty, wycofanie
             await page.click("#gw-update")
             dialog = page.locator("#confirm-dialog")
@@ -123,7 +125,7 @@ async def test_gateway_update_button_flow(tmp_path):
 async def test_gateway_update_disabled_host_shows_command(tmp_path):
     cfg = tmp_path / "config"
     cfg.mkdir()
-    (cfg / mt.HOST_UNITS_NAME).write_text("backup=1\nmaintenance=0\nupdate=0\n")
+    (cfg / mt.HOST_UNITS_NAME).write_text("backup=1\nmaintenance=0\nupdate=0\nauto_update=1\n")
     runner, listener = await start_panel(cfg, "0.6.0", "0.7.0")
     errors: list[str] = []
     try:
@@ -144,6 +146,16 @@ async def test_gateway_update_disabled_host_shows_command(tmp_path):
             assert await page.locator("#gw-update").is_disabled()
             assert "wyłączona" in await page.locator("#gw-hint").inner_text()
             assert "sudo ./host/update.sh" in await page.locator("#update-notice").inner_text()
+            toggle = page.get_by_role("checkbox", name="Automatycznie aktualizuj bramkę")
+            assert await toggle.is_checked()
+            assert "04:15" in await page.locator("#gw-auto-schedule").inner_text()
+            await toggle.click()
+            await wait_js(page, "!document.getElementById('gw-auto').checked")
+            assert (cfg / gu.AUTO_UPDATE_DISABLED_NAME).read_bytes() == b"1\n"
+            await toggle.click()
+            await wait_js(page, "document.getElementById('gw-auto').checked")
+            assert not (cfg / gu.AUTO_UPDATE_DISABLED_NAME).exists()
+            assert "Zapisano" in await page.locator("#gw-auto-status").inner_text()
             await browser.close()
     finally:
         await stop_panel(runner, listener)

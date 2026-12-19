@@ -248,6 +248,45 @@ async def test_panel_gating_disabled_host_and_edge_install(tmp_path):
         await client.close()
 
 
+async def test_panel_automatic_update_opt_out_is_independent_of_manual_update(tmp_path):
+    units = "backup=1\nmaintenance=0\nupdate=0\nauto_update=1\n"
+    client, cfg, _ = await panel(tmp_path, units=units)
+    marker = cfg / gu.AUTO_UPDATE_DISABLED_NAME
+    try:
+        state = (await (await client.get("/api/state")).json())["gateway_update"]
+        assert not state["can_update"] and state["auto_update"] == {"enabled": True, "can_change": True, "reason": None}
+        assert (await client.post("/api/update/automatic", json={"enabled": "false"})).status == 400
+        assert (await client.post("/api/update/automatic", json={"enabled": False},
+                                  headers={"Origin": "https://obca.example"})).status == 403
+        assert not marker.exists()
+        assert (await client.post("/api/update/automatic", json={"enabled": False})).status == 200
+        assert marker.read_bytes() == b"1\n"
+        state = (await (await client.get("/api/state")).json())["gateway_update"]
+        assert not state["auto_update"]["enabled"] and state["auto_update"]["can_change"]
+        assert (await client.post("/api/update/automatic", json={"enabled": True})).status == 200
+        assert not marker.exists() and not (cfg / gu.REQUEST_NAME).exists()
+    finally:
+        await client.close()
+
+
+@pytest.mark.parametrize(("units", "password", "login", "reason", "status"), [
+    (UNITS_ON, "tajne", True, "nie ma jeszcze obsługi", 400),
+    (UNITS_ON + "auto_update=0\n", "tajne", True, "M2S_AUTO_UPDATE=0", 400),
+    (UNITS_ON + "auto_update=1\n", None, False, "wymaga hasła", 403),
+    (UNITS_ON + "auto_update=1\n", "tajne", False, None, 401),
+])
+async def test_panel_automatic_update_gating(tmp_path, units, password, login, reason, status):
+    client, cfg, _ = await panel(tmp_path, password=password, login=login, units=units)
+    try:
+        if reason:
+            view = (await (await client.get("/api/state")).json())["gateway_update"]["auto_update"]
+            assert not view["can_change"] and reason in view["reason"]
+        assert (await client.post("/api/update/automatic", json={"enabled": False})).status == status
+        assert not (cfg / gu.AUTO_UPDATE_DISABLED_NAME).exists()
+    finally:
+        await client.close()
+
+
 async def test_panel_check_now_rate_limited(tmp_path):
     client, cfg, manager = await panel(tmp_path, latest=None)
     calls = []
