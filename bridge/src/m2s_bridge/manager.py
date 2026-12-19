@@ -414,14 +414,16 @@ class Manager:
         return [g for g in self.groups() if target in g.members]
 
     async def refresh_runtime(self, known_topics: set[str] | None = None) -> None:
-        """Uzgadnia listę urządzeń łącznika: kanały SUPLA plus światła bez kanału.
-
-        Światło bez kanału też ma swoje tematy MQTT i jest sterowalne z panelu.
-        """
+        """Dodaje sterowanie lokalne bez zapisu kanałów i bez zmiany numeracji SUPLA."""
         taken = {d.name for d in self.config.devices}
         extras: list[Device] = []
         for candidate in self.candidates():
-            if candidate["supported"] or candidate.get("type") not in SINGLE_LIGHTS:
+            kind = candidate.get("type")
+            # Dwa przekaźniki nie są roletą bez jawnego wyboru i konfiguracji.
+            if kind == cover.COVER_TYPE:
+                if not (candidate["supported"] or candidate.get("manual")):
+                    continue
+            elif kind != "onoff" and kind not in SINGLE_LIGHTS:
                 continue
             name = self._new_name(candidate["product"], candidate["node_id"], candidate["endpoint"], taken)
             taken.add(name)
@@ -477,6 +479,15 @@ class Manager:
                         else "pilot pominięty (przywrócisz go w sekcji Piloty)"
                     )
                     result.append({**base, "endpoint": None, "supported": False, "remote": True, "reason": reason})
+                    continue
+                # Po imporcie ESP kontroler zna nazwę z BasicInformation, ale może jeszcze
+                # nie mieć żadnych atrybutów poza głównym endpointem (0).
+                if not is_zigbee(node_id) and all(path.startswith("0/") for path in attrs):
+                    reason = (
+                        "Online - bramka czeka na opis funkcji"
+                        if node["available"] else "Offline - bramka nie odczytała jeszcze funkcji"
+                    )
+                    result.append({**base, "endpoint": None, "supported": False, "awaiting_details": True, "reason": reason})
                     continue
                 result.append(
                     {**base, "endpoint": None, "supported": False, "reason": "typ urządzenia jeszcze nieobsługiwany"}
@@ -2871,7 +2882,7 @@ class Manager:
             groups = {}  # panel pokaże błąd blokady, zapis nadal będzie zabroniony
         for view in devices:
             view["subdevice_id"], view["subdevice_channels"] = groups.get(view["supla_channel"], (None, []))
-        extras = {(d.node_id, d.endpoint): self._device_view(d) for d in self._extras}
+        extras = {(d.node_id, d.endpoint, d.type): self._device_view(d) for d in self._extras}
         candidates = []
         for c in self.candidates():
             item = {
@@ -2882,7 +2893,7 @@ class Manager:
                 "can_remove": not self._in_use(c["node_id"]),
                 "can_reconfigure": is_zigbee(c["node_id"]) and self._zigbee_running(),
             }
-            item["control"] = extras.get((c["node_id"], c["endpoint"]))
+            item["control"] = extras.get((c["node_id"], c["endpoint"], c.get("type")))
             candidates.append(item)
         return {
             "mqtt_connected": self.mqtt is not None,

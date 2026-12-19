@@ -610,7 +610,9 @@ class BridgeCore:
         if task is not None and not task.done():
             task.cancel()
 
-    async def handle_event(self, event: str, data: Any) -> None:
+    async def handle_event(self, event: str, data: Any) -> bool:
+        """Zwraca True, gdy raport uzupełnił dotąd nieznaną ścieżkę atrybutu."""
+        new_attribute = False
         node_id: int | None = None
         if event in ("node_added", "node_updated"):
             # Pierwszy raport węzła po restarcie serwera przychodzi tylko tędy,
@@ -624,6 +626,7 @@ class BridgeCore:
             if isinstance(data, list) and len(data) == 3 and isinstance(data[0], int):
                 node = self._nodes.get(data[0])
                 if node is not None:
+                    new_attribute = str(data[1]) not in node["attributes"]
                     node["attributes"][str(data[1])] = data[2]
                     node_id = data[0]
                     self._last_seen[node_id] = time.time()
@@ -634,6 +637,7 @@ class BridgeCore:
             for dev in self._by_node[node_id]:
                 if dev.type == relay_cover.RELAY_COVER_TYPE:
                     self._guard_relays(dev)
+        return new_attribute
 
     def _changed(self) -> None:
         for listener in list(self.change_listeners):

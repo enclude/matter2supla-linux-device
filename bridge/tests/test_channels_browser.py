@@ -389,6 +389,7 @@ async def test_imported_devices_without_channels(tmp_path):
             await page.wait_for_url(base + "/")
             await page.goto(base + "/#kanaly")
             await page.locator("#candidates-hint-offline a").wait_for()
+            assert "Online: 3 z 4. Sterowanie bez kanału: 2." in await page.inner_text("#candidates-summary")
             assert await page.locator("#candidates-hint-offline a").get_attribute("href") == "#radia"
             assert await page.locator("#candidates-hint-unsupported").is_hidden()
             assert "Online -" in await page.inner_text("#candidates")

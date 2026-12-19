@@ -109,6 +109,19 @@ async def test_join_without_channel_with_name(tmp_path):
     await finish(task)
 
 
+async def test_local_plug_control_does_not_turn_meter_into_switch(tmp_path):
+    gateway = FakeGateway([plug_snapshot()])
+    manager, _, task = await make(tmp_path, gateway, auto_add=False)
+    try:
+        rows = {c["type"]: c for c in manager.snapshot()["candidates"]}
+        assert rows["meter"]["control"] is None
+        await manager.device_command(rows["onoff"]["control"]["name"], "on")
+        assert gateway.devices[PLUG_IEEE].cluster(1, 6).calls[-1][0] == "on"
+        assert not manager.config.devices
+    finally:
+        await finish(task)
+
+
 async def test_join_with_channel_and_name(tmp_path):
     gateway = FakeGateway([])
     manager, _, task = await make(tmp_path, gateway)

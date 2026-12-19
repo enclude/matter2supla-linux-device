@@ -122,7 +122,7 @@ async def test_radio_antenna_control(tmp_path):
 
 
 async def test_imported_network_choice_without_dataset_in_browser(tmp_path):
-    _, _, runner, listener = await panel(tmp_path, PANEL_PASSWORD)
+    _, _, runner, listener = await panel(tmp_path, PANEL_PASSWORD, auto_add=False)
     box = dict(id=BOX_ID, name="Radio", supported=True, reachable=True, ours=True, thread_radio=False)
     try:
         async with playwright_api.async_playwright() as p:
@@ -133,6 +133,7 @@ async def test_imported_network_choice_without_dataset_in_browser(tmp_path):
             async def status(route):
                 data = await (await route.fetch()).json()
                 data["radios"] = {"boxes": [box], "esp_network": {"channel": 15}}
+                data["esp_import"] = {"host": "ok", "network_only_supported": True}
                 await route.fulfill(json=data)
 
             await page.route("**/api/state", status)
@@ -143,7 +144,10 @@ async def test_imported_network_choice_without_dataset_in_browser(tmp_path):
             await page.fill("#password", PANEL_PASSWORD)
             await page.click("button")
             await page.wait_for_url(base + "/")
-            await page.goto(base + "/#radia")
+            await page.goto(base + "/#kanaly")
+            assert await page.locator("#esp-status a").get_attribute("href") == "#radia"
+            await page.locator("#candidates-thread a").click()
+            await page.wait_for_url(base + "/#radia")
             card = page.locator("#radios-list .radio-card")
             await card.locator("summary", has_text="Wgraj sieć Thread z kopii ESP").click()
             assert await card.locator('input[value="esp"]').is_checked()

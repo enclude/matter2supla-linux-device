@@ -51,11 +51,15 @@ async def _matter_loop(manager: Manager) -> None:
             backoff = 1.0
             while True:
                 event, data = await client.next_event()
-                await core.handle_event(event, data)
+                new_attribute = await core.handle_event(event, data)
                 if event == "node_event":
                     manager.remotes.matter_event(data)  # naciśnięcia pilotów (klaster Switch)
                 elif event in ("node_added", "node_updated"):
                     await manager.auto_add()
+                elif new_attribute or event == "node_removed":
+                    # Opis po imporcie może uzupełniać się stopniowo. Pojedynczy raport
+                    # wystarczy do sterowania, ale nie powinien decydować o trwałym typie kanału.
+                    await manager.refresh_runtime()
                 elif event == "server_info_updated" and isinstance(data, dict):
                     manager.server_info = data
         except (MatterConnectionError, MatterError) as err:
