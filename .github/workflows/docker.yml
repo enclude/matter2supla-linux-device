@@ -16,11 +16,13 @@ on:
     tags: ["v*"]
     paths:
       - "bridge/**"
+      - "host/**"
       - "supla-device/**"
       - ".github/workflows/docker.yml"
   pull_request:
     paths:
       - "bridge/**"
+      - "host/**"
       - "supla-device/**"
       - ".github/workflows/docker.yml"
   workflow_dispatch:
@@ -39,6 +41,12 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: Uprawnienia skryptów hosta po pobraniu repozytorium
+        run: |
+          for script in host/*.sh; do
+            case "$script" in host/lib-*) continue ;; esac
+            test -x "$script" || { echo "::error file=$script::Brak prawa wykonywania"; exit 1; }
+          done
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
