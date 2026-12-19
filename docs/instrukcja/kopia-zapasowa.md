@@ -131,7 +131,7 @@ Plik `config/maintenance-request` to wiersze `klucz=wartość`:
 | odtworzenie kopii z listy | `action=restore`, `source=backups` albo `update`, `archive=<nazwa>`, `scope=full` albo `identity` |
 | odtworzenie wysłanego pliku | `action=restore`, `source=upload`, `archive=upload`, `scope=full` albo `identity` |
 | stan początkowy | `action=factory`, `keep_identity=0` albo `1`, `keep_thread=0` albo `1` |
-| import kopii bramki ESP | `action=esp_import`, `with_wifi=0` albo `1`; plik w `config/esp-import-upload.m2s` ([Przeniesienie z bramki ESP](import-z-esp.md#z-panelu-www)) |
+| import kopii bramki ESP | `action=esp_import`, `with_wifi=0` albo `1`, opcjonalne `network_only=1` tylko przy `with_wifi=0`; plik w `config/esp-import-upload.m2s` ([Przeniesienie z bramki ESP](import-z-esp.md#z-panelu-www)) |
 
 Każde zlecenie ma też `requested=<czas uniksowy>`. `host/maintenance.sh` czyta najwyżej 1 kB i odrzuca zlecenie, gdy:
 

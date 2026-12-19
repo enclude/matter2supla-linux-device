@@ -280,7 +280,7 @@ Przed każdą z tych operacji host robi kopię obecnego stanu. Usługi stoją pr
 
 ### Import z bramki ESP
 
-Przeniesienie bramki ESP z jej pliku kopii (`.m2s`) do świeżej instalacji - to samo urządzenie SUPLA, ten sam kontroler Matter i sieć Thread, bez ponownego parowania. Sekcja pokazuje warunki (hasło panelu, zlecenia dla hosta włączone, brak kanałów i urządzeń), po wysłaniu pliku - powody odrzucenia albo podgląd bez sekretów (liczby kanałów według rodzaju, urządzeń, grup, pilotów i reguł; serwer i e-mail SUPLA częściowo ukryte). Import rusza dopiero po zaznaczeniu „Bramka ESP jest odłączona od zasilania i nie będzie już włączana” i potwierdzeniu; wykonuje go host (`host/import-esp.sh`), panel pokazuje etapy i wynik. Domyślnie wyłączone, jak odtwarzanie (`M2S_HOST_MAINTENANCE=1`). Opis: [Przeniesienie z bramki ESP](import-z-esp.md#z-panelu-www).
+Na świeżej instalacji w polu „Zakres importu” wybierz pełną migrację z SUPLA lub samą sieć Thread i sparowane urządzenia Matter. W drugim trybie konfigurujesz SUPLA i dodajesz kanały ręcznie. Po wysłaniu pliku `.m2s` sprawdź podgląd i potwierdź wyłączenie starej bramki. Import z panelu wymaga włączonych zleceń hosta (`M2S_HOST_MAINTENANCE=1`). [Instrukcja i zrzut ekranu](import-z-esp.md#z-panelu-www).
 
 ### Tożsamość SUPLA
 

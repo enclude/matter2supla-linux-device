@@ -38,6 +38,7 @@ Matter2Supla Linux łączy urządzenia **Matter** (Thread i Wi-Fi) oraz **Zigbee
 - `<adres-rpi>`, `<hasło>`, `svrXX.supla.org`, `<VMID>` itp. to symbole zastępcze: wstaw własne wartości.
 - Przy opisach zaznaczamy, co było **uruchomione na sprzęcie** (i na jakim), co tylko **sprawdzone testami** albo uruchomieniem bez urządzeń, a co jest **niesprawdzone**.
 - Zrzuty panelu pokazują przykładowe dane, nie prawdziwą instalację.
+- [Wydanie 0.8.0](wydania/v0.8.0.md) pozwala [przenieść samą sieć Thread i sparowane urządzenia Matter](instrukcja/import-z-esp.md#który-tryb-wybrać) z kopii bramki ESP.
 - [Wydanie 0.7.0](wydania/v0.7.0.md) wprowadza [podurządzenia SUPLA](instrukcja/kanaly.md#podurządzenia-supla), parowanie Zigbee z Cloud i [import sieci Z2S](instrukcja/zigbee.md#kopia-z-z2s-zigbee2supla).
 - Nowy układ [panelu](instrukcja/panel.md#zakładki) obowiązuje od [wydania 0.6.0](wydania/v0.6.0.md). W starszych wersjach część funkcji ma osobne zakładki.
 

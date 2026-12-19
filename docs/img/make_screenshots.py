@@ -677,6 +677,22 @@ async def main() -> None:
             await page.click("#confirm-cancel")
 
         await shot("system", "#tab-system section:has(#maint-status)", "panel-odtworzenie")
+        if wanted("import-esp"):
+            from m2s_bridge.config import parse_config
+            from m2s_bridge.esp_upload import preconditions
+
+            manager.state["esp_import"] = {
+                "host": "ok", "network_only_supported": True, "ready": True,
+                "conditions": preconditions(parse_config({}), True, 0, True, {"esp_import": 2}),
+                "staged": {"expires": NOW + 1800, "preview": {
+                    "notes": ["Po imporcie wybierz „Dodaj kanał” dla urządzeń, które chcesz udostępnić w SUPLA."],
+                    "network_only": True, "firmware": "0.1.38", "stats": {"nodes": 7, "thread_channel": 15},
+                }},
+            }
+            await open_tab(page, "system")
+            await page.wait_for_selector("#esp-preview:not([hidden])")
+            await shot("system", "#esp-section", "panel-import-esp")
+            del manager.state["esp_import"]
         for name, button in (("panel-odtworzenie-potwierdzenie", "#backups button:has-text('Odtwórz')"),
                              ("panel-stan-poczatkowy", "#factory-reset")):
             if wanted(name.removeprefix("panel-")):

@@ -184,7 +184,7 @@ Aktualizacja z panelu ma osobny wyłącznik i osobny opis - [wyżej](#aktualizac
 
 ### Import kopii bramki ESP z panelu
 
-Trzecie zlecenie tej samej drogi (`action=esp_import`, ten sam wyłącznik `M2S_HOST_MAINTENANCE=1`, ta sama jednostka, blokada `logs/host.lock` i plik wyniku). Panel przyjmuje plik `.m2s` (najwyżej 256 kB) tylko od zalogowanego użytkownika z hasłem panelu, po sprawdzeniu `Origin` i typu treści, i zapisuje go w `config/esp-import-upload.m2s` (0600). Łącznik sprawdza plik tylko po to, żeby od razu pokazać podgląd i powody odrzucenia; zlecenie niesie wyłącznie `action`, `with_wifi=0|1` i czas.
+Trzecie zlecenie tej samej drogi (`action=esp_import`, ten sam wyłącznik `M2S_HOST_MAINTENANCE=1`, ta sama jednostka, blokada `logs/host.lock` i plik wyniku). Panel przyjmuje plik `.m2s` (najwyżej 256 kB) tylko od zalogowanego użytkownika z hasłem panelu, po sprawdzeniu `Origin` i typu treści, i zapisuje go w `config/esp-import-upload.m2s` (0600). Łącznik sprawdza plik tylko po to, żeby od razu pokazać podgląd i powody odrzucenia; zlecenie zawiera `action`, `with_wifi=0|1`, czas oraz opcjonalne `network_only=1`. Ten tryb wymaga `esp_import=2` w `config/host-units`. Panel sprawdza zgodność z podglądem, a host odrzuca łączenie z `with_wifi=1`. Nawet w tym trybie przesyłany plik zawiera wszystkie sekrety starej bramki.
 
 Host niczego od łącznika nie przyjmuje na wiarę:
 

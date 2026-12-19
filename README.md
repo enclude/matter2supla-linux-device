@@ -2,9 +2,9 @@
 
 Bramka na Linuksie łączy urządzenia **Matter** (Thread i Wi-Fi) oraz **Zigbee** z SUPLA Cloud. Sterujesz nimi w aplikacji SUPLA i w lokalnym panelu WWW. Kanały należą do jednego urządzenia „Matter2Supla”.
 
-**[Wydanie 0.7.0](docs/wydania/v0.7.0.md)** grupuje kanały nowych urządzeń w SUPLA Cloud. W Cloud można też otworzyć parowanie Zigbee. Matter nadal parujesz w panelu.
+**[Wydanie 0.8.0](docs/wydania/v0.8.0.md)** pozwala [przenieść z ESP sieć Thread i sparowane urządzenia Matter](docs/instrukcja/import-z-esp.md#który-tryb-wybrać), a SUPLA skonfigurować od początku. Pełna migracja z zachowaniem tożsamości SUPLA pozostaje domyślna.
 
-Aktualizacja z 0.6.0 działa z panelu lub przez `sudo ./host/update.sh`. Starsza instalacja wymaga [jednorazowego przeniesienia danych z wersji 0.5.x i starszych](docs/instrukcja/aktualizacje.md#aktualizacja-z-wersji-05x-i-starszych). Samo `host/update.sh` nie wystarczy.
+Aktualizacja z 0.6.0 i 0.7.0 działa z panelu lub przez `sudo ./host/update.sh`. Starsza instalacja wymaga [jednorazowego przeniesienia danych z wersji 0.5.x i starszych](docs/instrukcja/aktualizacje.md#aktualizacja-z-wersji-05x-i-starszych). Samo `host/update.sh` nie wystarczy.
 
 ```text
 GRILLPLATS / KAJPLATS / czujniki
@@ -104,6 +104,7 @@ Co obsługuje łącznik:
 | [Piloty Matter i Zigbee](docs/instrukcja/akcje-lokalne.md#piloty) | Na RPi z koordynatorem ESP32-C5 sprawdzono parowanie IKEA E1743 i odbiór gestów także przez żarówkę (2026-12-19). Sterowanie kanałem przez pilota sprawdzono tylko na atrapach. |
 | Reguły lokalne: zdarzenia czujników (z warunkiem, oknem godzinowym i wyłączeniem po czasie) i progi pomiarów z histerezą, ochrona przed pętlą ([opis](docs/instrukcja/akcje-lokalne.md#reguły-czujników)) | napisane i sprawdzone testami jednostkowymi oraz wyrenderowaniem panelu; na sprzęcie niesprawdzone |
 | Powiadomienia Pushover: urządzenie niedostępne i jego powrót, słaba bateria, zalanie, nowa wersja, pudełko radiowe, błąd SUPLA, reguły powiadomień, godziny ciszy ([opis](docs/instrukcja/powiadomienia.md)) | napisane i sprawdzone testami jednostkowymi z atrapą serwera Pushover oraz wyrenderowaniem panelu; prawdziwa wysyłka niesprawdzona |
+| Import samej sieci Thread i urządzeń Matter z kopii `.m2s` | Próby na kopiach syntetycznych, w Chromium i z atrapą Dockera. Bez próby na sprzęcie. |
 | Przeniesienie z bramki ESP: import kopii `.m2s` jako to samo urządzenie SUPLA (GUID, kanały) i ten sam kontroler Matter w tej samej sieci Thread, bez ponownego parowania ([opis](docs/instrukcja/import-z-esp.md)) | napisane i sprawdzone testami na syntetycznych kopiach, przejęciem wygenerowanego kontrolera przez `matterjs-server` 1.6.1 (bez radia) i przebiegiem skryptu z atrapą Dockera; z prawdziwą kopią i na sprzęcie nieuruchomione |
 | Inne czujniki i typy urządzeń | nieobsługiwane - można sparować i pobrać zrzut diagnostyczny |
 
