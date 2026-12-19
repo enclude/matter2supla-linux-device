@@ -172,7 +172,7 @@ async def test_live_scan_with_barcode_detector_and_camera_release(tmp_path):
             await wait_js(page, "!window.__cameraOn()")
             assert await page.locator("#qr-live").is_hidden()
             # przejście strony w tło
-            await page.click(".tabs button[data-tab='parowanie']")
+            await page.click("#add-device")
             await page.click("#qr-live-button")
             await wait_js(page, camera_on)
             await page.evaluate("window.__hidden = true; document.dispatchEvent(new Event('visibilitychange'))")

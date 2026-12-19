@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-"""Lista urządzeń Zigbee (zakładka Parowanie) w prawdziwym Chromium pod CSP panelu: urządzenia z kanałami i bez,
+"""Lista urządzeń Zigbee (zakładka Urządzenia) w prawdziwym Chromium pod CSP panelu: urządzenia z kanałami i bez,
 powód braku kanału, rozwinięte szczegóły, przejście do wiersza kanału, panel bez hasła tylko do podglądu.
 
 Urządzenia syntetyczne (zigbee_fakes.py). Bez Playwright i Chromium test jest pomijany (`M2S_CHROMIUM`);
@@ -65,6 +65,20 @@ async def test_zigbee_device_list(tmp_path):
             await page.goto(base + "/#parowanie")
             await wait_js(page, "document.querySelectorAll('#zb-devices .item').length === 4", 8000)
             assert await page.locator("#zb-dev-count").inner_text() == "4"
+            await page.click("#pair-zigbee")
+            assert await page.is_hidden("#commission-form")
+            assert "Sieć otwarta jeszcze" in await page.locator("#zb-join-button").inner_text()
+            await page.click("#zb-join-stop")
+            await page.locator("#zb-join-button:enabled").wait_for(timeout=5000)
+            assert await page.locator("#zb-join-button").inner_text() == "Otwórz sieć na 5 min"
+            assert await page.is_hidden("#zigbee-radio")
+            await page.click("#zigbee-panel a")
+            await page.wait_for_selector("#zigbee-radio")
+            assert await page.is_hidden("#zb-join-form")
+            await page.click("#main-nav [data-tab=parowanie]")
+            await page.click("#pair-matter")
+            assert await page.is_visible("#commission-form")
+            assert await page.is_hidden("#zb-join-form")
             plug = page.locator(f'#zb-devices .item[data-ieee="{PLUG_IEEE}"]')
             assert (await plug.locator(".chan").inner_text()).split() == ["kanał", "0,1"]
             assert "router · zasilanie sieciowe · Zigbee 00:11:22:33:44:55:66:01" in await plug.inner_text()

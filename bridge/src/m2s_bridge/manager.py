@@ -467,9 +467,9 @@ class Manager:
                     continue
                 if remotes.switch_endpoints(attrs) or (is_zigbee(node_id) and self.remotes.find(node_id)):
                     reason = (
-                        "pilot - przyciski przypisuje się w zakładce Akcje"
+                        "pilot - przypisz przyciski w sekcji Piloty"
                         if self.remotes.find(node_id)
-                        else "pilot pominięty (przywrócisz go w zakładce Akcje)"
+                        else "pilot pominięty (przywrócisz go w sekcji Piloty)"
                     )
                     result.append({**base, "endpoint": None, "supported": False, "remote": True, "reason": reason})
                     continue
@@ -2910,7 +2910,7 @@ class Manager:
         return old
 
     def _device_updates_summary(self) -> dict[str, Any]:
-        """Znaczek na zakładce „Aktualizacje”: liczba dostępnych wersji i bieżąca aktualizacja."""
+        """Znaczek na zakładce „Ustawienia”: liczba dostępnych wersji i bieżąca aktualizacja."""
         job = self.device_updates.job
         summary = {
             "available_count": sum(1 for c in self.device_updates.checks.values() if c.offer is not None),

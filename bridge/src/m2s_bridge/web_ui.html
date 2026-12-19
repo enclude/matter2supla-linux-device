@@ -8,29 +8,28 @@
 <title>Matter2Supla</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3.5' fill='%230a7a2f'/%3E%3Cpath d='M4 12V4.6l4 4.6 4-4.6V12' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
-  /* Wygląd jak w panelu bramki ESP: zielone tło SUPLA, białe karty z cieniem, czarne przyciski, pigułki filtrów. */
   :root {
-    --page: #00d151; --page-ink: #00341a; --nav: rgba(0, 0, 0, 0.4); --nav-hover: rgba(0, 0, 0, 0.58); --nav-ink: #ffffff;
+    --page: #edf5ef; --page-ink: #00341a; --nav: #fff; --nav-hover: #d7ecdf; --nav-ink: #163d2a;
     --card: #ffffff; --ink: #111111; --muted: #636363; --line: #e6e6e6; --soft: #f7f7f7;
     --field: #ffffff; --field-line: #949494; --chip: #ececec; --chip-ink: #222222;
-    --btn: #000000; --btn-ink: #ffffff; --accent: #0a7a2f; --accent-ink: #ffffff; --brand: #00571f;
+    --btn: #214635; --btn-ink: #ffffff; --accent: #087337; --accent-ink: #ffffff; --brand: #00571f;
     --nr-bg: #e6f6eb; --nr-ink: #00571f; --nr-sub-bg: #efefef; --nr-sub-ink: #555555;
     --warn: #8f5400; --warn-bg: #fff4dc; --ok-bg: #e6f6eb; --ok-ink: #00571f;
     --bad: #a30000; --bad-bg: #fdecea; --on: #0a7a2f; --off: #636363; --knob-off: #a8a8a8; --white-slider: #b36b00; --dim-slider: #8a8a8a;
-    --focus: #0b57d0; --shadow: 0 5px 6px rgba(0, 0, 0, 0.3);
+    --focus: #0b57d0; --shadow: 0 2px 6px rgba(20, 55, 38, 0.10);
     --chart: #1f6fb2; --chart-fill: rgba(31, 111, 178, 0.14); --grid: #ececec;
     --q3: #1b7f3b; --q2: #b56a00; --q1: #b3261e; --q0: #b3261e; --qn: #8a948f; --node-router: #1f6fb2;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --page: #0b3a1f; --page-ink: #d9f5e3; --nav: rgba(0, 0, 0, 0.35); --nav-hover: rgba(0, 0, 0, 0.55); --nav-ink: #e8f5ec;
+      --page: #101a16; --page-ink: #d9f5e3; --nav: rgba(0, 0, 0, 0.35); --nav-hover: rgba(0, 0, 0, 0.55); --nav-ink: #e8f5ec;
       --card: #1b211e; --ink: #e8ece9; --muted: #a3ada8; --line: #2f3833; --soft: #212824;
       --field: #232a26; --field-line: #5f6a64; --chip: #2b332f; --chip-ink: #e8ece9;
       --btn: #e8ece9; --btn-ink: #111111; --accent: #3cc07a; --accent-ink: #08130e; --brand: #8fe0b0;
       --nr-bg: #1d3a29; --nr-ink: #8fe0b0; --nr-sub-bg: #2b332f; --nr-sub-ink: #b8c2bd;
       --warn: #f0b860; --warn-bg: #33290f; --ok-bg: #163524; --ok-ink: #9be3b7;
       --bad: #ff8f85; --bad-bg: #3a1a17; --on: #3cc07a; --off: #a3ada8; --knob-off: #59625d; --white-slider: #e0a040; --dim-slider: #77807b;
-      --focus: #8ab4f8; --shadow: 0 5px 8px rgba(0, 0, 0, 0.45);
+      --focus: #8ab4f8; --shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
       --chart: #6cb0ec; --chart-fill: rgba(108, 176, 236, 0.16); --grid: #28302c;
       --q3: #4cc77a; --q2: #f0a443; --q1: #ff7b70; --q0: #ff7b70; --qn: #7d8883; --node-router: #6cb0ec;
     }
@@ -46,17 +45,35 @@
   h2 .count { font-size: 13px; font-weight: 400; color: var(--muted); margin-left: 4px; }
   .pills { display: flex; flex-wrap: wrap; gap: 6px; }
   .pill { font-size: 12px; padding: 2px 10px; border-radius: 99px; background: rgba(255, 255, 255, 0.85); color: var(--brand); }
-  .pill.ok { background: rgba(255, 255, 255, 0.85); color: #00571f; }
+  .pill.ok { background: #d2edda; color: #00571f; }
   .pill.bad { background: var(--bad); color: #ffffff; }
   @media (prefers-color-scheme: dark) { .pill, .pill.ok { background: rgba(0, 0, 0, 0.35); color: var(--page-ink); } .pill.bad { background: #a30000; color: #fff; } }
   #logout { margin-left: auto; background: var(--nav); color: var(--nav-ink); border: 0; border-radius: 10px; padding: 7px 14px; }
   #logout:hover { background: var(--nav-hover); }
   section { background: var(--card); border-radius: 10px; padding: 14px 16px; margin: 12px 0; box-shadow: var(--shadow); }
-  /* Zakładki: pigułki na zielonym tle, wybrana biała (jak nawigacja bramki ESP) */
-  .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 4px; }
-  .tabs button { flex: 1 1 auto; border: 0; border-radius: 10px; padding: 8px 12px; font-size: 14px; background: var(--nav); color: var(--nav-ink); white-space: nowrap; }
-  .tabs button:hover:not(:disabled) { background: var(--nav-hover); }
-  .tabs button[aria-selected=true], .tabs button[aria-selected=true]:hover { background: var(--card); color: var(--brand); font-weight: 700; }
+  .tabs, .protocols { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tabs[hidden], .protocols[hidden] { display: none; }
+  .tabs button, .protocols button { flex: 1 1 auto; min-height: 44px; border: 0; border-radius: 10px; padding: 8px 10px; font-size: 14px; font-weight: 600; background: var(--nav); color: var(--nav-ink); }
+  .tabs button:hover:not(:disabled), .protocols button:hover:not(:disabled) { background: var(--nav-hover); }
+  .tabs button[aria-current], .tabs button[aria-current]:hover, .protocols button[aria-pressed=true], .protocols button[aria-pressed=true]:hover { background: var(--accent); color: var(--accent-ink); }
+  .subnav { margin-top: 8px; }
+  .subnav button, .protocols button { background: var(--chip); color: var(--ink); }
+  .protocols { margin-bottom: 16px; }
+  .channel-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+  .channel-heading h2 { margin: 0; }
+  #add-device { padding: 9px 12px; }
+  #more-nav { display: contents; }
+  #menu-toggle, .short-name { display: none; }
+  @media (max-width: 860px) {
+    #main-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    #main-nav button { padding: 6px 2px; }
+    #menu-toggle, .short-name { display: inline; }
+    #more-nav { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    #menu-toggle[aria-expanded=false] + #more-nav, .long-name { display: none; }
+    #main-nav > button .count { display: none; }
+    #menu-toggle:has(+ #more-nav [aria-current]) { background: var(--accent); color: var(--accent-ink); }
+    #main-nav > button:has(.alert), #menu-toggle:has(+ #more-nav .alert) { box-shadow: inset 0 -4px #ffd23f; }
+  }
   .tabs .count { font-size: 11px; font-weight: 700; margin-left: 2px; opacity: 0.85; }
   .tabs .count.alert { opacity: 1; background: #ffd23f; color: #000; border-radius: 8px; padding: 0 5px; }
   .notice { border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; white-space: pre-wrap; font-size: 14px; line-height: 1.45; }
@@ -96,13 +113,13 @@
   .inline-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
   .inline-form .field { margin: 0; flex: 1 1 200px; }
   .actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
-  /* Przyciski: zwykły z obrysem, główny czarny (jak „Paruj” w bramce ESP), mały czarny do akcji w wierszu */
+  /* Przyciski główne i pomocnicze */
   a.button { text-decoration: none; display: inline-block; }
   button, a.button { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--ink); background: var(--card); color: var(--ink); cursor: pointer; }
   button:hover:not(:disabled), a.button:hover { background: var(--soft); }
   button.danger { color: var(--bad); border-color: currentColor; }
-  button.primary, a.button.primary { background: var(--btn); border-color: var(--btn); color: var(--btn-ink); font-weight: 600; border-radius: 10px; padding: 8px 18px; font-size: 14px; }
-  button.primary:hover:not(:disabled), a.button.primary:hover { background: var(--btn); opacity: 0.82; }
+  button.primary, a.button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; border-radius: 10px; padding: 8px 18px; font-size: 14px; }
+  button.primary:hover:not(:disabled), a.button.primary:hover { background: var(--accent); opacity: 0.82; }
   button.dark { background: var(--btn); border-color: var(--btn); color: var(--btn-ink); font-weight: 600; font-size: 12px; padding: 4px 9px; }
   button.dark:hover:not(:disabled) { background: var(--btn); opacity: 0.8; }
   button:disabled { opacity: 0.45; cursor: default; }
@@ -318,7 +335,7 @@
   #map-detail { margin-top: 12px; }
   .map-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; font-size: 13px; }
   .map-card .facts { margin: 6px 0; }
-  /* Pudełka radiowe */
+  /* Radia sieciowe */
   .radio-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; }
   .radio-card h3 { font-size: 15px; margin: 0 0 6px; }
   .radio-card .facts { margin: 6px 0 10px; }
@@ -383,7 +400,7 @@
     main { padding: 12px 8px 32px; }
     section { padding: 12px; }
     h1 { font-size: 22px; }
-    .line { grid-template-columns: 30px minmax(0, 1fr) auto 48px; grid-template-areas: "chan info info tg" ". sum actions actions"; gap: 2px 10px; }
+    .line { grid-template-columns: 30px minmax(0, 1fr) auto 48px; grid-template-areas: "chan info info tg" ". sum actions actions"; gap: 8px 10px; }
     .line.cand { grid-template-columns: 30px minmax(0, 1fr); grid-template-areas: "chan info" ". sum" ". actions"; }
     .line.cand > .actions { justify-content: flex-start; }
     .line.head { display: none; }
@@ -397,6 +414,7 @@
     details.members > div { margin-left: -40px; }
     .details { margin-left: 0; }
     #device-filter, #zb-dev-filter { flex: 1 1 100%; margin-left: 0; }
+    .line button, .chips button, #add-device, #logout, .actions button { min-height: 40px; }
     button.dark, button.more { padding: 6px 10px; font-size: 13px; }
     input[type=text], input[type=password], select, textarea { font-size: 16px; }   /* iOS nie powiększa strony po wejściu w pole */
     section > form > button.primary, .inline-form > button.primary, section > button.primary { width: 100%; }
@@ -425,29 +443,41 @@
   <div id="password-setup"></div>
   <div id="notices"></div>
 
-  <nav class="tabs" role="tablist" aria-label="Części panelu">
-    <button type="button" role="tab" data-tab="kanaly">Kanały <span class="count" id="count-kanaly"></span></button>
-    <button type="button" role="tab" data-tab="grupy">Grupy świateł <span class="count" id="count-grupy"></span></button>
-    <button type="button" role="tab" data-tab="energia">Energia</button>
-    <button type="button" role="tab" data-tab="mapa">Mapa sieci</button>
-    <button type="button" role="tab" data-tab="akcje">Akcje</button>
-    <button type="button" role="tab" data-tab="parowanie">Parowanie</button>
-    <button type="button" role="tab" data-tab="radia">Radia <span class="count" id="count-radia"></span></button>
-    <button type="button" role="tab" data-tab="aktualizacje">Aktualizacje <span class="count" id="count-aktualizacje"></span></button>
-    <button type="button" role="tab" data-tab="system">System</button>
-    <button type="button" role="tab" data-tab="logi">Logi</button>
+  <nav class="tabs" id="main-nav" aria-label="Części panelu">
+    <button data-tab="kanaly">Kanały <span class="count" id="count-kanaly"></span></button>
+    <button data-tab="grupy">Grupy <span class="count" id="count-grupy"></span></button>
+    <button data-tab="akcje"><span class="long-name">Automatyzacje</span><span class="short-name">Akcje</span></button>
+    <button id="menu-toggle" aria-expanded="false" aria-controls="more-nav">Menu ☰</button>
+    <div id="more-nav">
+      <button data-tab="energia">Energia</button>
+      <button data-tab="parowanie">Urządzenia</button>
+      <button data-tab="radia">Sieć <span class="count" id="count-radia"></span></button>
+      <button data-tab="system">Ustawienia <span class="count" id="count-aktualizacje"></span></button>
+    </div>
+  </nav>
+  <nav class="tabs subnav" id="network-nav" aria-label="Sieć" hidden>
+    <button data-tab="radia">Radia</button>
+    <button data-tab="mapa">Mapa sieci</button>
+    <button data-tab="zigbee" id="network-zigbee" hidden>Zigbee</button>
+  </nav>
+  <nav class="tabs subnav" id="settings-nav" aria-label="Ustawienia" hidden>
+    <button data-tab="system">System</button>
+    <button data-tab="aktualizacje">Aktualizacje</button>
+    <button data-tab="logi">Logi</button>
   </nav>
 
-  <div class="tab" id="tab-kanaly" role="tabpanel" hidden>
+  <div class="tab" id="tab-kanaly" hidden>
   <section>
-    <h2>Kanały SUPLA</h2>
+    <div class="channel-heading">
+      <h2>Kanały SUPLA</h2>
+      <button type="button" class="primary" id="add-device">+ Dodaj urządzenie</button>
+    </div>
     <div id="supla-conflict"></div>
     <div class="toolbar">
       <div class="chips" id="device-chips" role="group" aria-label="Rodzaj kanałów"></div>
       <input type="text" id="device-filter" placeholder="Szukaj: nazwa, model, węzeł…" autocomplete="off" spellcheck="false" aria-label="Filtr listy kanałów" hidden>
     </div>
     <div id="devices"><p class="empty">Wczytywanie…</p></div>
-    <p class="hint" id="devices-hint" hidden>Numer w kółku to numer kanału SUPLA. Przełącznikiem, suwakami i przyciskami rolet sterujesz jak z aplikacji SUPLA.</p>
     <details id="supla-retired" hidden>
       <summary>Usunięte z SUPLA <span class="count" id="supla-retired-count"></span></summary>
       <div id="supla-retired-list"></div>
@@ -457,8 +487,8 @@
 
   <section id="virtual-section">
     <h2>Kanały wirtualne <span class="count" id="virtual-count"></span></h2>
-    <p class="lead">Kanał SUPLA bez urządzenia - stan trzyma bramka.</p>
-    <details id="virtual-form-box"><summary>Nowy kanał wirtualny</summary><div>
+    <p class="lead">Działają bez fizycznego urządzenia.</p>
+    <details id="virtual-form-box"><summary>Dodaj kanał wirtualny</summary><div>
     <form id="virtual-form" class="inline-form">
       <div class="field">
         <label for="virtual-kind">Rodzaj</label>
@@ -476,7 +506,7 @@
       <button class="primary" id="virtual-create">Utwórz kanał wirtualny</button>
     </form>
     <div id="virtual-status"></div>
-    <details class="more"><summary>Więcej</summary><p>Kanał wirtualny to kanał SUPLA bez urządzenia: jego stan trzyma bramka (przetrwa restart), a zmienia się go z aplikacji SUPLA, harmonogramu, sceny albo z panelu. Działa także bez kontrolera Matter. Usunięty kanał wirtualny zostaje w SUPLA jako wolny (offline) i przejmie go następny kanał tego rodzaju; całkiem usuwa się go przyciskiem „Usuń z SUPLA…” albo w SUPLA Cloud.</p></details>
+    <details class="more"><summary>Jak to działa?</summary><p>Kanał wirtualny to kanał SUPLA bez urządzenia: jego stan trzyma bramka (przetrwa restart), a zmienia się go z aplikacji SUPLA, harmonogramu, sceny albo z panelu. Działa także bez kontrolera Matter. Usunięty kanał wirtualny zostaje w SUPLA jako wolny (offline) i przejmie go następny kanał tego rodzaju; całkiem usuwa się go przyciskiem „Usuń z SUPLA…” albo w SUPLA Cloud.</p></details>
     </div></details>
   </section>
 
@@ -487,7 +517,7 @@
   </section>
   </div>
 
-  <div class="tab" id="tab-grupy" role="tabpanel" hidden>
+  <div class="tab" id="tab-grupy" hidden>
   <section>
     <h2>Grupy świateł</h2>
     <div id="groups"></div>
@@ -508,7 +538,7 @@
   </section>
   </div>
 
-  <div class="tab" id="tab-energia" role="tabpanel" hidden>
+  <div class="tab" id="tab-energia" hidden>
   <section>
     <h2>Zużycie energii</h2>
     <div id="energy-empty"></div>
@@ -540,7 +570,7 @@
   </section>
   </div>
 
-  <div class="tab" id="tab-mapa" role="tabpanel" hidden>
+  <div class="tab" id="tab-mapa" hidden>
   <section>
     <h2 id="map-title">Sieć Thread</h2>
     <div class="seg" role="group" aria-label="Sieć" id="map-net" hidden style="margin-bottom:10px">
@@ -566,33 +596,33 @@
   </section>
   </div>
 
-  <div class="tab" id="tab-akcje" role="tabpanel" hidden>
+  <div class="tab" id="tab-akcje" hidden>
   <section>
     <h2>Piloty <span class="count" id="remotes-count"></span></h2>
-    <p class="lead">Gesty przycisków wykonują akcje na kanałach - w bramce, bez Internetu.</p>
-    <details class="more"><summary>Więcej</summary><p>Pilot paruje się jak każde urządzenie (Matter albo Zigbee) i nie dostaje kanału SUPLA. Pilot Zigbee pojawia się tu po pierwszym naciśnięciu przycisku; każdy nowy przycisk dopisuje się do listy, gdy go naciśniesz.</p></details>
+    <p class="lead">Przypisz działanie do przycisku pilota. Działa też bez internetu.</p>
+    <details class="more"><summary>Jak to działa?</summary><p>Pilot paruje się jak każde urządzenie (Matter albo Zigbee) i nie dostaje kanału SUPLA. Pilot Zigbee pojawia się tu po pierwszym naciśnięciu przycisku; każdy nowy przycisk dopisuje się do listy, gdy go naciśniesz.</p></details>
     <div id="remotes-status"></div>
     <div id="remotes-list"><p class="empty">Wczytywanie…</p></div>
     <div id="remotes-ignored"></div>
   </section>
   <section>
-    <h2>Reguły czujników <span class="count" id="rules-count"></span></h2>
-    <p class="lead">Zmiana stanu kanału wykonuje akcję na innym kanale.</p>
-    <details class="more"><summary>Więcej</summary><p>Źródłem może być czujnik zalania, ruchu, otwarcia, kanał wirtualny, przekaźnik albo światło. Pierwszy stan po starcie bramki jest tylko punktem odniesienia. Warunek „tylko gdy” i okno godzinowe są sprawdzane w chwili zdarzenia - poza nimi akcja przepada. Nieudana akcja jest ponawiana co 5 s przez 2 minuty.</p></details>
+    <h2>Zmiana stanu kanału <span class="count" id="rules-count"></span></h2>
+    <p class="lead">Np. gdy czujnik wykryje ruch, włącz światło.</p>
+    <details class="more"><summary>Jak to działa?</summary><p>Źródłem może być czujnik zalania, ruchu, otwarcia, kanał wirtualny, przekaźnik albo światło. Pierwszy stan po starcie bramki jest tylko punktem odniesienia. Warunek „tylko gdy” i okno godzinowe są sprawdzane w chwili zdarzenia - poza nimi akcja przepada. Nieudana akcja jest ponawiana co 5 s przez 2 minuty.</p></details>
     <div id="rules-list"></div>
-    <details id="rule-form-box"><summary>Nowa reguła czujnika</summary><div id="rule-form"></div></details>
+    <details id="rule-form-box"><summary>Dodaj regułę</summary><div id="rule-form"></div></details>
   </section>
   <section>
     <h2>Reguły progowe <span class="count" id="level-rules-count"></span></h2>
-    <p class="lead">Pomiar powyżej albo poniżej progu wykonuje akcję raz.</p>
-    <details class="more"><summary>Więcej</summary><p>Opcjonalnie dopiero po podanym czasie. Następne zadziałanie po powrocie wartości za histerezę (np. 0,5 °C dla temperatury, 5% progu dla mocy). Przekroczenie trwające już przy starcie bramki nie wyzwala akcji.</p></details>
+    <p class="lead">Np. włącz wentylator, gdy temperatura przekroczy 25 °C.</p>
+    <details class="more"><summary>Jak to działa?</summary><p>Akcja wykona się raz, od razu lub po ustawionym czasie. Następne zadziałanie po powrocie wartości za histerezę (np. 0,5 °C dla temperatury, 5% progu dla mocy). Przekroczenie trwające już przy starcie bramki nie wyzwala akcji.</p></details>
     <div id="level-rules-list"></div>
     <details id="level-form-box"><summary>Nowa reguła progowa</summary><div id="level-form"></div></details>
   </section>
   <section>
     <h2>Powiadomienia</h2>
     <p class="lead">Wiadomości na telefon przez <a href="https://pushover.net" target="_blank" rel="noopener">Pushover</a>.</p>
-    <details class="more"><summary>Więcej</summary><p>Aplikacja Pushover jest płatna jednorazowo, klucz aplikacji tworzy się na jej stronie. Klucze są zapisane na bramce w osobnym pliku, panel pokazuje tylko 4 ostatnie znaki. Wiadomości idą wyłącznie do api.pushover.net i tylko wtedy, gdy klucze są wpisane.</p></details>
+    <details class="more"><summary>Jak to działa?</summary><p>Aplikacja Pushover jest płatna jednorazowo, klucz aplikacji tworzy się na jej stronie. Klucze są zapisane na bramce w osobnym pliku, panel pokazuje tylko 4 ostatnie znaki. Wiadomości idą wyłącznie do api.pushover.net i tylko wtedy, gdy klucze są wpisane.</p></details>
     <div id="notify-status"></div>
     <details id="notify-account-box"><summary>Klucze Pushover <span class="meta" id="notify-account-summary"></span></summary><div id="notify-account"></div></details>
     <details id="notify-settings-box"><summary>Zdarzenia bramki i godziny ciszy</summary><div id="notify-settings"></div></details>
@@ -606,10 +636,15 @@
   </section>
   </div>
 
-  <div class="tab" id="tab-parowanie" role="tabpanel" hidden>
-  <div class="notice warn" id="pairing-account-notice" hidden>Brak konta SUPLA - kanały pojawią się w SUPLA po wpisaniu konta w zakładce <a href="#system">System</a>.</div>
+  <div class="tab" id="tab-parowanie" hidden>
+  <div class="notice warn" id="pairing-account-notice" hidden>Aby zobaczyć kanały w SUPLA, uzupełnij konto w sekcji <a href="#system">Ustawienia / System</a>.</div>
   <section>
-    <h2>Parowanie urządzenia</h2>
+    <h2 id="pair-heading" tabindex="-1">Dodaj urządzenie Matter</h2>
+    <div class="protocols" role="group" aria-label="Rodzaj urządzenia" id="protocols" hidden>
+      <button type="button" id="pair-matter" aria-pressed="true" aria-controls="matter-panel">Matter</button>
+      <button type="button" id="pair-zigbee" aria-pressed="false" aria-controls="zigbee-panel">Zigbee</button>
+    </div>
+    <div id="matter-panel">
     <form id="commission-form">
       <div class="field">
         <label for="code">Kod parowania</label>
@@ -618,9 +653,9 @@
       </div>
       <div class="field">
         <div class="actions" style="justify-content:flex-start">
-          <button type="button" id="qr-live-button" hidden>Skanuj kod</button>
-          <button type="button" id="qr-camera-button" title="Zdjęcie kodu QR aparatem telefonu">Zdjęcie kodu</button>
-          <button type="button" id="qr-gallery-button" title="Zdjęcie kodu QR z galerii">Z galerii</button>
+          <button type="button" id="qr-live-button" hidden>Skanuj QR</button>
+          <button type="button" id="qr-camera-button" title="Zdjęcie kodu QR aparatem telefonu">Zrób zdjęcie</button>
+          <button type="button" id="qr-gallery-button" title="Zdjęcie kodu QR z galerii">Wybierz z galerii</button>
         </div>
         <p class="hint" id="qr-live-unavailable" hidden>Skanowanie na żywo działa tylko po https:// - zrób zdjęcie kodu albo wpisz go.</p>
         <div class="qr-live" id="qr-live" hidden>
@@ -647,7 +682,7 @@
             <label for="commission-target">Po sparowaniu</label>
             <select id="commission-target"><option value="channel">Osobny kanał SUPLA</option></select>
             <p class="hint">Kanału SUPLA nie zmienisz później - światło do grupy wskaż przed parowaniem.</p>
-            <details class="more"><summary>Więcej</summary>
+            <details class="more"><summary>Jak to działa?</summary>
               <p>„Roleta na dwóch przekaźnikach” daje jeden kanał rolety (niższy endpoint = góra) zamiast dwóch przekaźników. „Zastąp urządzenie w kanale…” podpina nowe urządzenie pod istniejące kanały - rodzaj musi się zgadzać. Urządzenie zresetowane i sparowane ponownie łącznik rozpoznaje sam i oddaje mu dawne kanały.</p>
             </details>
           </div>
@@ -701,7 +736,7 @@
     </details>
 
     <details id="wifi-details">
-      <summary>Sieć Wi-Fi dla urządzeń Matter over Wi-Fi</summary>
+      <summary>Wi-Fi dla urządzeń Matter</summary>
       <div>
         <p class="hint" id="wifi-state"></p>
         <form id="wifi-form">
@@ -739,8 +774,55 @@
         <div id="dataset-status"></div>
       </div>
     </details>
+    </div>
+    <div id="zigbee-panel" hidden>
+      <p class="hint"><span id="pair-zigbee-state"></span> <a href="#zigbee">Ustawienia sieci Zigbee</a></p>
+    <div id="zigbee-join" hidden>
+      <form id="zb-join-form">
+        <details id="zb-join-options" class="options">
+          <summary>Opcje: <span id="zb-join-options-summary">osobny kanał SUPLA</span></summary>
+          <div>
+            <div class="field">
+              <label for="zb-join-name">Nazwa (opcjonalnie)</label>
+              <input type="text" id="zb-join-name" maxlength="100" autocomplete="off" placeholder="np. Lampa salon">
+              <p class="hint">Kilka urządzeń w jednym oknie dostaje kolejne numery.</p>
+            </div>
+            <div class="field">
+              <label for="zb-join-target">Po sparowaniu</label>
+              <select id="zb-join-target"></select>
+            </div>
+          </div>
+        </details>
+        <div class="actions" style="justify-content:flex-start">
+          <button class="primary" id="zb-join-button">Otwórz sieć na 5 min</button>
+          <button type="button" id="zb-join-stop" hidden>Zamknij sieć</button>
+        </div>
+        <p class="hint">Rozpoznanie trwa kilkanaście sekund. Przy radiu ESP (Ziggurat) urządzenie na baterii paruj obok bramki, a routery Zigbee w pobliżu (np. żarówki) wyłącz na ten czas - dołączenie przez router się nie udaje.</p>
+      </form>
+      <div id="zb-join-status"></div>
+      <div id="zb-joining"></div>
+    </div>
+    </div>
   </section>
 
+  <section id="matter-devices-section">
+    <h2>Urządzenia Matter <span class="count" id="matter-dev-count"></span></h2>
+    <input type="text" id="matter-dev-filter" placeholder="Szukaj nazwy, modelu lub węzła…" autocomplete="off" spellcheck="false" aria-label="Filtr urządzeń Matter" hidden>
+    <div id="matter-devices"></div>
+  </section>
+
+  <section id="zigbee-devices-section" hidden>
+    <h2>Urządzenia Zigbee <span class="count" id="zb-dev-count"></span></h2>
+    <p class="lead">Tu znajdziesz też piloty i urządzenia bez kanału SUPLA.</p>
+    <div class="toolbar">
+      <input type="text" id="zb-dev-filter" placeholder="Szukaj: nazwa, model, adres…" autocomplete="off" spellcheck="false" aria-label="Filtr listy urządzeń Zigbee" hidden>
+    </div>
+    <div id="zb-devices"><p class="empty">Wczytywanie…</p></div>
+    <p class="hint" id="zb-devices-hint" hidden>Liczba w kółku oznacza kanał SUPLA, a „-” brak kanału. Zmiany wprowadzisz w zakładce <a href="#kanaly">Kanały</a>.</p>
+  </section>
+  </div>
+
+  <div class="tab" id="tab-zigbee" hidden>
   <section id="zigbee-section" hidden>
     <h2>Sieć Zigbee</h2>
     <div id="zigbee-state"></div>
@@ -775,31 +857,6 @@
       </details>
       <div id="zb-setup-status"></div>
     </div>
-    <div id="zigbee-join" hidden>
-      <form id="zb-join-form">
-        <details id="zb-join-options" class="options">
-          <summary>Opcje: <span id="zb-join-options-summary">osobny kanał SUPLA</span></summary>
-          <div>
-            <div class="field">
-              <label for="zb-join-name">Nazwa (opcjonalnie)</label>
-              <input type="text" id="zb-join-name" maxlength="100" autocomplete="off" placeholder="np. Lampa salon">
-              <p class="hint">Kilka urządzeń w jednym oknie dostaje kolejne numery.</p>
-            </div>
-            <div class="field">
-              <label for="zb-join-target">Po sparowaniu</label>
-              <select id="zb-join-target"></select>
-            </div>
-          </div>
-        </details>
-        <div class="actions" style="justify-content:flex-start">
-          <button class="primary" id="zb-join-button">Otwórz sieć na 60 s</button>
-          <button type="button" id="zb-join-stop" hidden>Zamknij sieć</button>
-        </div>
-        <p class="hint">Tryb parowania urządzenia - według jego instrukcji. Rozpoznanie trwa kilkanaście sekund. Przy radiu ESP (Ziggurat) urządzenie na baterii paruj obok bramki, a routery Zigbee w pobliżu (np. żarówki) wyłącz na ten czas - dołączenie przez router się nie udaje.</p>
-      </form>
-      <div id="zb-join-status"></div>
-      <div id="zb-joining"></div>
-    </div>
     <details id="zigbee-radio" hidden>
       <summary>Kanał radiowy i zakłócenia</summary>
       <div>
@@ -815,23 +872,13 @@
     </details>
     <div id="zigbee-failures"></div>
   </section>
-
-  <section id="zigbee-devices-section" hidden>
-    <h2>Urządzenia Zigbee <span class="count" id="zb-dev-count"></span></h2>
-    <p class="lead">Wszystkie urządzenia sparowane w sieci Zigbee - także bez kanału SUPLA (z powodem).</p>
-    <div class="toolbar">
-      <input type="text" id="zb-dev-filter" placeholder="Szukaj: nazwa, model, adres…" autocomplete="off" spellcheck="false" aria-label="Filtr listy urządzeń Zigbee" hidden>
-    </div>
-    <div id="zb-devices"><p class="empty">Wczytywanie…</p></div>
-    <p class="hint" id="zb-devices-hint" hidden>Numer w kółku to kanał SUPLA urządzenia (przy kilku - numery albo pierwszy i liczba pozostałych), „-” - bez własnego kanału. Kanały urządzeń zmienia się w zakładce Kanały; tutaj są też urządzenia, których tam nie ma: nieobsługiwane, nierozpoznane do końca i piloty.</p>
-  </section>
   </div>
 
-  <div class="tab" id="tab-radia" role="tabpanel" hidden>
+  <div class="tab" id="tab-radia" hidden>
   <section>
-    <h2>Pudełka radiowe</h2>
-    <p class="lead">Router graniczny Thread na ESP32 w sieci Wi-Fi - zamiast dongla USB.</p>
-    <details class="more"><summary>Więcej</summary><p>Łącznik znajduje pudełka w sieci lokalnej sam (mDNS). Pudełko trzeba najpierw przejąć: przez 15 minut od włączenia zasilania przyjmuje nowego właściciela, potem już tylko tę bramkę. Bluetooth do parowania urządzeń zostaje przy serwerze.</p></details>
+    <h2>Radia sieciowe</h2>
+    <p class="lead">Tu dodasz radio Thread lub Zigbee przez Wi-Fi.</p>
+    <details class="more"><summary>Jak to działa?</summary><p>Bramka wykrywa radia w sieci lokalnej (mDNS). Radio możesz przejąć przez 15 minut od włączenia zasilania. Później łączy się tylko z przypisaną bramką.</p></details>
     <div id="radios-discovery"></div>
     <div id="radios-job"></div>
     <div id="radios-status"></div>
@@ -848,7 +895,7 @@
   </section>
   </div>
 
-  <div class="tab" id="tab-aktualizacje" role="tabpanel" hidden>
+  <div class="tab" id="tab-aktualizacje" hidden>
   <section id="gw-section">
     <h2>Wersja bramki</h2>
     <p class="lead" id="gw-info"></p>
@@ -858,14 +905,14 @@
     </div>
     <div id="gw-hint"></div>
     <div id="gw-status"></div>
-    <details class="more"><summary>Więcej</summary><p>„Aktualizuj” instaluje wyłącznie najnowsze wydanie z oficjalnego repozytorium projektu - host sam sprawdza na GitHubie, które to jest. Najpierw robi kopię zapasową stanu (lista kopii: zakładka System, „sprzed aktualizacji”), potem podmienia pliki projektu i obrazy łącznika i supla-device i przez ok. minutę sprawdza, czy usługi działają. Gdy coś zawiedzie, sam wraca do poprzedniej wersji. Obrazy kontrolera Matter, border routera i brokera MQTT nie są aktualizowane. Na hoście to samo robi <code>sudo ./host/update.sh</code>.</p></details>
+    <details class="more"><summary>Jak to działa?</summary><p>„Aktualizuj” instaluje wyłącznie najnowsze wydanie z oficjalnego repozytorium projektu - host sam sprawdza na GitHubie, które to jest. Najpierw robi kopię zapasową stanu (lista kopii: zakładka System, „sprzed aktualizacji”), potem podmienia pliki projektu i obrazy łącznika i supla-device i przez ok. minutę sprawdza, czy usługi działają. Gdy coś zawiedzie, sam wraca do poprzedniej wersji. Obrazy kontrolera Matter, border routera i brokera MQTT nie są aktualizowane. Na hoście to samo robi <code>sudo ./host/update.sh</code>.</p></details>
     <details class="more" id="gw-log-box"><summary>Dziennik ostatniej aktualizacji</summary><pre id="gw-log"></pre></details>
     <div id="gw-history"></div>
   </section>
   <section>
     <h2>Aktualizacje urządzeń</h2>
     <p class="lead">Firmware urządzeń Matter i Zigbee. Aktualizacja rusza tylko po „Aktualizuj”, naraz jedna w każdej sieci.</p>
-    <details class="more"><summary>Więcej</summary><p>Matter: nowe wersje sprawdza kontroler Matter w rejestrze DCL organizacji CSA (5-10 min po starcie, potem raz na dobę); łącznik pokazuje wynik tutaj i w powiadomieniach.</p><p>Zigbee: łącznik pyta tylko źródła zaznaczone niżej (domyślnie żadne). Plik od producenta możesz też wgrać sam („Plik…”) - łącznik sprawdzi, czy pasuje do urządzenia. Urządzenie dostaje plik wyłącznie po „Aktualizuj”.</p></details>
+    <details class="more"><summary>Jak to działa?</summary><p>Matter: nowe wersje sprawdza kontroler Matter w rejestrze DCL organizacji CSA (5-10 min po starcie, potem raz na dobę); łącznik pokazuje wynik tutaj i w powiadomieniach.</p><p>Zigbee: łącznik pyta tylko źródła zaznaczone niżej (domyślnie żadne). Plik od producenta możesz też wgrać sam („Plik…”) - łącznik sprawdzi, czy pasuje do urządzenia. Urządzenie dostaje plik wyłącznie po „Aktualizuj”.</p></details>
     <div id="ota-zigbee-settings"></div>
     <div class="chart-bar">
       <button type="button" id="ota-check-all">Sprawdź wszystkie</button>
@@ -882,7 +929,7 @@
   </section>
   </div>
 
-  <div class="tab" id="tab-system" role="tabpanel" hidden>
+  <div class="tab" id="tab-system" hidden>
   <section>
     <h2>Konto SUPLA</h2>
     <form id="supla-form">
@@ -935,7 +982,7 @@
     <div id="backup-status"></div>
     <div id="backups"><p class="empty">Wczytywanie…</p></div>
     <p class="hint">Kopia zawiera sekrety (parowania Matter, klucze Thread, tożsamość SUPLA) - trzymaj ją w bezpiecznym miejscu. Kopie ręczne: najwyżej trzy, każda znika po 3 dniach.</p>
-    <details class="more"><summary>Więcej</summary><p>Kopia zawiera wszystko, czego nie da się odtworzyć, także konfigurację kanałów. Kopie z harmonogramu mają własną rotację. Odtwarzanie: „Odtwórz…” przy kopii, sekcja niżej albo na hoście <code>sudo ./host/restore.sh plik.tar.gz</code>.</p></details>
+    <details class="more"><summary>Jak to działa?</summary><p>Kopia zawiera wszystko, czego nie da się odtworzyć, także konfigurację kanałów. Kopie z harmonogramu mają własną rotację. Odtwarzanie: „Odtwórz…” przy kopii, sekcja niżej albo na hoście <code>sudo ./host/restore.sh plik.tar.gz</code>.</p></details>
   </section>
 
   <section id="identity-section" hidden>
@@ -949,7 +996,7 @@
   </section>
 
   <section>
-    <h2>Odtworzenie i stan początkowy</h2>
+    <h2>Przywracanie i reset</h2>
     <div id="maint-status"></div>
     <div id="maint-actions">
       <div class="actions" style="justify-content:flex-start; flex-wrap:wrap">
@@ -963,7 +1010,7 @@
 
   <section id="esp-section">
     <h2>Import z bramki ESP</h2>
-    <p class="lead">Przeniesienie bramki ESP z pliku kopii (.m2s z jej panelu): to samo urządzenie w SUPLA, ten sam kontroler Matter i sieć Thread, bez ponownego parowania. Tylko do świeżej instalacji.</p>
+    <p class="lead">Tylko na świeżej instalacji. Kopia .m2s przenosi tożsamość SUPLA, kontroler Matter i sieć Thread bez ponownego parowania.</p>
     <div id="esp-status"></div>
     <div id="esp-actions" hidden>
       <ul id="esp-conditions" class="esp-conditions"></ul>
@@ -986,7 +1033,7 @@
   <p class="hint dev-link"><a href="/dev">Diagnostyka</a> - dane do zgłoszenia problemu, zrzut urządzenia, podgląd dziennika na żywo.</p>
   </div>
 
-  <div class="tab" id="tab-logi" role="tabpanel" hidden>
+  <div class="tab" id="tab-logi" hidden>
     <section>
       <h2>Logi</h2>
       <div class="logbar">
@@ -1814,18 +1861,12 @@ function deviceTitle(dev) {
 }
 
 function metaLines(dev) {
-  // Szare linie pod nazwą: rodzaj, węzeł i endpoint, model i firmware, a dla niedostępnych - kiedy ostatnio widziane.
+  // Dane techniczne są w szczegółach. Przy suwakach rodzaj lampy wynika ze sterowania.
   if (dev.detached) return [dev.virtual ? "wolny kanał - przejmie go następny kanał wirtualny tego rodzaju"
-    : "kanał bez urządzenia" + (dev.former_node_id ? `, był: ${nodeName(dev.former_node_id)}` : "") + " - podłącz w szczegółach"];
+    : "kanał bez urządzenia - podłącz w szczegółach"];
   if (dev.virtual) return [`${TYPE_LABEL[dev.type]}, bez urządzenia`];
   if (isGroup(dev)) return [`${TYPE_LABEL[dev.type]}, ${countText(dev.members.length, "żarówka", "żarówki", "żarówek")}` + (dev.supla_channel < 0 ? ", jeszcze bez kanału" : "")];
-  const where = dev.transport === "zigbee" ? `Zigbee ${dev.ieee || ieeeOf(dev.node_id)}` : `węzeł ${dev.node_id}`;
-  const endpoint = dev.type === "cover_relays" ? `ep ${dev.endpoint} i ${dev.endpoint_down}` : `ep ${dev.endpoint}`;
-  const lines = [`${TYPE_LABEL[dev.type] || dev.type}, ${where}, ${endpoint}`];
-  const title = deviceTitle(dev);
-  const model = [dev.vendor, dev.product && dev.product !== title ? dev.product : null].filter(Boolean).join(" ");
-  const second = [model, dev.firmware ? "fw " + dev.firmware : null].filter(Boolean).join(", ");
-  if (second) lines.push(second);
+  const lines = isLight(dev) ? [] : [TYPE_LABEL[dev.type] || dev.type];
   if (dev.state === "unavailable") lines.push("ostatnio widziane: " + timeAgo(dev.last_seen));
   return lines;
 }
@@ -1845,8 +1886,8 @@ function lightColor(dev) {
   return rgbToHex([255, 168, 84].map((warm, i) => Math.round(warm + ([214, 228, 255][i] - warm) * t)));
 }
 
-function richState(dev) {
-  // Kolumna „Stan”: tekst jak w aplikacji SUPLA („świeci 65%, biel 30%”, „włączone”, „offline”).
+function richState(dev, hasSliders) {
+  // Wartości widoczne na suwakach pomijamy w opisie stanu.
   if (dev.detached && !dev.virtual) return { text: "odłączony - offline w SUPLA", cls: "bad" };
   if (dev.state === "free") return { text: STATE_LABEL.free, cls: "bad" };
   if (dev.state === "unavailable") return { text: "offline", cls: "bad" };
@@ -1856,8 +1897,13 @@ function richState(dev) {
   }
   if (dev.sensor) return { text: sensorText(dev) };
   if (isLight(dev)) {
-    let text = dev.state === "on" ? `świeci ${dev.brightness ?? "?"}%` : "zgaszone";
-    if (dev.state === "on" && !DIMMER_KINDS.includes(dev.type)) text += dev.mode === "color" && dev.color ? ", kolor" : `, biel ${dev.temperature ?? "?"}%`;
+    let text = dev.state === "on" ? "świeci" : "zgaszone";
+    if (dev.state === "on") {
+      if (!hasSliders) text += ` ${dev.brightness ?? "?"}%`;
+      if (dev.mode === "color" && dev.color) text += ", kolor";
+      else if (!hasSliders && !DIMMER_KINDS.includes(dev.type)) text += `, biel ${dev.temperature ?? "?"}%`;
+      else if (isRgb(dev)) text += ", biel";
+    }
     if (isGroup(dev) && dev.members.length) text += ` (${dev.members_available}/${dev.members.length} online)`;
     return { text, color: dev.state === "on" ? lightColor(dev) : null };
   }
@@ -1887,9 +1933,12 @@ function detailsBox(dev, options) {
   if (!isGroup(dev) && !dev.virtual && !dev.detached) {
     facts.push(["Urządzenie", [dev.vendor, dev.product].filter(Boolean).join(" · ") || "?"]);
     if (dev.firmware) facts.push(["Firmware", dev.firmware]);
-    if (dev.transport === "zigbee") facts.push(["Zigbee", dev.type === "cover_relays"
-      ? `adres ${dev.ieee}, przekaźnik góra: endpoint ${dev.endpoint}, dół: endpoint ${dev.endpoint_down}`
-      : `adres ${dev.ieee}, endpoint ${dev.endpoint}`]);
+    if (dev.transport === "zigbee") {
+      const address = dev.ieee || ieeeOf(dev.node_id);
+      facts.push(["Zigbee", dev.type === "cover_relays"
+        ? `adres ${address}, przekaźnik góra: endpoint ${dev.endpoint}, dół: endpoint ${dev.endpoint_down}`
+        : `adres ${address}, endpoint ${dev.endpoint}`]);
+    }
     else facts.push(["Matter", dev.type === "cover_relays"
       ? `węzeł ${dev.node_id}, przekaźnik góra: endpoint ${dev.endpoint}, dół: endpoint ${dev.endpoint_down}`
       : `węzeł ${dev.node_id}, endpoint ${dev.endpoint}`]);
@@ -2187,7 +2236,7 @@ function replaceBox(dev) {
   box.append(el("label", null, dev.detached ? "Podłącz urządzenie" : "Zamień urządzenie"));
   const choices = dev.replace_options.filter((o) => o.ok);
   if (!dev.replace_options.length) {
-    box.append(el("p", "hint", "Brak sparowanych urządzeń bez kanału. Sparuj nowe w zakładce Parowanie, wybierając „Po sparowaniu: zastąp urządzenie w kanale " + dev.supla_channel + "”."));
+    box.append(el("p", "hint", "Brak sparowanych urządzeń bez kanału. Sparuj nowe w zakładce Urządzenia, wybierając „Po sparowaniu: zastąp urządzenie w kanale " + dev.supla_channel + "”."));
     return box;
   }
   const rejected = dev.replace_options.filter((o) => !o.ok);
@@ -2240,7 +2289,8 @@ function deviceItem(dev, options = {}) {
   title.onclick = toggleDetails;
   info.append(title);
   if (!sub) for (const text of metaLines(dev)) info.append(el("div", "meta", text));
-  const state = richState(dev);
+  const inlineControls = !options.child && !dev.detached && dev.can_command !== false;
+  const state = richState(dev, inlineControls && isLight(dev));
   const sum = el("div", "sum" + (state.cls ? " " + state.cls : ""));
   if (state.color) {
     const dot = el("span", "sw");
@@ -2271,7 +2321,7 @@ function deviceItem(dev, options = {}) {
   if (!state.text) line.classList.add("no-sum");
   line.append(chan, info, sum, actions, tg);
   item.append(line);
-  if (!options.child && !dev.detached && dev.can_command !== false) {
+  if (inlineControls) {
     if (isLight(dev)) item.append(lightControls(dev));
     else if (isCover(dev)) item.append(coverControls(dev));
   }
@@ -2345,7 +2395,6 @@ function renderDevices(state) {
   const box = $("devices");
   const top = state.devices.filter((d) => !d.caption_linked);
   $("device-filter").hidden = state.devices.length < 4;
-  $("devices-hint").hidden = !state.devices.length;
   renderChips(top);
   if (!state.devices.length) {
     box.replaceChildren(el("p", "empty", state.auto_add
@@ -2437,7 +2486,30 @@ function renderCandidates(state) {
   })));
 }
 
-const TABS = ["kanaly", "grupy", "energia", "mapa", "akcje", "parowanie", "radia", "aktualizacje", "system", "logi"];
+const TABS = Array.from(document.querySelectorAll("main > .tab"), tab => tab.id.slice(4));
+
+function selectProtocol(zigbee) {
+  $("matter-panel").hidden = zigbee;
+  $("zigbee-panel").hidden = !zigbee;
+  $("pair-matter").setAttribute("aria-pressed", String(!zigbee));
+  $("pair-zigbee").setAttribute("aria-pressed", String(zigbee));
+  if (zigbee) qrLiveStop();
+}
+
+$("pair-matter").onclick = () => selectProtocol(false);
+$("pair-zigbee").onclick = () => selectProtocol(true);
+$("add-device").onclick = () => {
+  showTab("parowanie", true);
+  $("pair-heading").focus();
+};
+const menuToggle = $("menu-toggle");
+menuToggle.onclick = () => menuToggle.setAttribute("aria-expanded", String(menuToggle.getAttribute("aria-expanded") !== "true"));
+$("main-nav").addEventListener("keydown", event => {
+  if (event.key === "Escape" && menuToggle.getAttribute("aria-expanded") === "true") {
+    menuToggle.setAttribute("aria-expanded", "false");
+    menuToggle.focus();
+  }
+});
 
 async function refreshLogs(force) {
   // Dziennik pobieramy tylko, gdy zakładka jest widoczna i włączone jest odświeżanie.
@@ -2460,33 +2532,39 @@ async function refreshLogs(force) {
 }
 
 function showTab(name, remember) {
-  // Zakładka jest w adresie (#grupy), więc odświeżenie strony i przycisk „wstecz” ją zachowują.
+  // Zachowujemy adresy zakładek także po przeniesieniu ich do podmenu.
   if (!TABS.includes(name)) name = TABS[0];
   for (const tab of TABS) $("tab-" + tab).hidden = tab !== name;
   document.body.dataset.tab = name;
-  for (const button of document.querySelectorAll(".tabs button")) {
-    const selected = button.dataset.tab === name;
-    button.setAttribute("aria-selected", String(selected));
-    if (selected) {
-      // Na telefonie pasek zakładek przewija się w bok - wybrana zakładka ma być widoczna.
-      const bar = button.parentElement;
-      if (bar.scrollWidth > bar.clientWidth) bar.scrollLeft = button.offsetLeft - (bar.clientWidth - button.offsetWidth) / 2;
-    }
+  const network = ["radia", "mapa", "zigbee"].includes(name);
+  const settings = ["system", "aktualizacje", "logi"].includes(name);
+  $("network-nav").hidden = !network;
+  $("settings-nav").hidden = !settings;
+  const parent = network ? "radia" : settings ? "system" : name;
+  for (const button of document.querySelectorAll(".tabs button[data-tab]")) {
+    const main = button.closest("#main-nav");
+    if (button.dataset.tab === (main ? parent : name)) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
   }
+  if ($("more-nav").contains(document.activeElement) && menuToggle.offsetWidth) menuToggle.focus();
+  menuToggle.setAttribute("aria-expanded", "false");
   if (remember && location.hash.slice(1) !== name) history.replaceState(null, "", "#" + name);
   if (name !== "parowanie") qrLiveStop();   // aparat nie działa w tle innej zakładki
   if (name === "energia") energyLoad();
   if (name === "mapa") mapLoad(false);
   if (name === "akcje") actionsLoad(true);
   if (name === "aktualizacje") otaLoad();
-  if (name === "parowanie" && lastState.zigbee) zbDevicesLoad(lastState.zigbee);
+  if (name === "parowanie" && lastState.candidates) {
+    renderMatterDevices(lastState);
+    zbDevicesLoad(lastState.zigbee);
+  }
 }
 
 function showChannel(name) {
   // Wiersz kanału (albo grupy) w zakładce Kanały: rozwinięty, widoczny mimo filtra, przewinięty na środek.
   showTab("kanaly", true);
   const dev = lastState.devices.find((d) => d.name === name);
-  if (dev && !chipMatch(dev, chosenChip)) chosenChip = "all";
+  if (dev && (dev.caption_linked || !chipMatch(dev, chosenChip))) chosenChip = "all";
   $("device-filter").value = "";
   openRows.add(name);
   renderDevices(lastState);
@@ -2501,6 +2579,7 @@ function renderCounts(state) {
   $("count-kanaly").textContent = state.devices.length - groups + (waiting ? ` +${waiting}` : "");
   $("count-kanaly").className = "count" + (waiting ? " alert" : "");
   $("count-kanaly").title = waiting ? `urządzenia bez kanału: ${waiting}` : "";
+  $("count-kanaly").parentElement.setAttribute("aria-label", waiting ? `Kanały, urządzenia bez kanału: ${waiting}` : "Kanały");
   $("count-grupy").textContent = groups || "";
   const ota = state.device_updates || {};
   $("count-aktualizacje").textContent = ota.job ? "…" : (ota.available_count || "");
@@ -2738,8 +2817,65 @@ function statusPill(text, ok, kind) {
   return pill;
 }
 
+// Jeden wiersz na węzeł, także dla gniazdka z licznikiem i lampy w kilku grupach.
+function renderMatterDevices(state) {
+  const nodes = new Map();
+  function collect(dev, channel) {
+    if (dev.transport !== "matter" || dev.detached || dev.virtual) return;
+    const id = dev.node_id;
+    if (!nodes.has(id)) nodes.set(id, { channels: new Map() });
+    const row = nodes.get(id);
+    row.title ||= dev.caption || dev.product || dev.name;
+    row.product ||= dev.product;
+    row.remote ||= dev.remote;
+    if (channel && channel.supla_channel >= 0) row.channels.set(channel.name, channel);
+  }
+  for (const dev of state.devices) {
+    if (isGroup(dev)) {
+      for (const member of dev.members) collect(member.device || member, dev);
+    } else collect(dev, dev);
+  }
+  for (const candidate of state.candidates) collect(candidate);
+
+  const filter = $("matter-dev-filter"), box = $("matter-devices");
+  $("matter-dev-count").textContent = String(nodes.size);
+  filter.hidden = nodes.size < 4;
+  const needle = filter.hidden ? "" : filter.value.trim().toLowerCase();
+  const items = [];
+  for (const [id, row] of nodes) {
+    const title = row.title || "Urządzenie Matter";
+    const meta = [nodeName(id), row.product !== title && row.product, row.remote && "pilot",
+      !row.channels.size && "bez kanału SUPLA"].filter(Boolean).join(" · ");
+    const channels = [...row.channels.values()];
+    if (needle && ![title, meta, ...channels.map(deviceTitle)].join(" ").toLowerCase().includes(needle)) continue;
+    const item = el("div", "item toolbar");
+    const info = el("div", "info");
+    info.append(el("div", "title", title), el("div", "meta", meta));
+    item.append(info);
+    for (const dev of channels) {
+      const go = el("button", "more", (isGroup(dev) ? "Grupa" : "Kanał") + " " + dev.supla_channel);
+      go.title = deviceTitle(dev);
+      go.id = `matter-go-${id}-${dev.supla_channel}`;
+      go.onclick = () => showChannel(dev.name);
+      item.append(go);
+    }
+    if (row.remote) {
+      const go = el("a", "button", "Przypisz przyciski");
+      go.href = "#akcje";
+      go.id = "matter-remote-" + id;
+      item.append(go);
+    }
+    items.push(item);
+  }
+  if (!items.length) items.push(el("p", "empty", nodes.size ? "Brak wyników." :
+    state.matter_connected ? "Brak urządzeń Matter." : "Brak połączenia z kontrolerem Matter."));
+  keepFocus(box, () => box.replaceChildren(...items));
+}
+$("matter-dev-filter").addEventListener("input", () => renderMatterDevices(lastState));
+
 function render(state) {
   lastState = state;
+  if (!$("tab-parowanie").hidden) renderMatterDevices(state);
   const pills = [
     ["MQTT", state.mqtt_connected],
     ["Matter" + (state.server.version ? " · " + state.server.version.split(" ")[0] : ""), state.matter_connected, "matter"],
@@ -2768,11 +2904,8 @@ function render(state) {
   const account = Boolean(state.supla.server && state.supla.mail);
   $("pairing-account-notice").hidden = account;
   if (firstState) {
-    // Tylko przy pierwszym wczytaniu i bez zakładki w adresie: bez konta SUPLA zaczynamy od formularza konta,
-    // a na telefonie (ekran dotykowy i wąskie okno) od parowania, bo tam robi się zdjęcie kodu QR.
     firstState = false;
-    const phone = matchMedia("(pointer: coarse) and (max-width: 700px)").matches;
-    if (!location.hash) showTab(!account ? "system" : phone ? "parowanie" : "kanaly");
+    if (!location.hash) showTab(account ? "kanaly" : "system");
   }
   if (!suplaDirty && document.activeElement.id !== "supla-server" && document.activeElement.id !== "supla-mail") {
     $("supla-server").value = state.supla.server || "";
@@ -2797,7 +2930,7 @@ function render(state) {
   if (state.radios) renderRadios(state.radios);
 }
 
-// --- Pudełka radiowe: wykrywanie, przejęcie, radio Thread, trasa, OTA --------------------------------
+// --- Radia sieciowe: wykrywanie, przejęcie, radio Thread, trasa, OTA --------------------------------
 const RADIO_ROLE = { disabled: "wyłączone", detached: "poza siecią", child: "urządzenie końcowe", router: "router", leader: "lider", unknown: "nieznana" };
 const RADIO_PROBLEM = {
   missing: "Pudełko zniknęło z sieci (brak odpowiedzi od ponad 2 minut).",
@@ -3133,6 +3266,14 @@ let zbFactsOpen = false;
 function renderZigbee(z) {
   const on = !!(z && z.enabled);
   $("zigbee-section").hidden = !on;
+  $("network-zigbee").hidden = !on;
+  $("protocols").hidden = !on;
+  $("pair-heading").textContent = on ? "Dodaj urządzenie" : "Dodaj urządzenie Matter";
+  if (!on) {
+    $("zigbee-devices-section").hidden = true;
+    if (!$("zigbee-panel").hidden) selectProtocol(false);
+    if (!$("tab-zigbee").hidden) showTab("radia", true);
+  }
   $("map-net").hidden = !on;
   if (!on) return;
   $("pills").append(statusPill("Zigbee" + (z.state === "running" ? "" : " - " + (ZB_STATE[z.state] || z.state)), z.state === "running", "zigbee"));
@@ -3171,9 +3312,14 @@ function renderZigbee(z) {
   $("zigbee-state").replaceChildren(...parts);
   $("zigbee-setup").hidden = z.state !== "setup";
   $("zigbee-join").hidden = z.state !== "running";
+  $("pair-zigbee-state").textContent = z.state === "setup" ? "Najpierw skonfiguruj sieć." :
+    z.state !== "running" ? (ZB_STATE[z.state] || z.state) + "." :
+    z.permit_left > 0 ? "Sieć otwarta na dołączanie urządzeń." : "Otwórz sieć i włącz tryb parowania w urządzeniu.";
+  $("pair-zigbee").textContent = z.permit_left > 0 ? "Zigbee (sieć otwarta)" : "Zigbee";
   $("zigbee-radio").hidden = z.state !== "running";
   const open = z.permit_left > 0;
-  $("zb-join-button").disabled = open;
+  $("zb-join-button").disabled = open || readOnly();
+  $("zb-join-stop").disabled = readOnly();
   $("zb-join-button").textContent = open ? `Sieć otwarta jeszcze ${fmtLeft(z.permit_left)}` : "Otwórz sieć na 5 min";
   $("zb-join-stop").hidden = !open;
   const rows = (z.joining || []).map((j) => {
@@ -3212,7 +3358,7 @@ const zbOpen = new Set();   // rozwinięte wiersze (lista jest przebudowywana co
 const ZB_INTERVIEW = { joining: "dołącza", interview: "trwa rozpoznawanie (interview)", configured: "dołączyło, rozpoznanie niepełne", ready: "rozpoznane" };
 
 function zbDevicesLoad(z) {
-  // Pobierane tylko przy widocznej zakładce Parowanie i działającej sieci (przy każdym odświeżeniu stanu).
+  // Pobierane tylko przy widocznej zakładce Urządzenia i działającej sieci (przy każdym odświeżeniu stanu).
   const running = z && z.enabled && z.state === "running";
   $("zigbee-devices-section").hidden = !running;
   if (!running || $("tab-parowanie").hidden || zbDev.busy) return;
@@ -3280,7 +3426,7 @@ function zbDetails(d) {
   const linksRow = (term, links) => { const dd = el("dd"); dd.append(links); channels.append(el("dt", null, term), dd); };
   if (d.channels.length) linksRow("Kanały SUPLA", zbChannelLinks(d.channels, "kanał"));
   if (d.groups.length) linksRow("Grupy", zbChannelLinks(d.groups, "grupa na kanale"));
-  if (d.remote) channels.append(el("dt", null, "Pilot"), el("dd", null, "przyciski przypisuje się w zakładce Akcje"));
+  if (d.remote) channels.append(el("dt", null, "Pilot"), el("dd", null, "przyciski przypisuje się w Automatyzacjach (na telefonie w Akcjach)"));
   if (!d.channels.length && !d.groups.length && d.no_channel_reason) channels.append(el("dt", null, "Bez kanału"), el("dd", null, d.no_channel_reason));
   const tools = el("div", "actions");
   for (const p of d.pending) {
@@ -3556,9 +3702,9 @@ function qrLiveErrorText(err) {
   const name = err && err.name;
   if (name === "NotAllowedError" || name === "SecurityError")
     return "Brak zgody na użycie aparatu. Zezwól tej stronie na aparat (ikona obok adresu strony → Uprawnienia → Aparat) " +
-      "i spróbuj ponownie albo użyj „Zrób zdjęcie kodu QR”.";
+      "i spróbuj ponownie albo użyj „Zrób zdjęcie”.";
   if (name === "NotFoundError" || name === "OverconstrainedError" || name === "DevicesNotFoundError")
-    return "Nie znaleziono aparatu w tym urządzeniu - użyj „Wybierz zdjęcie z galerii” albo wpisz kod ręcznie.";
+    return "Nie znaleziono aparatu w tym urządzeniu - użyj „Wybierz z galerii” albo wpisz kod ręcznie.";
   if (name === "NotReadableError" || name === "TrackStartError" || name === "AbortError")
     return "Aparat jest zajęty albo niedostępny - zamknij inne aplikacje, które go używają, i spróbuj ponownie.";
   return "Nie udało się uruchomić aparatu: " + ((err && err.message) || name || "nieznany błąd");
@@ -3612,7 +3758,7 @@ async function qrLiveStart() {
     if (run === qrLive.run) notice(box, "bad", qrLiveErrorText(err));
     return;
   }
-  if (run !== qrLive.run || $("tab-parowanie").hidden || document.visibilityState === "hidden") {
+  if (run !== qrLive.run || $("tab-parowanie").hidden || $("matter-panel").hidden || document.visibilityState === "hidden") {
     for (const track of stream.getTracks()) track.stop();   // zamknięte w trakcie pytania o zgodę
     return;
   }
@@ -3658,7 +3804,7 @@ function qrLiveSuccess(code) {
 async function qrLiveTick(run) {
   if (run !== qrLive.run) return;
   if (Date.now() > qrLive.deadline) {
-    qrLiveStop("Nie udało się odczytać kodu w ciągu 5 minut. Zrób zdjęcie kodu („Zrób zdjęcie kodu QR”), " +
+    qrLiveStop("Nie udało się odczytać kodu w ciągu 5 minut. Wybierz „Zrób zdjęcie”, " +
       "wpisz kod ręcznie albo spróbuj skanowania jeszcze raz przy lepszym świetle.", "warn");
     return;
   }
@@ -3735,7 +3881,7 @@ $("qr-live-torch").onclick = async () => {
   } catch (err) { qrLiveHint("Nie udało się przełączyć latarki: " + err.message, true); }
 };
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden" && qrLive.stream) qrLiveStop("Aparat wyłączony, bo strona przeszła w tło. Naciśnij „Skanuj kod aparatem”, aby wznowić.");
+  if (document.visibilityState === "hidden" && qrLive.stream) qrLiveStop("Aparat wyłączony, bo strona przeszła w tło. Naciśnij „Skanuj QR”, aby wznowić.");
 });
 window.addEventListener("pagehide", () => qrLiveStop());
 $("qr-camera-button").onclick = () => $("qr-camera").click();
@@ -3772,7 +3918,7 @@ function renderTls(t) {
   $("tls-server").textContent = parts.join(" ");
 }
 
-// --- Bluetooth telefonu (zakładka Parowanie) -------------------------------
+// --- Bluetooth telefonu (zakładka Urządzenia) -------------------------------
 // Protokół pośrednika matterjs-server (/ble), opis: docs/dla-rozwijajacych/ble-przez-telefon.md
 const BLE_SERVICE = 0xfff6;
 const BLE_SERVICE_UUID = "0000fff6-0000-1000-8000-00805f9b34fb";
@@ -4299,7 +4445,7 @@ $("factory-reset").onclick = async () => {
       textBlock(el("strong", null, "Usunięte zostaną:")),
       listBlock(["sieć Matter (kontroler i wszystkie parowania)", "urządzenia, grupy i kanały wirtualne", "sieć Zigbee",
         "reguły, piloty i powiadomienia", "historia energii", "dane Wi-Fi i pudełek radiowych"]),
-      textBlock("Zostają zapisane kody parowania urządzeń Matter (zakładka Parowanie) - przydadzą się przy ponownym parowaniu."),
+      textBlock("Zostają zapisane kody parowania urządzeń Matter (zakładka Urządzenia) - przydadzą się przy ponownym parowaniu."),
       textBlock("Przed resetem host zrobi kopię zapasową (na liście jako „sprzed resetu lub odtworzenia”) - z niej można wszystko przywrócić."),
       textBlock(el("strong", null, "Urządzenia zostaną sparowane po swojej stronie: "), "pamiętają starą sieć. Przed ponownym parowaniem każde trzeba zresetować fabrycznie według instrukcji producenta."),
     ],
@@ -4307,7 +4453,7 @@ $("factory-reset").onclick = async () => {
       { key: "keep_identity", checked: true, label: "Zachowaj tożsamość SUPLA (zalecane)",
         hint: "W SUPLA Cloud to nadal to samo urządzenie, z historią. Kanały zostaną jako wolne - nowe urządzenia podłączysz do nich przy parowaniu. Bez tej opcji powstanie nowe urządzenie w SUPLA Cloud, a stare trzeba będzie usunąć ręcznie; konto SUPLA trzeba wpisać od nowa." },
       { key: "keep_thread", checked: true, label: "Zachowaj sieć Thread",
-        hint: "Ta sama sieć i klucze. Bez tej opcji powstanie nowa sieć Thread (przy pudełku radiowym - w zakładce „Radia”)." },
+        hint: "Ta sama sieć i klucze. Bez tej opcji powstanie nowa sieć Thread (przy pudełku radiowym - w sekcji Sieć / Radia)." },
     ],
   });
   if (answer) act(() => post("/api/maintenance/factory", { confirm: "RESET", keep_identity: answer.keep_identity, keep_thread: answer.keep_thread }), $("maint-status"));
@@ -4318,7 +4464,7 @@ $("virtual-form").addEventListener("submit", (e) => {
   const kind = $("virtual-kind").value, caption = $("virtual-caption").value;
   const free = lastState.devices.some((d) => d.detached && d.type === kind);
   const question = free
-    ? "Nowy kanał wirtualny przejmie wolny kanał SUPLA po usuniętym kanale tego rodzaju (SUPLA zachowa nazwę nadaną wcześniej w Cloud). Kontynuować?"
+    ? "Dodaj kanał wirtualny przejmie wolny kanał SUPLA po usuniętym kanale tego rodzaju (SUPLA zachowa nazwę nadaną wcześniej w Cloud). Kontynuować?"
     : "Utworzyć kanał wirtualny? Powstanie nowy kanał SUPLA (usunąć go można tylko razem z historią, przyciskiem „Usuń z SUPLA…”).";
   if (!confirm(question)) return;
   act(async () => {
@@ -5099,7 +5245,7 @@ function actionsRender() {
   $("remotes-count").textContent = rd.remotes.length ? `${rd.remotes.length}/${rd.limit}` : "";
   if (rd.error) notice($("remotes-status"), "bad", rd.error);
   $("remotes-list").replaceChildren(...(rd.remotes.length ? rd.remotes.map((r) => remoteCard(r, data))
-    : [el("p", "empty", "Brak pilotów. Sparuj pilota w zakładce Parowanie (Matter, np. IKEA BILRESA) albo otwórz sieć Zigbee i naciśnij przycisk pilota.")]));
+    : [el("p", "empty", "Brak pilotów. Dodaj pilota w zakładce Urządzenia. Po sparowaniu pilota Zigbee naciśnij jego przycisk.")]));
   const ignored = $("remotes-ignored");
   ignored.replaceChildren();
   if (rd.ignored.length) {
@@ -5478,7 +5624,7 @@ function renderActionsLog(entries) {
   }));
 }
 
-for (const button of document.querySelectorAll(".tabs button")) button.onclick = () => showTab(button.dataset.tab, true);
+for (const button of document.querySelectorAll(".tabs button[data-tab]")) button.onclick = () => showTab(button.dataset.tab, true);
 window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
 showTab(location.hash.slice(1));
 

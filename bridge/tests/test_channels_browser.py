@@ -80,6 +80,8 @@ async def test_inline_sliders(tmp_path):
             assert await row.locator(".title .badge.matter").inner_text() == "Matter"
             assert await page.locator("#chip-matter").count() == 0
             bright = f"sl-{dev.name}-brightness"
+            assert "%" not in await row.locator(".sum").inner_text()
+            assert "węzeł" not in await row.inner_text()
             # seria ruchów: jedno polecenie po zatrzymaniu, z ostatnią wartością
             await page.evaluate(MOVE, [bright, [20, 30, 40, 55]])
             assert sent == []
@@ -105,6 +107,47 @@ async def test_inline_sliders(tmp_path):
             assert await page.locator("#chip-lights").get_attribute("aria-pressed") == "true"
             assert await row.is_visible()
             assert await page.evaluate("localStorage.getItem('m2s-chip')") == "lights"
+            await browser.close()
+    finally:
+        await listener.close()
+        await runner.cleanup()
+    assert not errors, errors
+
+
+async def test_phone_menu_and_matter_list(tmp_path):
+    manager, _, runner, listener = await panel(tmp_path, PANEL_PASSWORD)
+    errors = []
+    try:
+        async with playwright_api.async_playwright() as p:
+            browser = await browser_or_skip(p)
+            page = await browser.new_page(viewport={"width": 320, "height": 720}, has_touch=True, is_mobile=True)
+            page.on("pageerror", lambda err: errors.append(str(err)))
+            base = f"http://127.0.0.1:{listener.ports[0]}"
+            await page.goto(base + "/login")
+            await page.fill("#password", PANEL_PASSWORD)
+            await page.click("button")
+            await page.wait_for_url(base + "/")
+            await page.locator("#devices .item").first.wait_for()
+            assert await page.locator("#main-nav button:visible").count() == 4
+            height = await page.locator("#main-nav").evaluate("nav => nav.offsetHeight")
+            await page.click("#menu-toggle")
+            await page.keyboard.press("Escape")
+            assert await page.is_hidden("#more-nav")
+            await page.click("#menu-toggle")
+            await page.click("#main-nav [data-tab=system]")
+            assert await page.is_hidden("#more-nav")
+            await page.click("#settings-nav [data-tab=aktualizacje]")
+            assert await page.is_visible("#tab-aktualizacje")
+            assert await page.locator("#main-nav").evaluate("nav => nav.offsetHeight") == height
+            await page.click("#main-nav [data-tab=kanaly]")
+            await page.click("#add-device")
+            assert await page.is_hidden("#protocols")
+            assert await page.is_visible("#commission-form")
+            assert await page.locator("#matter-dev-count").inner_text() == "1"
+            await page.click("#matter-devices button")
+            assert await page.is_visible("#devices .details")
+            assert "węzeł" in await page.locator("#devices .details").inner_text()
+            assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             await browser.close()
     finally:
         await listener.close()
@@ -157,8 +200,8 @@ async def test_panel_works_under_content_security_policy(tmp_path):
             headers = response.headers
             assert "script-src 'nonce-" in headers["content-security-policy"]
             assert headers["x-frame-options"] == "DENY" and headers["x-content-type-options"] == "nosniff"
-            for tab in ("kanaly", "grupy", "energia", "mapa", "akcje", "parowanie", "radia", "aktualizacje",
-                        "system", "logi"):
+            for tab in ("kanaly", "grupy", "energia", "radia", "mapa", "akcje", "parowanie", "system",
+                        "aktualizacje", "logi"):
                 await page.click(f'.tabs button[data-tab="{tab}"]')
                 await asyncio.sleep(0.3)
             # atrybut style="margin-left:auto" działa (skrót w style-src)
@@ -208,7 +251,7 @@ async def test_transport_badges(tmp_path):
                 assert await mrow.locator(".title .badge").all_inner_texts() == ["Matter"]
                 assert await zrow.locator(".title .badge").all_inner_texts() == ["Zigbee"]
                 assert await page.evaluate(BADGE_STYLE, "#devices .badge.matter") == matter_colors
-                assert await page.evaluate(BADGE_STYLE, "#devices .badge.zigbee") == ["rgb(229, 14, 70)", "rgb(255, 255, 255)"]
+                assert await page.evaluate(BADGE_STYLE, "#devices .badge.zigbee") == ["rgb(109, 63, 196)", "rgb(255, 255, 255)"]
                 # filtr według rodzaju radia
                 assert await page.locator("#chip-matter").inner_text() == "Matter1"
                 await page.click("#chip-zigbee")
