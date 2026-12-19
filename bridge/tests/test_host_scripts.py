@@ -2018,7 +2018,11 @@ def test_maintenance_esp_import_success(tree):
     assert "import-esp /import/kopia.m2s --output-root /m2s --replace" in calls
     assert "--with-wifi" not in calls and "--force-empty-check" not in calls
     assert "MATTER_VENDOR_ID=4939" in tree.text(".env")
-    assert "Import kopii bramki ESP z panelu" in tree.text("config/maintenance.log")
+    log = tree.text("logs/maintenance.log")
+    assert "Import kopii bramki ESP z panelu" in log
+    assert all(re.match(r"^\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d [+-]\d{4}\] ", line) for line in log.splitlines())
+    assert tree.text("config/maintenance.log") == log
+    assert "== Sprawdzam kopię" in r.stdout.splitlines()[1]
     assert list((tree.root / "backups-update").glob("m2s-backup-*.tar.gz"))       # pełna kopia przed importem
 
 

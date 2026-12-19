@@ -128,6 +128,20 @@ Szczegóły: [Ochrona tożsamości SUPLA](kopia-zapasowa.md#ochrona-tożsamości
 - „Host nie podjął zlecenia”: sprawdź `systemctl status m2s-maintenance.path m2s-maintenance.service`.
 - Błąd po wykonaniu: dziennik jest w `logs/maintenance.log` (koniec także w `config/maintenance.log`), a poprzedni stan w katalogu `pre-restore-…` i w kopii `backups-update/m2s-reset-…`.
 
+### Jak sprawdzić czas importu lub odtworzenia z panelu
+
+W dzienniku systemd zobaczysz datę i godzinę również dla starszych wersji bramki, o ile system zachował wpisy.
+
+```bash
+sudo journalctl -u m2s-maintenance.service -n 50 -o short-iso --no-pager
+```
+
+W wersji rozwojowej po 0.8.2 każdy nowy wiersz w `logs/maintenance.log` i jego kopii w `config/maintenance.log` zaczyna się od czasu lokalnego hosta z przesunięciem względem UTC, np. `[2026-12-19 19:41:21 +0100]`. Starsze wpisy w pliku pozostają bez daty. Aby śledzić kolejną próbę na żywo, uruchom na hoście
+
+```bash
+sudo tail -n 50 -F /opt/matter2supla/logs/maintenance.log
+```
+
 ## Żółty komunikat w panelu o koncie lub konflikcie kanałów
 
 - „Nie podano konta SUPLA…” - wpisz serwer i e-mail w sekcji „Konto SUPLA”.

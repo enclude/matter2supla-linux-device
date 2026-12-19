@@ -109,7 +109,16 @@ if ! m2s_host_lock 2>/dev/null; then
 fi
 # Dziennik w katalogu roota (dziennik systemd też go dostaje); panel widzi tylko oczyszczoną kopię końca.
 m2s_root_only_dir "$LOGDIR" || fail "katalog dziennika $LOGDIR nie należy wyłącznie do roota"
-exec > >(tee -a -- "$LOGFILE") 2>&1
+# Systemd dodaje własny czas. Tylko plik i jego kopia dla panelu potrzebują prefiksu.
+write_log() {
+  local line
+  exec 3>>"$LOGFILE" || { cat; return; }
+  while IFS= read -r line || [ -n "$line" ]; do
+    printf '[%(%Y-%m-%d %H:%M:%S %z)T] %s\n' -1 "$line" >&3
+    printf '%s\n' "$line"
+  done
+}
+exec > >(write_log) 2>&1
 LOG_PID=$!
 
 # Katalog roboczy roota (0700) na kopię wybranego archiwum.
