@@ -675,6 +675,8 @@ class ImportPlan:
     notes: list[str] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
     env: dict[str, str] = field(default_factory=dict)
+    # Podgląd dla panelu (liczby, adres serwera i e-mail częściowo ukryte) - bez sekretów i bez nazw kanałów.
+    stats: dict[str, Any] = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
@@ -697,6 +699,12 @@ class ImportPlan:
 def mask_mail(mail: str) -> str:
     user, _, domain = mail.partition("@")
     return f"{user[:1]}***@{domain}" if domain else "***"
+
+
+def mask_server(server: str) -> str:
+    """Adres serwera SUPLA z ukrytą pierwszą częścią (numer serwera konta), np. `s***.supla.org`."""
+    first, _, rest = server.partition(".")
+    return f"{first[:1]}***.{rest}" if first and rest else "***"
 
 
 def _slug(text: str) -> str:
@@ -1053,6 +1061,30 @@ def _build_plan(
               f"odciski urządzeń: {len(fingerprints)}", f"kalibracje rolet: {len(covers)}",
               f"stany kanałów wirtualnych: {len(virtual_state)}"]
     s.append("Dodatkowo: " + ", ".join(extras))
+    kinds: dict[str, int] = {}
+    for e in ctx.entries:
+        label = KIND_LABELS.get(e.kind, str(e.kind))
+        kinds[label] = kinds.get(label, 0) + 1
+    plan.stats = {
+        "channels": len(config.devices),
+        "kinds": kinds,
+        "detached": sum(1 for d in config.devices if d.detached),
+        "nodes": len(nodes),
+        "nodes_without_channel": len(spare),
+        "groups": sum(1 for d in config.devices if d.members),
+        "remotes": len(remotes_data),
+        "rules": len(rules_data["rules"]),
+        "level_rules": len(rules_data["level_rules"]),
+        "notify_rules": len(notify_settings["rules"]) if notify_settings else 0,
+        "pushover": pushover is not None,
+        "fingerprints": len(fingerprints),
+        "covers": len(covers),
+        "supla_server": mask_server(server),
+        "supla_mail": mask_mail(mail),
+        "thread_channel": dataset.channel,
+        "wifi_in_backup": bool(backup.text("supla", "wifissid")),
+        "wifi": wifi_file is not None,
+    }
     notes.append("automatyczne dopisywanie kanałów wyłączone (auto_add: false): urządzenia bez kanału dodasz przyciskiem "
                  "„Dodaj kanał”; automat włączysz w config/devices.yaml po sprawdzeniu listy")
     if identity.unknown_hashed:

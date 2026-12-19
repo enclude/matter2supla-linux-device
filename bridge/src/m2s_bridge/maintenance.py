@@ -6,7 +6,7 @@
 Łącznik nie ma dostępu do Dockera ani do katalogu `data/`, więc niczego nie odtwarza sam. Zostawia
 zlecenie w pliku `config/maintenance-request`, a host (jednostka systemd `m2s-maintenance.path`
 z `host/install-backup-timer.sh`) uruchamia `host/maintenance.sh`, który zlecenie sprawdza i wykonuje
-(`host/restore.sh`, `host/factory-reset.sh`). Wynik host zapisuje w `config/maintenance-result.json`;
+(`host/restore.sh`, `host/factory-reset.sh`, `host/import-esp.sh`). Wynik host zapisuje w `config/maintenance-result.json`;
 panel pokazuje go, gdy łącznik wróci.
 
 Plik zlecenia to wiersze `klucz=wartość` z ustalonej listy kluczy i wartości - bez ścieżek i poleceń.
@@ -183,7 +183,8 @@ def read_result(config_dir: Path | None) -> dict[str, Any] | None:
     if config_dir is None:
         return None
     try:
-        raw = json.loads((config_dir / RESULT_NAME).read_text(encoding="utf-8"))
+        # errors="replace": host przycina opis do stałej liczby bajtów, także w połowie polskiej litery
+        raw = json.loads((config_dir / RESULT_NAME).read_bytes().decode("utf-8", errors="replace"))
     except (OSError, ValueError):
         return None
     if not isinstance(raw, dict) or raw.get("state") not in ("running", "ok", "error"):
@@ -232,7 +233,8 @@ def now_minus(moment: Any) -> float:
     return time.time() - moment if isinstance(moment, (int, float)) and not isinstance(moment, bool) else 1e9
 
 
-def _write_request(config_dir: Path, fields: dict[str, str]) -> None:
+def write_request(config_dir: Path, fields: dict[str, str]) -> None:
+    """Zlecenie dla host/maintenance.sh: wiersze `klucz=wartość` z ustalonego alfabetu i czas zlecenia."""
     lines = [f"{k}={v}" for k, v in fields.items()] + [f"requested={int(time.time())}"]
     for line in lines:
         if not re.fullmatch(r"[a-z_]{1,32}=[A-Za-z0-9._-]{0,80}", line):   # obrona w głąb: nic spoza wzorca
@@ -261,14 +263,14 @@ def request_restore(config_dir: Path | None, source: str, archive: str, scope: s
     else:
         raise MaintenanceError("nieznane źródło kopii")
     check_ready(config_dir)
-    _write_request(config_dir, {"action": "restore", "source": source, "archive": archive, "scope": scope})
+    write_request(config_dir, {"action": "restore", "source": source, "archive": archive, "scope": scope})
 
 
 def request_factory(config_dir: Path | None, keep_identity: bool, keep_thread: bool) -> None:
     if config_dir is None:
         raise MaintenanceError("stan początkowy wymaga katalogu konfiguracji na dysku")
     check_ready(config_dir)
-    _write_request(config_dir, {
+    write_request(config_dir, {
         "action": "factory",
         "keep_identity": "1" if keep_identity else "0",
         "keep_thread": "1" if keep_thread else "0",

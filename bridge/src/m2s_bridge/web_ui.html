@@ -115,6 +115,8 @@
   .field > input[type=text], .field > input[type=password], .field > select { max-width: 560px; }
   .check { display: flex; gap: 8px; align-items: flex-start; font-weight: 400; font-size: 13px; }
   .check input { margin-top: 4px; accent-color: var(--accent); }
+  .esp-conditions { margin: 0 0 12px; padding-left: 20px; font-size: 13px; }
+  .esp-conditions .bad { color: var(--bad); }
   .hint { font-size: 12px; color: var(--muted); margin: 4px 0 0; }
   .lead { font-size: 13px; color: var(--muted); margin: -6px 0 12px; }   /* jedno zdanie pod nagłówkiem sekcji */
   section h3 { font-size: 15px; margin: 18px 0 8px; }
@@ -959,6 +961,29 @@
       <p class="hint">Przed odtworzeniem i stanem początkowym host robi kopię obecnego stanu. Usługi i panel stoją wtedy przez kilka minut.</p>
     </div>
   </section>
+
+  <section id="esp-section">
+    <h2>Import z bramki ESP</h2>
+    <p class="lead">Przeniesienie bramki ESP z pliku kopii (.m2s z jej panelu): to samo urządzenie w SUPLA, ten sam kontroler Matter i sieć Thread, bez ponownego parowania. Tylko do świeżej instalacji.</p>
+    <div id="esp-status"></div>
+    <div id="esp-actions" hidden>
+      <ul id="esp-conditions" class="esp-conditions"></ul>
+      <div class="actions" style="justify-content:flex-start; flex-wrap:wrap">
+        <button type="button" id="esp-pick">Wybierz plik kopii (.m2s)…</button>
+      </div>
+      <input type="file" id="esp-file" accept=".m2s" hidden>
+      <div id="esp-preview" hidden>
+        <div id="esp-preview-body"></div>
+        <label class="check" id="esp-wifi-label"><input type="checkbox" id="esp-wifi"><span>Przenieś też sieć Wi-Fi bramki ESP (dla urządzeń Matter na Wi-Fi)</span></label>
+        <label class="check"><input type="checkbox" id="esp-off"><span>Bramka ESP jest odłączona od zasilania i nie będzie już włączana</span></label>
+        <div class="actions" style="justify-content:flex-start; flex-wrap:wrap; margin-top:8px">
+          <button type="button" id="esp-start" class="danger">Importuj…</button>
+          <button type="button" id="esp-cancel">Anuluj i usuń plik</button>
+        </div>
+      </div>
+      <p class="hint">Plik zawiera wszystkie sekrety bramki ESP. Bramka trzyma go tylko do importu: usuwa go po imporcie (także nieudanym), po anulowaniu i po 30 minutach bez potwierdzenia. Przed importem host robi pełną kopię obecnego stanu; przy błędzie sam przywraca stan sprzed importu.</p>
+    </div>
+  </section>
   <p class="hint dev-link"><a href="/dev">Diagnostyka</a> - dane do zgłoszenia problemu, zrzut urządzenia, podgląd dziennika na żywo.</p>
   </div>
 
@@ -1056,7 +1081,7 @@ function renderBackups(state) {
 }
 
 // --- Odtworzenie, stan początkowy, tożsamość SUPLA (maintenance.py, host/maintenance.sh) ---------
-const MAINT_ACTIONS = { restore: "Odtworzenie kopii", factory: "Stan początkowy" };
+const MAINT_ACTIONS = { restore: "Odtworzenie kopii", factory: "Stan początkowy", esp_import: "Import z bramki ESP" };
 let maintUpload = null;   // { scope, loaded, total } w trakcie wysyłania pliku
 
 function maintBusy(maint) {
@@ -1224,6 +1249,162 @@ function pickBackupFile(scope) {
     act(() => uploadBackup(file, scope), scope === "full" ? $("maint-status") : $("identity-status"));
   };
   input.click();
+}
+
+
+// --- Import kopii bramki ESP (esp_upload.py, host/maintenance.sh -> host/import-esp.sh) ----------
+let espRejected = null;   // podgląd odrzuconego pliku (łącznik go nie zatrzymuje) - do następnego wyboru pliku
+let espSending = false;
+
+function espPreviewBlocks(preview) {
+  const st = preview.stats || {};
+  const kinds = Object.entries(st.kinds || {}).map(([k, n]) => `${k}: ${n}`).join(", ");
+  const lines = [
+    `Kopia z firmware ${preview.firmware}.`,
+    `Kanały SUPLA: ${st.channels}${kinds ? ` (${kinds})` : ""}${st.detached ? `, odłączone: ${st.detached}` : ""}.`,
+    `Urządzenia Matter: ${st.nodes}${st.nodes_without_channel ? ` (w tym bez kanału: ${st.nodes_without_channel})` : ""}.`,
+    `Grupy świateł: ${st.groups}, piloty: ${st.remotes}, reguły: ${st.rules}, reguły progowe: ${st.level_rules}, powiadomienia: ${st.notify_rules}${st.pushover ? " (z kontem Pushover)" : ""}.`,
+    `Konto SUPLA: serwer ${st.supla_server}, e-mail ${st.supla_mail} - to samo urządzenie (GUID i AuthKey z kopii).`,
+    `Sieć Thread z kopii, kanał ${st.thread_channel}.`,
+  ];
+  const blocks = [listBlock(lines)];
+  if ((preview.notes || []).length) blocks.push(textBlock(el("strong", null, "Uwagi:")), listBlock(preview.notes));
+  return blocks;
+}
+
+function renderEspImport(state) {
+  const info = state.esp_import || {};
+  const status = $("esp-status");
+  const actions = $("esp-actions");
+  const code = (t) => el("code", null, t);
+  const ssh = () => [" Bez panelu: na hoście ", code("sudo ./host/import-esp.sh <plik.m2s>"), "."];
+  actions.hidden = true;
+  if (!state.auth) {
+    const box = el("div", "notice warn", "Import z panelu wymaga hasła panelu.");
+    box.append(...ssh());
+    status.replaceChildren(box);
+    return;
+  }
+  if (info.host !== "ok") {
+    const box = el("div", info.host === "disabled" ? "notice" : "notice warn");
+    if (info.host === "disabled") {
+      box.append("Import z panelu jest wyłączony na tym hoście (jak odtwarzanie kopii - daje pełny dostęp do hosta). Włączenie: ",
+        code("M2S_HOST_MAINTENANCE=1"), " w pliku .env, potem ", code("sudo ./host/install-backup-timer.sh --refresh"), ".");
+    } else if (info.host === "outdated") {
+      box.append("Jednostki systemd na hoście nie znają jeszcze importu z panelu. Na hoście w katalogu projektu: ", code("sudo ./host/post-update.sh"), ".");
+    } else {
+      box.append("Import z panelu wymaga jednostek systemd na hoście: ", code("sudo ./host/install-backup-timer.sh"),
+        " (z ", code("M2S_HOST_MAINTENANCE=1"), " w .env).");
+    }
+    box.append(...ssh());
+    status.replaceChildren(box);
+    return;
+  }
+  const result = info.result;
+  if (espSending) {
+    notice(status, "ok", "Wysyłanie i sprawdzanie pliku…");
+  } else if (info.pending) {
+    notice(status, "ok", "Zlecenie przekazane hostowi - za chwilę usługi zatrzymają się, a panel będzie niedostępny przez kilka minut.");
+  } else if (info.running) {
+    notice(status, "ok", `Import w toku: ${result.message || ""}. Panel będzie niedostępny przez kilka minut, wróci po uruchomieniu usług.`);
+  } else if (result && result.state !== "running") {
+    const when = result.finished ? new Date(result.finished * 1000).toLocaleString("pl-PL") : "";
+    const text = `Import z bramki ESP (${when}): ${result.message || ""}`;
+    notice(status, result.state === "ok" ? "ok" : "bad", result.state === "ok" ? text : text + " Dziennik: config/maintenance.log.");
+  } else {
+    status.replaceChildren();
+  }
+  if (espRejected) {
+    const box = el("div", "notice bad");
+    box.append(el("strong", null, `Kopia odrzucona${espRejected.firmware && espRejected.firmware !== "?" ? ` (firmware ${espRejected.firmware})` : ""}: `),
+      listBlock(espRejected.problems || []));
+    box.append("Niczego nie zapisano, plik został usunięty.");
+    status.append(box);
+  }
+  actions.hidden = false;
+  $("esp-conditions").replaceChildren(...(info.conditions || []).map((c) =>
+    el("li", c.ok ? null : "bad", `${c.ok ? "tak" : "nie"} - ${c.label}`)));
+  const busyNow = !!info.busy || espSending;
+  const staged = info.staged;
+  $("esp-pick").disabled = busyNow;
+  $("esp-pick").textContent = staged ? "Wybierz inny plik…" : "Wybierz plik kopii (.m2s)…";
+  $("esp-preview").hidden = !staged || !staged.preview;
+  if (staged && staged.preview) {
+    const until = new Date(staged.expires * 1000).toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" });
+    $("esp-preview-body").replaceChildren(
+      textBlock(el("strong", null, "Do przeniesienia:")), ...espPreviewBlocks(staged.preview),
+      el("p", "hint", `Plik czeka na potwierdzenie do ${until}, potem zostanie usunięty.`));
+    $("esp-wifi-label").hidden = !(staged.preview.stats || {}).wifi_in_backup;
+    $("esp-start").disabled = busyNow || !info.ready || !$("esp-off").checked;
+    $("esp-cancel").disabled = busyNow;
+  }
+}
+
+async function espUploadFile(file) {
+  const response = await fetch("/api/maintenance/esp-import/upload", {
+    method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (response.status === 401) { location.href = "/login"; throw new Error("wymagane logowanie"); }
+  if (!response.ok) throw new Error(data.error || ("błąd " + response.status));
+  return data;
+}
+
+function bindEspImport() {
+  const input = $("esp-file");
+  $("esp-pick").onclick = () => { input.value = ""; input.click(); };
+  input.onchange = async () => {
+    const file = input.files[0];
+    if (!file) return;
+    const limit = (lastState && lastState.esp_import && lastState.esp_import.upload_limit) || 0;
+    espRejected = null;
+    $("esp-off").checked = false;
+    $("esp-wifi").checked = false;
+    if (limit && file.size > limit) {
+      espRejected = { problems: [`plik ma ${Math.round(file.size / 1024)} kB, a kopia bramki ESP najwyżej ${Math.round(limit / 1024)} kB`] };
+      if (lastState) renderEspImport(lastState);
+      return;
+    }
+    espSending = true;
+    if (lastState) renderEspImport(lastState);
+    try {
+      const data = await espUploadFile(file);
+      if (!data.ok) espRejected = data.preview || { problems: ["plik odrzucony"] };
+    } catch (err) {
+      espRejected = { problems: [err.message] };
+    } finally {
+      espSending = false;
+      refresh();
+    }
+  };
+
+  $("esp-off").onchange = () => { if (lastState) renderEspImport(lastState); };
+
+  $("esp-start").onclick = async () => {
+    const info = (lastState && lastState.esp_import) || {};
+    if (!info.staged || !$("esp-off").checked) return;
+    const withWifi = !$("esp-wifi-label").hidden && $("esp-wifi").checked;
+    const answer = await confirmDialog({
+      title: "Zaimportować kopię bramki ESP?", okLabel: "Importuj", danger: true,
+      body: [
+        textBlock("Ta bramka stanie się bramką z kopii: tym samym urządzeniem w SUPLA Cloud, tym samym kontrolerem Matter w tej samej sieci Thread."),
+        listBlock([
+          "host zrobi pełną kopię obecnego stanu i zatrzyma usługi - panel będzie niedostępny przez kilka minut",
+          "przy błędzie host sam przywróci stan sprzed importu",
+          "bramki ESP nie włączaj już nigdy - dwie bramki z tą samą tożsamością psują się nawzajem",
+          withWifi ? "sieć Wi-Fi bramki ESP zostanie zapisana dla urządzeń Matter na Wi-Fi" : "dane Wi-Fi bramki ESP zostaną pominięte",
+        ]),
+      ],
+    });
+    if (!answer) return;
+    act(() => post("/api/maintenance/esp-import/start", { esp_off: true, with_wifi: withWifi }), $("esp-status"));
+  };
+
+  $("esp-cancel").onclick = () => {
+    espRejected = null;
+    $("esp-off").checked = false;
+    act(() => post("/api/maintenance/esp-import/cancel", {}), null);
+  };
 }
 
 
@@ -2580,6 +2761,7 @@ function render(state) {
   renderVirtual(state);
   renderBackups(state);
   renderMaintenance(state);
+  renderEspImport(state);
   renderIdentity(state);
   renderSuplaChannels(state);
   renderVersion(state);
@@ -4096,6 +4278,7 @@ $("backup-now").onclick = () => {
     act(() => post("/api/backups", {}), $("backup-status"));
 };
 $("restore-upload-pick").onclick = () => pickBackupFile("full");
+bindEspImport();
 $("identity-upload-pick").onclick = () => pickBackupFile("identity");
 $("identity-new").onclick = async () => {
   const answer = await confirmDialog({

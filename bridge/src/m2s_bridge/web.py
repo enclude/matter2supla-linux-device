@@ -28,6 +28,7 @@ from aiohttp import web
 
 from . import dev_report, logs
 from .ble_phone import HEARTBEAT_SEC, BlePhoneRelay, PairingCodeError, ble_url, parse_pairing_code
+from . import esp_upload
 from . import gateway_update as gu
 from . import maintenance as mt
 from .config import ConfigError, WebConfig, ieee_of, is_zigbee
@@ -61,6 +62,7 @@ RADIO_OTA_PATH = re.compile(r"/api/radios/[0-9a-f]{12}/ota")
 ZIGBEE_OTA_FILE_PATH = re.compile(r"/api/device-updates/[0-9]{1,20}/file")
 ZIGBEE_OTA_FILE_MAX = 5 * 1024 * 1024   # jak IMAGE_MAX_BYTES w zigbee_ota.py
 RESTORE_UPLOAD_PATH = "/api/maintenance/upload"
+ESP_UPLOAD_PATH = "/api/maintenance/esp-import/upload"   # kopia bramki ESP (.m2s) do importu (esp_upload.py)
 UPLOAD_CHUNK = 256 * 1024
 UPLOAD_FREE_MARGIN = 200 * 1024 * 1024   # tyle miejsca musi zostać na dysku po zapisaniu kopii
 LOOPBACK_HOSTS = ("127.0.0.1", "::1", "localhost")
@@ -527,6 +529,10 @@ def create_app(
     dev_live = dev_report.LiveSessions()
     dev_debug: dict[str, Any] = {"until": None, "handle": None}
     update_checked = {"at": -1e9}
+    # Podgląd pliku .m2s czekającego na potwierdzenie importu (liczony raz na wersję pliku, bez sekretów).
+    esp_staged: dict[str, Any] = {"stamp": None, "preview": None}
+    if config_dir is not None and not mt.request_state(config_dir)["pending"]:
+        esp_upload.clear(config_dir)   # plik z sekretami nie przeżywa restartu łącznika (chyba że czeka na niego host)
 
     def backup_folder(source: str) -> Path | None:
         return {"backups": backup_dir, "update": update_dir}.get(source)
@@ -617,7 +623,7 @@ def create_app(
             is_photo = request.path in ("/api/qr", QR_FRAME_PATH) and request.content_type.startswith("image/")
             is_firmware = (bool(RADIO_OTA_PATH.fullmatch(request.path)) or bool(ZIGBEE_OTA_FILE_PATH.fullmatch(request.path))) \
                 and request.content_type == "application/octet-stream"
-            is_backup = request.path == RESTORE_UPLOAD_PATH and request.content_type == "application/octet-stream"
+            is_backup = request.path in (RESTORE_UPLOAD_PATH, ESP_UPLOAD_PATH) and request.content_type == "application/octet-stream"
             if request.content_type != "application/json" and not is_photo and not is_firmware and not is_backup:
                 return web.json_response({"error": "wymagany JSON"}, status=415)
         try:
@@ -692,6 +698,7 @@ def create_app(
         data["backup_request"] = backup_request_state(config_dir)
         data["maintenance"] = {**mt.request_state(config_dir), "upload_limit": upload_limit}
         data["gateway_update"] = gu.view(config_dir, manager.updates.info(), auth.configured)
+        data["esp_import"] = await esp_import_view()
         data["tls"] = {**(tls.info() if tls is not None else {"mode": "off", "active": False}),
                        "secure": request.secure}
         data["ble_phone"] = ble_relay.view()
@@ -1259,6 +1266,112 @@ def create_app(
                     "zostaje" if keep_identity else "usuwana", "zostaje" if keep_thread else "usuwana")
         return web.json_response({"ok": True})
 
+    # --- import kopii bramki ESP (esp_upload.py, host/maintenance.sh -> host/import-esp.sh) -----------------
+
+    def esp_existing_yaml() -> str | None:
+        path = manager.config_path
+        try:
+            return path.read_text(encoding="utf-8") if path is not None and path.exists() else None
+        except OSError:
+            return None
+
+    def esp_conditions() -> list[dict[str, Any]]:
+        return esp_upload.preconditions(manager.config, manager.core.matter is not None, len(manager._matter_nodes()),
+                                        auth.configured, mt.host_units(config_dir))
+
+    async def esp_import_view() -> dict[str, Any]:
+        esp_upload.expire(config_dir)
+        info = esp_upload.staged_info(config_dir)
+        stamp = (info.st_mtime_ns, info.st_size, info.st_ino) if info is not None else None
+        if stamp is None:
+            esp_staged.update(stamp=None, preview=None)
+        elif stamp != esp_staged["stamp"] and config_dir is not None:
+            try:
+                data = await asyncio.to_thread(esp_upload.read_staged, config_dir)
+                plan = await asyncio.to_thread(esp_upload.plan_for, data, esp_existing_yaml())
+                esp_staged.update(stamp=stamp, preview=esp_upload.preview(plan))
+            except mt.MaintenanceError:
+                esp_staged.update(stamp=None, preview=None)
+        return esp_upload.view(config_dir, manager.config, manager.core.matter is not None,
+                               len(manager._matter_nodes()), auth.configured,
+                               esp_staged["preview"] if stamp is not None else None)
+
+    async def esp_import_upload(request: web.Request) -> web.Response:
+        """Kopia bramki ESP z przeglądarki: zapis z limitem (0600), kontrola i podgląd. Niczego jeszcze nie zleca."""
+        if config_dir is None:
+            raise ManagerError("import wymaga katalogu konfiguracji na dysku")
+        if esp_upload.host_state(mt.host_units(config_dir)) != "ok":
+            raise ManagerError("import z panelu wymaga zleceń dla hosta (M2S_HOST_MAINTENANCE=1) - opis w sekcji importu")
+        mt.check_ready(config_dir)   # nie podmieniamy pliku, gdy zlecenie czeka albo trwa
+        limit = esp_upload.UPLOAD_MAX
+        length = request.content_length
+        if length is not None and length > limit:
+            raise ManagerError(f"plik jest za duży jak na kopię bramki ESP (najwyżej {limit // 1024} kB)")
+        if upload_lock.locked():
+            raise ManagerError("inny plik jest właśnie wysyłany")
+        async with upload_lock:
+            part = config_dir / esp_upload.UPLOAD_PART
+            chunks: list[bytes] = []
+            size = 0
+            try:
+                async for chunk in request.content.iter_chunked(UPLOAD_CHUNK):
+                    size += len(chunk)
+                    if size > limit:
+                        raise ManagerError(f"plik jest za duży jak na kopię bramki ESP (najwyżej {limit // 1024} kB)")
+                    chunks.append(chunk)
+                if size == 0:
+                    raise ManagerError("pusty plik")
+                data = b"".join(chunks)
+                plan = await asyncio.to_thread(esp_upload.plan_for, data, esp_existing_yaml())
+                result = esp_upload.preview(plan)
+                if not plan.ok:
+                    esp_upload.clear(config_dir)   # także plik czekający z poprzedniej wysyłki
+                    esp_staged.update(stamp=None, preview=None)
+                    log.warning("panel: kopia bramki ESP odrzucona (%d problemów)", len(plan.problems))
+                    return web.json_response({"ok": False, "preview": result})
+                fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+                with os.fdopen(fd, "wb") as out:
+                    os.fchmod(out.fileno(), 0o600)
+                    out.write(data)
+                part.replace(esp_upload.staged_path(config_dir))
+            except BaseException:
+                part.unlink(missing_ok=True)
+                raise
+        info = esp_upload.staged_info(config_dir)
+        if info is not None:
+            esp_staged.update(stamp=(info.st_mtime_ns, info.st_size, info.st_ino), preview=result)
+        log.warning("panel: wysłano kopię bramki ESP do importu (%d B, firmware %s) - czeka na potwierdzenie",
+                    size, result["firmware"])
+        return web.json_response({"ok": True, "preview": result, "conditions": esp_conditions()})
+
+    async def esp_import_start(request: web.Request) -> web.Response:
+        """Potwierdzenie importu: kontrola pliku i warunków jeszcze raz, potem zlecenie dla hosta."""
+        data = await body(request)
+        if data.get(esp_upload.ESP_OFF_FIELD) is not True:
+            raise ManagerError("potwierdź, że bramka ESP jest odłączona od zasilania i nie będzie już włączana")
+        with_wifi = data.get("with_wifi") is True
+        if config_dir is None:
+            raise ManagerError("import wymaga katalogu konfiguracji na dysku")
+        esp_upload.check_conditions(esp_conditions())
+        raw = await asyncio.to_thread(esp_upload.read_staged, config_dir)
+        plan = await asyncio.to_thread(esp_upload.plan_for, raw, esp_existing_yaml(), with_wifi)
+        if not plan.ok:
+            esp_upload.clear(config_dir)
+            raise ManagerError("kopia odrzucona: " + "; ".join(plan.problems[:5]))
+        esp_upload.request_import(config_dir, with_wifi)
+        log.warning("panel: zlecono import kopii bramki ESP (firmware %s, sieć Wi-Fi: %s)",
+                    plan.firmware[:40], "tak" if with_wifi else "nie")
+        return web.json_response({"ok": True})
+
+    async def esp_import_cancel(request: web.Request) -> web.Response:
+        view = await esp_import_view()
+        if view["pending"] or view["running"]:
+            raise ManagerError("import jest już przekazany hostowi - plik usunie host")
+        esp_upload.clear(config_dir)
+        esp_staged.update(stamp=None, preview=None)
+        log.info("panel: wysłana kopia bramki ESP usunięta (anulowano)")
+        return web.json_response({"ok": True})
+
     # --- aktualizacja bramki (gateway_update.py, host/panel-update.sh) ------------------------------------
 
     async def gateway_update_start(request: web.Request) -> web.Response:
@@ -1695,6 +1808,9 @@ def create_app(
             web.post("/api/maintenance/restore", maintenance_restore),
             web.post(RESTORE_UPLOAD_PATH, maintenance_upload),
             web.post("/api/maintenance/factory", maintenance_factory),
+            web.post(ESP_UPLOAD_PATH, esp_import_upload),
+            web.post("/api/maintenance/esp-import/start", esp_import_start),
+            web.post("/api/maintenance/esp-import/cancel", esp_import_cancel),
             web.post("/api/update/start", gateway_update_start),
             web.post("/api/update/check", gateway_update_check),
             web.post("/api/qr", qr),
