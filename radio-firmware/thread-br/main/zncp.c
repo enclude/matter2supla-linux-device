@@ -403,6 +403,16 @@ static bool aps_indication(const ezb_apsde_data_ind_t *ind)
     if (ind->dst_address.addr_mode == EZB_ADDR_MODE_GROUP) {
         m2s_wr_u8(&w, M2S_ZNCP_ADDR_GROUP);
         m2s_wr_u16(&w, ind->dst_address.u.group_addr.group);
+        // Diagnostyka pilotów (przyciski na grupę): najwyżej jeden wpis na sekundę.
+        static int64_t s_group_log_us;
+        int64_t now = esp_timer_get_time();
+        if (now - s_group_log_us > 1000000) {
+            s_group_log_us = now;
+            ESP_LOGI(TAG, "ramka na grupę 0x%04x od 0x%04x (klaster 0x%04x, punkt %u)",
+                     ind->dst_address.u.group_addr.group,
+                     ind->src_address.addr_mode == EZB_ADDR_MODE_EXT ? 0xFFFF : ind->src_address.u.short_addr,
+                     ind->cluster_id, ind->dst_endpoint);
+        }
     } else {
         m2s_wr_u8(&w, M2S_ZNCP_ADDR_NWK);
         m2s_wr_u16(&w, ind->dst_address.addr_mode == EZB_ADDR_MODE_SHORT ? ind->dst_address.u.short_addr : 0xFFFE);
@@ -1083,6 +1093,14 @@ static void handle_request(req_t *r)
         uint8_t ep = m2s_rd_u8(&rd);
         if (!m2s_rd_done(&rd) || add > 1 || ep == 0 || ep > 240) {
             respond_status(r->link, r->cmd, r->id, M2S_ZNCP_E_INVALID);
+            break;
+        }
+        if (group == 0) {
+            // Stos odrzuca grupę 0 w tablicy (EZB_ERR_INV_ARG), a zha dopisuje do niej koordynator, gdy pilot
+            // Lightlink nie poda swoich grup. Potwierdzamy, żeby konfiguracja nie stawała; przyciski i tak
+            // dochodzą po powiązaniu (bind) pilota z koordynatorem.
+            ESP_LOGW(TAG, "grupa 0x0000, punkt %u: stos nie przyjmuje grupy 0 - pominięte", ep);
+            respond_status(r->link, r->cmd, r->id, M2S_ZNCP_OK);
             break;
         }
         ezb_err_t e = add ? ezb_aps_group_table_add(group, ep) : ezb_aps_group_table_remove(group, ep);
