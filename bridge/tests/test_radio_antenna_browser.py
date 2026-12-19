@@ -119,3 +119,40 @@ async def test_radio_antenna_control(tmp_path):
         await listener.close()
         await runner.cleanup()
     assert not errors, errors
+
+
+async def test_imported_network_choice_without_dataset_in_browser(tmp_path):
+    _, _, runner, listener = await panel(tmp_path, PANEL_PASSWORD)
+    box = dict(id=BOX_ID, name="Radio", supported=True, reachable=True, ours=True, thread_radio=False)
+    try:
+        async with playwright_api.async_playwright() as p:
+            browser = await browser_or_skip(p)
+            page = await browser.new_page()
+            page.set_default_timeout(5000)
+
+            async def status(route):
+                data = await (await route.fetch()).json()
+                data["radios"] = {"boxes": [box], "esp_network": {"channel": 15}}
+                await route.fulfill(json=data)
+
+            await page.route("**/api/state", status)
+            url = f"**/api/radios/{BOX_ID}/thread"
+            await page.route(url, lambda route: route.fulfill(json={"ok": True}))
+            base = f"http://127.0.0.1:{listener.ports[0]}"
+            await page.goto(base + "/login")
+            await page.fill("#password", PANEL_PASSWORD)
+            await page.click("button")
+            await page.wait_for_url(base + "/")
+            await page.goto(base + "/#radia")
+            card = page.locator("#radios-list .radio-card")
+            await card.locator("summary", has_text="Wgraj sieć Thread z kopii ESP").click()
+            assert await card.locator('input[value="esp"]').is_checked()
+            assert not await card.locator("textarea").is_visible()
+            page.on("dialog", lambda dialog: dialog.accept())
+            async with page.expect_request(url) as sent:
+                await card.get_by_role("button", name="Wykonaj").click()
+            assert (await sent.value).post_data_json == {"mode": "esp"}
+            await browser.close()
+    finally:
+        await listener.close()
+        await runner.cleanup()

@@ -443,6 +443,58 @@ class Controller:
         self.datasets.append(dataset)
 
 
+async def test_esp_network_needs_consent_and_stays_private(tmp_path, box):
+    from m2s_bridge import cli
+
+    svc = await adopted(tmp_path, box)
+    svc.set_controller_dataset = Controller()
+    await svc.start_switch(await svc.prepare_thread(BOX_ID, "new", channel=20))
+    previous = box.dataset
+    imported = dataset_hex(channel=15)
+    path = tmp_path / "esp-thread.txt"
+    path.write_text(imported + "\n")
+    path.chmod(0o600)
+    assert svc.view()["esp_network"]["channel"] == 15
+    assert imported not in json.dumps(svc.view())
+    with pytest.raises(radios.RadioError, match="inną sieć"):
+        await cli._radio_dataset_set(str(tmp_path / "devices.yaml"), "", imported, if_empty=True)
+    with pytest.raises(radios.ConfirmRequired):
+        await svc.prepare_thread(BOX_ID, "esp")
+    assert box.dataset == previous and path.exists()
+    await svc.start_switch(await svc.prepare_thread(BOX_ID, "esp", force=True))
+    assert svc.job["done"], svc.job
+    assert box.dataset == imported and svc.set_controller_dataset.datasets[-1] == imported
+    assert not path.exists() and svc.view()["esp_network"] is None
+    assert imported not in json.dumps(svc.view())
+    assert svc.view()["saved_network"]["channel"] == 15
+
+
+async def test_esp_network_rejects_bad_file_and_survives_failure(tmp_path, box):
+    svc = await adopted(tmp_path, box)
+    svc.set_controller_dataset = Controller()
+    source = tmp_path / "source"
+    source.write_text(dataset_hex())
+    path = tmp_path / "esp-thread.txt"
+    path.symlink_to(source)
+    assert svc.view()["esp_network"] is None
+    path.unlink()
+    path.write_text(dataset_hex(complete=False))
+    with pytest.raises(radios.RadioError, match="brak sieci"):
+        await svc.prepare_thread(BOX_ID, "esp")
+    path.write_text(dataset_hex())
+    plan = await svc.prepare_thread(BOX_ID, "esp")
+
+    async def unavailable(dataset):
+        raise radios.RadioError("kontroler niedostępny")
+
+    svc.set_controller_dataset = unavailable
+    await svc.start_switch(plan)
+    assert svc.job["error"] and path.exists()
+    svc.set_controller_dataset = Controller()
+    await svc.start_switch(await svc.prepare_thread(BOX_ID, "esp"))
+    assert svc.job["done"] and not path.exists() and svc.store.thread_radio == BOX_ID
+
+
 async def test_new_network_on_box(tmp_path, box):
     svc = await adopted(tmp_path, box)
     ctrl = Controller()

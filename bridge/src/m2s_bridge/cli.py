@@ -163,7 +163,7 @@ async def _radio_dataset_get(config_path: str) -> None:
     print(await _radio_service(config_path).thread_dataset())
 
 
-async def _radio_dataset_set(config_path: str, url: str, dataset: str) -> None:
+async def _radio_dataset_set(config_path: str, url: str, dataset: str, *, if_empty: bool = False) -> None:
     """Wysyła dataset (np. z kopii zapasowej) do pudełka będącego radiem Thread, czeka na dołączenie
     do sieci i przekazuje ten sam dataset kontrolerowi Matter."""
     from . import radios
@@ -175,7 +175,11 @@ async def _radio_dataset_set(config_path: str, url: str, dataset: str) -> None:
     info = radios.parse_dataset(dataset)
     if not info.complete:
         raise radios.RadioError(radios.ERRORS["incomplete_dataset"])
-    result = await service.client(box_id).set_dataset(dataset.lower())
+    service.check_dataset_target(box_id)
+    client = service.client(box_id)
+    if if_empty and await client.dataset() not in (None, dataset.lower()):
+        raise radios.RadioError("pudełko ma inną sieć Thread - zastąpienie wymaga potwierdzenia w panelu")
+    result = await client.set_dataset(dataset.lower())
     print(f"Dataset wysłany do {service.name_of(box_id)} ({'zmieniony' if result.get('changed') else 'bez zmian'}).")
     role = await service._wait_attached(box_id, info.ext_panid)
     print(f"Pudełko w sieci {radios.describe_dataset(info)}, rola {role}.")
@@ -332,6 +336,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--set", action="store_true",
         help="czytaj dataset (hex) ze standardowego wejścia, wyślij do pudełka i do matter-server",
     )
+    radio_ds.add_argument("--if-empty", action="store_true", help="przy --set nie zastępuj innej sieci Thread")
     sub.add_parser("radio-status", help="stan pudełka - radia Thread i trasy hosta do sieci Thread")
 
     sub.add_parser(
@@ -439,7 +444,9 @@ def main(argv: list[str] | None = None) -> int:
                     return asyncio.run(_radio_status(args.config))
                 if args.set:
                     value = sys.stdin.readline().strip() if not sys.stdin.isatty() else getpass.getpass("Dataset Thread (hex): ")
-                    asyncio.run(_radio_dataset_set(args.config, _matter_url(args), value.strip()))
+                    asyncio.run(_radio_dataset_set(args.config, _matter_url(args), value.strip(), if_empty=args.if_empty))
+                elif args.if_empty:
+                    raise RadioError("--if-empty wymaga --set")
                 else:
                     asyncio.run(_radio_dataset_get(args.config))
             except RadioError as err:

@@ -1132,6 +1132,7 @@ def _network_files(plan: ImportPlan, ctx: _Context, identity: MatterIdentity, da
         "MATTER_VENDOR_ID": str(identity.vendor_id),
         "MATTER_FABRIC_ID": str(identity.fabric_id),
         "M2S_IMPORT_NODES": str(len(nodes)),
+        "M2S_THREAD_HANDOFF": "1",
         "M2S_IMPORT_CHANNELS": str(channels),
         "M2S_IMPORT_FIRMWARE": re.sub(r"[^A-Za-z0-9._-]", "_", backup.firmware) or "unknown",
     }

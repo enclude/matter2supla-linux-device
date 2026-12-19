@@ -101,6 +101,7 @@ if [ "$NETWORK_ONLY" = 1 ] || { [ -n "$ROLLBACK" ] && [ -f "$ROLLBACK/network-on
   CONFIG_FILES="devices.yaml"
   DATA_DIRS="matter"
 fi
+CONFIG_FILES+=" esp-thread.txt"
 
 wait_otbr() {   # czeka, aż border router odpowie; kod 1 po minucie bez odpowiedzi
   local state=""
@@ -380,11 +381,12 @@ echo "Kontroler Matter przejął kontroler z kopii: węzłów $NODES_FOUND z $NO
 
 if [ "$MODE" = box ]; then
   say "Sieć Thread z kopii na pudełku radiowym"
-  if printf '%s\n' "$DATASET" | docker compose exec -T bridge m2s-bridge radio-dataset --set 2>&1 | m2s_term_text; then
+  if printf '%s\n' "$DATASET" | docker compose exec -T bridge m2s-bridge radio-dataset --set --if-empty 2>&1 | m2s_term_text; then
     THREAD_OK=1
   else
-    echo "UWAGA: nie udało się wysłać datasetu do pudełka. Przejmij pudełko w panelu (zakładka „Radia”), wybierz"
-    echo "„Odtwórz z kopii” i wklej dataset z data/otbr/dataset-active.txt (albo: sudo ./host/use-radio-box.sh --push-dataset)."
+    # Brak przypisanego radia, inna sieć albo niedostępne pudełko. Użytkownik dokończy w panelu.
+    printf '%s\n' "$DATASET" | m2s_bridge_write config/esp-thread.txt 600 \
+      || fail "nie udało się przygotować sieci Thread z kopii ESP dla panelu"
   fi
 elif [ "$THREAD_OK" = 1 ]; then
   printf '%s\n' "$DATASET" | docker compose exec -T bridge m2s-bridge set-thread-dataset - >/dev/null \
@@ -442,7 +444,13 @@ case "$RESULT" in
   ok) echo "  SUPLA: Registered and ready - to samo urządzenie, kanałów: $CHANNELS" ;;
   *) echo "  SUPLA: brak potwierdzenia rejestracji po 90 s - sprawdź: docker logs supla (szukaj „Registered and ready”)" ;;
 esac
-[ "$THREAD_OK" = 1 ] || echo "  Sieć Thread: NIE ustawiona - patrz komunikaty wyżej; bez niej urządzenia są niedostępne."
+if [ "$THREAD_OK" != 1 ]; then
+  if [ "$MODE" = box ]; then
+    echo "  Sieć Thread: w zakładce Radia wybierz pudełko i opcję „Wgraj sieć Thread z kopii ESP”."
+  else
+    echo "  Sieć Thread: NIE ustawiona - patrz komunikaty wyżej; bez niej urządzenia są niedostępne."
+  fi
+fi
 echo "  Podsumowanie importu: data/esp-import/summary.txt; stan sprzed importu: $SAFE; kopia: $UPDATE_DIR"
 echo "  Wycofanie: sudo ./host/import-esp.sh --rollback $SAFE"
 echo "Bramki ESP nie włączaj ponownie."

@@ -2085,6 +2085,21 @@ def test_esp_network_only_rejects_existing_supla_config_and_wifi(tree):
     assert "--replace" not in tree.calls()
 
 
+def test_esp_missing_radio_hands_network_to_panel_and_rollback_removes_it(tree):
+    docker = FAKE_DOCKER_IMPORT_OK.replace('case "$*" in', 'case "$*" in\n  *"radio-dataset --set --if-empty"*) exit 1 ;;')
+    esp_tree(tree, docker)
+    esp_request(tree, network_only="1")
+    r = tree.run("maintenance.sh")
+    assert r.returncode == 0, r.stdout + r.stderr
+    pending = tree.root / "config/esp-thread.txt"
+    assert pending.read_text().strip() == DATASET and pending.stat().st_mode & 0o777 == 0o600
+    assert "Wgraj sieć Thread z kopii ESP" in result(tree)["message"]
+    assert DATASET not in tree.text("logs/maintenance.log") + str(result(tree))
+    safe = next(tree.root.glob("pre-import-*"))
+    r = tree.run("import-esp.sh", "--yes", "--rollback", safe.name)
+    assert r.returncode == 0 and not pending.exists(), r.stdout + r.stderr
+
+
 def test_maintenance_esp_import_refused_file_changes_nothing(tree):
     upload = esp_tree(tree)
     esp_request(tree)

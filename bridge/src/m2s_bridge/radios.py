@@ -56,6 +56,7 @@ import os
 import re
 import secrets
 import ssl
+import stat
 import struct
 import time
 from pathlib import Path
@@ -535,6 +536,26 @@ class RadioStore:
         self.previous_pins: dict[str, str] = {}
         self.error: str | None = None
         self.load()
+
+    def esp_dataset(self) -> str | None:
+        """Oczekująca sieć z importu. Host może przekazać ją po starcie łącznika."""
+        if self.path is None:
+            return None
+        try:
+            fd = os.open(self.path.with_name("esp-thread.txt"), os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+            try:
+                meta = os.fstat(fd)
+                if not stat.S_ISREG(meta.st_mode) or meta.st_nlink != 1 or meta.st_size > 512:
+                    return None
+                text = os.read(fd, 513).decode("ascii").strip().lower()
+            finally:
+                os.close(fd)
+            if not parse_dataset(text).complete:
+                return None
+        except (OSError, UnicodeError, RadioError):
+            return None
+        logs.add_secret(text)
+        return text
 
     def load(self) -> None:
         self.radios, self.thread_radio, self.zigbee_radio, self.thread_dataset, self.error = {}, None, None, None, None
@@ -1463,6 +1484,8 @@ class RadioService:
                     f"w bramce (config/{FILE_NAME}, w kopii zapasowej).")
             if advert.kind in ZIGBEE_KINDS:
                 text += " Żeby używać go jako radia Zigbee, wybierz „Użyj jako radio Zigbee”."
+            elif self.store.esp_dataset():
+                text += " Aby zachować sparowania, wybierz „Wgraj sieć Thread z kopii ESP”."
             elif self.store.thread_dataset and advert.ext_panid is None:
                 text += (" Bramka ma kopię sieci Thread, którą wcześniej wgrała na pudełko "
                          f"({describe_dataset(parse_dataset(self.store.thread_dataset))}) - możesz ją wgrać ponownie "
@@ -1708,6 +1731,18 @@ class RadioService:
                 "sieci i trzeba je będzie sparować od nowa. Żeby je zachować, wybierz „Przenieś sieć z dongla USB”."
             )
 
+    def check_dataset_target(self, box_id: str) -> None:
+        """Sprawdź przypięcie certyfikatu także przy automatycznym imporcie z konsoli."""
+        stored = self._stored(box_id)
+        if stored.kind != KIND_THREAD:
+            raise RadioError("to pudełko nie jest routerem granicznym Thread")
+        name = stored.name or self.name_of(box_id)
+        old = self.store.previous_pins.get(box_id)
+        if old is not None and old != stored.cert_sha256 and not stored.console_verified:
+            raise RadioError(f"{name} przejęto z innym certyfikatem niż wcześniej, bez odcisku z konsoli pudełka - "
+                             "bramka nie wyśle mu klucza sieci Thread. Zwolnij je i przejmij ponownie z odciskiem "
+                             "przepisanym z konsoli szeregowej (polecenie status).")
+
     async def prepare_thread(self, box_id: str, mode: str, channel: int | None = None,
                              network_name: str | None = None, dataset: str | None = None,
                              force: bool = False) -> dict[str, Any]:
@@ -1741,15 +1776,15 @@ class RadioService:
             if not thread.get("has_dataset"):
                 raise RadioError(f"{name} nie ma jeszcze sieci Thread - wybierz „Nowa sieć Thread”")
             self._guard_paired(force, "Sieć pudełka to inna sieć niż dotychczasowa")
-        elif mode in ("move", "restore", "saved"):
-            old = self.store.previous_pins.get(box_id)
-            if old is not None and old != stored.cert_sha256 and not stored.console_verified:
-                raise RadioError(f"{name} przejęto z innym certyfikatem niż wcześniej, bez odcisku z konsoli pudełka - "
-                                 "bramka nie wyśle mu klucza sieci Thread. Zwolnij je i przejmij ponownie z odciskiem "
-                                 "przepisanym z konsoli szeregowej (polecenie status).")
+        elif mode in ("move", "restore", "saved", "esp"):
+            self.check_dataset_target(box_id)
             if mode == "restore" and not dataset:
                 raise RadioError("wklej dataset z kopii zapasowej (plik data/otbr/dataset-active.txt)")
-            if mode == "saved":
+            if mode == "esp":
+                source = self.store.esp_dataset()
+                if not source:
+                    raise RadioError("brak sieci Thread z kopii ESP")
+            elif mode == "saved":
                 if not self.store.thread_dataset:
                     raise RadioError("bramka nie ma kopii sieci Thread pudełka")
                 source = self.store.thread_dataset
@@ -1766,7 +1801,7 @@ class RadioService:
                 )
             plan.update(dataset=source.lower())
         else:
-            raise RadioError("tryb: new, box, move, restore albo saved")
+            raise RadioError("tryb: new, box, move, restore, saved albo esp")
         return plan
 
     def start_switch(self, plan: dict[str, Any]) -> asyncio.Task[None]:
@@ -1803,6 +1838,11 @@ class RadioService:
             logs.add_secret(dataset)
             self.store.thread_dataset = dataset
             self.store.save()
+            if mode == "esp" and self.store.path and self.store.esp_dataset() == dataset:
+                try:
+                    self.store.path.with_name("esp-thread.txt").unlink(missing_ok=True)
+                except OSError:
+                    log.warning("Nie udało się usunąć wykorzystanej kopii sieci ESP.")
             self.diagnostics_at.pop(box_id, None)
             log.info("pudełko radiowe %s jest radiem Thread (%s, rola %s)", plan["name"], mode, role)
             job["message"] = f"{plan['name']} jest radiem Thread bramki (sieć {describe_dataset(info)}, rola {role})."
@@ -2087,15 +2127,17 @@ class RadioService:
                 "network_name": self.otbr_info.network_name, "channel": self.otbr_info.channel,
                 "ext_panid": self.otbr_info.ext_panid,
             },
-            "saved_network": self._saved_network(),
+            "saved_network": self._network_info(self.store.thread_dataset),
+            "esp_network": self._network_info(self.store.esp_dataset()),
         }
 
-    def _saved_network(self) -> dict[str, Any] | None:
+    @staticmethod
+    def _network_info(dataset: str | None) -> dict[str, Any] | None:
         """Kopia sieci Thread w bramce - bez klucza, do przycisku „Wgraj sieć z kopii bramki”."""
-        if not self.store.thread_dataset:
+        if not dataset:
             return None
         try:
-            info = parse_dataset(self.store.thread_dataset)
+            info = parse_dataset(dataset)
         except RadioError:
             return None
         return {"network_name": info.network_name, "channel": info.channel, "ext_panid": info.ext_panid}

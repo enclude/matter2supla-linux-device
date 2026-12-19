@@ -47,6 +47,7 @@ W zakładce „Ustawienia” → „System”, sekcja „Import z bramki ESP”:
 3. Sprawdź podgląd. Przy imporcie samej sieci i sparowań zobaczysz wersję firmware, kanał Thread i liczbę urządzeń Matter. Pełny import pokazuje też dane o kanałach i konfiguracji SUPLA. Aby zmienić zakres, anuluj podgląd i wyślij plik ponownie.
 4. Zaznacz „Bramka ESP jest odłączona od zasilania i nie będzie już włączana”. Tylko przy pełnej migracji możesz przenieść dane Wi-Fi, jeśli są w kopii. Wybierz „Importuj…” i potwierdź zakres.
 5. Host wykona kopię dotychczasowego stanu i na kilka minut zatrzyma usługi. Po ich uruchomieniu sprawdź wynik oraz liczbę przejętych urządzeń. Zapisz polecenie wycofania.
+6. W wersji rozwojowej po 0.8.2, jeśli wynik prosi o wybór radia, otwórz **Radia**. Przejmij pudełko Thread, jeśli jeszcze nie należy do bramki. Rozwiń **Wgraj sieć Thread z kopii ESP**, sprawdź nazwę i kanał sieci, wybierz **Wykonaj** i potwierdź. Zastąpienie innej sieci wymaga dodatkowego potwierdzenia. Po dołączeniu sprawdź sekcję **Trasa do sieci Thread**. Nie musisz kopiować klucza sieci ani ponawiać importu.
 
 ![Podgląd importu samej sieci Thread i urządzeń Matter na przykładowych danych](../img/panel-import-esp.png)
 
@@ -82,7 +83,7 @@ Właściwy import po kolei:
 4. dotychczasowe `data/matter`, przy pełnej migracji także `data/supla` i pliki z `config/`, które import zastępuje, trafiają do katalogu `pre-import-RRRRMMDD-GGMMSS/`,
 5. import w kontenerze łącznika (`m2s-bridge import-esp`) - wszystko albo nic,
 6. `MATTER_VENDOR_ID` i `MATTER_FABRIC_ID` kontrolera z kopii w `.env` (przed pierwszym startem kontrolera),
-7. sieć Thread z kopii: na donglu przez `ot-ctl dataset set active`, na pudełku przez `m2s-bridge radio-dataset --set`,
+7. sieć Thread z kopii: na donglu przez `ot-ctl dataset set active`, na przypisanym pudełku przez `m2s-bridge radio-dataset --set --if-empty` (po 0.8.2). Gdy brakuje radia, nie odpowiada ono lub ma inną sieć, bramka zapisuje sieć do wyboru w panelu. Plik `config/esp-thread.txt` zawiera klucz sieci, ma prawa 0600 i jest usuwany po udanym wgraniu w panelu,
 8. start kontrolera Matter i łącznika; skrypt sprawdza w dzienniku kontrolera, że przejął kontroler z kopii, i liczy węzły,
 9. przy imporcie samej sieci i urządzeń usługa SUPLA czeka na konfigurację kanałów. Przy pełnej migracji następuje kontrola konfiguracji SUPLA i dopiero na końcu start `supla`; skrypt czeka do 90 s na „Registered and ready”.
 
