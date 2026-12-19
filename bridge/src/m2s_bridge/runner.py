@@ -13,7 +13,8 @@ import re
 import aiomqtt
 
 from . import energy
-from .manager import Manager
+from .manager import Manager, ManagerError
+from .supla_config import ChannelConflictError, load_lock
 from .matter_client import MatterClient, MatterConnectionError, MatterError
 from .topics import bridge_status_topic
 from .web import start_web
@@ -45,6 +46,8 @@ async def _matter_loop(manager: Manager) -> None:
             await manager.sync_wifi(client)  # sieć Wi-Fi dla urządzeń Matter over Wi-Fi, przed parowaniem
             await core.matter_connected(client, nodes)
             await manager.auto_add()
+            # Po starcie z samego YAML dopiero tutaj znamy opis urządzenia i klaster Identify.
+            manager.regenerate_supla()
             backoff = 1.0
             while True:
                 event, data = await client.next_event()
@@ -66,14 +69,35 @@ async def _matter_loop(manager: Manager) -> None:
 
 
 # Stały temat sterowania urządzeniem, niezależny od prefiksu kanałów.
+IDENTIFY_REQUEST = "m2s/bridge/subdevice/identify"
 PAIR_REQUEST = "m2s/bridge/zigbee/pair/request"
 PAIR_RESULT = "m2s/bridge/zigbee/pair/result"
 
 
-def _local_zigbee(manager: Manager) -> bool:
+def _local_broker(manager: Manager) -> bool:
     mqtt = manager.config.mqtt
-    return (manager.zigbee is not None and manager.zigbee.enabled
-            and mqtt.host == "127.0.0.1" and mqtt.port == 1883)
+    return mqtt.host == "127.0.0.1" and mqtt.port == 1883
+
+
+def _local_zigbee(manager: Manager) -> bool:
+    return manager.zigbee is not None and manager.zigbee.enabled and _local_broker(manager)
+
+
+async def _identify_subdevice(manager: Manager, number: int) -> None:
+    """Numer jest lokalnym numerem kanału wybranym przez rozszerzenie SUPLA."""
+    try:
+        lock = load_lock(manager.supla_output) if manager.supla_output else None
+        if not lock or number in lock.held:
+            return
+        entry = lock.channels.get(number, {})
+        if not entry.get("subdevice_id") or entry.get("identify") is not True:
+            return
+        for dev in manager.config.devices:
+            if dev.supla_channel == number and dev.has_node and dev.name == entry.get("name"):
+                await manager.identify(dev.name)
+                return
+    except (ChannelConflictError, ManagerError) as err:
+        log.warning("SUPLA: identyfikacja kanału %d niedostępna: %s", number, err)
 
 
 async def _pair_zigbee(mqtt: aiomqtt.Client, manager: Manager, request_id: str) -> None:
@@ -85,6 +109,12 @@ async def _pair_zigbee(mqtt: aiomqtt.Client, manager: Manager, request_id: str) 
 
 async def _mqtt_loop(mqtt: aiomqtt.Client, manager: Manager, tasks: asyncio.TaskGroup) -> None:
     async for message in mqtt.messages:
+        if str(message.topic) == IDENTIFY_REQUEST:
+            payload = message.payload
+            if (not message.retain and _local_broker(manager) and isinstance(payload, (bytes, bytearray))
+                    and re.fullmatch(rb"0|[1-9][0-9]{0,2}", payload)):
+                tasks.create_task(_identify_subdevice(manager, int(payload)))
+            continue
         if str(message.topic) == PAIR_REQUEST:
             payload = message.payload
             if message.retain or not _local_zigbee(manager) or not isinstance(payload, (bytes, bytearray)):
@@ -159,6 +189,8 @@ async def _session(manager: Manager) -> None:
         log.info("połączono z brokerem MQTT %s:%d", config.mqtt.host, config.mqtt.port)
         manager.mqtt = mqtt
         try:
+            if _local_broker(manager):
+                await mqtt.subscribe(IDENTIFY_REQUEST, qos=0)
             if _local_zigbee(manager):
                 await mqtt.subscribe(PAIR_REQUEST, qos=0)
             await mqtt.publish(status_topic, "online", qos=1, retain=True)
