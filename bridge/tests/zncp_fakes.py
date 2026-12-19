@@ -61,6 +61,7 @@ class FakeBox:
         self.keys: list[zncp.KeyEntry] = []
         self.neighbors: list[zncp.Neighbor] = []
         self.groups: set[tuple[int, int]] = set()
+        self.keys_api = True  # False = firmware na stosie 2.0.5 (bez zapisu kluczy łącza)
         self.permit_s = 0
         self.sent: list[zncp.SendParams] = []
         self.send_status = zncp.OK
@@ -183,6 +184,8 @@ class FakeBox:
             add, group, ep = struct.unpack("<BHB", p)
             (self.groups.add if add else self.groups.discard)((group, ep))
             self.reply(link, frame, bytes([zncp.OK]))
+        elif frame.cmd == zncp.KEY_SET and not self.keys_api:
+            self.reply(link, frame, bytes([zncp.E_UNKNOWN]))
         elif frame.cmd == zncp.KEY_SET:
             r = zncp.Reader(p)
             self.keys.append(zncp.KeyEntry(r.take(8), r.take(16), r.u32(), r.u32(), 2))

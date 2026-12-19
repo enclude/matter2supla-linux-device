@@ -67,7 +67,9 @@ async def test_forms_network_when_box_has_none(box, tmp_path):
         await app.shutdown()
 
 
-async def test_restores_backup_with_keys(box, tmp_path):
+@pytest.mark.parametrize("keys_api", [True, False])
+async def test_restores_backup_with_keys(box, tmp_path, keys_api):
+    box.keys_api = keys_api  # bez zapisu kluczy (stos 2.0.5) sieć ma się odtworzyć bez nich
     key = t.KeyData(bytes(range(16)))
     backup = zigpy.backups.NetworkBackup(
         node_info=zigpy.state.NodeInfo(nwk=t.NWK(0), ieee=t.EUI64(box.ieee), logical_type=0),
@@ -88,6 +90,9 @@ async def test_restores_backup_with_keys(box, tmp_path):
         assert box.ext == t.ExtendedPanId.convert("7b:6b:5a:73:04:ef:dc:91").serialize()
         assert box.key == bytes(range(16))
         assert box.fc >= 31554 + 10000  # zigpy dodaje zapas do licznika ramek
+        if not keys_api:
+            assert box.keys == []
+            return
         assert [(k.ieee, k.tx_counter) for k in box.keys] == [(BULB.serialize(), 22009)]
         await app.load_network_info(load_devices=True)
         assert app.state.network_info.key_table[0].partner_ieee == BULB
@@ -137,6 +142,8 @@ async def test_received_frames_reach_zigpy(box, tmp_path, monkeypatch):
         box.aps(0xA228, 0x0006, b"\x01\x02\x02", group=0x0101)
         # Zapytanie ZDO do koordynatora - odpowiada pudełko, zigpy go nie dostaje.
         box.aps(0xA228, 0x0005, b"\x11\x00\x00", profile=0, src_ep=0, dst_ep=0)
+        # Własne rozgłoszenie ZDO koordynatora (Mgmt_Permit_Joining_req) odbite przez stos - pominięte.
+        box.aps(0x0000, 0x0036, b"\x05\xfe\x01" + bytes(9), profile=0, src_ep=0, dst_ep=0, dst_nwk=0xFFFC)
         # Przycisk pilota sprzed minuty (dosłany po przerwie) - pominięty.
         box.aps(0xA228, 0x0006, b"\x01\x03\x02", box_ms=box.uptime_ms - 60_000)
         await asyncio.sleep(0.05)
@@ -169,6 +176,27 @@ async def test_join_and_leave_events(box, tmp_path, monkeypatch):
         box.event(zncp.EV_LEAVE, BULB.serialize() + struct.pack("<HB", 0x1234, 0))
         await asyncio.sleep(0.05)
         assert leaves == [(0x1234, BULB)]
+    finally:
+        await app.shutdown()
+
+
+async def test_coordinator_group_membership_goes_to_box_table(box, tmp_path):
+    """zha dodaje koordynator do grupy pilota (Lightlink, 0x0000) przez add_to_group - ma to trafić do tablicy
+    grup pudełka, a po restarcie łącznika (świeże pudełko) wrócić z bazy zigpy."""
+    app = await _app(tmp_path)
+    try:
+        await app._device.add_to_group(0x0000, name="Lightlink Group")
+        assert (0x0000, 1) in box.groups
+        assert 0x0000 in app.groups and app._device.endpoints[1].unique_id in app.groups[0x0000]
+        await app._device.endpoints[1].remove_from_group(0x0000)
+        assert (0x0000, 1) not in box.groups
+        await app._device.add_to_group(0x1234)
+    finally:
+        await app.shutdown()
+    box.groups.clear()  # np. pudełko po wgraniu firmware
+    app = await _app(tmp_path)
+    try:
+        assert (0x1234, 1) in box.groups
     finally:
         await app.shutdown()
 

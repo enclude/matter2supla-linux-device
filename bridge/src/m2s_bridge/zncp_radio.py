@@ -40,6 +40,7 @@ import zigpy.endpoint
 import zigpy.exceptions
 import zigpy.state
 import zigpy.types as t
+import zigpy.zcl.foundation as zcl_f
 import zigpy.zdo.types as zdo_t
 
 from . import zncp
@@ -89,6 +90,29 @@ class M2sCoordinator(zigpy.device.Device):
         pass
 
 
+class M2sGroupEndpoint(zigpy.endpoint.Endpoint):
+    """Punkt końcowy koordynatora: członkostwo w grupie = wpis w tablicy grup APS pudełka.
+
+    Bez tego zigpy wysyła polecenie ZCL Groups do samego koordynatora, na które nikt nie odpowiada, i koordynator
+    nie dostaje ramek na grupę - np. przycisków pilota IKEA, który wysyła je na swoją grupę Lightlink
+    (`zha` dodaje koordynator do tej grupy po sparowaniu). Tak samo robi `bellows` (EZSPGroupEndpoint).
+    """
+
+    async def add_to_group(self, grp_id: int, name: str | None = None) -> zcl_f.Status:
+        app = self.device.application
+        await app._subscribe_to_multicast_group(t.Group(grp_id), self.endpoint_id)
+        group = app.groups.add_group(grp_id, name)
+        group.add_member(self)
+        return zcl_f.Status.SUCCESS
+
+    async def remove_from_group(self, grp_id: int) -> zcl_f.Status:
+        app = self.device.application
+        await app._unsubscribe_from_multicast_group(t.Group(grp_id), self.endpoint_id)
+        if grp_id in app.groups:
+            app.groups[grp_id].remove_member(self)
+        return zcl_f.Status.SUCCESS
+
+
 def _eui(raw: bytes) -> t.EUI64:
     return t.EUI64(raw)
 
@@ -108,6 +132,7 @@ class ControllerApplication(zigpy.application.ControllerApplication):
         self.resync_requests = 0
         self.link_retries = 0  # ponowne połączenia z pudełkiem po PING bez odpowiedzi
         self.on_resync: Callable[[str], None] | None = None  # dla ZigbeeService: odświeżenie stanu urządzeń
+        self._bg_tasks: set[asyncio.Task[Any]] = set()
 
     # --- łącze ---
 
@@ -136,6 +161,10 @@ class ControllerApplication(zigpy.application.ControllerApplication):
     def _on_resync(self, why: str) -> None:
         self.resync_requests += 1
         log.warning("pudełko Zigbee: %s - stan urządzeń zostanie odświeżony", why)
+        if self.state.node_info.ieee != t.EUI64.UNKNOWN:  # type: ignore[attr-defined]
+            task = asyncio.get_running_loop().create_task(self.restore_groups())
+            self._bg_tasks.add(task)
+            task.add_done_callback(self._bg_tasks.discard)
         if self.on_resync is not None:
             self.on_resync(why)
 
@@ -178,6 +207,24 @@ class ControllerApplication(zigpy.application.ControllerApplication):
         self._register_coordinator_device()
         await self.register_endpoints()
         self._concurrent_requests_semaphore.max_concurrency = MAX_CONCURRENT
+        await self.restore_groups()
+
+    async def restore_groups(self) -> int:
+        """Wpisuje do pudełka grupy koordynatora z bazy zigpy (po starcie łącznika i po restarcie pudełka)."""
+        coordinator = self.state.node_info.ieee
+        done = 0
+        for group_id, group in list(self.groups.items()):
+            for endpoint in list(group.values()):
+                if endpoint.device.ieee != coordinator:
+                    continue
+                try:
+                    await self._subscribe_to_multicast_group(t.Group(group_id), endpoint.endpoint_id)
+                    done += 1
+                except (zncp.NcpError, zigpy.exceptions.ControllerException) as err:
+                    log.warning("pudełko Zigbee: grupa 0x%04x koordynatora: %s", group_id, err)
+        if done:
+            log.info("pudełko Zigbee: grupy koordynatora wpisane do pudełka: %d", done)
+        return done
 
     def _register_coordinator_device(self) -> None:
         coordinator = M2sCoordinator(self, self.state.node_info.ieee, self.state.node_info.nwk)
@@ -268,8 +315,18 @@ class ControllerApplication(zigpy.application.ControllerApplication):
         for key in network_info.key_table:
             if key.partner_ieee in (None, t.EUI64.UNKNOWN):  # type: ignore[attr-defined]
                 continue
-            await client.key_set(zncp.KeyEntry(key.partner_ieee.serialize(), key.key.serialize(),
-                                               int(key.tx_counter), int(key.rx_counter)))
+            try:
+                await client.key_set(zncp.KeyEntry(key.partner_ieee.serialize(), key.key.serialize(),
+                                                   int(key.tx_counter), int(key.rx_counter)))
+            except zncp.NcpError as err:
+                if err.status != zncp.E_UNKNOWN:
+                    raise
+                # Stos 2.0.5 w pudełku nie ma zapisu kluczy łącza urządzeń: urządzenia z domyślnym kluczem
+                # centrum zaufania działają dalej, z własnym kluczem (wymiana TCLK) - po ponownym parowaniu.
+                log.warning("pudełko Zigbee: ta wersja firmware nie przyjmuje kluczy łącza urządzeń z kopii "
+                            "(%d pominiętych) - urządzenie z własnym kluczem trzeba sparować ponownie",
+                            len(network_info.key_table))
+                break
         if network_info.children:
             log.info("pudełko Zigbee: %d urządzeń końcowych z kopii dołączy ponownie samo (stos nie przyjmuje "
                      "listy dzieci)", len(network_info.children))
@@ -286,7 +343,8 @@ class ControllerApplication(zigpy.application.ControllerApplication):
 
     async def add_endpoint(self, descriptor: zdo_t.SimpleDescriptor) -> None:
         # Punkty końcowe są tylko po stronie łącznika (pudełko ma stały punkt 1 na potrzeby ZDO).
-        endpoint = self._device.add_endpoint(descriptor.endpoint)
+        endpoint = M2sGroupEndpoint(self._device, descriptor.endpoint)
+        self._device.endpoints[descriptor.endpoint] = endpoint
         endpoint.status = zigpy.endpoint.Status.ZDO_INIT
         endpoint.profile_id = descriptor.profile
         endpoint.device_type = descriptor.device_type  # type: ignore[assignment]
@@ -354,6 +412,12 @@ class ControllerApplication(zigpy.application.ControllerApplication):
     # --- odbiór ---
 
     def packet_received(self, packet: t.ZigbeePacket) -> None:
+        # Kopia własnej ramki ZDO koordynatora (np. rozgłoszenia Mgmt_Permit_Joining_req przy otwarciu sieci) -
+        # stos oddaje ją z nadmiarowymi bajtami w ASDU („Data remains after deserializing ZDO frame”), a zigpy
+        # niczego od siebie samego nie potrzebuje.
+        if (packet.profile_id == 0x0000 and packet.src is not None and packet.src.addr_mode == t.AddrMode.NWK
+                and int(packet.src.address) == int(self.state.node_info.nwk)):
+            return
         # Zapytania ZDO do koordynatora obsłużył już stos w pudełku.
         if (packet.profile_id == 0x0000 and packet.dst_ep == 0
                 and int(packet.cluster_id) in _ZDO_ANSWERED_BY_BOX
