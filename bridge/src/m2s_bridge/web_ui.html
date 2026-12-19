@@ -75,17 +75,16 @@
   .badge.detached { border-style: dashed; }
   /* Rodzaj radia w barwach znaków (same słowa, bez logo). Matter - dwa kolory marki, Night #131926 i Day #F3FFFF,
      tekst Night na Day albo Day na Night (Matter Brand Guidelines, CSA:
-     https://csa-iot.org/wp-content/uploads/2022/11/Matter_Brand-Guidelines_v1.6a.pdf). Zigbee - Zigbee Red #E50E46
-     (Zigbee Brand Guidelines v2.7, CSA: https://csa-iot.org/wp-content/uploads/2022/11/Zigbee_Brand_Guidelines_November_2025.pdf);
-     biały tekst na nim ma kontrast 4,7:1. */
-  :root { --matter-night: #131926; --matter-day: #f3ffff; --zigbee-red: #e50e46; --matter-fill: var(--matter-night); --matter-text: var(--matter-day); }
+     https://csa-iot.org/wp-content/uploads/2022/11/Matter_Brand-Guidelines_v1.6a.pdf). Zigbee - fiolet #6d3fc4, celowo
+     nie czerwień znaku Zigbee: czerwony w panelu oznacza błąd. Biały tekst na nim ma kontrast 6,5:1. */
+  :root { --matter-night: #131926; --matter-day: #f3ffff; --zigbee-violet: #6d3fc4; --matter-fill: var(--matter-night); --matter-text: var(--matter-day); }
   @media (prefers-color-scheme: dark) { :root { --matter-fill: var(--matter-day); --matter-text: var(--matter-night); } }
   .badge.matter { background: var(--matter-fill); color: var(--matter-text); border-color: var(--matter-fill); }
-  .badge.zigbee { background: var(--zigbee-red); color: #ffffff; border-color: var(--zigbee-red); }
+  .badge.zigbee { background: var(--zigbee-violet); color: #ffffff; border-color: var(--zigbee-violet); }
   .badge.role { color: var(--accent); border-color: currentColor; }
   .tr-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: 0; }
   .tr-dot.matter { background: var(--matter-fill); }
-  .tr-dot.zigbee { background: var(--zigbee-red); }
+  .tr-dot.zigbee { background: var(--zigbee-violet); }
   .join-list { margin: 8px 0 0; padding-left: 18px; font-size: 13px; }
   .channels { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 4px; margin: 8px 0; }
   .channels div { border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; font-size: 12px; text-align: center; }

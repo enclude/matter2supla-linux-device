@@ -151,7 +151,7 @@ Gdy sieć działa, sekcja pokazuje stan w jednym wierszu (kanał, liczba urządz
 
 Kanał SUPLA powstaje dopiero wtedy, gdy rodzaj urządzenia jest pewny (kanału nie da się później zmienić). Urządzenie nieobsługiwane zostaje w sieci bez kanału, na liście [Urządzenia bez kanału](kanaly.md#urządzenia-bez-kanału) i na [liście urządzeń Zigbee](#lista-urządzeń-zigbee), z przyciskiem „Diagnostyka”. Gdy w oknie parowania dołączy kilka urządzeń, wybór i nazwa (z kolejnym numerem) dotyczą wszystkich.
 
-W zakładce „Kanały” urządzenia Zigbee mają czerwone oznaczenie **Zigbee** (urządzenia Matter - **Matter**), a w szczegółach adres IEEE zamiast numeru węzła Matter:
+W zakładce „Kanały” urządzenia Zigbee mają fioletowe oznaczenie **Zigbee** (urządzenia Matter - **Matter**), a w szczegółach adres IEEE zamiast numeru węzła Matter:
 
 ![Kanał gniazdka Zigbee ze szczegółami (przykładowe dane)](../img/panel-kanaly-zigbee.png)
 

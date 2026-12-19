@@ -14,7 +14,7 @@ Panel ma wygląd panelu bramki ESP: zielone tło, białe karty, zakładki jako p
 Każdy kanał to jeden wiersz z kolumnami **Nr**, **Kanał** i **Stan**:
 
 - **Nr** - numer kanału SUPLA w zielonym kółku (szare kółko - kanał zależny, np. licznik; „-” - bez kanału).
-- **Kanał** - nazwa z oznaczeniem rodzaju radia: **Matter** (granatowe, w ciemnym motywie jasne) albo **Zigbee** (czerwone) - w kolorach znaków Matter i Zigbee. Grupa świateł ma oznaczenie swoich świateł (mieszana - oba), a światła w niej - tylko w grupie mieszanej; kanał wirtualny ma oznaczenie „wirtualny”. Pod nazwą drobnym drukiem rodzaj, węzeł i endpoint (dla Zigbee adres IEEE), producent, model i firmware; przy urządzeniu niedostępnym - kiedy ostatnio dało znak życia. Kliknięcie nazwy rozwija szczegóły.
+- **Kanał** - nazwa z oznaczeniem rodzaju radia: **Matter** (granatowe, w ciemnym motywie jasne) albo **Zigbee** (fioletowe; nie czerwone, bo czerwień w panelu oznacza błąd). Grupa świateł ma oznaczenie swoich świateł (mieszana - oba), a światła w niej - tylko w grupie mieszanej; kanał wirtualny ma oznaczenie „wirtualny”. Pod nazwą drobnym drukiem rodzaj, węzeł i endpoint (dla Zigbee adres IEEE), producent, model i firmware; przy urządzeniu niedostępnym - kiedy ostatnio dało znak życia. Kliknięcie nazwy rozwija szczegóły.
 - **Stan** - jak w aplikacji SUPLA: „włączone”, „świeci 65%, biel 30%” (z kropką w kolorze światła), „zgaszone (2/2 online)” dla grupy, pomiary licznika, wartości czujnika, położenie rolety. Kanał niedostępny jest wyszarzony, a stan to czerwone „offline”.
 
 Na telefonie w pierwszej linii jest numer, nazwa i przełącznik, niżej stan z przyciskami, a suwaki zajmują całą szerokość.
