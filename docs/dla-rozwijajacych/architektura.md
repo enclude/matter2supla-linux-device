@@ -69,7 +69,7 @@ Zobacz też [usługi, porty i pliki](../informacje/jak-to-dziala.md), [tematy MQ
 | `zigbee.py` | sieć Zigbee na `zha.Gateway` (bez Home Assistanta): start w tle z ponawianiem, kreator (nowa sieć albo przejęcie z `coordinator_backup.json`), zdarzenia urządzeń, zrzuty dla core.py, komendy i zapis atrybutów, natywne grupy, parowanie, usuwanie, skan zakłóceń, zmiana kanału, skan topologii, kopia sieci; importuje `zha` dopiero przy starcie (dodatek `zigbee` w `pyproject.toml`) |
 | `z2s.py` | [Import sieci Z2S](../instrukcja/zigbee.md#kopia-z-z2s-zigbee2supla), walidacja pliku i potwierdzeń, przesyłanie do wybranego radia przez HTTPS, sprawdzenie wyniku po restarcie |
 | `zigbee_z2s.py` | zapis stanu importu, prywatna kopia sieci i plików bazy Zigbee, odtworzenie plików po powrocie do poprzedniej sieci |
-| `zigbee_zip.py` | odczyt kopii koordynatora i pliku nazw z archiwum Zigbee2MQTT w pamięci, z kontrolą rozmiaru |
+| `zigbee_zip.py` | odczyt kopii koordynatora i opcjonalnych plików z archiwum Zigbee2MQTT w pamięci, z kontrolą rozmiaru. Plik YAML dostarcza nazwy, a `database.db` pomaga dobrać urządzenia do aktywnego wykrywania |
 | `zigbee_model.py` | część Zigbee bez bibliotek radia: ustawienia z `M2S_ZIGBEE_*`, przekład klastrów ZCL na atrybuty Matter (IAS Zone, Metering, ElectricalMeasurement, PowerConfiguration, Basic), komendy i zapis ZCL, zrzut diagnostyczny, mapa sieci z tablic sąsiadów (LQI), kontrola pliku kopii, nazwy z plików Zigbee2MQTT |
 | `box_link.py` | połączenie z pudełkiem Zigbee przez TLS i obsługa starszego pośrednika `radio-link` dla Ziggurat |
 | `zncp.py`, `zncp_radio.py` | protokół M2S-ZNCP, wznawianie połączenia i sterownik `m2s-ncp` dla `zigpy` |

@@ -3,7 +3,7 @@
 Bramka może obsługiwać także urządzenia Zigbee: gniazdka, żarówki, czujniki. Kontrolerem sieci Zigbee jest sam łącznik (`bridge`) - parowanie, sterowanie, grupy i mapa sieci są w tym samym panelu co urządzenia Matter, bez Zigbee2MQTT ani innego programu. Urządzenie Zigbee dostaje w SUPLA kanał tego samego typu co odpowiadające mu urządzenie Matter (gniazdko - przekaźnik, żarówka z regulacją bieli - ściemniacz CCT itd.).
 
 !!! warning "Stan sprawdzenia: żarówka na sprzęcie, reszta testami"
-    Pudełko Zigbee z koordynatorem (`zigbee-ncp`) sprawdzone na sprzęcie 2026-12-18 z płytką ESP32-C5 - zakres [niżej](#pudełko-zigbee-z-koordynatorem). Moduł Zigbee sprawdzony od początku do końca na sprzęcie 2026-12-17 z płytką ESP32-C5 (`ot_rcp` po USB, Ziggurat): sieć utworzona z panelu na kanale 12, przetrwała restarty, żarówka Adeo ZBEK-5 (biel regulowana) sparowana w ok. 4 s, kanał SUPLA utworzony, sterowanie z panelu, SUPLA Cloud i aplikacji działa, stan zwrotny po ok. 50-100 ms. Niesprawdzone: grupy, przejęcie sieci z Zigbee2MQTT, dongle Sonoff po USB, urządzenia na baterii (uśpione). Tego samego dnia właściciel sprawdził na tej żarówce ustawienie „Po powrocie zasilania” ([niżej](#ustawienia-w-urządzeniu)). Wcześniej na tym samym sprzęcie (Raspberry Pi, dodatek `docker-compose.zigbee-esp.yml`): skan zakłóceń, otwarcie sieci na 60 s, kopia w `host/backup.sh`, praca obok Thread i urządzeń Matter. Reszta jest sprawdzona testami jednostkowymi (atrapa sieci i urządzeń), testami z prawdziwymi bibliotekami `zha` i `zigpy` bez radia oraz wyrenderowaniem panelu na przykładowych danych. Szybkie wykrywanie niedostępności ([Dostępność](#dostępność)) jest napisane i sprawdzone testami; na sprzęcie niesprawdzone.
+    Pudełko Zigbee z koordynatorem (`zigbee-ncp`) sprawdzone na sprzęcie 2026-12-18 z płytką ESP32-C5 - zakres [niżej](#pudełko-zigbee-z-koordynatorem). Moduł Zigbee sprawdzony od początku do końca na sprzęcie 2026-12-17 z płytką ESP32-C5 (`ot_rcp` po USB, Ziggurat): sieć utworzona z panelu na kanale 12, przetrwała restarty, żarówka Adeo ZBEK-5 (biel regulowana) sparowana w ok. 4 s, kanał SUPLA utworzony, sterowanie z panelu, SUPLA Cloud i aplikacji działa, stan zwrotny po ok. 50-100 ms. Do sprawdzenia pozostają grupy, dongle Sonoff po USB i uśpione urządzenia na baterii. Zakres próby przejęcia sieci jest opisany w [instrukcji importu z Zigbee2MQTT](#przejęcie-sieci-z-zigbee2mqtt). Tego samego dnia właściciel sprawdził na tej żarówce ustawienie „Po powrocie zasilania” ([niżej](#ustawienia-w-urządzeniu)). Wcześniej na tym samym sprzęcie (Raspberry Pi, dodatek `docker-compose.zigbee-esp.yml`): skan zakłóceń, otwarcie sieci na 60 s, kopia w `host/backup.sh`, praca obok Thread i urządzeń Matter. Reszta jest sprawdzona testami jednostkowymi (atrapa sieci i urządzeń), testami z prawdziwymi bibliotekami `zha` i `zigpy` bez radia oraz wyrenderowaniem panelu na przykładowych danych. Szybkie wykrywanie niedostępności ([Dostępność](#dostępność)) jest napisane i sprawdzone testami; na sprzęcie niesprawdzone.
 
 Zigbee jest dodatkiem: bez niego bramka działa jak dotąd, a gdy radio Zigbee nie odpowiada, część Matter pracuje normalnie (łącznik ponawia start radia w tle).
 
@@ -144,16 +144,24 @@ Urządzenia zostają w dotychczasowej sieci - bez ponownego parowania, o ile prz
 !!! warning "Zmiana koordynatora na ESP32"
     Firmware `zigbee-ncp` ze stosem 2.0.5 nie zapisuje indywidualnych kluczy łącza z kopii. Część urządzeń może wymagać ponownego parowania. Jeśli zależy Ci na zachowaniu sparowań, wybierz dotychczasowy obsługiwany dongle.
 
-    Dla XIAO ESP32-C6 dostępny jest [eksperymentalny wariant z obsługą kluczy](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#xiao-esp32-c6). Wersję z końcówką `-xiao-z2m211` wgraj przed importem. Na tym stosie występowały problemy z nowym parowaniem urządzeń na baterii. Zapis całej tabeli na XIAO i jej trwałość po restarcie wymagają potwierdzenia na sprzęcie.
+    Dla XIAO ESP32-C6 dostępny jest [eksperymentalny wariant z obsługą kluczy](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#xiao-esp32-c6). Wersję z końcówką `-xiao-z2m211` wgraj przed importem. Na tym stosie występowały problemy z nowym parowaniem urządzeń na baterii. Zgodność zapisanych wartości i trwałość tabeli po restarcie wymagają potwierdzenia na sprzęcie.
 
 1. Pobierz aktualną kopię ZIP z Zigbee2MQTT do **8 MiB**. Jeśli używasz osobnych plików, po zatrzymaniu Zigbee2MQTT skopiuj z katalogu danych `coordinator_backup.json` i opcjonalnie `configuration.yaml` albo `devices.yaml`.
 2. **Zatrzymaj Zigbee2MQTT** i wyłącz automatyczne uruchamianie. Nie uruchamiaj dwóch koordynatorów tej samej sieci.
 3. Jeśli używasz tego samego dongla, udostępnij go hostowi bramki (w Proxmoxie przekaż go do kontenera). Jeśli przechodzisz na pudełko Wi-Fi, odłącz stary dongle bez resetowania go i wybierz pudełko bez sieci w „Radiach”.
 4. Zaloguj się do panelu przez HTTPS i wybierz „Sieć” → „Zigbee” → „Przejęcie sieci z Zigbee2MQTT”. W polu „Format kopii” wybierz „Archiwum ZIP z Zigbee2MQTT” albo „Osobne pliki z katalogu danych”. Wskaż kopię i wybierz „Przejmij sieć”.
 
-Przeglądarka wysyła cały wybrany ZIP do bramki. Archiwum może zawierać hasła i klucze, więc przechowuj je prywatnie. Łącznik odczytuje w pamięci `coordinator_backup.json` i opcjonalnie `devices.yaml` lub `configuration.yaml` z tego samego katalogu. Każdy z odczytywanych plików może mieć do **2 MiB** po rozpakowaniu. Z pliku YAML łącznik pobiera tylko adresy urządzeń i przypisane im nazwy (`friendly_name`). Archiwum nie jest zapisywane na dysku.
+Przeglądarka wysyła cały wybrany ZIP do bramki. Archiwum może zawierać hasła i klucze, więc przechowuj je prywatnie. Łącznik odczytuje w pamięci `coordinator_backup.json` oraz opcjonalne pliki z tego samego katalogu - `devices.yaml` lub `configuration.yaml` z nazwami i `database.db` z listą urządzeń. Każdy z odczytywanych plików może mieć do **2 MiB** po rozpakowaniu. Z pliku YAML łącznik pobiera tylko adresy urządzeń i przypisane im nazwy (`friendly_name`). Archiwum nie jest zapisywane na dysku.
 
 Łącznik sprawdza plik (format, klucz sieci, kanał, PAN), zapisuje sieć do radia i uruchamia ją. Nazwy z Zigbee2MQTT stają się nazwami lokalnymi urządzeń w panelu (nie nadpisują nazw nadanych wcześniej w panelu) i nazwami początkowymi kanałów SUPLA.
+
+!!! note "Próba na sprzęcie"
+    2026-12-19 na XIAO ESP32-C6 z wariantem `z2m211` i Matter2Supla Linux 0.8.3 przejęto sieć z kopii Zigbee2MQTT 2.14.2. Po imporcie odczytano 60 z 60 wpisów kluczy łącza. Sprawdzono liczbę wpisów. Zgodność zawartości i trwałość po restarcie pozostają do sprawdzenia. Samoczynnie zgłosiło się 7 urządzeń.
+
+!!! note "Aktywne wykrywanie po 0.8.3"
+    30 sekund po uruchomieniu przejętej sieci łącznik zaczyna pytać w tle o aktualne adresy urządzeń z kopii (do 256). Wysyła jedno zapytanie ZDO co 5 sekund i pomija urządzenia, które już się zgłosiły. Podczas parowania wstrzymuje zapytania. Wykrywanie rusza tylko raz po imporcie. Restart kończy tę próbę. Urządzenie pojawia się na liście po wykryciu przez łącznik.
+
+    Jeśli ZIP zawiera opcjonalny plik `database.db`, łącznik ogranicza zapytania do adresów IEEE występujących także w `coordinator_backup.json` i najpierw odpytuje routery. Jeśli pliku brakuje lub nie można go odczytać, używa listy z `coordinator_backup.json`. Funkcję sprawdzono w testach z atrapami. Aktualizacja bramki z wcześniej przejętą siecią nie uruchamia wykrywania.
 
 !!! warning "Przejęcie sieci to metoda nieoficjalna"
     Zwykle urządzenia zasilane z sieci odzywają się w ciągu kilku minut, a urządzenia na baterii po swoim pierwszym raporcie (czasem po naciśnięciu przycisku). Część urządzeń - zwłaszcza na baterii albo z nietypowym oprogramowaniem - może wymagać ponownego parowania. Przed przejęciem zrób kopię katalogu danych Zigbee2MQTT; powrót do niego jest możliwy, dopóki łącznik nie zmieni sieci (np. kanału).
@@ -226,6 +234,10 @@ W wierszu:
 „Szczegóły” rozwijają adres sieciowy (NWK), LQI i RSSI, quirk, stan rozpoznania, dostępność według łącznika i zha, sposób sprawdzania (pytania bramki albo tylko komunikaty urządzenia na baterii) i endpointy. Przyciski - tylko te, które panel ma także w innych miejscach: **Znajdź** (gdy urządzenie ma klaster Identify i jest kanałem albo światłem sterowanym z panelu), **Dodaj kanał** (dla obsługiwanego endpointu bez kanału), **Zmień nazwę** (urządzenie bez kanału - nazwę kanału zmienia się w zakładce „Kanały”), **Rozpoznaj ponownie**, **Diagnostyka** i **Usuń z sieci Zigbee** (tylko urządzenie bez kanału i spoza grup). Bez hasła panelu lista jest tylko do podglądu.
 
 Lista pochodzi z `GET /api/zigbee/devices` (tylko odczyt, bez klucza sieci) i odświeża się co 2 s, gdy zakładka jest otwarta.
+
+### Czujnik obecności Tuya TS0601
+
+Wariant `_TZE204_sxm7l9xa` przekazuje obecność jako raport Tuya DP 105. Po otrzymaniu pierwszego raportu bramka rozpoznaje go jako czujnik ruchu. Dopóki raport nie nadejdzie, stan pozostaje nieznany. Inne urządzenia z oznaczeniem TS0601 mogą mieć inne funkcje.
 
 ## Ustawienia w urządzeniu
 
