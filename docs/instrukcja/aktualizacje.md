@@ -2,7 +2,7 @@
 
 Nowe wersje bramki to obrazy kontenerów `bridge` i `supla-device` w GitHub Container Registry. Host może instalować je [automatycznie raz w miesiącu](#automatyczna-aktualizacja-bramki). Możesz też uruchomić aktualizację poleceniem `sudo ./host/update.sh` lub [z panelu](#aktualizacja-z-panelu).
 
-**Przejście z 0.8.0 lub 0.8.1 na [0.9.1](../wydania/v0.9.1.md).** Jeśli panel zgłasza „Host nie podjął zlecenia aktualizacji”, w konsoli hosta jako root wykonaj `cd /opt/matter2supla && ./host/update.sh 0.9.1`. Potwierdź aktualizację. Skrypt wykona kopię i odświeży jednostki systemd. W poprzednich wydaniach skrypt aktualizacji z panelu nie miał prawa wykonywania.
+**Przejście z 0.8.0 lub 0.8.1 na [0.9.2](../wydania/v0.9.2.md).** Jeśli panel zgłasza „Host nie podjął zlecenia aktualizacji”, w konsoli hosta jako root wykonaj `cd /opt/matter2supla && ./host/update.sh --yes 0.9.2 </dev/null`. Skrypt wykona kopię i odświeży jednostki systemd. W poprzednich wydaniach skrypt aktualizacji z panelu nie miał prawa wykonywania.
 
 **Przejście z 0.6.0 na [0.7.0](../wydania/v0.7.0.md).** Użyj zwykłej aktualizacji. Zachowaj kopię z plikiem `config/supla/channels.lock.json`. Dotychczasowe kanały zachowają numery i układ w Cloud. [Podurządzenia](kanaly.md#podurządzenia-supla) pojawią się przy dodawaniu nowych urządzeń. Do [importu Z2S](zigbee.md#kopia-z-z2s-zigbee2supla) potrzebujesz też firmware koordynatora Wi-Fi z obsługą importu. Aktualizacja hosta nie wgrywa go na radio.
 
@@ -143,7 +143,7 @@ Przed rozpoczęciem kolejnej aktualizacji upewnij się, że poprzednia już nie 
 cd /opt/matter2supla && sudo ./host/update.sh --yes </dev/null
 ```
 
-W gałęzi rozwojowej po 0.9.1 skrypt kopii sam odłącza wejście terminala. Na hoście Proxmox LXC 20 grudnia 2026 r. sprawdzono przejście z 0.8.4 do 0.9.0 bez terminala, z kopią stanu i archiwum projektu.
+Od wersji 0.9.2 skrypt kopii sam odłącza wejście terminala. Na hoście Proxmox LXC 20 grudnia 2026 r. sprawdzono przejście z 0.8.4 do 0.9.0 bez terminala, z kopią stanu i archiwum projektu.
 
 ### Pominięcie kopii
 
