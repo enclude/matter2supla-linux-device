@@ -71,7 +71,15 @@ Kanał SUPLA to `MatterDimmer` (ściemniacz z rozszerzenia `matter_light`).
 
 ### Grupy świateł
 
-Grupa świateł to wpis typu `light_group` (światła `light_cct`, kanał SUPLA `MatterLight`) albo `light_rgb_group` (światła `light_rgb`, kanał `MatterRgbLight`, format tematów jak dla pojedynczej żarówki kolorowej) z listą `members` (pary węzeł/endpoint) zamiast własnego węzła. Dla SUPLA jest zwykłym kanałem światła; tematy MQTT: `<prefix>/group/<nazwa>/state|set`. Łącznik rozsyła polecenie do wszystkich świateł grupy i składa z nich jeden stan. Grupa może łączyć światła Matter i Zigbee tego samego rodzaju; gdy są w niej co najmniej dwa światła Zigbee, dostają one jedną ramkę natywnej grupy Zigbee (`m2s:<nazwa>`), a światła Matter - polecenia pojedynczo. Członkowie w `devices.yaml`: `{node_id: N, endpoint: E}` dla Matter, `{ieee: "aa:bb:...", endpoint: E}` dla Zigbee. Obsługa w panelu: [Grupy świateł](../instrukcja/kanaly.md#grupy-świateł).
+Grupa ma listę `members` w `devices.yaml`. Członek to `{node_id: N, endpoint: E}` dla Matter albo `{ieee: "aa:bb:...", endpoint: E}` dla Zigbee. Grupa publikuje stan na `<prefix>/group/<nazwa>/state` i przyjmuje polecenia na `<prefix>/group/<nazwa>/set`. Używa formatu komunikatów pojedynczego światła tego samego rodzaju.
+
+| Typ grupy | Typ członka | Kanał SUPLA | Stan / polecenie |
+| --- | --- | --- | --- |
+| `light_group` | `light_cct` | `MatterLight` | `S B T` / `B T` |
+| `light_rgb_group` | `light_rgb` | `MatterRgbLight` | `S M B T R G Bl` / `M B T R G Bl` |
+| `light_dimmer_group` | `light_dimmer` | `MatterDimmer` | `S B` / `B` |
+
+Łącznik rozsyła polecenie do dostępnych świateł grupy i składa z nich jeden stan. Grupa może łączyć światła Matter i Zigbee tego samego rodzaju. Gdy są w niej co najmniej dwa dostępne światła Zigbee, dostają jedną ramkę natywnej grupy Zigbee (`m2s:<nazwa>`). Światła Matter dostają polecenia pojedynczo. Instrukcja obsługi w panelu jest w rozdziale [Grupy świateł](../instrukcja/kanaly.md#grupy-świateł).
 
 ## Licznik energii
 

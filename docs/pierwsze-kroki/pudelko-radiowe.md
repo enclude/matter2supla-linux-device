@@ -96,7 +96,7 @@ Gdy w sieci są dwa pudełka, każde jest osobną kartą - przejmujesz to, któr
 
 ### Antena XIAO ESP32-C6
 
-Wariant firmware **XIAO** domyślnie używa anteny zewnętrznej. Podłącz ją do gniazda U.FL przed pierwszym uruchomieniem. Zwykły obraz ESP32-C6 nie obsługuje przełącznika. Wersja 0.8.0 nie zawiera jeszcze tej funkcji.
+Wariant firmware **XIAO** domyślnie używa anteny zewnętrznej. Podłącz ją do gniazda U.FL przed pierwszym uruchomieniem. Zwykły obraz ESP32-C6 nie obsługuje przełącznika. Przełącznik wymaga panelu od wersji 0.8.1 i specjalnego obrazu XIAO.
 
 Po przejęciu pudełka otwórz **Sieć → Radia**. Na karcie XIAO zobaczysz aktywną antenę. Wybierz drugą i kliknij **Przełącz**. Zmiana dotyczy jednocześnie Wi-Fi i Zigbee.
 

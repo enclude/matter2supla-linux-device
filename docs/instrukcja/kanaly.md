@@ -84,12 +84,18 @@ Grupa to **jeden kanał SUPLA** dla kilku świateł. Może łączyć Matter i Zi
 - **Skład** - po rozwinięciu grupy zaznacza się światła i zapisuje przyciskiem „Zapisz skład”. Skład można zmieniać dowolnie; numer kanału się nie zmienia.
 - Światło wyjęte z grupy nie dostaje kanału samo - trafia na listę urządzeń bez kanału.
 
-Grupa jest jednorodna: należą do niej tylko światła tego samego rodzaju. Są dwa rodzaje grup, wybierane przy tworzeniu (i nie do zmiany później): grupa świateł z regulacją bieli (np. KAJPLATS WS, kanał „ściemniacz CCT”) oraz grupa świateł kolorowych (np. KAJPLATS CWS, kanał „ściemniacz CCT + RGB”, z selektorem koloru jak przy pojedynczej żarówce). Na liście składu są tylko światła pasującego rodzaju; światła WS z CWS ani gniazdka dodać się nie da.
+Do grupy należą tylko światła tego samego rodzaju. Rodzaj grupy wybierasz przy tworzeniu i pozostaje on stały. Na liście składu pojawiają się tylko pasujące światła.
+
+| Światła w grupie | Kanał SUPLA | Regulacja |
+| --- | --- | --- |
+| Z regulacją bieli (np. KAJPLATS WS) | ściemniacz CCT | jasność i temperatura bieli |
+| Kolorowe (np. KAJPLATS CWS) | ściemniacz CCT + RGB | jasność, temperatura bieli i kolor |
+| Ściemniacze bez regulacji bieli (`light_dimmer`) | ściemniacz (`MatterDimmer`) | jasność |
 
 Zachowanie grupy:
 
 - polecenie z SUPLA albo z panelu trafia do wszystkich dostępnych świateł grupy;
-- grupa jest „włączona”, gdy świeci którekolwiek światło; jasność i biel pokazywane są z pierwszego świecącego;
+- grupa jest „włączona”, gdy świeci którekolwiek światło. Jasność i pozostałe wartości właściwe dla rodzaju grupy pochodzą z pierwszego świecącego światła;
 - grupa jest „niedostępna” dopiero wtedy, gdy nie odpowiada żadne światło.
 
 Grupa z jednym światłem też ma sens: po wymianie żarówki podmienia się skład grupy, a kanał SUPLA z nazwą, harmonogramami i historią zostaje. Żarówka z własnym kanałem po wymianie traci kanał razem z historią (trzeba go usunąć albo podpiąć pod niego nową żarówkę).
@@ -191,7 +197,7 @@ Typu kanału nie wolno zmienić, ale **urządzenie za kanałem można wymienić*
 
 Tematy MQTT ([Tematy MQTT](../dla-rozwijajacych/tematy-mqtt.md)) zależą od numeru węzła, więc po zamianie łącznik generuje nową konfigurację `supla-device`, a ten się restartuje. Zgodność typów pilnuje jak zawsze `channels.lock.json`.
 
-**Światło w grupę:** kanał pojedynczego światła może stać się grupą świateł z tym jednym światłem (`light_cct` → `light_group`, `light_rgb` → `light_rgb_group`). Obie strony mają w SUPLA ten sam typ kanału (`MatterLight` albo `MatterRgbLight`), więc numer, nazwa i historia zostają; zmieniają się tylko tematy MQTT (`<prefix>/group/<nazwa>/...`). Zmiana jest jednokierunkowa.
+Samodzielny kanał pojedynczego światła może stać się grupą zawierającą to światło (`light_cct` → `light_group`, `light_rgb` → `light_rgb_group`, `light_dimmer` → `light_dimmer_group`). Każda para zachowuje swój typ kanału SUPLA (`MatterLight`, `MatterRgbLight` albo `MatterDimmer`) oraz numer, nazwę i historię. Kanał przechodzi na tematy MQTT grupy (`<prefix>/group/<nazwa>/...`). Zmiana jest jednokierunkowa.
 
 ### Rozpoznanie urządzenia sparowanego ponownie
 

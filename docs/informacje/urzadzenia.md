@@ -10,7 +10,8 @@ Typ urządzenia łącznik rozpoznaje sam po parowaniu: czyta listę klastrów ka
 | ElectricalPowerMeasurement (0x0090), ElectricalEnergyMeasurement (0x0091) | `meter` | licznik energii, jedna faza (`MatterMeter`); V, A, W, kWh | na sprzęcie (GRILLPLATS); licznik z samą energią oddaną (`CumulativeEnergyExported`, np. Sonoff S61) tylko testami |
 | OnOff + LevelControl + ColorControl (temperatura barwowa) | `light_cct` | ściemniacz CCT (`MatterLight`) | na sprzęcie (KAJPLATS WS GU10 i E27); wymaga protokołu SUPLA 28 na serwerze |
 | jak wyżej + barwa i nasycenie (ColorCapabilities, bit HS) | `light_rgb` | ściemniacz CCT + RGB (`MatterRgbLight`) | na sprzęcie (KAJPLATS CWS) |
-| grupa świateł z regulacją bieli albo kolorowych | `light_group`, `light_rgb_group` | jak pojedyncze światło | na sprzęcie (cztery KAJPLATS GU10); sterowanie grupą z aplikacji SUPLA do potwierdzenia |
+| grupa świateł z regulacją bieli albo kolorowych | `light_group`, `light_rgb_group` | jak pojedyncze światło | grupę WS sprawdzono na czterech KAJPLATS GU10. Sterowanie grupą z aplikacji SUPLA pozostaje do potwierdzenia. |
+| grupa świateł z samą jasnością | `light_dimmer_group` | ściemniacz (`MatterDimmer`) | na sprzęcie niesprawdzone |
 | BooleanState (0x0045) na endpoincie typu „czujnik zalania” (0x0043) | `leak` | czujnik binarny (`BinaryParsed`), funkcję „czujnik zalania” ustawia się w Cloud | na sprzęcie (KLIPPBOK) |
 | TemperatureMeasurement (0x0402) z RelativeHumidityMeasurement (0x0405) | `climate` | termometr z higrometrem (`ThermHygroMeterParsed`) | na sprzęcie (TIMMERFLOTTE, ALPSTUGA) |
 | sama temperatura (0x0402) | `thermo` | termometr (`ThermometerParsed`) | tylko testy jednostkowe |
@@ -21,7 +22,7 @@ Typ urządzenia łącznik rozpoznaje sam po parowaniu: czyta listę klastrów ka
 | PowerSource (0x002F), poziom baterii | pole `battery` kanału czujnika | poziom baterii w stanie kanału | na sprzęcie (KLIPPBOK, TIMMERFLOTTE) |
 | WindowCovering (0x0102) | `cover` | roleta (`MatterCover`) | testy i `supla-device` z lokalnym brokerem; bez prawdziwej rolety ([niżej](#roleta-matter)) |
 | dwa endpointy OnOff, tylko na wyraźny wybór | `cover_relays` | roleta z czasem przejazdu (`MatterRelayCover`) | testy i `supla-device` z lokalnym brokerem; bez prawdziwego urządzenia ([niżej](#roleta-na-dwóch-przekaźnikach)) |
-| OnOff + LevelControl bez regulacji bieli (typ urządzenia „ściemniane światło” 0x0101) | `light_dimmer` | ściemniacz (`MatterDimmer`) | tylko testy jednostkowe; nie ma jeszcze rodzaju grupy dla takich świateł |
+| OnOff + LevelControl bez regulacji bieli (typ urządzenia „ściemniane światło” 0x0101) | `light_dimmer` | ściemniacz (`MatterDimmer`) | tylko testy jednostkowe |
 | AirQuality (0x005B), zamki, termostaty i inne | - | bez kanału | nieobsługiwane; można sparować i pobrać zrzut diagnostyczny |
 
 Kolumna „Typ” to typ urządzenia w `config/devices.yaml`, a w nawiasie przy kanale SUPLA jest typ kanału w `supla-device`. Kanały SUPLA bez urządzenia (przełącznik, ściemniacz, żarówki) opisuje [Kanały wirtualne](../instrukcja/kanaly.md#kanały-wirtualne). Jak urządzenia wyglądają w SUPLA Cloud i w aplikacji: [Widok w SUPLA](widok-w-supla.md). Format tematów MQTT każdego rodzaju: [Tematy MQTT](../dla-rozwijajacych/tematy-mqtt.md).

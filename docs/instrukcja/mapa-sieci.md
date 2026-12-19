@@ -34,7 +34,7 @@ Sieć Thread sama zmienia trasy, więc mapa to obraz z chwili odczytu, nie stał
 
 ## Border router
 
-Przy przejętym pudełku Thread łącznik pobiera jego dane i tablice przez przypięte HTTPS. Pudełko ma pierwszeństwo przed OTBR. Przy donglu łącznik pyta border router (OTBR) o jego adres przez lokalny REST, domyślnie `http://127.0.0.1:8081`. Gdy REST nie odpowiada, border router jest na mapie jako „Lider sieci spoza kontrolera” albo „Router spoza kontrolera” - z adresu, który podają urządzenia. Adres REST zmienia zmienna `M2S_OTBR_REST` w kontenerze `bridge`; pusta wartość wyłącza zapytania.
+Po przejęciu pudełka i wybraniu go jako radia Thread łącznik pobiera jego dane i tablice przez przypięte HTTPS. Pudełko ma pierwszeństwo przed OTBR. Przy donglu łącznik pyta border router (OTBR) o jego adres przez lokalny REST, domyślnie `http://127.0.0.1:8081`. Gdy REST nie odpowiada, a są już urządzenia Thread, border router może pojawić się na mapie jako „Lider sieci spoza kontrolera” albo „Router spoza kontrolera” - z adresu, który podają urządzenia. Adres REST zmienia zmienna `M2S_OTBR_REST` w kontenerze `bridge`; pusta wartość wyłącza zapytania.
 
 Inne border routery w domu (np. DIRIGERA, Apple TV) i urządzenia sparowane z innym kontrolerem też mogą być widoczne jako urządzenia „spoza kontrolera”, jeśli są w tej samej sieci Thread.
 

@@ -24,6 +24,10 @@ Na telefonie na górze znajdziesz „Kanały”, „Grupy” i „Akcje”. Pozo
 | **Sieć** | Wybierz „Radia” i skonfiguruj [radio sieciowe](../pierwsze-kroki/pudelko-radiowe.md). W „Zigbee” utwórz lub przejmij sieć i sprawdź zakłócenia. Otwórz [mapę sieci](mapa-sieci.md), żeby sprawdzić jakość łączy. |
 | **Ustawienia** | Wybierz „System” i wpisz [konto SUPLA](../pierwsze-kroki/pierwsze-uruchomienie.md#3-wpisz-konto-supla), pobierz [certyfikat](#https), wykonaj [kopię](#kopie-zapasowe) lub [import z ESP](import-z-esp.md). Tu znajdziesz też [diagnostykę](#diagnostyka-strona-dev). Osobne widoki to [Aktualizacje](aktualizacje.md) i [Logi](#logi). |
 
+Zakładka „Energia” znika z menu, gdy bramka nie ma kanałów liczników. Odłączony licznik, którego kanał i historia zostały zachowane, nadal jest uwzględniany.
+
+Lista „Radia” ukrywa pudełko po ponad 15 minutach bez kontaktu. Przypisanie pudełka pozostaje zapisane.
+
 Przy pierwszym uruchomieniu bez konta SUPLA panel pokazuje formularz konta. Po skonfigurowaniu konta otwiera „Kanały”. Adres z nazwą zakładki (np. `#grupy`) prowadzi od razu do wybranego widoku. Panel dostosowuje jasny lub ciemny motyw do ustawień systemu.
 
 ## Dostęp

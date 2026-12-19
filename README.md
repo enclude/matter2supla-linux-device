@@ -2,7 +2,7 @@
 
 Bramka na Linuksie łączy urządzenia **Matter** (Thread i Wi-Fi) oraz **Zigbee** z SUPLA Cloud. Sterujesz nimi w aplikacji SUPLA i w lokalnym panelu WWW. Kanały należą do jednego urządzenia „Matter2Supla”.
 
-**[Wydanie 0.8.0](docs/wydania/v0.8.0.md)** pozwala [przenieść z ESP sieć Thread i sparowane urządzenia Matter](docs/instrukcja/import-z-esp.md#który-tryb-wybrać), a SUPLA skonfigurować od początku. Pełna migracja z zachowaniem tożsamości SUPLA pozostaje domyślna.
+**[Wydanie 0.8.1](docs/wydania/v0.8.1.md)** pozwala [przenieść sieć Thread i sparowane urządzenia Matter](docs/instrukcja/import-z-esp.md#który-tryb-wybrać) także z ESP 0.1.39 i 0.1.40. Dodaje grupy świateł z samą regulacją jasności oraz wybór anteny na XIAO ESP32-C6 z odpowiednim firmware.
 
 Aktualizacja z 0.6.0 i 0.7.0 działa z panelu lub przez `sudo ./host/update.sh`. Starsza instalacja wymaga [jednorazowego przeniesienia danych z wersji 0.5.x i starszych](docs/instrukcja/aktualizacje.md#aktualizacja-z-wersji-05x-i-starszych). Samo `host/update.sh` nie wystarczy.
 
@@ -67,7 +67,7 @@ Co obsługuje łącznik:
 
 | Funkcja | Stan |
 | --- | --- |
-| [Antena XIAO ESP32-C6](docs/pierwsze-kroki/pudelko-radiowe.md#antena-xiao-esp32-c6) | Po 0.8.0. Na XIAO z `zigbee-ncp` sprawdzono 2026-12-19 zmianę w obie strony przez HTTPS i powrót po 30 s bez potwierdzenia. Panel sprawdzono w Chromium z atrapą. Zasięgu Zigbee nie mierzono. |
+| [Antena XIAO ESP32-C6](docs/pierwsze-kroki/pudelko-radiowe.md#antena-xiao-esp32-c6) | Od 0.8.1. Na XIAO z `zigbee-ncp` sprawdzono 2026-12-19 zmianę w obie strony przez HTTPS i powrót po 30 s bez potwierdzenia. Panel sprawdzono w Chromium z atrapą. Zasięgu Zigbee nie mierzono. |
 | Gniazdko / przekaźnik (klaster OnOff) | GRILLPLATS na RPi 4B - sterowanie z SUPLA, przycisk, dostępność i licznik |
 | [Nowy układ panelu](docs/instrukcja/panel.md#zakładki), krótsze karty kanałów i osobny wybór Matter lub Zigbee | napisane i sprawdzone w 24 testach Chromium z atrapami; na sprzęcie sprawdzono stronę logowania |
 | [Panel WWW](docs/instrukcja/panel.md) - konto SUPLA, parowanie, sterowanie, diagnostyka i kopie | Na RPi sprawdzono zapis konta, parowanie kodem i zdjęciem QR, sterowanie, diagnostykę i kopię z panelu przed zmianą układu. |
@@ -79,7 +79,7 @@ Co obsługuje łącznik:
 | Odtworzenie kopii i stan początkowy z panelu (kontrola archiwum, zlecenie dla hosta, kopia przed zmianą), ochrona tożsamości SUPLA przed cichym utworzeniem nowego urządzenia ([opis](docs/instrukcja/kopia-zapasowa.md#odtworzenie-z-panelu)) | napisane i sprawdzone testami (także złośliwe archiwa), skryptami w katalogu tymczasowym z atrapą Dockera i próbą kontenera `supla` z lokalnym brokerem; na prawdziwym hoście nieuruchomione |
 | Światła z regulacją bieli (KAJPLATS) jako kanał SUPLA „ściemniacz CCT”: jasność i temperatura bieli | działa na sprzęcie (GU10 i E27, w tym E27 G60 clear 470 lm jako osobny kanał - reaguje na polecenia, potwierdzone przez użytkownika); wymaga protokołu SUPLA 28 na serwerze |
 | Światła kolorowe (KAJPLATS CWS) jako kanał SUPLA „ściemniacz CCT + RGB”: jasność, biel i kolor | kanał rejestruje się w SUPLA i działa jako „ściemniacz CCT i RGB”, kolory z panelu docierają do żarówki, stan wraca do Cloud ([zrzuty](docs/informacje/widok-w-supla.md)); sterowanie bielą i kolorem z aplikacji SUPLA działa (potwierdzone przez użytkownika) |
-| Grupy świateł (z regulacją bieli oraz kolorowych - osobne rodzaje grup, kanały „ściemniacz CCT” i „CCT + RGB”): jeden kanał SUPLA dla kilku świateł tego samego rodzaju, obok zwykłych kanałów pojedynczych ([opis](docs/instrukcja/kanaly.md#grupy-świateł)) | działa na sprzęcie (cztery KAJPLATS GU10 w jednej grupie): parowanie prosto do grupy, stan w SUPLA, sterowanie z panelu; sterowanie grupą z aplikacji SUPLA do potwierdzenia |
+| Grupy świateł z regulacją bieli (WS), kolorowych (CWS) i z samą jasnością: jeden kanał SUPLA dla kilku świateł tego samego rodzaju ([opis](docs/instrukcja/kanaly.md#grupy-świateł)) | Grupę WS sprawdzono na czterech KAJPLATS GU10: parowanie prosto do grupy, stan w SUPLA, sterowanie z panelu. Sterowanie z aplikacji SUPLA pozostaje do potwierdzenia. Grup z samą jasnością nie sprawdzano na sprzęcie. |
 | Licznik energii gniazdka (napięcie, prąd, moc, energia) - kanał jednofazowy | działa na sprzęcie (GRILLPLATS) |
 | Wykresy energii w panelu: moc i zużycie na godzinę, dzień i miesiąc, historia na dysku hosta ([opis](docs/instrukcja/energia.md)) | napisane i sprawdzone testami jednostkowymi oraz wyrenderowaniem panelu na przykładowych danych; na sprzęcie niesprawdzone |
 | Mapa sieci Thread w panelu: role urządzeń, rodzice urządzeń na baterii, jakość łączy ([opis](docs/instrukcja/mapa-sieci.md)) | napisane i sprawdzone testami jednostkowymi oraz wyrenderowaniem panelu na przykładowej sieci; 2026-12-17 sprawdzona na RPi z prawdziwym OTBR |
@@ -100,12 +100,13 @@ Co obsługuje łącznik:
 | [Eksperymentalny import sieci Z2S](docs/instrukcja/zigbee.md#kopia-z-z2s-zigbee2supla) na jednym koordynatorze Wi-Fi | 2026-12-19. Na ESP32-C5 przez Wi-Fi odtworzono kopię Z2S 1.9.8 z XIAO ESP32-C6. Po odświeżeniu mapy żarówka IKEA TRÅDFRI wróciła bez parowania. SUPLA przyjęła kanał. Sterowania nie sprawdzano. |
 | [Podurządzenia SUPLA](docs/instrukcja/kanaly.md#podurządzenia-supla), identyfikacja i parowanie Zigbee z Cloud | Na RPi 4B (2026-12-19) potwierdzono rejestrację z flagą parowania i zachowanie wszystkich 17 kanałów. Grupowanie, identyfikację i otwieranie sieci sprawdzono z atrapą serwera SUPLA. |
 | Grupy świateł mieszające Matter i Zigbee, z natywną grupą Zigbee dla członków Zigbee; mapa sieci Zigbee w zakładce „Sieć” → „Mapa sieci” | napisane i sprawdzone testami jednostkowymi oraz wyrenderowaniem panelu; na sprzęcie niesprawdzone |
-| Ściemniacz bez regulacji bieli (Matter i Zigbee) jako kanał SUPLA „ściemniacz” (`MatterDimmer`) | napisane i sprawdzone testami jednostkowymi; na sprzęcie niesprawdzone; bez rodzaju grupy |
+| Ściemniacz bez regulacji bieli (Matter i Zigbee), pojedynczy lub w grupie, jako kanał SUPLA „ściemniacz” (`MatterDimmer`) | na sprzęcie niesprawdzone |
 | [Pudełko Thread](docs/pierwsze-kroki/pudelko-radiowe.md) - router graniczny na ESP32 w sieci Wi-Fi | Na RPi z ESP32-C6 sprawdzono wykrycie, przejęcie, przeniesienie sieci bez ponownego parowania i aktualizację firmware. |
 | [Piloty Matter i Zigbee](docs/instrukcja/akcje-lokalne.md#piloty) | Na RPi z koordynatorem ESP32-C5 sprawdzono parowanie IKEA E1743 i odbiór gestów także przez żarówkę (2026-12-19). Sterowanie kanałem przez pilota sprawdzono tylko na atrapach. |
 | Reguły lokalne: zdarzenia czujników (z warunkiem, oknem godzinowym i wyłączeniem po czasie) i progi pomiarów z histerezą, ochrona przed pętlą ([opis](docs/instrukcja/akcje-lokalne.md#reguły-czujników)) | napisane i sprawdzone testami jednostkowymi oraz wyrenderowaniem panelu; na sprzęcie niesprawdzone |
 | Powiadomienia Pushover: urządzenie niedostępne i jego powrót, słaba bateria, zalanie, nowa wersja, pudełko radiowe, błąd SUPLA, reguły powiadomień, godziny ciszy ([opis](docs/instrukcja/powiadomienia.md)) | napisane i sprawdzone testami jednostkowymi z atrapą serwera Pushover oraz wyrenderowaniem panelu; prawdziwa wysyłka niesprawdzona |
 | Import samej sieci Thread i urządzeń Matter z kopii `.m2s` | Próby na kopiach syntetycznych, w Chromium i z atrapą Dockera. Bez próby na sprzęcie. |
+| [Tylko sieć Thread i sparowania Matter](docs/instrukcja/import-z-esp.md) | Od 0.8.1 obsługa kopii ESP do 0.1.40. Sprawdzono podgląd rzeczywistej kopii, bez odtwarzania na sprzęcie. |
 | Przeniesienie z bramki ESP: import kopii `.m2s` jako to samo urządzenie SUPLA (GUID, kanały) i ten sam kontroler Matter w tej samej sieci Thread, bez ponownego parowania ([opis](docs/instrukcja/import-z-esp.md)) | napisane i sprawdzone testami na syntetycznych kopiach, przejęciem wygenerowanego kontrolera przez `matterjs-server` 1.6.1 (bez radia) i przebiegiem skryptu z atrapą Dockera; z prawdziwą kopią i na sprzęcie nieuruchomione |
 | Inne czujniki i typy urządzeń | nieobsługiwane - można sparować i pobrać zrzut diagnostyczny |
 
