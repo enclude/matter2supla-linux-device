@@ -189,6 +189,13 @@ m2s_term_text() {   # filtr: wyjście łącznika albo kontenera (nazwy urządze�
   LC_ALL=C tr -d '\000-\010\013-\037\177' | LC_ALL=C sed 's/\xc2[\x80-\x9f]//g'
 }
 
+# Wspólny format dla update.sh i wywołanej przez niego kopii. Panel czyta ostatni
+# wiersz „== ”. Każdy z sześciu kroków ma tę samą wagę, niezależnie od czasu trwania.
+m2s_update_progress() {   # numer kroku, procent kroku, opis wykonywanej czynności
+  local total=$(( (($1 - 1) * 100 + $2) / 6 ))
+  printf '== %s/6 [%d%% całości, %d%% kroku] %s\n' "$1" "$total" "$2" "$3"
+}
+
 # --- układ katalogu projektu -------------------------------------------------------------------------
 
 # Wpisy katalogu projektu, które nie są kodem: dane, kopie, dzienniki, katalogi robocze skryptów.

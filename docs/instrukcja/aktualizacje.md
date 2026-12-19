@@ -133,6 +133,10 @@ Skrypt uruchamia wyłącznie użytkownik - z konsoli albo przyciskiem w panelu (
 !!! note "Po aktualizacji z wersji 0.4.0 lub starszej"
     Uruchom raz `sudo ./host/install-backup-timer.sh` - instaluje jednostki systemd potrzebne przyciskowi „Zrób kopię teraz” w panelu ([Kopia zapasowa](kopia-zapasowa.md#kopia-ręczna-z-panelu)). Harmonogram codziennych kopii zostaje bez zmian.
 
+### Postęp aktualizacji
+
+W wersji rozwojowej po 0.8.2 skrypt pokazuje procent całej aktualizacji i bieżącego kroku, np. `3/6 [41% całości, 50% kroku] Kopia zapasowa - kompresuję dane`. Każdy z sześciu kroków ma równą wagę. Procent zmienia się po wykonaniu czynności, więc nie określa pozostałego czasu ani liczby przesłanych bajtów. Przy tworzeniu kopii zobaczysz oddzielnie przygotowanie baz, pakowanie, kompresję i sprawdzanie archiwum. Podczas obserwacji usług skrypt podaje też liczbę sekund. Panel pobiera te same komunikaty z dziennika.
+
 ### Co robi, krok po kroku
 
 1. **Wersje.** Zainstalowaną odczytuje z działającego kontenera `bridge`, docelową z argumentu albo z listy wydań na GitHubie. Jeśli są równe, kończy bez zmian.

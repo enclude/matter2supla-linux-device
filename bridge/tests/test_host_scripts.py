@@ -13,6 +13,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -1840,6 +1841,40 @@ def test_update_expect_fetches_tags_only_from_official_repository(tree):
     fetch = next(line for line in tree.calls().splitlines() if line.startswith("git ") and " fetch " in f" {line} ")
     assert "https://github.com/enclude/matter2supla-linux-device.git" in fetch and "example.invalid" not in fetch
     assert "compose up" not in tree.calls()
+
+
+@pytest.mark.parametrize("fail_backup", [False, True])
+def test_update_progress_including_backup(tree, fail_backup):
+    """Pełna ścieżka z atrapami Git i Dockera, ale prawdziwym pakowaniem oraz kontrolą kopii."""
+    expect_tree(tree)
+    (tree.root / ".git").mkdir()
+    for name in ("git", "sleep"):
+        fake = tree.bin / name
+        fake.write_text("#!/bin/sh\nexit 0\n")
+        fake.chmod(0o755)
+    (tree.bin / "docker").write_text(FAKE_DOCKER_UPDATE.replace(
+        'echo "$FAKE_CURRENT"', 'if grep -q "^M2S_VERSION=0.7.1" .env; then echo 0.7.1; else echo 0.7.0; fi'
+    ).replace('case "$*" in', 'case "$*" in\n  "inspect -f "*State.Status*) echo "running start 0" ;;'))
+    if fail_backup:
+        (tree.root / "host/backup.sh").write_text(
+            (tree.root / "host/backup.sh").read_text().replace('gzip -c "$STAGE/root.tar"', 'false')
+        )
+    result = tree.run("update.sh", "--yes", "0.7.1", env={"M2S_UPDATE_WAIT": "7"})
+    points = [tuple(map(int, row)) for row in re.findall(
+        r"^== (\d)/6 \[(\d+)% całości, (\d+)% kroku\]", result.stdout, re.M
+    )]
+    assert points and points[0] == (1, 0, 0), result.stdout + result.stderr
+    assert points == sorted(points)
+    assert "kompresuję dane" in result.stdout
+    if fail_backup:
+        assert result.returncode != 0 and points[-1] == (3, 41, 50)
+        assert "100% całości" not in result.stdout and "compose up" not in tree.calls()
+    else:
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert {n for n, _, _ in points} == set(range(1, 7))
+        assert (3, 50, 100) in points and points[-1] == (6, 100, 100)
+        assert "sprawdzam możliwość odtworzenia" in result.stdout
+        assert "7/7 s" in result.stdout
 
 
 def test_update_refuses_while_host_busy(tree):

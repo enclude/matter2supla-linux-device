@@ -52,7 +52,6 @@ CURRENT="$UNKNOWN"
 TARGET=""
 declare -A OLD_ID=() OLD_REF=()
 
-step() { echo; echo "== $*"; }
 die() { echo "BŁĄD: $*" >&2; exit 1; }
 
 usage() { sed -n '5,16p' "$0" | sed 's/^# \{0,1\}//'; }
@@ -143,20 +142,26 @@ snapshot() {   # „usługa stan czas-startu liczba-restartów” dla obserwowan
 
 verify() {   # usługi działają bez restartów przez M2S_UPDATE_WAIT sekund, a obrazy zgłaszają wersję docelową
   local wait="${M2S_UPDATE_WAIT:-45}" base now service version elapsed=0
+  [[ "$wait" =~ ^[0-9]{1,9}$ ]] || { echo "Nieprawidłowa liczba sekund M2S_UPDATE_WAIT" >&2; return 1; }
+  wait=$((10#$wait))
   sleep 10
   base="$(snapshot)"
   if grep -qv ' running ' <<<"$base"; then
     echo "Nie wszystkie usługi działają:" >&2; echo "$base" >&2; return 1
   fi
-  echo -n "Obserwuję usługi przez ${wait} s"
+  m2s_update_progress 6 10 "Obserwuję usługi przez ${wait} s"
   while [ "$elapsed" -lt "$wait" ]; do
-    sleep 5; elapsed=$((elapsed + 5)); echo -n "."
+    local interval=5
+    if ((wait - elapsed < interval)); then interval=$((wait - elapsed)); fi
+    sleep "$interval"
+    elapsed=$((elapsed + interval))
     now="$(snapshot)"
     if [ "$now" != "$base" ]; then
       echo; echo "Usługa zatrzymała się albo uruchomiła ponownie:" >&2; echo "$now" >&2; return 1
     fi
+    m2s_update_progress 6 "$((10 + 70 * elapsed / wait))" "Usługi bez restartów ($elapsed/$wait s)"
   done
-  echo " bez restartów."
+  m2s_update_progress 6 85 "Sprawdzam wersje usług"
   for service in "${OWN_SERVICES[@]}"; do
     version="$(build_version "$service")"
     if [ "$version" != "$TARGET" ]; then
@@ -239,7 +244,7 @@ main() {
   trap on_exit EXIT
   trap 'exit 130' INT TERM
 
-  step "1/6 Wersje"
+  if [ "$check" = 1 ]; then echo "== Wersje"; else m2s_update_progress 1 0 "Sprawdzam wersje"; fi
   CURRENT="$(build_version bridge)"
   local latest=""
   if [ -n "$wanted" ]; then
@@ -291,7 +296,7 @@ main() {
     case "$answer" in t|T|tak|TAK|y|Y) ;; *) echo "Przerwano - nic nie zostało zmienione."; exit 0 ;; esac
   fi
 
-  step "2/6 Kontrole wstępne (jeszcze bez zmian)"
+  m2s_update_progress 2 0 "Kontrole wstępne (jeszcze bez zmian)"
   [ -f .env ] || die "brak pliku .env - to nie wygląda na zainstalowaną bramkę (patrz host/install.sh)"
   TMP="$(mktemp -d)"
   if [ -e .git ]; then
@@ -339,13 +344,13 @@ main() {
     OLD_REF[$service]="$(docker inspect -f '{{.Config.Image}}' "$id")"
   done
   # Obrazy nowej wersji pobieramy zawczasu: jeśli nie są opublikowane, kończymy bez żadnych zmian.
-  echo "Pobieram obrazy wersji $TARGET…"
+  m2s_update_progress 2 50 "Pobieram obrazy wersji $TARGET"
   M2S_VERSION="$TARGET" docker compose pull --quiet "${OWN_SERVICES[@]}" \
     || die "nie udało się pobrać obrazów wersji $TARGET - nic nie zostało zmienione"
 
-  step "3/6 Kopia zapasowa do $UPDATE_DIR"
+  m2s_update_progress 3 0 "Kopia zapasowa do $UPDATE_DIR"
   local stamp; stamp="$(date +%Y%m%d-%H%M%S)"
-  if M2S_BACKUP_DIR="$UPDATE_DIR" M2S_BACKUP_KEEP="$keep" "$DIR/host/backup.sh"; then
+  if M2S_UPDATE_PROGRESS=1 M2S_BACKUP_DIR="$UPDATE_DIR" M2S_BACKUP_KEEP="$keep" "$DIR/host/backup.sh"; then
     STATE_BACKUP="$(ls -1t "$UPDATE_DIR"/m2s-backup-*.tar.gz 2>/dev/null | head -1 || true)"
   fi
   if [ ! -f "$STATE_BACKUP" ]; then
@@ -359,6 +364,7 @@ albo, jeśli aktualizacja jest pilna, uruchom ponownie z --without-backup (dane 
   # Archiwum plików projektu powstaje w katalogu tymczasowym roota i stamtąd jest rozpakowywane przy
   # wycofaniu; do katalogu kopii trafia tylko jego kopia (do ręcznego użycia). Katalog kopii należy do
   # roota (host/backup.sh: root:1000, 0750) - wycofanie i tak nie czyta niczego, co da się tam podmienić.
+  m2s_update_progress 3 75 "Kopia zapasowa - pakuję pliki projektu"
   PROJECT_BACKUP="$UPDATE_DIR/m2s-project-$stamp.tar.gz"
   # Bez config/: to katalog łącznika (pliki z repozytorium w nim nakłada apply_config).
   local -a exclude=(./data ./backups ./backups-update ./backups-upload ./logs ./.git ./rcp-build './pre-restore-*'
@@ -366,7 +372,9 @@ albo, jeśli aktualizacja jest pilna, uruchom ponownie z --without-backup (dane 
   case "$UPDATE_DIR/" in "$DIR"/*) exclude+=("./${UPDATE_DIR#"$DIR"/}") ;; esac
   ( umask 077
     tar --numeric-owner -czpf "$TMP/project.tar.gz" -C "$DIR" --anchored "${exclude[@]/#/--exclude=}" . )
+  m2s_update_progress 3 85 "Kopia zapasowa - sprawdzam archiwum projektu"
   tar -tzf "$TMP/project.tar.gz" >/dev/null
+  m2s_update_progress 3 90 "Kopia zapasowa - zapisuję archiwum projektu"
   local keep_tmp
   if m2s_backup_dir "$UPDATE_DIR"; then
     keep_tmp="$(mktemp "$UPDATE_DIR/.m2s-tmp.XXXXXX")"
@@ -387,8 +395,9 @@ albo, jeśli aktualizacja jest pilna, uruchom ponownie z --without-backup (dane 
     echo "Poprzedni obraz $service: $repo:$ROLLBACK_TAG"
   done
 
+  m2s_update_progress 3 100 "Przygotowano pliki do wycofania aktualizacji"
   CHANGED=1
-  step "4/6 Pliki projektu w wersji $TARGET"
+  m2s_update_progress 4 0 "Pliki projektu w wersji $TARGET"
   if [ "$MODE" = git ]; then
     g_checkout "v$TARGET"
     # Na pewno ten commit, na który wskazuje tag (a nie np. gałąź o tej samej nazwie).
@@ -397,12 +406,13 @@ albo, jeśli aktualizacja jest pilna, uruchom ponownie z --without-backup (dane 
     apply_tree "$TMP/new"
   fi
   # Nowe pliki w układzie, który przyjmą skrypty roota (kontrolą z nowej wersji: zna jej pliki compose).
+  m2s_update_progress 4 70 "Sprawdzam układ katalogu projektu"
   local problems
   problems="$( . "$DIR/host/lib-safe-io.sh" && m2s_layout_problems "$DIR" )" || problems="TREE kontrola układu nie zadziałała"
   [ -z "$problems" ] || { printf '%s\n' "$problems" >&2; die "pliki nowej wersji mają niebezpieczny układ (lista wyżej)"; }
   echo "Gotowe."
 
-  step "5/6 Obrazy i start usług"
+  m2s_update_progress 5 0 "Przygotowuję konfigurację usług"
   # Katalogi historii energii i sieci Zigbee łącznika: gdy ich brak, Docker utworzyłby je jako root.
   mkdir -p data/bridge data/zigbee && chown -h 1000:1000 data/bridge data/zigbee
   set_env_version "$TARGET"
@@ -413,20 +423,23 @@ albo, jeśli aktualizacja jest pilna, uruchom ponownie z --without-backup (dane 
     . host/lib-thread-mode.sh
     ensure_thread_profile >/dev/null
   fi
+  m2s_update_progress 5 30 "Sprawdzam obrazy kontenerów"
   docker compose pull --quiet "${OWN_SERVICES[@]}"
+  m2s_update_progress 5 60 "Uruchamiam usługi"
   docker compose up -d --no-build
 
-  step "6/6 Sprawdzenie"
+  m2s_update_progress 6 0 "Czekam na uruchomienie usług"
   verify
   CHANGED=0
   # Zadania nowej wersji na hoście (np. nowe jednostki systemd). Plik pochodzi już z nowej wersji;
   # błąd nie wycofuje aktualizacji, tylko jest zgłaszany.
+  m2s_update_progress 6 95 "Odświeżam zadania na hoście"
   if [ -f host/post-update.sh ]; then
     bash host/post-update.sh || echo "UWAGA: host/post-update.sh zakończył się błędem - uruchom go ręcznie: sudo ./host/post-update.sh" >&2
   fi
 
   echo
-  echo "Aktualizacja zakończona."
+  m2s_update_progress 6 100 "Aktualizacja zakończona."
   echo "  Wersja przed:            $CURRENT"
   echo "  Wersja po:               $(build_version bridge)"
   echo "  Kopia stanu:             $STATE_BACKUP"

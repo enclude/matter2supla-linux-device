@@ -44,6 +44,13 @@ case "${M2S_BACKUP_KIND:-}" in
 esac
 OUT="$DEST/$PREFIX-$(date +%Y%m%d-%H%M%S).tar.gz"
 
+# Zwykła kopia (ręczna, z harmonogramu lub przed resetem) zachowuje dotychczasowe wyjście.
+backup_progress() {
+  if [ "${M2S_UPDATE_PROGRESS:-0}" = 1 ]; then
+    m2s_update_progress 3 "$1" "Kopia zapasowa - $2"
+  fi
+}
+
 prune_manual() {  # kopie ręczne i wysłane z panelu są tymczasowe: znikają same po kilku dniach
   if [ -d "$DEST" ] && [ ! -L "$DEST" ]; then
     find "$DEST" -maxdepth 1 -type f \( -name 'm2s-manual-*.tar.gz' -o -name 'm2s-upload-*.tar.gz' \) \
@@ -80,6 +87,7 @@ m2s_backup_dir "$DEST"   # root:1000 0750 - panel WWW (gid 1000) udostępnia kop
 # Dataset sieci Thread osobno, czytelnie: plik ustawień OTBR jest przypisany do konkretnego
 # dongla, a dataset pozwala odtworzyć tę samą sieć także na innym donglu albo na pudełku radiowym.
 # Źródło: działający otbr (dongle USB), a bez niego pudełko radiowe przez łącznik (m2s-bridge radio-dataset).
+backup_progress 5 "odczytuję sieć Thread"
 DATASET=""
 if [ -n "$(docker ps -q --filter name='^otbr$' 2>/dev/null)" ]; then
   DATASET="$(timeout 60 docker exec otbr ot-ctl dataset active -x 2>/dev/null | head -1 | tr -d '\r\n' || true)"
@@ -94,6 +102,7 @@ else
   echo "UWAGA: nie udało się odczytać datasetu Thread (ani z otbr, ani z pudełka radiowego) - kopia bez niego" >&2
 fi
 
+backup_progress 10 "zatrzymuję usługi Matter i SUPLA"
 STOPPED=""
 restart() { [ -z "$STOPPED" ] || docker compose start $STOPPED >/dev/null 2>&1 || echo "BŁĄD: nie udało się uruchomić: $STOPPED" >&2; }
 trap restart EXIT
@@ -106,6 +115,7 @@ done
 
 # Historia energii (SQLite łącznika, data/bridge/energy.db): łącznik działa dalej, więc zamiast
 # pliku w trakcie zapisu do archiwum trafia jego spójna kopia, pod tą samą nazwą.
+backup_progress 15 "przygotowuję historię energii"
 ENERGY_RENAME=()
 SKIP_DB=()
 SNAP=data/bridge/energy-backup.db
@@ -120,6 +130,7 @@ fi
 
 # Sieć Zigbee (SQLite łącznika, data/zigbee/zigbee.db - przy radiu Ziggurat jedyne źródło sieci):
 # tak samo spójna kopia z działającego łącznika. Plik coordinator_backup.json obok trafia do archiwum wprost.
+backup_progress 20 "przygotowuję dane Zigbee"
 ZIGBEE_SNAP=data/zigbee/zigbee-backup.db
 if [ -f data/zigbee/zigbee.db ] && [ -n "$(docker compose ps -q --status running bridge 2>/dev/null)" ]; then
   if timeout 300 docker compose exec -T bridge m2s-bridge zigbee-backup /zigbee/zigbee-backup.db >/dev/null 2>&1 && [ -f "$ZIGBEE_SNAP" ]; then
@@ -165,6 +176,7 @@ for entry in data/*; do
 done
 shopt -u nullglob dotglob
 m2s_root_dir data || echo "UWAGA: katalog data/ nie należy wyłącznie do roota (sudo ./host/post-update.sh)" >&2
+backup_progress 25 "pakuję dane hosta"
 STAGE="$(mktemp -d "$DEST/.m2s-stage.XXXXXX")"
 trap 'rm -rf -- "$STAGE"; restart' EXIT
 SKIPPED=0
@@ -175,6 +187,7 @@ fi
   { printf 'data\0'
     [ "${#ROOT_TOP[@]}" = 0 ] || find "${ROOT_TOP[@]}" \( "${PRUNE[@]}" -false \) -prune -o \( -type f -o -type d \) -print0
   } | tar --null --no-recursion -T - --numeric-owner -cf "$STAGE/root.tar"
+  backup_progress 35 "pakuję konfigurację i dane łącznika"
   # Wyjście i błędy przez potoki: proces uid 1000 nie dostaje deskryptorów plików roota.
   { m2s_io "$DIR" pack "${BRIDGE_TOP[@]}" "${PACK_EXCLUDE[@]}" "${ENERGY_RENAME[@]}" 2>&1 1>&3 3>&- \
       | cat > "$STAGE/pack.err"; } 3>&1 | cat > "$STAGE/bridge.tar"
@@ -184,6 +197,7 @@ SKIPPED=$((SKIPPED + ${PACK_SKIPPED:-0}))
 [ "$SKIPPED" = 0 ] || echo "UWAGA: KOPIA NIEPEŁNA - pominięto $SKIPPED elementów data/ i config/ (dowiązania, pliki specjalne," \
   "katalogi bez praw, nazwy spoza drukowalnego ASCII, ścieżki ponad 1024 znaki albo przekroczone limity liczby i rozmiaru). Panel pokazuje to przy kopii." >&2
 # Część łącznika: wyłącznie zwykłe pliki i katalogi pod jego katalogami.
+backup_progress 45 "sprawdzam skład archiwum"
 BRIDGE_RE="^(${BRIDGE_TOP[*]})(/|\$)"; BRIDGE_RE="${BRIDGE_RE// /|}"
 BAD="$(LC_ALL=C tar --quoting-style=escape -tvf "$STAGE/bridge.tar" | awk '{ t = substr($1, 1, 1); if (t != "-" && t != "d") print }' | head -1)"
 [ -z "$BAD" ] || { echo "BŁĄD: niedozwolony element w części łącznika" >&2; exit 1; }
@@ -191,13 +205,17 @@ BAD="$(LC_ALL=C tar --quoting-style=escape -tf "$STAGE/bridge.tar" | grep -Ev "$
 [ -z "$BAD" ] || { echo "BŁĄD: element spoza katalogów łącznika: $(m2s_safe_text "$BAD")" >&2; exit 1; }
 ( umask 077
   tar -A -f "$STAGE/root.tar" "$STAGE/bridge.tar"
+  backup_progress 50 "kompresuję dane"
   gzip -c "$STAGE/root.tar" > "$STAGE/out.tar.gz" )
 m2s_bridge_rm "$SNAP" "$ZIGBEE_SNAP" || true   # pliki w katalogach łącznika usuwa uid 1000
+backup_progress 60 "wznawiam usługi"
 restart; STOPPED=""
 
 # Samokontrola: kopia musi przejść dokładnie tę kontrolę, którą przejdzie przy odtworzeniu (host/lib-archive.sh).
 # Kopia, której nie dałoby się odtworzyć, jest błędem teraz, a nie odkryciem w dniu awarii.
+backup_progress 65 "sprawdzam możliwość odtworzenia"
 m2s_check_archive "$STAGE/out.tar.gz" || { echo "BŁĄD: kopia nie przeszłaby kontroli przy odtworzeniu - odrzucona" >&2; exit 1; }
+backup_progress 70 "zapisuję kopię stanu"
 chown -h 0:1000 "$STAGE/out.tar.gz"
 chmod 640 "$STAGE/out.tar.gz"
 mv -fT -- "$STAGE/out.tar.gz" "$OUT"   # katalog roboczy jest w katalogu kopii: rename, bez zgadywanych nazw
