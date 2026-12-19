@@ -4,8 +4,8 @@
 // Pudełko radiowe Matter2Supla: router graniczny Thread z Wi-Fi jako łączem do sieci domowej albo
 // (CONFIG_M2S_BOX_ZIGBEE_RCP) radio 802.15.4 dla stosu Zigbee na serwerze - strumień Spinel przez TLS,
 // albo (CONFIG_M2S_BOX_ZIGBEE_NCP) koordynator Zigbee na układzie - protokół M2S-ZNCP przez TLS.
-// Kolejność startu: NVS -> tożsamość -> certyfikat TLS -> token -> mDNS -> Wi-Fi -> port szeregowy
-// (Improv) -> OpenThread (router graniczny albo RCP) -> API HTTPS -> nadzór. Router graniczny startuje
+// Kolejność startu: NVS -> tożsamość -> certyfikat TLS -> token -> mDNS -> Wi-Fi -> radio
+// -> port szeregowy (Improv) -> API HTTPS -> nadzór. Router graniczny startuje
 // po pierwszym adresie z Wi-Fi.
 // Certyfikat przed Wi-Fi i Thread: nowy klucz powstaje przy włączonym źródle entropii SAR ADC,
 // które trzeba wyłączyć przed startem radia (tls_cert.c).
@@ -52,7 +52,6 @@ void app_main(void)
     status_led_init();
     mdns_svc_init();
     wifi_init(on_wifi_got_ip);
-    serial_start();
 #if CONFIG_M2S_BOX_ZIGBEE_RCP
     rcp_init();
 #elif CONFIG_M2S_BOX_ZIGBEE_NCP
@@ -60,6 +59,8 @@ void app_main(void)
 #else
     thread_init();
 #endif
+    // Host może już czekać z poleceniem status. Konsola potrzebuje struktur i blokad radia.
+    serial_start();
     if (http_api_start() != ESP_OK) {
         ESP_LOGE(TAG, "API HTTPS nie działa - łącznik nie połączy się z pudełkiem; szczegóły: `status` w konsoli");
     }

@@ -159,7 +159,7 @@ Rozstrzygnięte przy budowie (2026-12-18, szczegóły w [opisie firmware](https:
 
 ## 8. Import z kopii Z2S
 
-**Stan na 2026-12-19.** W wersji 0.6.0 nie można wczytać kopii Z2S. Jest techniczna droga do przeniesienia całej sieci bez parowania od zera. Wymaga próby na osobnym koordynatorze. Nie wiadomo jeszcze, ile urządzeń wróci samodzielnie. Przegląd obejmuje [Z2S_Library 1.9.8 (9454a15)](https://github.com/lsroka76/Z2S_Library/tree/9454a153108a8e13322deb570b146e1c0b044740), nasz tag `v0.6.0` i nagłówek `esp_zigbee.h` z używanej biblioteki 2.0.5. Nie testowaliśmy kopii z działającej bramki Z2S.
+**Stan na 2026-12-19.** W wersji 0.6.0 nie można wczytać kopii Z2S. Jest techniczna droga do przeniesienia całej sieci bez parowania od zera. Próba na osobnym koordynatorze powiodła się dla przykładowego obrazu Espressifa. Nie wiadomo jeszcze, ile urządzeń wróci samodzielnie. Przegląd obejmuje [Z2S_Library 1.9.8 (9454a15)](https://github.com/lsroka76/Z2S_Library/tree/9454a153108a8e13322deb570b146e1c0b044740), nasz tag `v0.6.0` i nagłówek `esp_zigbee.h` z używanej biblioteki 2.0.5. Nie testowaliśmy kopii z działającej bramki Z2S.
 
 Przeniesienie zachowuje jedną sieć. Urządzenia z dwóch niezależnych sieci nie zaczną działać razem po dopisaniu ich adresów do bazy. Przejęcie Z2S na używanym koordynatorze zastąpiłoby jego dotychczasową sieć. Import tożsamości SUPLA, numerów kanałów, grup i akcji pozostaje poza zakresem.
 
@@ -181,16 +181,26 @@ W Z2S wybierz **Gateway Update Center → Partition Backup → Backup All Partit
 
 ### Czy prototyp wymaga USB?
 
-**Do sprawdzenia na [XIAO ESP32-C6](https://wiki.seeedstudio.com/xiao_esp32c6_getting_started/) z 4 MB flash.** Pierwsze wgranie na pustą płytkę wymaga kabla. Późniejsze wersje aplikacji `zigbee-ncp` mogą korzystać z OTA. W firmware 0.6.0 nie ma funkcji importu.
+**Sprawdzone na [XIAO ESP32-C6](https://wiki.seeedstudio.com/xiao_esp32c6_getting_started/) z 4 MB flash.** Pierwsze wgranie na pustą płytkę wymaga kabla. Późniejsze wersje aplikacji `zigbee-ncp` mogą korzystać z OTA. W firmware 0.6.0 nie ma funkcji importu.
 
-Sprawdzono obie tabele `partitions-zigbee-ncp-esp32c5.csv` i `partitions-zigbee-ncp-esp32c6.csv` z [wydania 0.6.0](https://github.com/enclude/matter2supla-linux-device/releases/tag/v0.6.0). Między końcem `phy_init` a początkiem `ota_0` jest dokładnie **16 KiB** bez przypisanej partycji (od `0x1c000` do `0x20000` bez ostatniego adresu). W [ESP-IDF 5.5](https://github.com/espressif/esp-idf/blob/release/v5.5/components/esp_partition/partition.c) można zarejestrować obszar w czasie pracy przez `esp_partition_register_external()`. [Przykład Espressifa](https://github.com/espressif/esp-zigbee-sdk/blob/9787e9b2727afbc67923f6f55d407a441cc45e29/examples/nvram_migration/main/main.c#L164-L175) używa tej funkcji dla partycji docelowej. U nas trzeba sprawdzić, czy migrator przyjmie tak zarejestrowane **źródło**. To propozycja zachowania obu miejsc na obrazy OTA bez zmiany tablicy partycji.
+Sprawdzono obie tabele `partitions-zigbee-ncp-esp32c5.csv` i `partitions-zigbee-ncp-esp32c6.csv` z [wydania 0.6.0](https://github.com/enclude/matter2supla-linux-device/releases/tag/v0.6.0). Między końcem `phy_init` a początkiem `ota_0` jest dokładnie **16 KiB** bez przypisanej partycji (od `0x1c000` do `0x20000` bez ostatniego adresu). W [ESP-IDF 5.5](https://github.com/espressif/esp-idf/blob/release/v5.5/components/esp_partition/partition.c) można zarejestrować obszar w czasie pracy przez `esp_partition_register_external()`. [Przykład Espressifa](https://github.com/espressif/esp-zigbee-sdk/blob/9787e9b2727afbc67923f6f55d407a441cc45e29/examples/nvram_migration/main/main.c#L164-L175) używa tej funkcji dla partycji docelowej. Na XIAO migrator przyjął tak zarejestrowane **źródło**. Obie partycje aplikacji OTA zachowały rozmiar i położenie.
 
 Przed zapisem prototyp musi potwierdzić rzeczywisty układ pamięci, brak kolizji i brak cudzych danych w tym zakresie. Metadane operacji i znacznik wznowienia trzeba trzymać osobno. Po restarcie wymagana jest ponowna rejestracja obszaru. Źródło zawiera sekrety, więc trzeba je usunąć po zakończeniu operacji. Kopia 64 KiB się tu nie zmieści. Dla niej przewidzieć osobną płytkę z przygotowanym układem partycji. Nie obcinać pliku, nie poświęcać partycji powrotnej OTA.
 
-### Proponowana próba
+### Wynik próby na XIAO ESP32-C6 (2026-12-19)
+
+Na osobnej płytce ESP32-C6FH4 z 4 MB flash i anteną wewnętrzną sprawdzono eksperymentalną kompilację `zigbee-ncp` z esp-zigbee-lib 2.0.5. Użyto [próbki Espressifa](https://github.com/espressif/esp-zigbee-sdk/blob/9787e9b2727afbc67923f6f55d407a441cc45e29/examples/nvram_migration/zb_storage.legacy.bin) i adresu koordynatora z tego samego przykładu. Plik wgrano kablem do wolnego obszaru. Kod eksperymentu był poza firmware wydania.
+
+- Migrator przeniósł dane do `zb_nvs`. Koordynator wczytał sieć na kanale 13. PAN ID i rozszerzony PAN ID odpowiadały próbce, dołączanie było zamknięte.
+- Po migracji skasowano źródło. Odczyt wszystkich 16 384 bajtów potwierdził stan wymazany. Sieć wróciła po ponownym uruchomieniu bez ponownej konwersji.
+- Na koniec wgrano czysty obraz z konsolą USB. Potwierdzono brak sieci testowej. Nie przełączano czynnego koordynatora bramki.
+
+**Granica wyniku.** Sprawdzono konwersję na płytce, bez urządzeń końcowych z Z2S. Do sprawdzenia pozostają dostarczenie kopii przez Wi-Fi, migracja rzeczywistej kopii Z2S, klucze urządzeń, raporty i odtworzenie listy w łączniku.
+
+### Plan próby z kopią Z2S
 
 1. **Osobna płytka i testowa sieć Z2S.** Zacząć od C6 z kopią 16 KiB, żarówką lub gniazdkiem, czujnikiem IAS i pilotem na baterii. Zrobić świeżą kopię po ostatnich zmianach, wyłączyć stary koordynator przed uruchomieniem nowego. Nie uruchamiać obu z tą samą tożsamością. Cofnięcie liczników ramek może uniemożliwić także powrót do starej bramki.
-2. **Próbny firmware.** Na pustej XIAO najpierw sprawdzić migrację na danych przykładowych producenta, potem na kopii testowej Z2S. Użyć obszaru opisanego wyżej. Nie zapisywać surowego pliku w `zb_nvs`. Do testu użyć wyłącznie lokalnych plików. Nie wysyłać kopii do zewnętrznej usługi.
+2. **Próbny firmware.** Powtórzyć próbę na kopii testowej Z2S. Użyć obszaru opisanego wyżej. Nie zapisywać surowego pliku w `zb_nvs`. Do testu użyć wyłącznie lokalnych plików. Nie wysyłać kopii do zewnętrznej usługi.
 3. **Konwersja na ESP.** Po inicjalizacji docelowej partycji NVS, przed `esp_zigbee_init()`, wywołać `esp_zigbee_nvram_migrate()` ze źródłem `zb_storage`, celem `zb_nvs` i zweryfikowanym dawnym IEEE. Zachować IEEE również przy kolejnych startach. Zapisać znacznik udanej migracji, nie tworzyć nowej sieci po błędzie. [Przewodnik Espressifa](https://docs.espressif.com/projects/esp-zigbee-sdk/en/latest/esp32/migration-guide/v2.x/overview.html#nvram-data-migration) i [przykład producenta](https://github.com/espressif/esp-zigbee-sdk/tree/main/examples/nvram_migration) potwierdzają mechanizm dla danych przykładowych. Obsługa układu Gemini 64 KiB wymaga oddzielnej próby.
 4. **Przejęcie działającego radia.** Użyć pustej instancji łącznika bez rejestracji SUPLA. Odczytać sieć z radia, sprawdzić IEEE, PAN, rozszerzony PAN, kanał i ciągłość liczników. Nie wywoływać ponownie `FORM`. Sprawdzić zachowanie po restarcie i zapisać kopię sieci. Lista sąsiadów koordynatora nie obejmuje wszystkich urządzeń za routerami.
 5. **Pomiar wyniku.** Porównać adresy IEEE z LittleFS z urządzeniami rozpoznanymi przez zigpy. Sprawdzić sterowanie, rzeczywiste raporty czujnika, przyciski pilota i powrót po uśpieniu, także za routerem. Wybudzenie i ponowne odczytanie funkcji urządzenia nie wymaga resetu fabrycznego. Osobno policzyć urządzenia działające od razu, wymagające odświeżenia powiązań i wymagające ponownego parowania. Dopiero po tej próbie projektować importer w panelu.

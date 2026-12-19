@@ -132,6 +132,14 @@ Ustalenia z 2.1.1 dotyczą też 2.0.5, na której pudełko jest budowane od 2026
 
 Przejęcie sieci z innego radia sprawdzone na płytce (2026-12-18): sieć z kopii bramki (Ziggurat, kanał 12) wgrana poleceniem FORM, żarówka Adeo ZBEK-5 (router) bez ponownego parowania widziana jako sąsiad po ok. 60 s, raporty atrybutów (OnOff, jasność, barwa) przychodzą, polecenia ZCL z potwierdzeniem APS w ok. 210-250 ms przez port szeregowy 115200.
 
+### XIAO ESP32-C6 z wbudowaną anteną (2026-12-19)
+
+Na ESP32-C6FH4 z 4 MB flash uruchomiono `zigbee-ncp` z konsolą na natywnym USB. W osobnym katalogu budowy w `sdkconfig.defaults` zastąpiono `CONFIG_ESP_CONSOLE_UART_DEFAULT=y` ustawieniami `CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y` i `CONFIG_ESP_CONSOLE_SECONDARY_NONE=y`. Standardowy obraz 0.6.0 dla C6 używa UART0. Wgranie go przez OTA zmieni też port konsoli.
+
+Test regresji na płytce z RPi polegał na wysłaniu `status` zaraz po otwarciu portu, bez czekania na rozruch. Wcześniej konsola mogła odczytać nieustawione pole `link` przed inicjalizacją koordynatora i wywołać restart. Po przesunięciu startu konsoli za inicjalizację radia trzy kolejne próby przeszły bez awarii.
+
+Po [próbie migracji danych Espressifa](../docs/dla-rozwijajacych/zigbee-koordynator-na-esp.md#8-import-z-kopii-z2s) wgrano czysty obraz z konsolą USB. Sprawdzono `HELLO`, `NET_INFO` i `PING` przez USB (3/3) i Wi-Fi z przypiętym certyfikatem TLS (10/10 bez wznowienia połączenia). Płytka była dodatkowym radiem bez sieci Zigbee. Nie mierzono pracy z urządzeniami końcowymi.
+
 ### Zmierzone na sprzęcie (ESP32-C5, 2026-12-18)
 
 ESP32-C5HR8 (16 MB flash, 8 MB PSRAM, mostek CH340) przy Raspberry Pi bramki testowej, firmware z `main` (wersja `dev`), sieć Zigbee na kanale 12 z jedną żarówką Adeo ZBEK-5 (router), Wi-Fi 2,4 GHz na kanale 11 (RSSI ok. -55 dBm).
