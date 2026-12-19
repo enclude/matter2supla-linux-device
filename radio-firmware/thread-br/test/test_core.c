@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../main/antenna_trial.h"
 #include "m2s_api.h"
 #include "m2s_claim.h"
 #include "m2s_fw.h"
@@ -1134,8 +1135,37 @@ static void test_zncp_hello(void)
     CHECK(m2s_spinel_hello_parse(line, strlen(line), tok, &ll) == M2S_HELLO_BAD);
 }
 
+static void test_antenna_trial(void)
+{
+    antenna_state_t state = {.saved_external = true};
+    CHECK(antenna_external(&state));
+    CHECK(!antenna_begin(&state, 0, 1000));
+    CHECK(!antenna_can_confirm(&state, 0, 1000));
+    CHECK(antenna_begin(&state, 7, 1000));
+    CHECK(!antenna_external(&state) && state.saved_external);
+    CHECK(antenna_seconds_left(&state, 1000) == 30);
+    CHECK(!antenna_begin(&state, 8, 2000));
+    CHECK(!antenna_can_confirm(&state, 8, 2000));
+    CHECK(antenna_seconds_left(&state, 30999) == 1);
+    CHECK(antenna_can_confirm(&state, 7, 30999));
+    CHECK(!antenna_can_confirm(&state, 7, 31000));
+    CHECK(antenna_seconds_left(&state, 31000) == 0);
+    antenna_finish(&state, false);
+    CHECK(antenna_external(&state) && state.id == 0);
+    CHECK(antenna_begin(&state, 9, 32000));
+    CHECK(!antenna_can_confirm(&state, 7, 32000));
+    CHECK(antenna_can_confirm(&state, 9, 32001));
+    antenna_finish(&state, true);
+    CHECK(!antenna_external(&state) && !state.saved_external && state.id == 0);
+    CHECK(antenna_begin(&state, UINT32_MAX, 33000));
+    CHECK(antenna_external(&state));
+    antenna_finish(&state, false);
+    CHECK(!antenna_external(&state) && !state.saved_external);
+}
+
 int main(void)
 {
+    test_antenna_trial();
     test_improv_wifi_settings();
     test_improv_bad_rpc();
     test_improv_not_improv();

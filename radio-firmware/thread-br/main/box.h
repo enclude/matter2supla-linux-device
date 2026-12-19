@@ -77,6 +77,21 @@ bool auth_is_pending(void);
 bool auth_window_open(void);
 int64_t auth_window_left_s(void);
 
+#if CONFIG_M2S_XIAO_EXTERNAL_ANTENNA
+// ---- przełącznik anteny XIAO ESP32-C6 (antenna.c) ----
+typedef struct {
+    bool external;
+    bool pending;
+    int remaining_s;
+    uint32_t trial_id;
+} antenna_status_t;
+
+void antenna_init(void);
+antenna_status_t antenna_status(void);
+esp_err_t antenna_trial(bool external, uint32_t trial_id);
+esp_err_t antenna_confirm(uint32_t trial_id);
+#endif
+
 // ---- Wi-Fi (wifi.c) ----
 typedef void (*wifi_got_ip_cb_t)(void);
 void wifi_init(wifi_got_ip_cb_t on_got_ip);

@@ -51,6 +51,9 @@ void app_main(void)
     auth_init();
     status_led_init();
     mdns_svc_init();
+#if CONFIG_M2S_XIAO_EXTERNAL_ANTENNA
+    antenna_init();
+#endif
     wifi_init(on_wifi_got_ip);
 #if CONFIG_M2S_BOX_ZIGBEE_RCP
     rcp_init();

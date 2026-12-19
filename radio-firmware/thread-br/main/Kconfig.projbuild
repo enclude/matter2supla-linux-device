@@ -41,6 +41,15 @@ menu "Matter2Supla - pudełko radiowe"
             Ramki z radia czekające na wysłanie do serwera. Przepełnienie (serwer nie odbiera) zrywa
             sesję - serwer łączy się ponownie i resetuje radio.
 
+    config M2S_XIAO_EXTERNAL_ANTENNA
+        bool "Seeed XIAO ESP32-C6 z przełącznikiem anteny (domyślnie zewnętrzna)"
+        depends on IDF_TARGET_ESP32C6
+        default n
+        help
+            Tylko dla XIAO ESP32-C6 z podłączoną anteną U.FL. Rezerwuje GPIO3 i GPIO14
+            dla przełącznika wspólnego dla Wi-Fi i 802.15.4. Wybór można zmienić
+            na 30 sekund i potwierdzić, aby zachować go także po restarcie.
+
     config M2S_WIFI_PS_NONE
         bool "Wi-Fi bez oszczędzania energii (WIFI_PS_NONE)"
         default n

@@ -10,6 +10,10 @@
 # Użycie: ./radio-firmware/build-docker.sh <katalog-wyjściowy>
 # Tylko część: M2S_KINDS="zigbee-ncp" M2S_TARGETS="esp32c5" ./radio-firmware/build-docker.sh <katalog>
 #
+# Wariant XIAO ESP32-C6 z przełącznikiem anteny i konsolą USB Serial/JTAG:
+# M2S_XIAO=1 M2S_KINDS=zigbee-ncp ./radio-firmware/build-docker.sh /tmp/m2s-xiao
+# Użyj osobnego katalogu (osobne manifesty).
+#
 # Wynik w katalogu wyjściowym (<rodzaj> = thread-br, zigbee-ncp albo zigbee-rcp):
 #   m2s-<rodzaj>-<układ>.bin        scalony obraz do wgrania od adresu 0 (bootloader, partycje, aplikacja)
 #   m2s-<rodzaj>-<układ>-ota.bin    sama aplikacja - do aktualizacji przez POST /api/ota
@@ -26,7 +30,16 @@
 # niepodpisane (każdy, kto ma token pudełka, może wgrać dowolny obraz tego projektu). README: „OTA”.
 set -euo pipefail
 
-read -r -a TARGETS <<< "${M2S_TARGETS:-esp32c6 esp32c5}"
+XIAO="${M2S_XIAO:-0}"
+DEFAULT_TARGETS="esp32c6 esp32c5"
+if [ "$XIAO" = 1 ]; then
+  DEFAULT_TARGETS=esp32c6
+  [ "${M2S_TARGETS:-esp32c6}" = esp32c6 ] || { echo "XIAO wymaga M2S_TARGETS=esp32c6" >&2; exit 1; }
+elif [ "$XIAO" != 0 ]; then
+  echo "M2S_XIAO przyjmuje 0 lub 1" >&2
+  exit 1
+fi
+read -r -a TARGETS <<< "${M2S_TARGETS:-$DEFAULT_TARGETS}"
 read -r -a KINDS <<< "${M2S_KINDS:-thread-br zigbee-ncp zigbee-rcp}"
 IMAGE="${M2S_IDF_IMAGE:-espressif/idf:release-v5.5}"
 
@@ -37,6 +50,7 @@ if [ "${1:-}" != "--inside" ]; then
   OUT="$(cd "$OUT_ARG" && pwd)"
   # Wersja z git describe całego repozytorium (np. v0.6.0-12-gabc1234, z -dirty przy zmianach).
   VERSION="$(git -C "$HERE" describe --tags --always --dirty 2>/dev/null || echo unknown)"
+  if [ "$XIAO" = 1 ]; then VERSION="${VERSION:0:26}-xiao"; fi
   NAME="m2s-radio-build-$$"
   KEY_ARGS=()
   if [ -n "${M2S_SIGNING_KEY:-}" ]; then
@@ -49,7 +63,7 @@ if [ "${1:-}" != "--inside" ]; then
   docker run --rm --name "$NAME" \
     -v "$HERE:/src:ro" -v "$OUT:/out" "${KEY_ARGS[@]}" \
     -e M2S_FW_VERSION="$VERSION" -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
-    -e M2S_TARGETS="${TARGETS[*]}" -e M2S_KINDS="${KINDS[*]}" \
+    -e M2S_XIAO="$XIAO" -e M2S_TARGETS="${TARGETS[*]}" -e M2S_KINDS="${KINDS[*]}" \
     "$IMAGE" bash /src/build-docker.sh --inside
   exit 0
 fi
@@ -73,6 +87,11 @@ for target in "${TARGETS[@]}"; do
   (cd /src/thread-br && tar --exclude=build --exclude=managed_components --exclude=sdkconfig \
       --exclude=sdkconfig.old --exclude=dependencies.lock -cf - .) | tar -xf - -C "$work"
   cd "$work"
+  if [ "$XIAO" = 1 ]; then
+    sed -i '/^CONFIG_ESP_CONSOLE_UART_DEFAULT=/d' sdkconfig.defaults
+    printf '%s\n' CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y CONFIG_ESP_CONSOLE_SECONDARY_NONE=y \
+      CONFIG_M2S_XIAO_EXTERNAL_ANTENNA=y >> sdkconfig.defaults
+  fi
   if [ "${M2S_SIGNED:-0}" = 1 ]; then
     # Sprawdzanie podpisu przy aktualizacji, bez sprzętowego Secure Boot (bootloader i eFuse bez zmian).
     printf '%s\n' "CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT=y" "CONFIG_SECURE_SIGNED_APPS_RSA_SCHEME=y" \
@@ -92,6 +111,9 @@ for target in "${TARGETS[@]}"; do
     opts=(CONFIG_OPENTHREAD_RADIO_NATIVE CONFIG_OPENTHREAD_BORDER_ROUTER)
     project=m2s_thread_br
   fi
+  if [ "$XIAO" = 1 ]; then
+    opts+=(CONFIG_M2S_XIAO_EXTERNAL_ANTENNA CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG)
+  fi
   for opt in "${opts[@]}" CONFIG_ESP_COEX_SW_COEXIST_ENABLE CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE \
              CONFIG_ESP_HTTPS_SERVER_ENABLE; do
     grep -q "^$opt=y" sdkconfig || { echo "$kind $target: brak $opt=y w sdkconfig" >&2; exit 1; }
@@ -101,6 +123,7 @@ for target in "${TARGETS[@]}"; do
     echo "  obraz podpisany, OTA przyjmuje tylko obrazy z tym samym kluczem"
   fi
   name="m2s-$kind-$target"
+  if [ "$XIAO" = 1 ]; then name="$name-xiao"; fi
   (cd build && python -m esptool --chip "$target" merge_bin -o "/out/$name.bin" @flash_args >/dev/null)
   cp "build/$project.bin" "/out/$name-ota.bin"
   python "$IDF_PATH/components/partition_table/gen_esp32part.py" build/partition_table/partition-table.bin \

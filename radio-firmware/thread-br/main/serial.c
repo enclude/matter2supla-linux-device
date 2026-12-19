@@ -418,6 +418,11 @@ static void handle_line(char *line)
         cmd_help();
     } else if (!strcmp(cmd, "status")) {
         cmd_status();
+#if CONFIG_M2S_XIAO_EXTERNAL_ANTENNA
+        antenna_status_t ant = antenna_status();
+        printf("Antena XIAO: %s, do końca próby: %d s\n", ant.external ? "zewnętrzna" : "wewnętrzna",
+               ant.remaining_s);
+#endif
     } else if (!strcmp(cmd, "wifi")) {
         if (argc < 2 || strlen(argv[1]) == 0 || strlen(argv[1]) > 32 || (argc > 2 && strlen(argv[2]) > 64)) {
             printf("Użycie: wifi \"nazwa sieci\" [\"hasło\"] (nazwa 1-32, hasło do 64 znaków)\n");

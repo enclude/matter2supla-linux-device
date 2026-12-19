@@ -303,6 +303,21 @@ Rozmiary z budowy 2026-12-17 (z HTTPS, numerem bezpieczeństwa i kontrolą trybu
 
 **PSRAM na ESP32-C5** jest włączone (`CONFIG_SPIRAM`, bez przerywania startu, gdy płytka go nie ma): `malloc` kładzie bloki większe niż 4 KB w PSRAM, więc bufory TLS i duże bloki sterty nie zajmują wewnętrznej SRAM. Bufory wiadomości OpenThread zostają w SRAM w liczbie 65 (`CONFIG_OPENTHREAD_PLATFORM_MALLOC_CAP_SPIRAM=n`, `CONFIG_OPENTHREAD_NUM_MESSAGE_BUFFERS=65`) - z samym `CONFIG_SPIRAM` OpenThread zwiększa ich liczbę do 1024 i umieszcza je w wewnętrznej SRAM (zajęte było 99%). Na płytce C5 bez PSRAM firmware też wystartuje, ale wszystko idzie do ok. 124 KB SRAM - wtedy warto zbudować z `CONFIG_M2S_TLS_MAX_SESSIONS=1`.
 
+### XIAO ESP32-C6
+
+Z katalogu repozytorium zbuduj osobny wariant dla płytki z podłączoną anteną U.FL. Użyj osobnego katalogu wyjściowego ze względu na manifesty.
+
+```bash
+M2S_XIAO=1 M2S_KINDS=zigbee-ncp bash radio-firmware/build-docker.sh /tmp/m2s-xiao
+```
+
+Obraz `m2s-zigbee-ncp-esp32c6-xiao.bin` jest do pierwszego wgrania od adresu 0, a `m2s-zigbee-ncp-esp32c6-xiao-ota.bin` do OTA. Konsola używa USB Serial/JTAG. Według [instrukcji Seeed](https://wiki.seeedstudio.com/xiao_esp32c6_getting_started/) GPIO3 w stanie niskim włącza przełącznik. Po 100 ms GPIO14 wybiera antenę zewnętrzną (1, domyślnie) lub wewnętrzną (0). W zwykłym obrazie przełącznik jest wyłączony.
+
+Wariant XIAO dodaje do `GET /api/status` obiekt `antenna` z polami `active`, `pending`, `remaining_s` i `trial_id` (0 poza próbą). Oba polecenia wymagają tokenu przejętego pudełka i HTTPS z przypiętym odciskiem.
+
+1. `POST /api/antenna` z `{"active":"internal","trial_id":123}` rozpoczyna próbę zmiany. Dozwolone wartości to `internal` i `external`. Łącznik losuje numer od 1 do 2147483647.
+2. Po 3 s łącznik otwiera nowe połączenie, sprawdza stan i numer próby. Wysyła `POST /api/antenna/confirm` z `{"trial_id":123}`. Dopiero wtedy pudełko zapisuje wybór w NVS. Błędny lub wygasły numer daje HTTP 409. Brak potwierdzenia przez 30 s lub restart w czasie próby przywraca poprzedni wybór.
+
 ## Wgranie
 
 - **Przez przeglądarkę (ESP Web Tools):** strona wgrywania (`webflasher/`, <https://matter2supla.zjawa.tech>) publikuje obrazy z wydań i z gałęzi `main` - opis w `webflasher/README.md`. Po wgraniu ESP Web Tools sam zapyta przez Improv o sieć Wi-Fi. Przy pierwszej instalacji warto zgodzić się na kasowanie (czyści stare dane, np. po `ot_rcp`); przy aktualizacji kasowanie usuwa Wi-Fi, token i sieć Thread.

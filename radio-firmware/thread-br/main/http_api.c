@@ -242,6 +242,14 @@ static esp_err_t h_status(httpd_req_t *req)
 
     cJSON *o = cJSON_CreateObject();
     cJSON_AddNumberToObject(o, "api", M2S_API_VERSION);
+#if CONFIG_M2S_XIAO_EXTERNAL_ANTENNA
+    antenna_status_t ant = antenna_status();
+    cJSON *antenna = cJSON_AddObjectToObject(o, "antenna");
+    cJSON_AddStringToObject(antenna, "active", ant.external ? "external" : "internal");
+    cJSON_AddBoolToObject(antenna, "pending", ant.pending);
+    cJSON_AddNumberToObject(antenna, "remaining_s", ant.remaining_s);
+    cJSON_AddNumberToObject(antenna, "trial_id", ant.trial_id);
+#endif
     cJSON_AddStringToObject(o, "kind", M2S_KIND);
     cJSON_AddStringToObject(o, "fw", g_box.version);
     cJSON_AddStringToObject(o, "chip", g_box.chip);
@@ -691,6 +699,55 @@ static esp_err_t h_ota(httpd_req_t *req)
     return ESP_OK;
 }
 
+#if CONFIG_M2S_XIAO_EXTERNAL_ANTENNA
+static esp_err_t antenna_request(httpd_req_t *req, bool confirm)
+{
+    CHECK_HOST(req);
+    if (!require_auth(req)) {
+        return ESP_OK;
+    }
+    char body[160];
+    int n = read_body(req, body, sizeof(body));
+    if (n < 0) {
+        return send_error(req, n == -1 ? "413 Payload Too Large" : "400 Bad Request",
+                          n == -1 ? "body_too_large" : "receive_failed");
+    }
+    // Dwa stałe pola ASCII. Bez sekwencji ucieczki, powtórzonych kluczy i danych po obiekcie.
+    cJSON *j = !memchr(body, 0, n) && !strchr(body, '\\') && m2s_json_depth_ok(body, n, JSON_MAX_DEPTH)
+                   ? cJSON_ParseWithOpts(body, NULL, true) : NULL;
+    const cJSON *id = cJSON_GetObjectItemCaseSensitive(j, "trial_id");
+    const cJSON *active = cJSON_GetObjectItemCaseSensitive(j, "active");
+    bool external = cJSON_IsString(active) && !strcmp(active->valuestring, "external");
+    bool internal = cJSON_IsString(active) && !strcmp(active->valuestring, "internal");
+    bool valid = cJSON_IsObject(j) && cJSON_GetArraySize(j) == (confirm ? 1 : 2)
+                 && cJSON_IsNumber(id) && id->valueint > 0 && id->valuedouble == id->valueint
+                 && (confirm || internal || external);
+    uint32_t trial_id = valid ? (uint32_t)id->valueint : 0;
+    cJSON_Delete(j);
+    if (!valid) {
+        return send_error(req, "400 Bad Request", "invalid_antenna");
+    }
+    esp_err_t err = confirm ? antenna_confirm(trial_id) : antenna_trial(external, trial_id);
+    if (err == ESP_ERR_INVALID_STATE) {
+        return send_error(req, "409 Conflict", "antenna_trial_mismatch");
+    }
+    if (err != ESP_OK) {
+        return send_error(req, "500 Internal Server Error", "storage_failed");
+    }
+    return send_json(req, "200 OK", "{\"ok\":true}");
+}
+
+static esp_err_t h_antenna(httpd_req_t *req)
+{
+    return antenna_request(req, false);
+}
+
+static esp_err_t h_antenna_confirm(httpd_req_t *req)
+{
+    return antenna_request(req, true);
+}
+#endif
+
 static esp_err_t h_reboot(httpd_req_t *req)
 {
     CHECK_HOST(req);
@@ -830,6 +887,10 @@ esp_err_t http_api_start(void)
         {.uri = "/api/zigbee/import-z2s", .method = HTTP_POST, .handler = h_z2s_import},
 #endif
         {.uri = "/api/ota", .method = HTTP_POST, .handler = h_ota},
+#if CONFIG_M2S_XIAO_EXTERNAL_ANTENNA
+        {.uri = "/api/antenna", .method = HTTP_POST, .handler = h_antenna},
+        {.uri = "/api/antenna/confirm", .method = HTTP_POST, .handler = h_antenna_confirm},
+#endif
         {.uri = "/api/reboot", .method = HTTP_POST, .handler = h_reboot},
     };
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) {
