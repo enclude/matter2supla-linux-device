@@ -1835,6 +1835,19 @@ static void stack_task(void *arg)
     // na układzie sam ponawia nadanie (CSMA i potwierdzenia MAC), więc niski priorytet zostaje.
     esp_coex_wifi_i154_enable();
     esp_ieee802154_set_coex_config(COEX_DEFAULT);
+#if CONFIG_IDF_TARGET_ESP32C6
+    // Na XIAO C6 skanowanie przy FORM potrafi utknąć podczas startu Wi-Fi. Daj radiu
+    // 5 s pierwszeństwa tylko przy tworzeniu sieci i tylko z działającym zegarem powrotu.
+    if (s_form_pending) {
+        timer_start(&s_override_timer, override_timer_cb, "m2s_coex", 5);
+        if (s_override_timer && esp_timer_is_active(s_override_timer)) {
+            s_override_cfg = (esp_ieee802154_coex_config_t){
+                .idle = IEEE802154_HIGH, .txrx = IEEE802154_HIGH, .txrx_at = IEEE802154_HIGH};
+            s_override = true;
+            coex_update("tworzenie sieci, do 5 s");
+        }
+    }
+#endif
 #endif
     esp_zigbee_launch_mainloop();
     ESP_LOGE(TAG, "pętla stosu Zigbee zakończona - restart");
