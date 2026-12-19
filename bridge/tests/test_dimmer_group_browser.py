@@ -80,6 +80,11 @@ async def test_group_compatible_lights(tmp_path, kind, accepted):
             details = page.locator("#groups details", has_text=group["caption"])
             await details.locator("summary").click()
             boxes = details.locator("label.check")
+            # Odświeżenie dostępności w tle nie może zwinąć otwartej grupy ani rozwinąć sąsiedniej.
+            lights[2]["available"] = False
+            await boxes.filter(has_text="niedostępne").first.wait_for(timeout=7000)
+            assert await details.evaluate("row => row.open")
+            assert await page.locator("#groups details[open]").count() == 1
             assert [text.split(" · ")[0] for text in await boxes.all_inner_texts()] == accepted
             for box in await boxes.get_by_role("checkbox").all():
                 await box.check()
