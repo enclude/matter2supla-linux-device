@@ -269,6 +269,10 @@ def _matter_endpoint(endpoint: int, data: dict[str, Any], attributes: dict[str, 
             _electrical(endpoint, cache, attributes, servers)
     attributes[f"{endpoint}/{M_DESCRIPTOR}/0"] = [{"0": t, "1": 1} for t in dict.fromkeys(device_types)]
     attributes[f"{endpoint}/{M_DESCRIPTOR}/1"] = sorted(set(servers))
+    # Klastry klienckie (wysyłane przez urządzenie, np. OnOff pilota) jak ClientList deskryptora Matter.
+    clients = sorted({c for c in (_int(x) for x in data.get("out") or []) if c is not None})
+    if clients:
+        attributes[f"{endpoint}/{M_DESCRIPTOR}/2"] = clients
 
 
 def _ias_zone(

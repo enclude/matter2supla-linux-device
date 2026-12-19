@@ -20,8 +20,9 @@ nie wyzwalają akcji: łącznik pomija numery zdarzeń, które już widział, i 
 czasu urządzenia wskazuje na chwilę sprzed ponad STALE_SEC (porównanie z poprzednim zdarzeniem węzła).
 
 Zigbee: biblioteka zha zgłasza komendy wysłane przez pilota jako `zha_event` urządzenia (zigbee.py);
-każda rozpoznana komenda to gest (np. „1:on”, „1:up_hold”, „1:stop”). Gesty pilota Zigbee panel poznaje
-dopiero po pierwszym naciśnięciu (lista `seen`).
+każda rozpoznana komenda to gest (np. „1:on”, „1:up_hold”, „1:stop”). Urządzenie, które wysyła OnOff, a samo
+go nie ma (ClientList deskryptora z zigbee_model), staje się pilotem od razu po sparowaniu; gesty znanych
+modeli (ZIGBEE_PRESETS) są widoczne od razu, pozostałe panel poznaje po pierwszym naciśnięciu (lista `seen`).
 """
 
 from __future__ import annotations
@@ -96,6 +97,13 @@ ZIGBEE_LABELS = {
     "release": "puszczenie strzałki",
     "level": "ustaw jasność",
 }
+# Gesty znanych pilotów Zigbee, widoczne w panelu od razu po sparowaniu (inne - po pierwszym naciśnięciu).
+# IKEA E1743 (TRADFRI on/off switch): I/O krótko = on/off, przytrzymanie I = move_with_on_off w górę,
+# przytrzymanie O = move w dół, puszczenie = stop_with_on_off.
+ZIGBEE_PRESETS = {
+    "TRADFRI on/off switch": ("1:on", "1:off", "1:up_hold", "1:down_hold", "1:stop"),
+}
+ONOFF_CLUSTER = 0x0006
 ZIGBEE_KEY = re.compile(r"\d{1,3}:[a-z0-9_]{1,40}")
 
 
@@ -122,6 +130,20 @@ def switch_endpoints(attributes: dict[str, Any]) -> list[int]:
             found.add(endpoint)
     found.discard(0)
     return sorted(found)
+
+
+def zigbee_controller(attributes: dict[str, Any]) -> bool:
+    """Urządzenie Zigbee, które wysyła OnOff (klient), a samo nie ma OnOff do sterowania - pilot, przycisk."""
+    sends = has_server = False
+    for path, value in attributes.items():
+        parts = str(path).split("/")
+        if len(parts) != 3 or parts[1] != str(DESCRIPTOR_CLUSTER) or not isinstance(value, list):
+            continue
+        if parts[2] == "2" and ONOFF_CLUSTER in value:
+            sends = True
+        elif parts[2] == "1" and ONOFF_CLUSTER in value:
+            has_server = True
+    return sends and not has_server
 
 
 def layout_for(count: int) -> str:
@@ -351,6 +373,9 @@ class RemoteService:
         changed = False
         for node_id, node in nodes.items():
             if is_zigbee(node_id):
+                remote = self._zigbee_sync(node_id, node)
+                if remote is not None:
+                    added.append(remote)
                 continue
             endpoints = switch_endpoints(node.get("attributes") or {})
             if not endpoints:
@@ -376,6 +401,19 @@ class RemoteService:
             except OSError as err:
                 log.error("piloty: zapis nie powiódł się: %s", err)
         return added
+
+    def _zigbee_sync(self, node_id: int, node: dict[str, Any]) -> Remote | None:
+        """Pilot Zigbee widoczny w panelu od razu po sparowaniu (bez czekania na pierwsze naciśnięcie)."""
+        attributes = node.get("attributes") or {}
+        if self.find(node_id) is not None or node_id in self.ignored or len(self.remotes) >= MAX_REMOTES:
+            return None
+        if not zigbee_controller(attributes):
+            return None
+        name = _product(node)
+        remote = Remote(node_id, ZIGBEE, name=name, seen=list(ZIGBEE_PRESETS.get(name, ())))
+        self.remotes.append(remote)
+        self.log.add("pilot", f"nowy pilot Zigbee: {remote.name or node_id}")
+        return remote
 
     def rename(self, node_id: int, name: str) -> None:
         remote = self._get(node_id)

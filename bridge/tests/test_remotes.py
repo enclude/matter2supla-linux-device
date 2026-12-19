@@ -421,6 +421,28 @@ async def test_zigbee_remote_registers_on_first_press_and_holds(tmp_path, runner
     assert svc.find(key) is None
 
 
+def test_zigbee_remote_listed_right_after_pairing(tmp_path, runner, clock):
+    """Pilot E1743 jest w zakładce Akcje od razu po sparowaniu, z gestami - bez czekania na naciśnięcie."""
+    from m2s_bridge.zigbee_model import matter_attributes
+
+    svc = RemoteService(runner, RemoteStore(tmp_path / "remotes.json"), clock=clock, wall=clock)
+    e1743 = matter_attributes({"model": "TRADFRI on/off switch", "manufacturer": "IKEA of Sweden", "endpoints": {
+        "1": {"profile": 260, "device_type": 2080, "in": {"0": {}, "1": {"33": 174}, "3": {}, "4096": {}},
+              "out": [3, 4, 6, 8, 25, 4096]}}})
+    bulb = matter_attributes({"model": "ZBEK-5", "endpoints": {
+        "1": {"profile": 260, "device_type": 0x010C, "in": {"6": {"0": 1}, "8": {"0": 254}}, "out": [25]}}})
+    remote_key, bulb_key = zigbee_key("00:11:22:33:44:55:66:77"), zigbee_key("00:11:22:33:44:55:66:88")
+    added = svc.sync({remote_key: {"available": True, "attributes": e1743},
+                      bulb_key: {"available": True, "attributes": bulb}})
+    assert [r.node_id for r in added] == [remote_key] and svc.find(bulb_key) is None
+    view = svc.view({remote_key: {"available": True, "attributes": e1743}})["remotes"][0]
+    assert view["name"] == "TRADFRI on/off switch" and view["battery"] == 87
+    assert [g["key"] for g in view["gestures"]] == ["1:on", "1:off", "1:up_hold", "1:down_hold", "1:stop"]
+    assert svc.sync({remote_key: {"available": True, "attributes": e1743}}) == []  # bez dubli
+    svc.remove(remote_key)
+    assert svc.sync({remote_key: {"available": True, "attributes": e1743}}) == []  # pominięty nie wraca
+
+
 # --- wykonanie akcji (actions.py) na prawdziwym BridgeCore ------------------------------------------
 
 
