@@ -1815,6 +1815,7 @@ def test_update_expect_refuses_anything_but_newer_latest(tree, current, latest, 
 
 
 @pytest.mark.parametrize("args", [("--expect=0.7.0", "0.7.0"), ("--expect=0.7.0", "--without-backup"),
+                                  ("--expect=0.7.0", "--skip-backup"), ("--skip-backup", "--without-backup"),
                                   ("--expect=0.7.0", "--check"), ("--expect=v0.7.0",), ("--expect=0.7.0;id",)])
 def test_update_expect_takes_no_other_target_or_options(tree, args):
     expect_tree(tree)
@@ -1843,8 +1844,7 @@ def test_update_expect_fetches_tags_only_from_official_repository(tree):
     assert "compose up" not in tree.calls()
 
 
-@pytest.mark.parametrize("fail_backup", [False, True])
-def test_update_progress_including_backup(tree, fail_backup):
+def prepare_update_progress(tree):
     """Pełna ścieżka z atrapami Git i Dockera, ale prawdziwym pakowaniem oraz kontrolą kopii."""
     expect_tree(tree)
     (tree.root / ".git").mkdir()
@@ -1855,6 +1855,56 @@ def test_update_progress_including_backup(tree, fail_backup):
     (tree.bin / "docker").write_text(FAKE_DOCKER_UPDATE.replace(
         'echo "$FAKE_CURRENT"', 'if grep -q "^M2S_VERSION=0.7.1" .env; then echo 0.7.1; else echo 0.7.0; fi'
     ).replace('case "$*" in', 'case "$*" in\n  "inspect -f "*State.Status*) echo "running start 0" ;;'))
+
+
+@pytest.mark.parametrize("mode", ["git", "tar"])
+@pytest.mark.parametrize("fail_verify", [False, True])
+def test_skip_backup_preserves_rollback(tree, mode, fail_verify):
+    prepare_update_progress(tree)
+    before = tree.text(".env")
+    compose = tree.text("docker-compose.yml")
+    if mode == "tar":
+        (tree.root / ".git").rmdir()
+        archive(tree.root.parent / "source.tar.gz", {"project/docker-compose.yml": "# nowa wersja\n"})
+        (tree.bin / "curl").write_text(
+            '#!/bin/sh\nwhile [ "$#" -gt 1 ] && [ "$1" != -o ]; do shift; done\n'
+            'cp "$FAKE_ROOT/../source.tar.gz" "$2"\n'
+        )
+    else:
+        (tree.bin / "git").write_text(
+            '#!/bin/sh\necho "git $*" >> "$FAKE_LOG"\ncase "$*" in *symbolic-ref*) echo main ;; esac\n'
+        )
+    tree.write("host/backup.sh", "#!/bin/bash\nexit 99\n")
+    if fail_verify:
+        (tree.bin / "docker").write_text((tree.bin / "docker").read_text().replace("running start", "stopped start"))
+    result = tree.run("update.sh", "--yes", "--skip-backup", "0.7.1", env={"M2S_UPDATE_WAIT": "0"})
+    assert "Pomijam kopię zapasową" in result.stdout and "UWAGA" in result.stderr
+    assert not (tree.root / "backups-update").exists()
+    assert "compose stop" not in tree.calls()
+    if fail_verify:
+        assert result.returncode != 0 and "przywracam poprzedni stan" in result.stderr
+        assert tree.text(".env") == before and "100% całości" not in result.stdout
+        assert tree.text("docker-compose.yml") == compose
+        if mode == "git":
+            assert re.search(r"checkout .*main", tree.calls())
+    else:
+        assert result.returncode == 0 and "100% całości" in result.stdout, result.stdout + result.stderr
+        if mode == "tar":
+            assert tree.text("docker-compose.yml") == "# nowa wersja\n"
+
+
+def test_without_backup_still_attempts_state_backup(tree):
+    prepare_update_progress(tree)
+    tree.write("host/backup.sh", '#!/bin/sh\necho attempted >> "$FAKE_LOG"\nexit 1\n')
+    result = tree.run("update.sh", "--yes", "--without-backup", "0.7.1", env={"M2S_UPDATE_WAIT": "0"})
+    assert result.returncode == 0 and "attempted" in tree.calls()
+    assert "BEZ KOPII STANU" in result.stderr
+    assert list((tree.root / "backups-update").glob("m2s-project-*.tar.gz"))
+
+
+@pytest.mark.parametrize("fail_backup", [False, True])
+def test_update_progress_including_backup(tree, fail_backup):
+    prepare_update_progress(tree)
     if fail_backup:
         (tree.root / "host/backup.sh").write_text(
             (tree.root / "host/backup.sh").read_text().replace('gzip -c "$STAGE/root.tar"', 'false')

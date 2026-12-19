@@ -107,6 +107,14 @@ sudo ./host/update.sh --yes       # bez pytania
 sudo ./host/update.sh --without-backup   # tylko gdy kopia stanu się nie udaje, a aktualizacja jest pilna
 ```
 
+**Pominięcie kopii z konsoli** jest dostępne w wersji rozwojowej po 0.8.2. Opcję musi obsługiwać skrypt już zainstalowany na hoście. Możesz to sprawdzić poleceniem `./host/update.sh --help`.
+
+```bash
+sudo ./host/update.sh --skip-backup
+```
+
+W kroku 3/6 skrypt pomija kopię danych i konfiguracji oraz trwałe archiwum projektu. Przy błędzie nadal próbuje przywrócić kod, plik `.env` i obrazy. W instalacji z archiwum przechowuje tymczasową kopię kodu do końca próby. **Do odtworzenia danych potrzebujesz wcześniejszej kopii.** Panel zawsze zleca aktualizację z kopią.
+
 Gdy kopia stanu przed aktualizacją się nie uda, skrypt kończy pracę, niczego nie zmieniając. `--without-backup` pozwala mimo to zaktualizować (głośne ostrzeżenie; kopia plików projektu i tak powstaje, więc kod i obrazy da się wycofać). Aktualizacja nie zmienia `data/` ani `config/`: w repozytorium nie ma plików w `config/`, a na czas zmiany wersji `git` dostaje odsunięty `config/` i ustawienia wyłączające wszystko, co mogłoby uruchomić polecenie.
 
 Skrypt uruchamia wyłącznie użytkownik - z konsoli albo przyciskiem w panelu ([wyżej](#aktualizacja-z-panelu)); nie ma timera.
@@ -141,7 +149,7 @@ W wersji rozwojowej po 0.8.2 skrypt pokazuje procent całej aktualizacji i bież
 
 1. **Wersje.** Zainstalowaną odczytuje z działającego kontenera `bridge`, docelową z argumentu albo z listy wydań na GitHubie. Jeśli są równe, kończy bez zmian.
 2. **Potwierdzenie i kontrole wstępne - jeszcze bez zmian.** Sprawdza `.env`, przygotowuje pliki nowej wersji (niżej) i pobiera obrazy `bridge` i `supla` w wersji docelowej. Gdy wydania albo obrazów nie ma, kończy się tutaj i niczego nie zmienia.
-3. **Kopia zapasowa do osobnego katalogu** `backups-update/` (inny niż `backups/`, więc rotacja codziennych kopii jej nie usunie):
+3. **Domyślnie kopia zapasowa do osobnego katalogu** `backups-update/` (inny niż `backups/`, więc rotacja codziennych kopii jej nie usunie):
    - `m2s-backup-….tar.gz` - pełna kopia stanu, wykonana przez `host/backup.sh` (na kilkanaście sekund zatrzymuje `matter-server` i `supla`), w tym samym formacie co kopie codzienne - odtwarza ją `host/restore.sh`;
    - `m2s-project-….tar.gz` - dotychczasowe pliki projektu (bez `data/`, `.env`, `config/`, katalogów kopii, dzienników i `.git`).
 

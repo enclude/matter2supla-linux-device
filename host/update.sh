@@ -6,14 +6,15 @@
 # z panelu WWW tylko przez host/panel-update.sh, po kliknięciu „Aktualizuj” i przy M2S_PANEL_UPDATE=1.
 #
 # Użycie (w katalogu projektu):
-#   sudo ./host/update.sh [--check] [--yes] [--without-backup] [wersja]
+#   sudo ./host/update.sh [--check] [--yes] [--without-backup|--skip-backup] [wersja]
 #     --check    tylko pokaż wersję zainstalowaną i najnowsze wydanie, niczego nie zmieniaj
 #     --yes      nie pytaj o potwierdzenie
+#     --skip-backup  pomiń kopię stanu i trwałe archiwum projektu, zachowaj automatyczne wycofanie
 #     --without-backup  aktualizuj, mimo że kopia stanu się nie udała (np. treść łącznika blokuje kopię,
 #                a aktualizacja zawiera poprawki bezpieczeństwa); kopia plików projektu i tak powstaje
 #     wersja     np. 0.3.0 albo v0.3.0; domyślnie najnowsze wydanie z GitHuba
 #     --expect=X.Y.Z  tryb zlecenia z panelu: tylko do najnowszego wydania, tylko gdy jest nim X.Y.Z i jest
-#                nowsze od zainstalowanego wydania; bez wersji w argumencie i bez --without-backup
+#                nowsze od zainstalowanego wydania; bez wersji w argumencie i bez opcji pomijania kopii
 #
 # Kolejność: kontrole wstępne (w tym pobranie obrazów nowej wersji) -> kopia zapasowa stanu
 # i dotychczasowych plików projektu do OSOBNEGO katalogu -> nowe pliki projektu -> M2S_VERSION
@@ -54,7 +55,7 @@ declare -A OLD_ID=() OLD_REF=()
 
 die() { echo "BŁĄD: $*" >&2; exit 1; }
 
-usage() { sed -n '5,16p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '5,17p' "$0" | sed 's/^# \{0,1\}//'; }
 
 fetch() {   # fetch <adres> [plik]; bez pliku wynik trafia na standardowe wyjście
   if command -v curl >/dev/null; then
@@ -210,8 +211,51 @@ on_exit() {
   exit "$code"
 }
 
+archive_project() {
+  # Bez config/: to katalog łącznika (pliki z repozytorium w nim nakłada apply_config).
+  local -a exclude=(./data ./backups ./backups-update ./backups-upload ./logs ./.git ./rcp-build './pre-restore-*'
+                    './pre-import-*' './failed-import-*' './.m2s-*' ./.env ./config)
+  case "$UPDATE_DIR/" in "$DIR"/*) exclude+=("./${UPDATE_DIR#"$DIR"/}") ;; esac
+  ( umask 077
+    tar --numeric-owner -czpf "$TMP/project.tar.gz" -C "$DIR" --anchored "${exclude[@]/#/--exclude=}" . )
+  m2s_update_progress 3 85 "Sprawdzam archiwum projektu do wycofania aktualizacji"
+  tar -tzf "$TMP/project.tar.gz" >/dev/null
+}
+
+backup_before_update() {
+  local keep="$1" without_backup="$2" stamp
+  stamp="$(date +%Y%m%d-%H%M%S)"
+  m2s_update_progress 3 0 "Kopia zapasowa do $UPDATE_DIR"
+  if M2S_UPDATE_PROGRESS=1 M2S_BACKUP_DIR="$UPDATE_DIR" M2S_BACKUP_KEEP="$keep" "$DIR/host/backup.sh"; then
+    STATE_BACKUP="$(ls -1t "$UPDATE_DIR"/m2s-backup-*.tar.gz 2>/dev/null | head -1 || true)"
+  fi
+  if [ ! -f "$STATE_BACKUP" ]; then
+    # Treść łącznika (uid 1000) nie może na stałe zablokować aktualizacji, także z poprawkami bezpieczeństwa:
+    # bez kopii stanu aktualizacja idzie dalej tylko na jawne życzenie. Kod i obrazy i tak da się wycofać.
+    [ "$without_backup" = 1 ] || die "kopia stanu nie powstała (komunikat wyżej) - nic nie zostało zmienione. Napraw przyczynę
+albo, jeśli aktualizacja jest pilna, uruchom ponownie z --without-backup (dane data/ i config/ nie są przez nią zmieniane)."
+    echo "UWAGA: AKTUALIZACJA BEZ KOPII STANU (--without-backup). Ostatnie kopie: $DIR/backups/." >&2
+    STATE_BACKUP="(brak - --without-backup)"
+  fi
+  m2s_update_progress 3 75 "Kopia zapasowa - pakuję pliki projektu"
+  archive_project
+  PROJECT_BACKUP="$UPDATE_DIR/m2s-project-$stamp.tar.gz"
+  m2s_update_progress 3 90 "Kopia zapasowa - zapisuję archiwum projektu"
+  local keep_tmp
+  if m2s_backup_dir "$UPDATE_DIR"; then
+    keep_tmp="$(mktemp "$UPDATE_DIR/.m2s-tmp.XXXXXX")"
+    cp -- "$TMP/project.tar.gz" "$keep_tmp" && mv -fT -- "$keep_tmp" "$PROJECT_BACKUP"
+    ls -1t "$UPDATE_DIR"/m2s-project-*.tar.gz | tail -n +"$((keep + 1))" | while IFS= read -r old; do
+      if [[ "${old##*/}" =~ ^m2s-project-[0-9]{8}-[0-9]{6}\.tar\.gz$ ]]; then rm -f -- "$old"; fi
+    done
+  else
+    PROJECT_BACKUP="$TMP/project.tar.gz (tylko na czas aktualizacji - $UPDATE_DIR nie należy do roota)"
+  fi
+  echo "Pliki projektu: $PROJECT_BACKUP"
+}
+
 main() {
-  local check=0 yes=0 without_backup=0 wanted="" expect="" arg
+  local check=0 yes=0 without_backup=0 skip_backup=0 wanted="" expect="" arg
   for arg in "$@"; do
     case "$arg" in
       --check) check=1 ;;
@@ -219,13 +263,17 @@ main() {
                   [[ "$expect" =~ ^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$ ]] || die "--expect: wersja ma mieć postać X.Y.Z" ;;
       --yes|-y) yes=1 ;;
       --without-backup) without_backup=1 ;;
+      --skip-backup) skip_backup=1 ;;
       -h|--help) usage; exit 0 ;;
       -*) echo "Nieznana opcja: $arg" >&2; usage >&2; exit 1 ;;
       *) [ -z "$wanted" ] || die "podaj najwyżej jedną wersję"; wanted="$arg" ;;
     esac
   done
-  if [ -n "$expect" ] && { [ -n "$wanted" ] || [ "$without_backup" = 1 ] || [ "$check" = 1 ]; }; then
-    die "--expect nie łączy się z wersją w argumencie, --without-backup ani --check"
+  if [ "$skip_backup" = 1 ] && [ "$without_backup" = 1 ]; then
+    die "wybierz albo --skip-backup, albo --without-backup"
+  fi
+  if [ -n "$expect" ] && { [ -n "$wanted" ] || [ "$skip_backup" = 1 ] || [ "$without_backup" = 1 ] || [ "$check" = 1 ]; }; then
+    die "--expect nie łączy się z wersją w argumencie, --skip-backup, --without-backup ani --check"
   fi
   [ "$(id -u)" -eq 0 ] || { echo "Uruchom przez sudo" >&2; exit 1; }
   # shellcheck source=host/lib-safe-io.sh
@@ -289,6 +337,9 @@ main() {
     echo "UWAGA: wersja docelowa jest STARSZA od zainstalowanej."
   fi
 
+  if [ "$skip_backup" = 1 ]; then
+    echo "UWAGA: --skip-backup pomija kopię danych i konfiguracji oraz trwałe archiwum projektu." >&2
+  fi
   if [ "$yes" != 1 ]; then
     [ -t 0 ] || die "brak potwierdzenia - uruchom w terminalu albo dodaj --yes"
     local answer
@@ -348,44 +399,18 @@ main() {
   M2S_VERSION="$TARGET" docker compose pull --quiet "${OWN_SERVICES[@]}" \
     || die "nie udało się pobrać obrazów wersji $TARGET - nic nie zostało zmienione"
 
-  m2s_update_progress 3 0 "Kopia zapasowa do $UPDATE_DIR"
-  local stamp; stamp="$(date +%Y%m%d-%H%M%S)"
-  if M2S_UPDATE_PROGRESS=1 M2S_BACKUP_DIR="$UPDATE_DIR" M2S_BACKUP_KEEP="$keep" "$DIR/host/backup.sh"; then
-    STATE_BACKUP="$(ls -1t "$UPDATE_DIR"/m2s-backup-*.tar.gz 2>/dev/null | head -1 || true)"
-  fi
-  if [ ! -f "$STATE_BACKUP" ]; then
-    # Treść łącznika (uid 1000) nie może na stałe zablokować aktualizacji, także z poprawkami bezpieczeństwa:
-    # bez kopii stanu aktualizacja idzie dalej tylko na jawne życzenie. Kod i obrazy i tak da się wycofać.
-    [ "$without_backup" = 1 ] || die "kopia stanu nie powstała (komunikat wyżej) - nic nie zostało zmienione. Napraw przyczynę
-albo, jeśli aktualizacja jest pilna, uruchom ponownie z --without-backup (dane data/ i config/ nie są przez nią zmieniane)."
-    echo "UWAGA: AKTUALIZACJA BEZ KOPII STANU (--without-backup). Ostatnie kopie: $DIR/backups/." >&2
-    STATE_BACKUP="(brak - --without-backup)"
-  fi
-  # Archiwum plików projektu powstaje w katalogu tymczasowym roota i stamtąd jest rozpakowywane przy
-  # wycofaniu; do katalogu kopii trafia tylko jego kopia (do ręcznego użycia). Katalog kopii należy do
-  # roota (host/backup.sh: root:1000, 0750) - wycofanie i tak nie czyta niczego, co da się tam podmienić.
-  m2s_update_progress 3 75 "Kopia zapasowa - pakuję pliki projektu"
-  PROJECT_BACKUP="$UPDATE_DIR/m2s-project-$stamp.tar.gz"
-  # Bez config/: to katalog łącznika (pliki z repozytorium w nim nakłada apply_config).
-  local -a exclude=(./data ./backups ./backups-update ./backups-upload ./logs ./.git ./rcp-build './pre-restore-*'
-                    './pre-import-*' './failed-import-*' './.m2s-*' ./.env ./config)
-  case "$UPDATE_DIR/" in "$DIR"/*) exclude+=("./${UPDATE_DIR#"$DIR"/}") ;; esac
-  ( umask 077
-    tar --numeric-owner -czpf "$TMP/project.tar.gz" -C "$DIR" --anchored "${exclude[@]/#/--exclude=}" . )
-  m2s_update_progress 3 85 "Kopia zapasowa - sprawdzam archiwum projektu"
-  tar -tzf "$TMP/project.tar.gz" >/dev/null
-  m2s_update_progress 3 90 "Kopia zapasowa - zapisuję archiwum projektu"
-  local keep_tmp
-  if m2s_backup_dir "$UPDATE_DIR"; then
-    keep_tmp="$(mktemp "$UPDATE_DIR/.m2s-tmp.XXXXXX")"
-    cp -- "$TMP/project.tar.gz" "$keep_tmp" && mv -fT -- "$keep_tmp" "$PROJECT_BACKUP"
-    ls -1t "$UPDATE_DIR"/m2s-project-*.tar.gz | tail -n +"$((keep + 1))" | while IFS= read -r old; do
-      if [[ "${old##*/}" =~ ^m2s-project-[0-9]{8}-[0-9]{6}\.tar\.gz$ ]]; then rm -f -- "$old"; fi
-    done
+  if [ "$skip_backup" = 1 ]; then
+    STATE_BACKUP="pominięto (--skip-backup)"
+    PROJECT_BACKUP="pominięto (--skip-backup)"
+    m2s_update_progress 3 0 "Pomijam kopię zapasową (--skip-backup)"
+    # Git wycofuje kod przez checkout. Poza repozytorium trzeba zachować go do końca próby.
+    if [ "$MODE" = tar ]; then
+      m2s_update_progress 3 75 "Przygotowuję tymczasowe pliki do wycofania aktualizacji"
+      archive_project
+    fi
   else
-    PROJECT_BACKUP="$TMP/project.tar.gz (tylko na czas aktualizacji - $UPDATE_DIR nie należy do roota)"
+    backup_before_update "$keep" "$without_backup"
   fi
-  echo "Pliki projektu: $PROJECT_BACKUP"
   ( umask 077; cat .env > "$TMP/env.before" )
   for service in "${!OLD_ID[@]}"; do
     # Stały tag na poprzednim obrazie: nie zniknie przy sprzątaniu obrazów i da się do niego wrócić.
