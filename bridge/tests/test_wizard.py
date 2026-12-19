@@ -769,6 +769,7 @@ def test_wizard_interactive_box_wifi_and_adoption(env):
             ("Wybór", ""),                       # sieć Thread na pudełku: nowa
             ("Wybór", ""),                       # Bluetooth: telefon
             ("Serwer SUPLA", ""),                # później w panelu
+            ("Włączyć import .m2s", "t"),
             ("Zmienić te ustawienia", ""),
             ("Zainstalować z tymi ustawieniami", ""),
         ])
@@ -779,6 +780,7 @@ def test_wizard_interactive_box_wifi_and_adoption(env):
     out = term.output
     assert code == 0, out[-4000:]
     assert box.wifi_set == ("Dom-Test", WIFI_PASSWORD)
+    assert env.env_file()["M2S_HOST_MAINTENANCE"] == "1"
     adopt = panel.posts("/adopt")
     assert adopt == [{"console_fingerprint": FP, "cert_sha256": FP}]
     assert panel.posts("/thread") == [{"mode": "new"}]

@@ -42,7 +42,8 @@ Opcje dla `install.sh` (`curl ... | sudo bash -s -- OPCJE`): `--edge` (gałąź 
 | Sieć Thread na pudełku: nowa albo przeniesiona z dongla | nowa (przy przejściu z dongla - przeniesiona) |
 | Bluetooth do parowania: telefon, adapter tego komputera, bez | telefon przy panelu w LAN |
 | Konto SUPLA (serwer i e-mail) | później w panelu |
-| Kopia zapasowa, odtwarzanie z panelu, aktualizacja z panelu, informacja o wydaniach, usuwanie kanałów | codziennie 03:30, wyłączone, włączona (w istniejącej instalacji - bez zmian), tak, automatycznie |
+| Import .m2s, odtwarzanie i stan początkowy z panelu (osobne pytanie po 0.8.2) | wyłączone w nowej instalacji. Wybierz „tak”, jeśli chcesz [przenieść urządzenia z ESP](../instrukcja/import-z-esp.md) przez przeglądarkę. Hasło panelu daje wtedy pełną kontrolę nad hostem. |
+| Kopia zapasowa, aktualizacja z panelu, informacja o wydaniach, usuwanie kanałów | codziennie 03:30, włączona (w istniejącej instalacji - bez zmian), tak, automatycznie |
 
 Wykrywanie radia: kreator przegląda porty szeregowe USB (`/sys/class/tty`, nazwy stałe z `/dev/serial/by-id`) i rozpoznaje mostki płytek ESP (CH340 `1a86:7523`, CH343 `1a86:55d3`, CP210x, natywne USB Espressif `303a:1001`) oraz dongle Sonoff. Na płytkach ESP najpierw wysyła zapytanie Spinel o wersję, a polecenie konsoli pudełka (`status`) tylko wtedy, gdy płytka nie odpowiedziała jak `ot_rcp`. Pomija porty zajęte i używane według `.env`. Po otwarciu wolnego portu natychmiast wyłącza DTR i RTS; krótki impuls jądra może jednak zresetować płytkę ([zasady wykrywania](pudelko-radiowe.md#ustawienie-przez-kabel-usb-kreator)). Płytek nie wgrywa: firmware wgrywa się stroną [matter2supla.zjawa.tech](https://matter2supla.zjawa.tech).
 

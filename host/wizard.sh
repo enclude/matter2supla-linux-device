@@ -27,7 +27,7 @@
 #   --zigbee-radio=znp|ezsp  rodzaj dongla Zigbee (domyślnie z nazwy produktu)
 #   --bluetooth=phone|host|none  parowanie: telefon, adapter tego komputera, bez Bluetootha
 #   --backup=GG:MM|off     godzina codziennej kopii zapasowej (domyślnie 03:30)
-#   --host-maintenance=on|off  odtwarzanie i stan początkowy z panelu (domyślnie off)
+#   --host-maintenance=on|off  import .m2s, odtwarzanie i stan początkowy z panelu (domyślnie off)
 #   --panel-update=on|off  przycisk „Aktualizuj” w panelu (domyślnie: on w nowej instalacji, w istniejącej bez zmian)
 #   --update-check=on|off  informacja o nowych wydaniach w panelu (domyślnie on)
 #   --channel-deletion=auto|on|off  usuwanie kanałów w SUPLA Cloud (domyślnie auto)
@@ -569,7 +569,18 @@ fi
 section "8. Ustawienia dodatkowe"
 TIMER_INSTALLED=0
 [ -f "${M2S_SYSTEMD_DIR:-/etc/systemd/system}/m2s-backup.timer" ] && TIMER_INSTALLED=1
-[ -n "$MAINTENANCE" ] || { [ "$(env_now M2S_HOST_MAINTENANCE)" = 1 ] && MAINTENANCE=on || MAINTENANCE=off; }
+if [ -z "$MAINTENANCE" ]; then
+  if [ "$(env_now M2S_HOST_MAINTENANCE)" = 1 ]; then MAINTENANCE=on; else MAINTENANCE=off; fi
+  if [ "$TTY" = 1 ]; then
+    out "Aby przenieść urządzenia z bramki ESP przez przeglądarkę, włącz import pliku .m2s."
+    out "Razem z odtwarzaniem i stanem początkowym daje to posiadaczowi hasła panelu pełną kontrolę nad hostem."
+    if yesno "Włączyć import .m2s, odtwarzanie kopii i stan początkowy z panelu?" "$([ "$MAINTENANCE" = on ] && echo t || echo n)"; then
+      MAINTENANCE=on
+    else
+      MAINTENANCE=off
+    fi
+  fi
+fi
 # Aktualizacja z panelu: w nowej instalacji domyślnie włączona (tylko najnowsze oficjalne wydanie, z kopią
 # i wycofaniem); w istniejącej bez zmian - ponowne uruchomienie kreatora niczego samo nie włącza.
 if [ -z "$PANEL_UPDATE" ]; then
@@ -587,9 +598,6 @@ if [ "$TTY" = 1 ]; then
       if [ "$answer" = off ] || [[ "$answer" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]]; then BACKUP="$answer"; break; fi
       out "Podaj godzinę jak 03:30 albo off."
     done
-    out "Odtwarzanie kopii i stan początkowy z panelu uruchamiają skrypt jako root - hasło panelu daje wtedy pełną"
-    out "kontrolę nad tym komputerem. Kopie zapasowe działają bez tego."
-    if yesno "Włączyć import .m2s, odtwarzanie kopii i stan początkowy z panelu?" "$([ "$MAINTENANCE" = on ] && echo t || echo n)"; then MAINTENANCE=on; else MAINTENANCE=off; fi
     out "Przycisk „Aktualizuj” w panelu instaluje tylko najnowsze wydanie z oficjalnego repozytorium, najpierw robi"
     out "kopię, a przy błędzie wraca do poprzedniej wersji. Bez niego aktualizacja tylko z konsoli (host/update.sh)."
     if yesno "Włączyć aktualizację bramki z panelu?" "$([ "$PANEL_UPDATE" = on ] && echo t || echo n)"; then PANEL_UPDATE=on; else PANEL_UPDATE=off; fi
