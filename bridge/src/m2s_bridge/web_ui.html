@@ -2570,7 +2570,7 @@ function renderCandidates(state, members) {
     thread.replaceChildren(pending ? "Sieć Thread z kopii ESP czeka na przypisanie do pudełka. " : "Brak trasy do sieci Thread. ", link);
   }
   $("candidates-hint-waiting").hidden = !candidates.some((c) => c.awaiting_details);
-  $("candidates-hint-offline").hidden = !candidates.some((c) => c.awaiting_details && !c.available);
+  $("candidates-hint-offline").hidden = !thread.hidden || !candidates.some((c) => c.awaiting_details && !c.available);
   $("candidates-hint-unsupported").hidden = !candidates.some((c) => !c.awaiting_details && !c.supported && !c.manual && !c.remote && !c.control);
   const codeShown = new Set();   // kod parowania raz na urządzenie (urządzenie może mieć kilka endpointów)
   keepFocus($("candidates"), () => $("candidates").replaceChildren(...candidates.map((c) => {
