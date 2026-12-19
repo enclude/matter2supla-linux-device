@@ -63,7 +63,7 @@ Gdy kontroler zgłosi nowy węzeł, łącznik szuka endpointów z klastrem OnOff
 
 Wyjątki od automatu: endpointy z listy `no_channel` w `devices.yaml` (parowanie z wyborem „Bez kanału SUPLA”, światło wyjęte z grupy) oraz światła sparowane od razu do grupy.
 
-W gałęzi rozwojowej po 0.8.4 typ grupy określa wspólny zakres sterowania. Grupa z samą jasnością przyjmuje światła `light_dimmer`, `light_cct` i `light_rgb`, grupa z regulacją bieli przyjmuje `light_cct` i `light_rgb`, a grupa kolorowa przyjmuje tylko `light_rgb`. Zasady są takie same dla Matter i Zigbee. [Grupy świateł](../instrukcja/kanaly.md#grupy-świateł).
+Od wersji 0.9.0 typ grupy określa wspólny zakres sterowania. Grupa z samą jasnością przyjmuje światła `light_dimmer`, `light_cct` i `light_rgb`, grupa z regulacją bieli przyjmuje `light_cct` i `light_rgb`, a grupa kolorowa przyjmuje tylko `light_rgb`. Zasady są takie same dla Matter i Zigbee. [Grupy świateł](../instrukcja/kanaly.md#grupy-świateł).
 
 Nazwa urządzenia powstaje z nazwy produktu i numeru węzła, np. `grillplats_plug_2`.
 

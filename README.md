@@ -2,11 +2,11 @@
 
 Bramka na Linuksie łączy urządzenia **Matter** (Thread i Wi-Fi) oraz **Zigbee** z SUPLA Cloud. Sterujesz nimi w aplikacji SUPLA i w lokalnym panelu WWW. Kanały należą do jednego urządzenia „Matter2Supla”.
 
-**Gałąź rozwojowa po 0.8.4** umożliwia tworzenie [grup świateł Matter i Zigbee o różnych możliwościach](docs/instrukcja/kanaly.md#grupy-świateł). Typ kanału grupy określa zakres wspólnego sterowania. Urządzenie można przypisać do jednej grupy. Każde światło zachowuje swoje funkcje przy sterowaniu indywidualnym.
+**[Wydanie 0.9.0](docs/wydania/v0.9.0.md)** umożliwia tworzenie [grup świateł Matter i Zigbee o różnych możliwościach](docs/instrukcja/kanaly.md#grupy-świateł). Typ kanału grupy określa zakres wspólnego sterowania. Urządzenie można przypisać do jednej grupy. Każde światło zachowuje swoje funkcje przy sterowaniu indywidualnym.
 
 **[Wydanie 0.8.4](docs/wydania/v0.8.4.md)** porządkuje [panel na komputerze i telefonie](docs/instrukcja/panel.md), pokazuje nazwy z Zigbee2MQTT w kanałach i grupach oraz dodaje aktywne wykrywanie urządzeń po nowym imporcie. Host domyślnie aktualizuje bramkę raz w miesiącu i restartuje łącznik we wtorki. [Harmonogram i wyłączanie automatycznej aktualizacji](docs/instrukcja/aktualizacje.md#automatyczna-aktualizacja-bramki).
 
-**[Wydanie 0.8.3](docs/wydania/v0.8.3.md)** dodaje import ZIP z Zigbee2MQTT i sterowanie bez kanału SUPLA. Poprawia import z ESP i obsługę tras Thread w kontenerach Proxmox. Z wersji 0.8.0 i 0.8.1 przejdź na 0.8.4 [z konsoli hosta](docs/instrukcja/aktualizacje.md).
+**[Wydanie 0.8.3](docs/wydania/v0.8.3.md)** dodaje import ZIP z Zigbee2MQTT i sterowanie bez kanału SUPLA. Poprawia import z ESP i obsługę tras Thread w kontenerach Proxmox. Z wersji 0.8.0 i 0.8.1 przejdź na 0.9.0 [z konsoli hosta](docs/instrukcja/aktualizacje.md).
 
 **[Wydanie 0.8.1](docs/wydania/v0.8.1.md)** pozwala [przenieść sieć Thread i sparowane urządzenia Matter](docs/instrukcja/import-z-esp.md#który-tryb-wybrać) także z ESP 0.1.39 i 0.1.40. Dodaje grupy świateł z samą regulacją jasności oraz wybór anteny na XIAO ESP32-C6 z odpowiednim firmware.
 

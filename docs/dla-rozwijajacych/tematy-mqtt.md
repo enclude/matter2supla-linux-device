@@ -73,7 +73,7 @@ Kanał SUPLA to `MatterDimmer` (ściemniacz z rozszerzenia `matter_light`).
 
 Grupa ma listę `members` w `devices.yaml`. Członek to `{node_id: N, endpoint: E}` dla Matter albo `{ieee: "aa:bb:...", endpoint: E}` dla Zigbee. Grupa publikuje stan na `<prefix>/group/<nazwa>/state` i przyjmuje polecenia na `<prefix>/group/<nazwa>/set`. Używa formatu komunikatów pojedynczego światła tego samego rodzaju.
 
-Tabela opisuje zgodność w gałęzi rozwojowej po 0.8.4. Typ grupy wyznacza format komunikatów i typ kanału SUPLA także po zmianie składu.
+Tabela opisuje zgodność od wersji 0.9.0. Typ grupy wyznacza format komunikatów i typ kanału SUPLA także po zmianie składu.
 
 | Typ grupy | Dozwolone typy członków | Kanał SUPLA | Stan / polecenie |
 | --- | --- | --- | --- |

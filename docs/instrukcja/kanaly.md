@@ -86,7 +86,7 @@ Grupa to **jeden kanał SUPLA** dla kilku świateł. Może łączyć Matter i Zi
 - **Skład** - po rozwinięciu grupy zaznacza się światła i zapisuje przyciskiem „Zapisz skład”. Lista składu pokazuje obecnych członków oraz pasujące lampy z urządzeń, które nie należą do innej grupy.
 - Światło bez własnego kanału po wyjęciu z grupy trafia na listę urządzeń bez kanału.
 
-W gałęzi rozwojowej po 0.8.4 w grupie mogą być światła o różnych możliwościach. Każde musi obsługiwać pełny zakres regulacji grupy. Ta sama zasada obowiązuje przy zmianie składu i parowaniu z wyborem „Do grupy”, dla Matter i Zigbee. Urządzenie może należeć do jednej grupy. Jeśli ma kilka świateł, wszystkie przypisane endpointy muszą należeć do tej samej grupy.
+Od wersji 0.9.0 w grupie mogą być światła o różnych możliwościach. Każde musi obsługiwać pełny zakres regulacji grupy. Ta sama zasada obowiązuje przy zmianie składu i parowaniu z wyborem „Do grupy”, dla Matter i Zigbee. Urządzenie może należeć do jednej grupy. Jeśli ma kilka świateł, wszystkie przypisane endpointy muszą należeć do tej samej grupy.
 
 Jeśli urządzenie już należy do kilku grup z wcześniejszej wersji, bramka zachowuje te przypisania. W edycji składu usuń je ręcznie z pozostałych grup. Aby przenieść urządzenie, usuń z dotychczasowej grupy wszystkie jego światła, a potem dodaj wybrane światła w nowej grupie.
 

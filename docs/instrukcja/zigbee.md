@@ -247,7 +247,7 @@ Zachowanie po powrocie zasilania, jasność po włączeniu i czas włączania us
 
 ## Grupy świateł
 
-Grupa świateł może łączyć żarówki Matter i Zigbee. W gałęzi rozwojowej po 0.8.4 grupa z samą jasnością przyjmuje światła WW, WS i CWS, grupa z regulacją bieli przyjmuje WS i CWS, a grupa kolorowa tylko CWS. Dla członków Zigbee łącznik zakłada dodatkowo **natywną grupę Zigbee** (nazwa `m2s:<nazwa grupy>`), więc gdy w grupie są co najmniej dwie żarówki Zigbee, dostają jedną ramkę grupową i reagują razem. Żarówki Matter dostają polecenie osobno. Opis grup: [Grupy świateł](kanaly.md#grupy-świateł).
+Grupa świateł może łączyć żarówki Matter i Zigbee. Od wersji 0.9.0 grupa z samą jasnością przyjmuje światła WW, WS i CWS, grupa z regulacją bieli przyjmuje WS i CWS, a grupa kolorowa tylko CWS. Dla członków Zigbee łącznik zakłada dodatkowo **natywną grupę Zigbee** (nazwa `m2s:<nazwa grupy>`), więc gdy w grupie są co najmniej dwie żarówki Zigbee, dostają jedną ramkę grupową i reagują razem. Żarówki Matter dostają polecenie osobno. Opis grup: [Grupy świateł](kanaly.md#grupy-świateł).
 
 Grupa steruje wspólnymi funkcjami świateł. Przy sterowaniu pojedynczą żarówką dostępne są wszystkie jej funkcje. Grupy z członkami Zigbee pozostają do sprawdzenia na sprzęcie.
 
