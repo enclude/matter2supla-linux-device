@@ -46,7 +46,8 @@ async def test_plug_with_meter_gets_name_and_linked_meter(paths):
     assert "Lampa salon" in message
     assert captions(manager) == [("onoff", 1, "Lampa salon"), ("meter", 2, "Lampa salon - licznik")]
     supla = yaml.safe_load(paths[1].read_text(encoding="utf-8"))
-    assert [c["initial_caption"] for c in supla["channels"]] == ["Lampa salon", "Lampa salon - licznik"]
+    assert [c["initial_caption"] for c in supla["channels"]] == ["Przełącznik", "Licznik energii"]
+    assert supla["m2s"]["subdevices"][0]["name"] == "Lampa salon (IKEA of Sweden GRILLPLATS Plug)"
     # nazwa endpointu przeszła do kanału, w `names` zostaje tylko nazwa węzła
     assert load_config(paths[0]).names == ((5, 0, "Lampa salon"),)
 

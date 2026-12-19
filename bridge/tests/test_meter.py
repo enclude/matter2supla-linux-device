@@ -233,7 +233,7 @@ async def test_plug_gets_relay_and_meter_channels(tmp_path):
     assert supla["channels"][1]["source"]["state_topic"] == STATE
     assert "output" not in supla["channels"][1]
     lock = json.loads((tmp_path / "supla" / "channels.lock.json").read_text(encoding="utf-8"))
-    assert lock["channels"]["1"] == {"type": "MatterMeter", "name": "grillplats_plug_2_meter"}
+    assert lock["channels"]["1"] == {"type": "MatterMeter", "name": "grillplats_plug_2_meter", "subdevice_id": 1}
     # komendy subskrybowane tylko dla gniazdka
     assert manager.mqtt.subscribed == ["m2s/2/1/onoff/set"]
     assert (STATE, json.dumps({"voltage": 230.0, "current": 0.0, "power": 0.0, "energy": 0.0})) in manager.mqtt.published
