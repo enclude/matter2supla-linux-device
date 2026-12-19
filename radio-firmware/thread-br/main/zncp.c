@@ -50,6 +50,14 @@
 #define M2S_ZB_HAS_KEYS_API 1
 #else
 #define M2S_ZB_HAS_KEYS_API 0
+// Tablica grup APS w 2.0.5: publicznych ezb_aps_group_table_add/remove jeszcze nie ma, ale są funkcje
+// wewnętrzne, które w 2.1.1 te publiczne tylko wywołują (skok bez zmiany argumentów) - kod obu funkcji
+// w bibliotekach 2.0.5 i 2.1.1 dla ESP32-C5 jest identyczny instrukcja po instrukcji (sprawdzone
+// objdump). Bez tego koordynator nie jest w grupie, a pilot IKEA wysyła przyciski na grupę.
+extern ezb_err_t aps_group_table_add(uint16_t group_addr, uint8_t endpoint);
+extern ezb_err_t aps_group_table_remove(uint16_t group_addr, uint8_t endpoint);
+#define ezb_aps_group_table_add aps_group_table_add
+#define ezb_aps_group_table_remove aps_group_table_remove
 #endif
 #include "ezbee/zdo.h"
 #include "ezbee/zha.h"
@@ -929,7 +937,7 @@ static void do_keys(const req_t *r)
 static void do_key_set(const req_t *r)
 {
 #if !M2S_ZB_HAS_KEYS_API
-    respond_status(r->link, r->cmd, r->id, M2S_ZNCP_E_STACK);
+    respond_status(r->link, r->cmd, r->id, M2S_ZNCP_E_UNKNOWN);  // ta wersja stosu nie ma zapisu kluczy
     return;
 #else
     m2s_rd_t rd;
@@ -1077,12 +1085,9 @@ static void handle_request(req_t *r)
             respond_status(r->link, r->cmd, r->id, M2S_ZNCP_E_INVALID);
             break;
         }
-#if M2S_ZB_HAS_KEYS_API
         ezb_err_t e = add ? ezb_aps_group_table_add(group, ep) : ezb_aps_group_table_remove(group, ep);
-#else
-        ESP_LOGW(TAG, "grupa 0x%04x: tablica grup niedostępna w tej wersji stosu - pominięte", group);
-        ezb_err_t e = EZB_ERR_NONE;
-#endif
+        ESP_LOGI(TAG, "grupa 0x%04x, punkt %u: %s - kod 0x%x", group, ep, add ? "dodanie" : "usunięcie",
+                 (unsigned)e);
         respond_status(r->link, r->cmd, r->id,
                        e == EZB_ERR_NONE || (!add && e == EZB_ERR_NOT_FOUND) ? M2S_ZNCP_OK
                        : e == EZB_ERR_NO_MEM                                ? M2S_ZNCP_E_NO_MEM
