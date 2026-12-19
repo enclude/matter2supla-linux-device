@@ -155,6 +155,67 @@ async def test_phone_menu_and_matter_list(tmp_path):
     assert not errors, errors
 
 
+@pytest.mark.parametrize("subdevice_id, other_channels", [(None, []), (7, []), (7, [14, 16])])
+async def test_remove_supla_confirms_subdevice_channels(tmp_path, subdevice_id, other_channels):
+    manager, _, runner, listener = await panel(tmp_path, PANEL_PASSWORD)
+    dev = manager.config.devices[0]
+    channels = [dev.supla_channel, *other_channels] if subdevice_id else []
+    dialogs = []
+    requests = []
+    try:
+        async with playwright_api.async_playwright() as p:
+            browser = await browser_or_skip(p)
+            page = await browser.new_page()
+
+            async def status(route):
+                data = await (await route.fetch()).json()
+                state = next(d for d in data["devices"] if d["name"] == dev.name)
+                state.update(subdevice_id=subdevice_id, subdevice_channels=channels)
+                await route.fulfill(json=data)
+
+            async def remove(route):
+                requests.append(route.request.post_data_json)
+                await route.fulfill(json={"ok": True, "message": "Kanały wycofane"})
+
+            async def answer(dialog):
+                dialogs.append((dialog.type, dialog.message))
+                await dialog.accept()
+
+            await page.route("**/api/state", status)
+            await page.route("**/api/devices/*/remove-supla", remove)
+            page.on("dialog", answer)
+            base = f"http://127.0.0.1:{listener.ports[0]}"
+            await page.goto(base + "/login")
+            await page.fill("#password", PANEL_PASSWORD)
+            await page.click("button")
+            await page.wait_for_url(base + "/")
+            await page.goto(base + "/#kanaly")
+            row = page.locator("#devices .item", has_text=dev.caption or dev.name).first
+            await row.get_by_role("button", name="Szczegóły").click()
+            group = row.get_by_role("button", name="Zamień w grupę")
+            separate = row.get_by_role("link", name="utworzyć osobną grupę")
+            if subdevice_id:
+                assert await group.count() == 0
+                assert await separate.get_attribute("href") == "#grupy"
+            else:
+                assert await group.is_visible()
+                assert await separate.count() == 0
+            async with page.expect_response("**/api/devices/*/remove-supla"):
+                await row.get_by_role("button", name="Usuń z SUPLA…").click()
+            assert requests == [{"confirm": True, "subdevice_channels": channels}]
+            kind, message = dialogs[0]
+            assert kind == "confirm"
+            if other_channels:
+                assert f"kanały {', '.join(map(str, channels))}" in message
+                assert "SUPLA Cloud usuwa razem wszystkie kanały tego podurządzenia" in message
+            else:
+                assert f"Usunąć kanał {dev.supla_channel}" in message
+            await browser.close()
+    finally:
+        await listener.close()
+        await runner.cleanup()
+
+
 async def test_inline_controls_read_only_without_password(tmp_path):
     manager, client, runner, listener = await panel(tmp_path, None)
     errors: list[str] = []

@@ -1612,7 +1612,8 @@ const sliderHold = {};  // nazwa urządzenia -> czas ostatniego ruchu suwakiem (
 const openRows = new Set();  // rozwinięte wiersze - lista jest przebudowywana co 2 s
 const TYPE_LABEL = { onoff: "gniazdko / przekaźnik", light_cct: "światło z regulacją bieli", light_dimmer: "ściemniacz (sama jasność)", light_rgb: "światło kolorowe (RGB + biel)", meter: "licznik energii", leak: "czujnik zalania", climate: "czujnik temperatury i wilgotności", co2: "czujnik CO2", pm25: "czujnik pyłu PM2.5", thermo: "czujnik temperatury", motion: "czujnik ruchu", contact: "czujnik otwarcia", light_group: "grupa świateł", light_rgb_group: "grupa świateł kolorowych", cover: "roleta", cover_relays: "roleta (2 przekaźniki)", virtual_switch: "przełącznik wirtualny", virtual_dimmer: "ściemniacz wirtualny", virtual_cct: "żarówka wirtualna z regulacją bieli", virtual_rgb: "żarówka wirtualna RGB" };
 const VIRTUAL_REMOVE_CONFIRM = "Usunąć kanał wirtualny? Kanał zostanie w SUPLA jako wolny (offline) i przejmie go następny kanał wirtualny tego rodzaju (SUPLA zachowa nazwę nadaną w Cloud). Żeby usunąć kanał z SUPLA całkiem, użyj „Usuń z SUPLA…”.";
-const RENAME_PROMPT = "Nazwa w panelu (lokalna, nie jest wysyłana do SUPLA Cloud). Kanał dostaje ją w SUPLA tylko przy pierwszej rejestracji, np. po zmianie konta lub serwera - istniejącej nazwy w Cloud nie zmienia:";
+const RENAME_PROMPT = "Podaj nazwę w panelu. Kanał otrzymuje nazwę w SUPLA przy pierwszej rejestracji, np. po zmianie konta lub serwera.";
+const RENAME_SUBDEVICE_PROMPT = " Podczas rejestracji Cloud aktualizuje też nagłówek podurządzenia.";
 let lastState = { devices: [] };
 const ADD_CHANNEL_CONFIRM = "Dodać kanał SUPLA? Typu kanału nie da się później zmienić; sam kanał można usunąć (w SUPLA Cloud albo tutaj) razem z jego historią.";
 const REMOVE_SUPLA_CONFIRM = (dev) => `Usunąć kanał ${dev.supla_channel}${dev.caption ? " „" + dev.caption + "”" : ""} z SUPLA?\n\n` +
@@ -1620,6 +1621,10 @@ const REMOVE_SUPLA_CONFIRM = (dev) => `Usunąć kanał ${dev.supla_channel}${dev
   `Żeby tylko schować kanał, wyłącz w SUPLA Cloud „Pokaż w urządzeniach klienckich”.\n\n` +
   `Lepiej usunąć kanał w SUPLA Cloud (kanał ${dev.supla_channel}, „Usuń”) - bramka dostosuje się sama, bez przerwy w pracy. ` +
   `Po usunięciu tutaj bramka jest w SUPLA offline, dopóki nie usuniesz kanału ${dev.supla_channel} także w SUPLA Cloud.`;
+const REMOVE_SUBDEVICE_CONFIRM = (dev, channels) => `Usunąć z SUPLA kanały ${channels.join(", ")}?\n\n` +
+  "SUPLA Cloud usuwa razem wszystkie kanały tego podurządzenia. Ich historia, sceny i harmonogramy przepadną." +
+  (dev.detached ? "\n\n" : " Urządzenie zostanie sparowane.\n\n") +
+  "Po potwierdzeniu bramka będzie w SUPLA offline, dopóki nie usuniesz tego podurządzenia w SUPLA Cloud.";
 const DETACH_CONFIRM = (dev, others) => `Odłączyć urządzenie od kanału ${dev.supla_channel}${others.length ? " (i kanałów " + others.join(", ") + " tego samego urządzenia)" : ""}? Kanały zostaną w SUPLA z historią i nazwą, ale będą offline, dopóki nie podłączysz do nich urządzenia („Podłącz urządzenie”). Światło wyjdzie z grup.`;
 const REMOVE_ASK_ZIGBEE = "Usunąć też to urządzenie z sieci Zigbee? Tak - dostanie polecenie opuszczenia sieci (trzeba je będzie sparować od nowa). Anuluj - zostanie w sieci, na liście urządzeń bez kanału, gotowe do ponownego podłączenia.";
 const REMOVE_ASK = "Usunąć też to urządzenie z kontrolera Matter? Tak - urządzenie zostanie rozparowane (trzeba je będzie sparować od nowa). Anuluj - zostanie sparowane, na liście urządzeń bez kanału, gotowe do ponownego podłączenia.";
@@ -1993,7 +1998,7 @@ function detailsBox(dev, options) {
     rename.disabled = dev.caption_linked;
     if (dev.caption_linked) rename.title = "Nazwa licznika wynika z nazwy gniazdka";
     rename.onclick = () => {
-      const caption = prompt(RENAME_PROMPT, dev.caption);
+      const caption = prompt(RENAME_PROMPT + (dev.subdevice_id ? RENAME_SUBDEVICE_PROMPT : ""), dev.caption);
       if (caption !== null) act(() => post(`/api/devices/${encodeURIComponent(dev.name)}/caption`, { caption }));
     };
     tools.append(rename);
@@ -2008,7 +2013,7 @@ function detailsBox(dev, options) {
     remove.onclick = () => { if (confirm(VIRTUAL_REMOVE_CONFIRM)) act(() => post(`/api/virtual/${encodeURIComponent(dev.name)}/remove`, {})); };
     tools.append(remove);
   }
-  if (dev.can_group) {
+  if (dev.can_group && !dev.subdevice_id) {
     const toGroup = el("button", null, "Zamień w grupę");
     toGroup.title = "Kanał tego światła staje się grupą świateł z tym światłem (ten sam kanał SUPLA)";
     toGroup.onclick = () => { if (confirm(GROUP_CONFIRM)) act(() => post(`/api/devices/${encodeURIComponent(dev.name)}/to-group`, {})); };
@@ -2025,17 +2030,30 @@ function detailsBox(dev, options) {
     tools.append(detach);
   }
   if (dev.supla_channel >= 0 && !options.placeholder) {
+    const subdeviceChannels = dev.subdevice_channels ?? [];
     const drop = el("button", "danger", "Usuń z SUPLA…");
-    drop.title = "Usuwa kanał z SUPLA razem z historią (zalecane: usunąć go w SUPLA Cloud)";
+    drop.title = subdeviceChannels.length > 1 ? "Usuwa wszystkie kanały podurządzenia razem z historią"
+      : "Usuwa kanał z SUPLA razem z historią (zalecane: usunąć go w SUPLA Cloud)";
     drop.onclick = () => {
-      if (!confirm(REMOVE_SUPLA_CONFIRM(dev))) return;
-      act(async () => { const r = await post(`/api/devices/${encodeURIComponent(dev.name)}/remove-supla`, { confirm: true }); alert(r.message); });
+      const message = subdeviceChannels.length > 1 ? REMOVE_SUBDEVICE_CONFIRM(dev, subdeviceChannels) : REMOVE_SUPLA_CONFIRM(dev);
+      if (!confirm(message)) return;
+      act(async () => {
+        const r = await post(`/api/devices/${encodeURIComponent(dev.name)}/remove-supla`, { confirm: true, subdevice_channels: subdeviceChannels });
+        alert(r.message);
+      });
     };
     tools.append(drop);
   }
   if (dev.can_reconfigure && !options.placeholder) tools.append(reconfigureButton(dev.node_id));
   if (!isGroup(dev) && !dev.virtual && !dev.detached) tools.append(diagLink(dev.node_id));
   left.append(tools);
+  if (dev.can_group && dev.subdevice_id) {
+    const link = el("a", null, "utworzyć osobną grupę");
+    link.href = "#grupy";
+    const hint = el("p", "hint", "Kanał należy do podurządzenia SUPLA. Możesz ");
+    hint.append(link, " dla tego światła.");
+    left.append(hint);
+  }
   if (dev.replace_options) left.append(replaceBox(dev));
   box.append(left, right);
   return box;
