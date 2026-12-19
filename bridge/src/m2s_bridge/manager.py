@@ -2367,13 +2367,15 @@ class Manager:
         except ZigbeeError as err:
             raise ManagerError(str(err)) from None
 
-    async def zigbee_takeover(self, backup: Any, names_text: str | None = None) -> dict[str, Any]:
-        """Kreator: przejęcie sieci Zigbee2MQTT z jej kopii; opcjonalnie nazwy urządzeń z pliku Zigbee2MQTT."""
+    async def zigbee_takeover(
+        self, backup: Any, names_text: str | None = None, *, devices: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        """Przejmij sieć Zigbee2MQTT z opcjonalnymi nazwami i wskazówkami o urządzeniach."""
         service = self._zigbee_service()
         try:
             check_backup(backup)
             names = await asyncio.to_thread(z2m_names, names_text) if names_text else {}
-            summary = await service.setup_takeover(backup)
+            summary = await service.setup_takeover(backup, devices=devices)
         except ZigbeeError as err:
             raise ManagerError(str(err)) from None
         summary["names"] = await self.import_zigbee_names(names) if names else 0

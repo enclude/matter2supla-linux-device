@@ -1514,10 +1514,10 @@ def create_app(
                 raise ManagerError("ZIP przekracza 8 MiB")
             raw.extend(chunk)
         try:
-            backup, names = await asyncio.to_thread(read_z2m_zip, bytes(raw))
+            backup, names, devices = await asyncio.to_thread(read_z2m_zip, bytes(raw))
         except ZigbeeError as err:
             raise ManagerError(str(err)) from None
-        summary = await manager.zigbee_takeover(backup, names)
+        summary = await manager.zigbee_takeover(backup, names, devices=devices)
         return web.json_response({"ok": True, "summary": summary})
 
     async def zigbee_names(request: web.Request) -> web.Response:

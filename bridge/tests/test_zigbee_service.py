@@ -587,3 +587,49 @@ async def test_device_info_and_reconfigure(data_dir):
     with pytest.raises(ZigbeeError, match="trwa inna operacja"):
         await service.reconfigure(BULB_KEY)
     await stop(task)
+
+
+def test_discovery_uses_only_valid_backup_addresses():
+    backup = dict(BACKUP, devices=[{"ieee_address": address} for address in (
+        "0" * 16, "F" * 16, BACKUP["coordinator_ieee"], None, "non-hex", "0011223344556601", "0011223344556601",
+    )])
+    assert zb._discovery_targets(backup, None) == ["0011223344556601"]
+    assert zb._discovery_targets(backup, {"0011223344556602": "Router"}) == []
+
+
+async def test_takeover_discovers_unknown_devices_once(tmp_path, monkeypatch):
+    core, _ = make_core()
+    gateway = FakeGateway([])
+    requests = []
+    order = [PLUG_IEEE, BULB_IEEE, BULB2_IEEE, CONTACT_IEEE]
+    addresses = [addr.replace(":", "") for addr in order]
+    backup = dict(BACKUP, devices=[{"ieee_address": addr} for addr in addresses])
+
+    async def restore(*args):
+        assert not requests
+
+    async def ask(app, ieee):
+        requests.append(ieee)
+        assert not app.permits
+        if ieee == BULB_IEEE:
+            gateway.add(plug_snapshot())  # gniazdko zgłosiło się samo w trakcie wykrywania
+            raise TimeoutError
+
+    monkeypatch.setattr(zb, "_request_nwk", ask)
+    monkeypatch.setattr(zb, "DISCOVERY_START_SEC", 0.01)
+    monkeypatch.setattr(zb, "DISCOVERY_INTERVAL_SEC", 0.01)
+    service = zb.ZigbeeService(SETTINGS, core, tmp_path, factory_for(gateway), restore)
+    await service.setup_takeover(backup, devices={
+        addresses[0]: "EndDevice", addresses[1]: "Router", addresses[3]: "EndDevice",
+    })
+    assert "discover" not in service.status()["setup"]
+    task = await started(service)
+    try:
+        async with asyncio.timeout(2):
+            while len(requests) < 2:
+                await asyncio.sleep(0.01)
+        assert requests == [BULB_IEEE, CONTACT_IEEE]
+        assert "discover" not in service.setup_choice()
+        assert not gateway.application_controller.permits
+    finally:
+        await stop(task)

@@ -291,3 +291,23 @@ def test_settings_and_gateway_class():
     gw = zncp_radio.gateway_class()
     assert gw.radio_type.fget(None).controller is zncp_radio.ControllerApplication
     assert zncp_radio.RadioTypeInfo().pretty_name == zncp_radio.DISPLAY_NAME
+
+
+async def test_discovery_requests_current_nwk_and_waits_for_response(box, tmp_path, monkeypatch):
+    app = await _app(tmp_path)
+    try:
+        await zb._request_nwk(app, str(BULB))
+        frame = box.sent[-1]
+        assert (frame.dst, frame.profile, frame.cluster, frame.src_ep, frame.dst_ep) == (0xFFFD, 0, 0, 0, 0)
+        assert frame.asdu[1:] == BULB.serialize() + bytes([0, 0])
+        assert BULB not in app.devices
+        joins = []
+        monkeypatch.setattr(app, "handle_join", lambda **kwargs: joins.append(kwargs))
+        response = frame.asdu[:1] + bytes([0]) + BULB.serialize() + t.NWK(0x1234).serialize()
+        box.aps(0x1234, 0x8000, response, profile=0, src_ep=0, dst_ep=0)
+        async with asyncio.timeout(1):
+            while not joins:
+                await asyncio.sleep(0.01)
+        assert joins[0]["ieee"] == BULB and joins[0]["nwk"] == 0x1234
+    finally:
+        await app.shutdown()

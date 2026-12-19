@@ -32,6 +32,7 @@ import json
 import logging
 import os
 import random
+import re
 import shutil
 import tempfile
 import time
@@ -64,6 +65,9 @@ JOIN_LIST_KEPT = 20
 GROUP_PREFIX = "m2s:"  # nazwa natywnej grupy Zigbee dla grupy świateł łącznika
 GROUP_ID_RANGE = (0x0100, 0xFEFF)  # jak w zha: poniżej 0x0100 przydzielają piloty touchlink
 TAKEOVER_NAME = "takeover.json"  # kopia z Zigbee2MQTT czekająca na zapis do radia (zawiera klucz sieci)
+DISCOVERY_START_SEC = 30.0
+DISCOVERY_INTERVAL_SEC = 5.0
+DISCOVERY_LIMIT = 256
 RESTORE_COUNTER_MARGIN = 10_000  # zapas nad świeżym licznikiem ramek sprzed zatrzymania Zigbee
 ENERGY_SCAN_CHANNELS = zm.CHANNELS
 # Piloty: klastry wyjściowe (OnOff, LevelControl, Scenes) wiązane z grupą, w której jest koordynator - jak
@@ -474,6 +478,34 @@ async def restore_backup(
 # --- usługa ------------------------------------------------------------------------------------------
 
 
+def _discovery_targets(backup: dict[str, Any], devices: dict[str, str] | None) -> list[str]:
+    """Po imporcie pytaj o znane IEEE. Krótkie adresy z kopii mogły się już zmienić."""
+    targets: dict[str, int] = {}
+    for entry in backup.get("devices") or []:
+        address = entry.get("ieee_address") if isinstance(entry, dict) else None
+        if not isinstance(address, str) or not re.fullmatch(r"[a-fA-F0-9]{16}", address):
+            continue
+        ieee = address.lower()
+        if ieee in ("0" * 16, "f" * 16, backup["coordinator_ieee"].lower()):
+            continue
+        if devices is not None and ieee not in devices:
+            continue
+        targets[ieee] = 0 if devices and devices[ieee] == "Router" else 1
+    return sorted(targets, key=targets.get)[:DISCOVERY_LIMIT]
+
+
+async def _request_nwk(app: Any, ieee: str) -> None:
+    """zigpy obsłuży NWK_addr_rsp przez handle_join po odpowiedzi z sieci."""
+    import zigpy.types as t
+    import zigpy.zdo
+    from zigpy.zdo.types import AddrRequestType, ZDOCmd
+
+    await zigpy.zdo.broadcast(
+        app, ZDOCmd.NWK_addr_req, grpid=None, radius=0,
+        IEEEAddr=t.EUI64.convert(ieee), RequestType=AddrRequestType.Single, StartIndex=0,
+    )
+
+
 class ZigbeeService:
     """Cykl życia sieci Zigbee w łączniku i jej obsługa dla core.py, manager.py i panelu."""
 
@@ -571,15 +603,19 @@ class ZigbeeService:
         log.info("Zigbee: wybrano nową sieć na kanale %d", channel)
         self._wake.set()
 
-    async def setup_takeover(self, backup: dict[str, Any]) -> dict[str, Any]:
+    async def setup_takeover(
+        self, backup: dict[str, Any], *, devices: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
         """Kreator: przejęcie sieci z kopii Zigbee2MQTT (`coordinator_backup.json`); zwraca podsumowanie."""
         summary = zm.check_backup(backup)
         if self._z2s_busy or self._z2s_pending() or self.configured():
             raise ZigbeeError("sieć Zigbee już jest - kreator służy tylko do pierwszego uruchomienia")
+        targets = _discovery_targets(backup, devices)
         self._write_private(TAKEOVER_NAME, backup)
         self._write_private(
             zm.SETUP_NAME,
-            {"mode": "takeover", "channel": summary["channel"], "source": summary["source"], "at": int(time.time())},
+            {"mode": "takeover", "channel": summary["channel"], "source": summary["source"], "at": int(time.time()),
+             "discover": targets},
         )
         log.info(
             "Zigbee: przejęcie sieci z kopii (%s, kanał %d, urządzeń w kopii %d)",
@@ -824,6 +860,8 @@ class ZigbeeService:
                 "battery_timeout_sec": self.settings.battery_unavailable_sec,
             },
         }
+        if result["setup"]:
+            result["setup"].pop("discover", None)
         if self.running:
             result["network"] = self._network_info()
             result["devices"] = sum(1 for d in self._devices() if d is not None)
@@ -945,6 +983,40 @@ class ZigbeeService:
         self._spawn(self._periodic(), "okresowe")
         if self.settings.ping_sec > 0:
             self._spawn(self._keepalive(), "dostępność")
+
+        if choice.get("mode") == "takeover" and "discover" in choice:
+            targets = choice.pop("discover")
+            # Tylko przy pierwszym uruchomieniu po imporcie, bez odpytywania po każdym restarcie.
+            try:
+                self._write_private(zm.SETUP_NAME, choice)
+            except OSError:
+                log.warning("Zigbee: nie można zapisać stanu wykrywania po imporcie - pomijam odpytywanie")
+            else:
+                if isinstance(targets, list) and targets:
+                    self._spawn(self._discover_imported(targets), "wykrywanie po imporcie")
+
+    async def _discover_imported(self, targets: list[str]) -> None:
+        await asyncio.sleep(DISCOVERY_START_SEC)
+        app = self.gateway.application_controller
+        sent = failed = 0
+        for address in targets[:DISCOVERY_LIMIT]:
+            while self._busy or self.permit_until > time.monotonic():
+                await asyncio.sleep(DISCOVERY_INTERVAL_SEC)
+            if not self.running or self._lost.is_set() or self._z2s_busy:
+                return
+            if not isinstance(address, str) or not re.fullmatch(r"[a-f0-9]{16}", address):
+                continue
+            ieee = bytes.fromhex(address).hex(":")
+            if self._known(ieee) or any(str(key) == ieee for key in getattr(app, "devices", {})):
+                continue
+            try:
+                async with asyncio.timeout(COMMAND_TIMEOUT_SEC):
+                    await _request_nwk(app, ieee)
+                sent += 1
+            except Exception:  # awaria jednego zapytania nie przerywa pracy sieci
+                failed += 1
+            await asyncio.sleep(DISCOVERY_INTERVAL_SEC)
+        log.info("Zigbee: wykrywanie po imporcie - wysłano %d zapytań, błędów nadawania %d", sent, failed)
 
     def _listen_radio(self, app: Any) -> None:
         """Ramki i ponowne dołączenia urządzeń wprost z zigpy (zha zgłasza tylko pierwsze dołączenie).
