@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-"""Grupa z samą regulacją jasności w Chromium z atrapą API grup."""
+"""Zgodność świateł z grupami w Chromium z atrapą API."""
 
 import pytest
 
@@ -11,12 +11,29 @@ from conftest import PANEL_PASSWORD
 from test_channels_browser import browser_or_skip, panel
 
 
-async def test_dimmer_group_controls(tmp_path):
-    _, _, runner, listener = await panel(tmp_path, PANEL_PASSWORD)
-    kind = "light_dimmer_group"
-    group = dict(name="grupa-jasnosc", caption="Grupa z samą jasnością", type=kind,
+@pytest.mark.parametrize(("kind", "accepted"), [
+    ("light_dimmer_group", ["WW", "WS", "CWS"]),
+    ("light_group", ["WS", "CWS"]),
+    ("light_rgb_group", ["CWS", "CWS ze starego API"]),
+])
+async def test_group_compatible_lights(tmp_path, kind, accepted):
+    _, _, runner, listener = await panel(tmp_path, PANEL_PASSWORD, auto_add=False)
+    group = dict(name="grupa-testowa", caption="Grupa testowa", type=kind,
                  supla_channel=-1, members=[], state="unavailable", can_command=False)
-    lamp = dict(node_id="4", endpoint=1, kind=kind, label="TRÅDFRI WW", available=True, supla_channel=None)
+    other = dict(group, name="inna-grupa", caption="Inna grupa", members=[{"node_id": "8", "endpoint": 1}])
+    labels = ["WW", "WS", "CWS", "CWS ze starego API"]
+    group_kinds = ["light_dimmer_group", "light_group", "light_rgb_group"]
+    lights = [
+        dict(node_id=str(index + 4), endpoint=1, kind=group_kinds[min(index, 2)],
+             label=label, available=True, supla_channel=None)
+        for index, label in enumerate(labels)
+    ]
+    for index, lamp in enumerate(lights[:3]):
+        lamp["compatible_groups"] = group_kinds[:index + 1]
+    lights.extend(
+        dict(lights[2], node_id="8", endpoint=endpoint, label=f"Zajęta lampa, endpoint {endpoint}")
+        for endpoint in (1, 2)
+    )
     requests = []
     try:
         async with playwright_api.async_playwright() as p:
@@ -25,9 +42,10 @@ async def test_dimmer_group_controls(tmp_path):
 
             async def status(route):
                 data = await (await route.fetch()).json()
+                data["devices"].append(other)
                 if requests:
                     data["devices"].append(group)
-                data["lights"].append(lamp)
+                data["lights"] = lights
                 await route.fulfill(json=data)
 
             async def create(route):
@@ -38,6 +56,9 @@ async def test_dimmer_group_controls(tmp_path):
                 payload = route.request.post_data_json
                 requests.append(payload)
                 group.update(members=payload["members"], supla_channel=1, state="on", brightness=75, can_command=True)
+                lamp = next(lamp for lamp in lights if lamp["label"] == accepted[0])
+                lamp.update(available=False, compatible_groups=[])
+                other["members"].append(payload["members"][0])
                 await route.fulfill(json={"ok": True})
 
             await page.route("**/api/state", status)
@@ -52,27 +73,39 @@ async def test_dimmer_group_controls(tmp_path):
             await page.fill("#group-caption", group["caption"])
             await page.select_option("#group-kind", kind)
             await page.click("#group-preview-count")
-            assert "TRÅDFRI WW" in await page.locator("#group-preview-list").inner_text()
+            preview = page.locator("#group-preview-list li")
+            assert [text.split(" · ")[0] for text in await preview.all_inner_texts()] == accepted
             assert not requests
             await page.get_by_role("button", name="Utwórz grupę").click()
-            await page.locator("#groups summary").click()
-            boxes = page.locator("#groups input[type=checkbox]")
-            assert await boxes.count() == 1
-            await page.get_by_role("checkbox", name="TRÅDFRI WW", exact=False).check()
+            details = page.locator("#groups details", has_text=group["caption"])
+            await details.locator("summary").click()
+            boxes = details.locator("label.check")
+            assert [text.split(" · ")[0] for text in await boxes.all_inner_texts()] == accepted
+            for box in await boxes.get_by_role("checkbox").all():
+                await box.check()
             page.once("dialog", lambda dialog: dialog.accept())
-            await page.get_by_role("button", name="Zapisz skład").click()
-            await page.locator("#groups summary", has_text="kanał 1").wait_for()
+            await details.get_by_role("button", name="Zapisz skład").click()
+            await details.locator("summary", has_text="kanał 1").click()
             assert requests == [
                 {"caption": group["caption"], "members": [], "kind": kind},
-                {"members": [{"node_id": "4", "endpoint": 1}]},
+                {"members": [
+                    {"node_id": lamp["node_id"], "endpoint": lamp["endpoint"]}
+                    for lamp in lights if lamp["label"] in accepted
+                ]},
             ]
+            assert [text.split(" · ")[0] for text in await boxes.all_inner_texts()] == accepted
+            for box in await boxes.get_by_role("checkbox").all():
+                assert await box.is_checked()
+            assert "niedostępne" in await boxes.first.inner_text()
+            assert await preview.all_inner_texts() == ["Brak pasujących świateł."]
             for select in ("#commission-target", "#zb-join-target"):
                 assert await page.locator(f'{select} option[value="group:{group["name"]}"]').count() == 1
-            await page.locator('button[data-tab="kanaly"]').click()
-            await page.click("#chip-lights")
-            row = page.locator(f'.item[data-key="{group["name"]}"]')
-            assert await row.locator(".ctls label").all_inner_texts() == ["Jasność"]
-            assert await row.get_by_role("switch").is_enabled()
+            if kind == "light_dimmer_group":
+                await page.locator('button[data-tab="kanaly"]').click()
+                await page.click("#chip-lights")
+                row = page.locator(f'.item[data-key="{group["name"]}"]')
+                assert await row.locator(".ctls label").all_inner_texts() == ["Jasność"]
+                assert await row.get_by_role("switch").is_enabled()
             await browser.close()
     finally:
         await listener.close()

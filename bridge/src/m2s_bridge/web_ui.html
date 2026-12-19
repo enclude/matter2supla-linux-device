@@ -460,6 +460,9 @@
     #zb-join-form .actions button { width: 100%; }
   }
   #candidate-filter { margin: 12px 0; max-width: 460px; }
+  #group-kind { margin-bottom: 4px; }
+  #group-caption { margin-bottom: 12px; }
+  #groups .check { padding-block: 5px; }
   #group-preview { margin: 0 0 16px; }
   #group-preview-list { overflow-wrap: anywhere; }
   h1 { font-weight: 650; font-size: 21px; letter-spacing: -.5px; }
@@ -486,6 +489,7 @@
     section { padding: 14px 12px; }
     h2 { font-size: 17px; }
     button:not(.info), a.button, .switch, summary { min-height: 44px; }
+    #groups .check { min-height: 44px; align-items: center; }
     .switch .knob { inset: 8px 0; }
     summary { align-content: center; }
     #commission-options { padding-block: 0; }
@@ -598,13 +602,14 @@
       <div class="field">
         <label for="group-caption">Nowa grupa</label>
         <input type="text" id="group-caption" maxlength="100" autocomplete="off" placeholder="np. Żyrandol w salonie" required>
-        <label for="group-kind">Rodzaj świateł w grupie</label>
+        <label for="group-kind">Sterowanie grupą</label>
         <select id="group-kind">
-          <option value="light_group">Z regulacją bieli (np. KAJPLATS WS)</option>
-          <option value="light_rgb_group">Kolorowe (np. KAJPLATS CWS)</option>
-          <option value="light_dimmer_group">Sama jasność (np. TRÅDFRI WW)</option>
+          <option value="light_group">Jasność i temperatura bieli</option>
+          <option value="light_rgb_group">Jasność, temperatura bieli i kolor</option>
+          <option value="light_dimmer_group">Sama jasność</option>
         </select>
-        <p class="hint">Jeden kanał SUPLA dla kilku świateł tego samego rodzaju. Kanał powstaje z pierwszym światłem; rodzaju grupy nie zmienisz później.</p>
+        <p class="hint" id="group-kind-hint"></p>
+        <p class="hint">Jedno urządzenie może należeć do jednej grupy. Pierwsze światło tworzy kanał SUPLA. Typu grupy nie można później zmienić.</p>
       </div>
       <details id="group-preview">
         <summary id="group-preview-count"></summary>
@@ -1632,7 +1637,7 @@ function bindEspImport() {
 }
 
 
-const GROUP_KINDS = { light_group: "light_cct", light_rgb_group: "light_rgb", light_dimmer_group: "light_dimmer" };  // rodzaj grupy -> rodzaj jej świateł
+const GROUP_KINDS = { light_group: "light_cct", light_rgb_group: "light_rgb", light_dimmer_group: "light_dimmer" };  // zastępczy rodzaj nieznanego światła w grupie
 const isGroup = (dev) => dev.type in GROUP_KINDS;
 const LIGHT_KINDS = ["light_cct", "light_rgb", "light_dimmer", "virtual_dimmer", "virtual_cct", "virtual_rgb"];
 const DIMMER_KINDS = ["light_dimmer", "light_dimmer_group", "virtual_dimmer"];  // sama jasność, bez bieli
@@ -1796,13 +1801,13 @@ function diagLink(nodeId) {
 
 const sliderHold = {};  // nazwa urządzenia -> czas ostatniego ruchu suwakiem (nie nadpisujemy w trakcie)
 const openRows = new Set();  // rozwinięte wiersze - lista jest przebudowywana co 2 s
-const GROUP_LIGHT_LABEL = {
-  light_group: "świateł z regulacją bieli",
-  light_rgb_group: "świateł kolorowych",
-  light_dimmer_group: "świateł z samą regulacją jasności",
+const GROUP_LABEL = {
+  light_group: "grupa z regulacją bieli",
+  light_rgb_group: "grupa z regulacją koloru",
+  light_dimmer_group: "grupa z regulacją jasności",
 };
 const TYPE_LABEL = { onoff: "gniazdko / przekaźnik", light_cct: "światło z regulacją bieli", light_dimmer: "ściemniacz (sama jasność)", light_rgb: "światło kolorowe (RGB + biel)", meter: "licznik energii", leak: "czujnik zalania", climate: "czujnik temperatury i wilgotności", co2: "czujnik CO2", pm25: "czujnik pyłu PM2.5", thermo: "czujnik temperatury", motion: "czujnik ruchu", contact: "czujnik otwarcia", cover: "roleta", cover_relays: "roleta (2 przekaźniki)", virtual_switch: "przełącznik wirtualny", virtual_dimmer: "ściemniacz wirtualny", virtual_cct: "żarówka wirtualna z regulacją bieli", virtual_rgb: "żarówka wirtualna RGB" };
-for (const [kind, label] of Object.entries(GROUP_LIGHT_LABEL)) TYPE_LABEL[kind] = "grupa " + label;
+Object.assign(TYPE_LABEL, GROUP_LABEL);
 const VIRTUAL_REMOVE_CONFIRM = "Usunąć kanał wirtualny? Kanał zostanie w SUPLA jako wolny (offline) i przejmie go następny kanał wirtualny tego rodzaju (SUPLA zachowa nazwę nadaną w Cloud). Żeby usunąć kanał z SUPLA całkiem, użyj „Usuń z SUPLA…”.";
 const RENAME_PROMPT = "Podaj nazwę w panelu. Kanał otrzymuje nazwę w SUPLA przy pierwszej rejestracji, np. po zmianie konta lub serwera.";
 const RENAME_SUBDEVICE_PROMPT = " Podczas rejestracji Cloud aktualizuje też nagłówek podurządzenia.";
@@ -2879,14 +2884,35 @@ function renderCounts(state) {
 let shownGroups = null;
 let groupsDirty = false;
 
-function groupPreview(lights) {
-  const matching = lights.filter(l => l.kind === $("group-kind").value);
+function groupMemberNodes(groups) {
+  return new Set(groups.flatMap(group => group.members.map(member => member.node_id)));
+}
+
+const LIGHT_RANGE = { light_dimmer_group: "WW", light_group: "WS", light_rgb_group: "CWS" };
+function groupLampLabel(lamp) {
+  const range = lamp.compatible_groups?.length === 0 ? "" : LIGHT_RANGE[lamp.kind];
+  return [lamp.label, range, nodeName(lamp.node_id)].filter(Boolean).join(" · ");
+}
+
+function groupPreview(lights, groups) {
+  const kind = $("group-kind").value;
+  $("group-kind-hint").textContent = {
+    light_dimmer_group: "Pasują WW, WS i CWS. Zmiana jasności zachowa kolor i temperaturę bieli każdej lampy.",
+    light_group: "Pasują WS i CWS. Kolor lampy CWS możesz nadal zmieniać indywidualnie.",
+    light_rgb_group: "Pasują tylko lampy CWS z regulacją koloru i temperatury bieli.",
+  }[kind];
+  const occupied = groupMemberNodes(groups);
+  const matching = lights.filter(l => fitsGroup(l, kind) && !occupied.has(l.node_id));
   $("group-preview-count").textContent = "Pasujące światła (" + matching.length + ")";
   $("group-preview-list").replaceChildren(...matching.map(l =>
-    el("li", null, l.label + " · " + nodeName(l.node_id) + (l.available ? "" : " · niedostępne"))));
-  if (!matching.length) $("group-preview-list").append(el("li", null, "Brak świateł tego rodzaju."));
+    el("li", null, groupLampLabel(l) + (l.available ? "" : " · niedostępne"))));
+  if (!matching.length) $("group-preview-list").append(el("li", null, "Brak pasujących świateł."));
 }
-$("group-kind").onchange = () => groupPreview(lastState.lights || []);
+$("group-kind").onchange = () => groupPreview(lastState.lights || [], lastState.devices.filter(isGroup));
+
+function fitsGroup(light, kind) {
+  return (light.compatible_groups ?? [light.kind]).includes(kind);
+}
 
 function renderGroups(state) {
   // Skład grup i lista wyboru przy parowaniu; bez przebudowy co 2 s, żeby nie gubić zaznaczeń.
@@ -2896,7 +2922,7 @@ function renderGroups(state) {
   const key = JSON.stringify([groups.map((g) => [g.name, g.caption, g.members]), lights, replaceable.map((d) => [d.name, d.caption, d.detached])]);
   if (key === shownGroups || groupsDirty) return;
   shownGroups = key;
-  groupPreview(lights);
+  groupPreview(lights, groups);
 
   const select = $("commission-target");
   const chosen = select.value;
@@ -2917,16 +2943,17 @@ function renderGroups(state) {
     details.append(el("summary", null, `${group.caption || group.name} · ${TYPE_LABEL[group.type]} · ${group.supla_channel < 0 ? "jeszcze bez kanału" : "kanał " + group.supla_channel} · świateł: ${group.members.length}`));
     const inner = el("div");
     const member = (l) => group.members.some((m) => m.node_id === l.node_id && m.endpoint === l.endpoint);
-    const boxes = lights.filter((l) => l.kind === group.type).map((l) => {
+    const occupied = groupMemberNodes(groups.filter(g => g !== group));
+    const boxes = lights.filter(l => member(l) || (fitsGroup(l, group.type) && !occupied.has(l.node_id))).map((l) => {
       const label = el("label", "check");
       const input = el("input"); input.type = "checkbox"; input.checked = member(l);
       input.dataset.node = l.node_id; input.dataset.endpoint = l.endpoint;
       input.onchange = () => { groupsDirty = true; };
       const where = l.supla_channel != null ? `kanał ${l.supla_channel}` : "bez osobnego kanału";
-      label.append(input, el("span", null, `${l.label} · ${nodeName(l.node_id)} · ${where}` + (l.available ? "" : " · niedostępne")));
+      label.append(input, el("span", null, `${groupLampLabel(l)} · ${where}` + (l.available ? "" : " · niedostępne")));
       return label;
     });
-    if (!boxes.length) inner.append(el("p", "empty", `Brak sparowanych ${GROUP_LIGHT_LABEL[group.type]}.`));
+    if (!boxes.length) inner.append(el("p", "empty", "Brak wolnych świateł pasujących do grupy."));
     const save = el("button", null, "Zapisz skład");
     const status = el("div");
     save.onclick = () => act(async () => {
@@ -2935,7 +2962,7 @@ function renderGroups(state) {
       await post(`/api/groups/${encodeURIComponent(group.name)}/members`, { members });
       groupsDirty = false;
     }, status);
-    inner.append(...boxes, save, status, el("p", "hint", "Światło wyjęte z grupy nie dostaje kanału samo - trafia na listę urządzeń bez kanału."));
+    inner.append(...boxes, save, status, el("p", "hint", "Aby przenieść urządzenie, odznacz wszystkie jego światła i zapisz skład. Osobne kanały pozostaną bez zmian."));
     details.append(inner);
     return details;
   }));
