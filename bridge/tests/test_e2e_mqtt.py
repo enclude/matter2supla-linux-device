@@ -102,3 +102,33 @@ async def test_full_round_trip():
         # sprzątanie zachowanych wiadomości testowych
         for topic in retained:
             await observer.publish(topic, None, retain=True)
+
+
+async def test_zigbee_cloud_pairing_round_trip(tmp_path, monkeypatch):
+    """Prawdziwy broker testowy, atrapy radia i SUPLA. Bez połączenia z Matter."""
+    from m2s_bridge import runner
+    from test_zigbee_manager import finish, join, make
+    from zigbee_fakes import FakeGateway, bulb_snapshot
+
+    host, port = BROKER.rsplit(":", 1)
+    monkeypatch.setattr(runner, "PAIR_REQUEST", f"{PREFIX}/pair/request")
+    monkeypatch.setattr(runner, "PAIR_RESULT", f"{PREFIX}/pair/result")
+    gateway = FakeGateway([])
+    manager, _, radio = await make(tmp_path, gateway)
+    try:
+        async with aiomqtt.Client(host, int(port)) as broker, aiomqtt.Client(host, int(port)) as supla:
+            await broker.subscribe(runner.PAIR_REQUEST, qos=0)
+            await supla.subscribe(runner.PAIR_RESULT, qos=0)
+            async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
+                loop = tasks.create_task(runner._mqtt_loop(broker, manager, tasks))
+                await supla.publish(runner.PAIR_REQUEST, "1234567890abcdef")
+                result = await anext(aiter(supla.messages))
+                assert result.payload == b"1234567890abcdef started" and not result.retain
+                await join(gateway, bulb_snapshot())
+                result = await anext(aiter(supla.messages))
+                assert result.payload == b"1234567890abcdef success" and not result.retain
+                await supla.publish(runner.PAIR_REQUEST, "1234567890abcdef received")
+                await manager.zigbee_join["cloud_received"].wait()
+                loop.cancel()
+    finally:
+        await finish(radio)

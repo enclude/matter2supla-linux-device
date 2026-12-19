@@ -6,12 +6,14 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import json
 import os
 import logging
 import re
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -65,6 +67,7 @@ from .zigbee_model import ZigbeeError, check_backup, z2m_names
 log = logging.getLogger(__name__)
 
 COMMISSION_TIMEOUT_SEC = 300
+CLOUD_PERMIT_TIMEOUT_SEC = 4.0
 ZIGBEE_JOIN_GRACE_SEC = 180  # po zamknięciu sieci urządzenie może jeszcze kończyć rozpoznanie (interview)
 # Co zrobić z urządzeniem po sparowaniu: osobny kanał (domyślnie), bez kanału, `group:<nazwa>`
 # albo roleta na dwóch przekaźnikach (dwa przekaźniki urządzenia jako jeden kanał rolety).
@@ -334,6 +337,7 @@ class Manager:
         self.zigbee_updates: Any = None
         self.data_dir = data_dir
         # Otwarta sieć Zigbee z wyborem „po sparowaniu”: urządzenia spoza `known` czekają na ten wybór.
+        self.zigbee_join_lock = asyncio.Lock()
         self.zigbee_join: dict[str, Any] | None = None
 
     def attach_zigbee(self, service: Any) -> None:
@@ -2107,6 +2111,10 @@ class Manager:
 
     async def start_zigbee_join(self, seconds: int = 300, target: str = TARGET_CHANNEL, name: str = "") -> None:
         """Otwiera sieć Zigbee na `seconds`; nowe urządzenia dostają nazwę i przeznaczenie z formularza."""
+        async with self.zigbee_join_lock:
+            await self._set_zigbee_join(seconds, target, name)
+
+    async def _set_zigbee_join(self, seconds: int, target: str, name: str) -> None:
         service = self._zigbee_service()
         target = target or TARGET_CHANNEL
         name = name.strip()[:MAX_CAPTION_LEN]
@@ -2134,6 +2142,51 @@ class Manager:
         }
         log.info("Zigbee: parowanie przez %d s (po sparowaniu: %s%s)", seconds, target, ", z nazwą" if name else "")
 
+    async def cloud_zigbee_join(self, request_id: str, reply: Callable[[str], Awaitable[None]]) -> None:
+        """Jedno żądanie SUPLA. Nie przejmuj okna z wyborem nazwy, grupy lub zamiany w panelu."""
+        if not self._zigbee_running():
+            await reply("unavailable")
+            return
+        if self.zigbee_join_lock.locked() or self.zigbee.permit_open:
+            await reply("busy")
+            return
+        try:
+            async with self.zigbee_join_lock:
+                try:
+                    async with asyncio.timeout(CLOUD_PERMIT_TIMEOUT_SEC):
+                        await self._set_zigbee_join(300, TARGET_CHANNEL, "")
+                except TimeoutError:
+                    # Radio mogło już odebrać polecenie przed utratą odpowiedzi.
+                    log.warning("Zigbee: brak potwierdzenia parowania z SUPLA, zamykam sieć")
+                    with contextlib.suppress(ManagerError, TimeoutError):
+                        async with asyncio.timeout(CLOUD_PERMIT_TIMEOUT_SEC):
+                            await self._set_zigbee_join(0, TARGET_CHANNEL, "")
+                    raise
+                join = self.zigbee_join
+                assert join is not None
+                join["cloud_id"] = request_id
+                join["cloud_received"] = asyncio.Event()
+                ready = join["cloud_ready"] = asyncio.Event()
+        except (ManagerError, TimeoutError):
+            await reply("unavailable")
+            return
+        await reply("started")
+        while not ready.is_set():
+            if not self._zigbee_running():
+                await reply("unavailable")
+                return
+            if self.zigbee_join is not join or not self.zigbee.permit_open:
+                await reply("timeout")
+                return
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(ready.wait(), 1)
+        await reply("success")
+
+    def cloud_zigbee_received(self, request_id: str) -> None:
+        join = self.zigbee_join
+        if join and join.get("cloud_id") == request_id and join["cloud_ready"].is_set():
+            join["cloud_received"].set()
+
     async def _zigbee_ready(self, node_id: int, joined_now: bool) -> None:
         """Urządzenie Zigbee rozpoznane (zigbee.py): wybór z okna parowania, potem zwykłe dopisanie kanałów."""
         join = self._zigbee_join_active()
@@ -2141,6 +2194,12 @@ class Manager:
             if join is not None and node_id not in join["known"] and node_id not in join["done"]:
                 join["pending"].add(node_id)
                 try:
+                    if joined_now and "cloud_ready" in join:
+                        # Zapis nowych kanałów powoduje restart supla-device. Daj mu czas na wynik SRPC.
+                        join["cloud_ready"].set()
+                        with contextlib.suppress(TimeoutError):
+                            await asyncio.wait_for(join["cloud_received"].wait(), 1)
+                        join["cloud_received"].set()
                     message = await self._apply_zigbee_choice(node_id, join)
                 except (ManagerError, ConfigError, OSError, TimeoutError) as err:
                     message = f"urządzenie sparowane, ale nie udało się go przypisać: {err}"

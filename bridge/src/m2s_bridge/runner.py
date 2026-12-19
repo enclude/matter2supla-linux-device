@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import re
 
 import aiomqtt
 
@@ -64,8 +65,35 @@ async def _matter_loop(manager: Manager) -> None:
         backoff = min(backoff * 2, MATTER_MAX_BACKOFF_SEC)
 
 
+# Stały temat sterowania urządzeniem, niezależny od prefiksu kanałów.
+PAIR_REQUEST = "m2s/bridge/zigbee/pair/request"
+PAIR_RESULT = "m2s/bridge/zigbee/pair/result"
+
+
+def _local_zigbee(manager: Manager) -> bool:
+    mqtt = manager.config.mqtt
+    return (manager.zigbee is not None and manager.zigbee.enabled
+            and mqtt.host == "127.0.0.1" and mqtt.port == 1883)
+
+
+async def _pair_zigbee(mqtt: aiomqtt.Client, manager: Manager, request_id: str) -> None:
+    async def reply(status: str) -> None:
+        await mqtt.publish(PAIR_RESULT, f"{request_id} {status}", qos=0, retain=False)
+
+    await manager.cloud_zigbee_join(request_id, reply)
+
+
 async def _mqtt_loop(mqtt: aiomqtt.Client, manager: Manager, tasks: asyncio.TaskGroup) -> None:
     async for message in mqtt.messages:
+        if str(message.topic) == PAIR_REQUEST:
+            payload = message.payload
+            if message.retain or not _local_zigbee(manager) or not isinstance(payload, (bytes, bytearray)):
+                continue
+            if re.fullmatch(rb"[0-9a-f]{16}", payload):
+                tasks.create_task(_pair_zigbee(mqtt, manager, payload.decode("ascii")))
+            elif re.fullmatch(rb"[0-9a-f]{16} received", payload):
+                manager.cloud_zigbee_received(payload[:16].decode("ascii"))
+            continue
         # Komenda Matter może trwać kilka sekund - nie blokujemy odbioru kolejnych.
         tasks.create_task(
             manager.core.handle_mqtt(str(message.topic), message.payload, bool(message.retain))
@@ -131,6 +159,8 @@ async def _session(manager: Manager) -> None:
         log.info("połączono z brokerem MQTT %s:%d", config.mqtt.host, config.mqtt.port)
         manager.mqtt = mqtt
         try:
+            if _local_zigbee(manager):
+                await mqtt.subscribe(PAIR_REQUEST, qos=0)
             await mqtt.publish(status_topic, "online", qos=1, retain=True)
             await manager.core.publish_all()  # do czasu połączenia z Matter wszystko jest „niedostępne”
             for topic in manager.core.set_topics:
