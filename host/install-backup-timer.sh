@@ -15,7 +15,7 @@
 # Użycie: sudo ./host/install-backup-timer.sh [daily|weekly] [liczba-kopii] [GG:MM]
 #         sudo ./host/install-backup-timer.sh --refresh   odświeża jednostki z zachowaniem harmonogramu
 #                                                       i liczby kopii (host/update.sh, host/post-update.sh);
-#                                                       bez zainstalowanego timera nic nie robi
+#                                                       bez timera kopii odświeża tylko zadania bramki
 set -euo pipefail
 [ "$(id -u)" -eq 0 ] || { echo "Uruchom przez sudo" >&2; exit 1; }
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -30,8 +30,70 @@ m2s_maintenance_enabled && MAINTENANCE=1
 PANEL_UPDATE=0
 m2s_panel_update_enabled && PANEL_UPDATE=1
 SYSTEMD="${M2S_SYSTEMD_DIR:-/etc/systemd/system}"
+AUTO_UPDATE=0
+m2s_auto_update_enabled && AUTO_UPDATE=1
+
+# Niezależne od harmonogramu kopii i uprawnień panelu. Nie nadrabiaj nocnych zadań po starcie.
+install_gateway_timers() {
+  local name calendar delay command
+  mkdir -p "$SYSTEMD"
+  for name in bridge-restart auto-update; do
+    if [ "$name" = bridge-restart ]; then
+      calendar="Tue *-*-* 02:30:00"
+      delay=90min
+      command=restart-bridge.sh
+    else
+      calendar="Wed *-*-01..07 04:15:00"
+      delay=30min
+      command="update.sh --auto"
+    fi
+    cat > "$SYSTEMD/m2s-$name.service" <<UNIT
+[Unit]
+Description=Matter2Supla - $name
+After=docker.service
+Requisite=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=$DIR
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+TimeoutStartSec=60min
+KillMode=mixed
+TimeoutStopSec=15min
+ExecStart=$DIR/host/$command
+UNIT
+    cat > "$SYSTEMD/m2s-$name.timer" <<UNIT
+[Unit]
+Description=Matter2Supla - harmonogram $name
+
+[Timer]
+OnCalendar=$calendar
+RandomizedDelaySec=$delay
+AccuracySec=1us
+Persistent=false
+
+[Install]
+WantedBy=timers.target
+UNIT
+  done
+  systemctl daemon-reload
+  systemctl enable --now m2s-bridge-restart.timer
+  if [ "$AUTO_UPDATE" = 1 ]; then
+    systemctl enable --now m2s-auto-update.timer
+  else
+    systemctl disable --now m2s-auto-update.timer
+  fi
+}
+
 if [ "${1:-}" = --refresh ]; then
-  [ -f "$SYSTEMD/m2s-backup.timer" ] || { echo "Kopia zapasowa z harmonogramem nie jest zainstalowana - pomijam."; exit 0; }
+  if [ ! -f "$SYSTEMD/m2s-backup.timer" ]; then
+    install_gateway_timers
+    printf 'auto_update=%s\n' "$AUTO_UPDATE" | m2s_bridge_write "$DIR/config/host-units" 644
+    echo "Bez harmonogramu kopii - odświeżono tylko zadania bramki."
+    exit 0
+  fi
   CALENDAR="$(sed -n 's/^OnCalendar=//p' "$SYSTEMD/m2s-backup.timer" | head -1)"
   KEEP="$(sed -n 's/^Environment=M2S_BACKUP_KEEP=\([0-9][0-9]*\)$/\1/p' "$SYSTEMD/m2s-backup.service" | head -1)"
   [[ "$CALENDAR" =~ ^[A-Za-z0-9\ \*:,./-]+$ ]] || CALENDAR="*-*-* 03:30:00"
@@ -191,10 +253,13 @@ UNIT
 mkdir -p "$DIR/config"
 m2s_bridge_rm "$DIR/config/backup-request" "$DIR/config/maintenance-request" "$DIR/config/update-request" || true
 # esp_import=2 oznacza obsługę importu pełnego oraz samej sieci Thread i urządzeń Matter.
-printf 'backup=1\nmaintenance=%s\nupdate=%s\nesp_import=%s\n' "$MAINTENANCE" "$PANEL_UPDATE" "$((2 * MAINTENANCE))" | m2s_bridge_write "$DIR/config/host-units" 644 \
+printf 'backup=1\nmaintenance=%s\nupdate=%s\nesp_import=%s\nauto_update=%s\n' "$MAINTENANCE" "$PANEL_UPDATE" "$((2 * MAINTENANCE))" "$AUTO_UPDATE" | m2s_bridge_write "$DIR/config/host-units" 644 \
   || echo "UWAGA: nie zapisano config/host-units (panel nie pokaże przycisków kopii i odtworzenia)" >&2
-systemctl daemon-reload
-systemctl enable --now m2s-backup.timer m2s-backup-prune.timer m2s-backup-manual.path
+install_gateway_timers
+if [ "${1:-}" != --refresh ] || systemctl is-enabled --quiet m2s-backup.timer; then
+  systemctl enable --now m2s-backup.timer
+fi
+systemctl enable --now m2s-backup-prune.timer m2s-backup-manual.path
 if [ "$MAINTENANCE" = 1 ]; then
   systemctl enable --now m2s-maintenance.path
 else

@@ -408,8 +408,8 @@ step "7/7 Sieć Thread i start usług (pierwsza budowa obrazów trwa kilka-kilka
 ./host/init-thread.sh
 SYSTEMD_DIR="${M2S_SYSTEMD_DIR:-/etc/systemd/system}"
 if [ "$BACKUP" = off ]; then
+  ./host/install-backup-timer.sh --refresh >/dev/null
   if [ -f "$SYSTEMD_DIR/m2s-backup.timer" ]; then
-    ./host/install-backup-timer.sh --refresh >/dev/null
     systemctl disable --now m2s-backup.timer >/dev/null 2>&1 || true
     echo "Codzienna kopia zapasowa: wyłączona (kopia ręczna z panelu działa dalej)."
   else
@@ -420,6 +420,13 @@ elif [ -z "$BACKUP" ] && [ -f "$SYSTEMD_DIR/m2s-backup.timer" ]; then
 else
   ./host/install-backup-timer.sh daily 14 "${BACKUP:-03:30}" >/dev/null \
     && echo "Codzienna kopia zapasowa: włączona (${BACKUP:-03:30}, 14 kopii)."
+fi
+
+echo "Restart łącznika we wtorki między 02:30 a 04:00 czasu hosta."
+if m2s_auto_update_enabled; then
+  echo "Miesięczne aktualizacje są domyślnie włączone. Zmień ustawienie w panelu w Ustawienia → Aktualizacje."
+else
+  echo "Miesięczne aktualizacje wyłączone w .env."
 fi
 
 WEB_HOST="$(m2s_bridge_read config/devices.yaml | sed -n '/^web:/,/^[a-z]/ s/^  host: *//p' | head -1 | tr -d "\"'")"

@@ -599,7 +599,7 @@ if [ "$TTY" = 1 ]; then
       out "Podaj godzinę jak 03:30 albo off."
     done
     out "Przycisk „Aktualizuj” w panelu instaluje tylko najnowsze wydanie z oficjalnego repozytorium, najpierw robi"
-    out "kopię, a przy błędzie wraca do poprzedniej wersji. Bez niego aktualizacja tylko z konsoli (host/update.sh)."
+    out "kopię, a przy błędzie wraca do poprzedniej wersji. Harmonogram aktualizacji działa niezależnie od przycisku."
     if yesno "Włączyć aktualizację bramki z panelu?" "$([ "$PANEL_UPDATE" = on ] && echo t || echo n)"; then PANEL_UPDATE=on; else PANEL_UPDATE=off; fi
     if [ "$EXISTING" = 0 ]; then
       if yesno "Pokazywać w panelu informację o nowych wydaniach (raz na dobę pytanie do GitHuba)?" t; then UPDATE_CHECK=on; else UPDATE_CHECK=off; fi

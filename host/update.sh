@@ -2,11 +2,12 @@
 # shellcheck disable=SC1111   # polskie cudzysłowy „…” w komunikatach są zamierzone
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Aktualizacja bramki do wybranego wydania. Nic nie uruchamia tego skryptu samoczynnie (bez timera);
+# Aktualizacja bramki do wybranego wydania. Co miesiąc przez m2s-auto-update.timer,
 # z panelu WWW tylko przez host/panel-update.sh, po kliknięciu „Aktualizuj” i przy M2S_PANEL_UPDATE=1.
 #
 # Użycie (w katalogu projektu):
 #   sudo ./host/update.sh [--check] [--yes] [--without-backup|--skip-backup] [wersja]
+#     --auto     z harmonogramu, tylko nowsze wydanie z kopią, bez dodatkowych argumentów
 #     --check    tylko pokaż wersję zainstalowaną i najnowsze wydanie, niczego nie zmieniaj
 #     --yes      nie pytaj o potwierdzenie
 #     --skip-backup  pomiń kopię stanu i trwałe archiwum projektu, zachowaj automatyczne wycofanie
@@ -255,9 +256,11 @@ albo, jeśli aktualizacja jest pilna, uruchom ponownie z --without-backup (dane 
 }
 
 main() {
-  local check=0 yes=0 without_backup=0 skip_backup=0 wanted="" expect="" arg
+  local auto=0 check=0 yes=0 without_backup=0 skip_backup=0 wanted="" expect="" arg
   for arg in "$@"; do
     case "$arg" in
+      --auto) [ "$#" = 1 ] || die "--auto nie przyjmuje dodatkowych argumentów"
+              auto=1; yes=1 ;;
       --check) check=1 ;;
       --expect=*) expect="${arg#--expect=}"
                   [[ "$expect" =~ ^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$ ]] || die "--expect: wersja ma mieć postać X.Y.Z" ;;
@@ -281,7 +284,20 @@ main() {
   # Repozytorium i skrypty zwykłego użytkownika nie są aktualizowane jako root - najpierw naprawa układu.
   m2s_require_safe_layout
   # Nie w trakcie kopii, odtworzenia ani drugiej aktualizacji (zlecenie z panelu ma już blokadę - dziedziczy ją).
-  [ "$check" = 1 ] || m2s_host_lock || die "inna praca na hoście trwa - nic nie zostało zmienione"
+  if [ "$check" != 1 ] && ! m2s_host_lock; then
+    if [ "$auto" = 1 ]; then echo "Host zajęty - pomijam autoaktualizację."; exit 0; fi
+    die "inna praca na hoście trwa - nic nie zostało zmienione"
+  fi
+  if [ "$auto" = 1 ]; then
+    m2s_auto_update_enabled || { echo "Autoaktualizacja wyłączona na hoście."; exit 0; }
+    # Tylko kod 3 oznacza brak wpisu. Przy błędzie odczytu nie rozpoczynaj aktualizacji.
+    if m2s_bridge_exists "$DIR/config/auto-update.disabled"; then
+      echo "Autoaktualizacja wyłączona w panelu."
+      exit 0
+    else
+      [ "$?" = 3 ] || die "nie można sprawdzić ustawienia autoaktualizacji"
+    fi
+  fi
   command -v docker >/dev/null && docker compose version >/dev/null 2>&1 || die "brak Dockera z wtyczką compose"
 
   UPDATE_DIR="$(readlink -m "${M2S_UPDATE_BACKUP_DIR:-$DIR/backups-update}")"
@@ -294,6 +310,10 @@ main() {
 
   if [ "$check" = 1 ]; then echo "== Wersje"; else m2s_update_progress 1 0 "Sprawdzam wersje"; fi
   CURRENT="$(build_version bridge)"
+  if [ "$auto" = 1 ] && ! [[ "$CURRENT" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "Nie rozpoznano zainstalowanego wydania - pomijam autoaktualizację."
+    exit 0
+  fi
   local latest=""
   if [ -n "$wanted" ]; then
     TARGET="${wanted#v}"
@@ -359,7 +379,7 @@ main() {
       die "w katalogu projektu są lokalne zmiany (lista wyżej). Zatwierdź je albo wycofaj (git stash) i uruchom skrypt ponownie."
     fi
     PREV_REF="$(g symbolic-ref -q --short HEAD || g rev-parse HEAD)"
-    if [ -n "$expect" ]; then
+    if [ -n "$expect" ] || [ "$auto" = 1 ]; then
       g fetch --quiet --tags "$REPO_URL" || die "git fetch z $REPO_URL nie powiódł się"
     else
       g fetch --quiet --tags || die "git fetch nie powiódł się"

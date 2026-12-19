@@ -27,7 +27,7 @@ import yaml
 REPO = Path(__file__).resolve().parents[2]
 HOST_SCRIPTS = ("restore.sh", "factory-reset.sh", "maintenance.sh", "backup.sh", "lib-archive.sh", "lib-safe-io.sh",
                 "lib-thread-mode.sh", "init-thread.sh", "install-backup-timer.sh", "post-update.sh", "import-esp.sh",
-                "lib-safe-io.py", "install.sh", "update.sh", "use-radio-box.sh", "panel-update.sh")
+                "lib-safe-io.py", "install.sh", "update.sh", "use-radio-box.sh", "panel-update.sh", "restart-bridge.sh")
 DATASET = "0e080000000000010000000300000f35060004001fffe0"
 GUID_OLD = "guid: 9FAFB7C79E37098E3736C5AAABAEAAA0\nauthkey: 00112233445566778899AABBCCDDEEFF\n"
 GUID_ARCHIVE = "guid: 0123456789ABCDEF0123456789ABCDEF\nauthkey: 00112233445566778899AABBCCDDEEFF\n"
@@ -135,7 +135,8 @@ class Tree:
         return (self.root / rel).read_text()
 
     def run(self, script: str, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
-        full_env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "FAKE_LOG": str(self.log),
+        full_env = {**os.environ, "M2S_SYSTEMD_DIR": str(self.root.parent / "test-units"),
+                    "PATH": f"{self.bin}:{os.environ['PATH']}", "FAKE_LOG": str(self.log),
                     "FAKE_PY": sys.executable, "FAKE_ROOT": str(self.root), "FAKE_DATASET": DATASET,
                     "COMPOSE_PROFILES": "", **(env or {})}
         full_env.pop("COMPOSE_PROFILES")
@@ -182,9 +183,11 @@ def tree(tmp_path):
 
 
 def test_restore_full_from_panel_keeps_host_settings(tree):
+    tree.write("config/auto-update.disabled", "1\n")
     good = archive(tree.root / "backups" / "m2s-backup-20261217-033000.tar.gz", BACKUP_FILES)
     r = tree.run("restore.sh", str(good), "--force", "--keep-env", "--start")
     assert r.returncode == 0, r.stderr + r.stdout
+    assert tree.text("config/auto-update.disabled") == "1\n"
     assert tree.text("data/supla/guid_auth.yaml") == GUID_ARCHIVE
     assert tree.text("data/matter/server.json") == '{"z": "kopii"}'
     assert not (tree.root / "data/zigbee/zigbee.db").exists()          # dane spoza kopii nie zostają
@@ -260,12 +263,15 @@ def test_restore_identity_only(tree):
 
 
 def test_factory_reset_keeps_identity_and_thread_by_default(tree):
+    tree.write("config/auto-update.disabled", "1\n")
     r = tree.run("factory-reset.sh", "--yes", "--start")
     assert r.returncode == 0, r.stderr + r.stdout
+    assert tree.text("config/auto-update.disabled") == "1\n"
     backups = list((tree.root / "backups-update").glob("m2s-reset-*.tar.gz"))
     assert len(backups) == 1                                           # kopia przed resetem
     with tarfile.open(backups[0]) as tar:
         assert "data/matter/server.json" in tar.getnames()
+        assert "config/auto-update.disabled" not in tar.getnames()
     assert not any((tree.root / "data/matter").iterdir())
     assert not any((tree.root / "data/zigbee").iterdir())
     assert not any((tree.root / "data/bridge").iterdir())
@@ -458,12 +464,20 @@ def test_install_units_and_refresh(tree):
     units.mkdir()
     env = {"M2S_SYSTEMD_DIR": str(units)}
     r = tree.run("install-backup-timer.sh", "--refresh", env=env)
-    assert r.returncode == 0 and "pomijam" in r.stdout and not list(units.iterdir())
+    assert r.returncode == 0 and not (units / "m2s-backup.timer").exists()
+    assert tree.text("config/host-units") == "auto_update=1\n"
+    assert "OnCalendar=Tue *-*-* 02:30:00\nRandomizedDelaySec=90min" in (units / "m2s-bridge-restart.timer").read_text()
+    assert "OnCalendar=Wed *-*-01..07 04:15:00\nRandomizedDelaySec=30min" in (units / "m2s-auto-update.timer").read_text()
+    for name in ("bridge-restart", "auto-update"):
+        assert "Persistent=false" in (units / f"m2s-{name}.timer").read_text()
+        assert f"enable --now m2s-{name}.timer" in tree.calls()
+    assert "host/update.sh --auto" in (units / "m2s-auto-update.service").read_text()
+    assert "host/restart-bridge.sh" in (units / "m2s-bridge-restart.service").read_text()
     r = tree.run("install-backup-timer.sh", "weekly", "7", env=env)
     assert r.returncode == 0, r.stderr
     assert "PathExists=" + str(tree.root / "config/maintenance-request") in (units / "m2s-maintenance.path").read_text()
     assert "maintenance.sh --finish" in (units / "m2s-maintenance.service").read_text()
-    assert tree.text("config/host-units") == "backup=1\nmaintenance=1\nupdate=0\nesp_import=2\n"
+    assert tree.text("config/host-units") == "backup=1\nmaintenance=1\nupdate=0\nesp_import=2\nauto_update=1\n"
     (tree.root / "config/host-units").unlink()
     r = tree.run("post-update.sh", env=env)
     assert r.returncode == 0, r.stderr
@@ -1201,7 +1215,7 @@ def test_maintenance_is_opt_in(tree):
     assert "WYŁĄCZONE" in r.stdout and not (units / "m2s-maintenance.path").exists()
     assert "disable --now m2s-maintenance.path" in tree.calls()
     assert (units / "m2s-backup-manual.path").exists()
-    assert tree.text("config/host-units") == "backup=1\nmaintenance=0\nupdate=0\nesp_import=0\n"
+    assert tree.text("config/host-units") == "backup=1\nmaintenance=0\nupdate=0\nesp_import=0\nauto_update=1\n"
     request(tree, action="factory", keep_identity="1", keep_thread="1")
     r = tree.run("maintenance.sh")
     assert r.returncode == 1 and "wyłączone" in result(tree)["message"]
@@ -1751,13 +1765,13 @@ def test_install_units_for_panel_update(tree):
     assert "KillMode=mixed" in service and "StartLimitIntervalSec=0" in service
     assert "PathExists=" + str(tree.root / "config/update-request") in (units / "m2s-update.path").read_text()
     assert not (units / "m2s-maintenance.path").exists()
-    assert tree.text("config/host-units") == "backup=1\nmaintenance=0\nupdate=1\nesp_import=0\n"
+    assert tree.text("config/host-units") == "backup=1\nmaintenance=0\nupdate=1\nesp_import=0\nauto_update=1\n"
     assert "enable --now m2s-update.path" in tree.calls()
     tree.write(".env", ENV_BASE)                                          # wyłączenie: jednostki znikają
     r = tree.run("post-update.sh", env=env)
     assert r.returncode == 0, r.stderr
     assert not (units / "m2s-update.path").exists() and not (units / "m2s-update.service").exists()
-    assert tree.text("config/host-units") == "backup=1\nmaintenance=0\nupdate=0\nesp_import=0\n"
+    assert tree.text("config/host-units") == "backup=1\nmaintenance=0\nupdate=0\nesp_import=0\nauto_update=1\n"
     assert "Aktualizacja z panelu: wyłączona" in r.stdout
 
 
@@ -2227,3 +2241,69 @@ def test_backup_skips_esp_upload(tree):
     with tarfile.open(out) as tar:
         names = tar.getnames()
     assert not any("esp-import-upload" in name for name in names) and "config/devices.yaml" in names
+
+
+def test_scheduled_restart_running_bridge_only(tree):
+    (tree.bin / "docker").write_text("""#!/bin/bash
+echo "docker $*" >> "$FAKE_LOG"
+case "$*" in
+  "compose ps --status running -q bridge") echo "$RUNNING" ;;
+  "compose restart --no-deps bridge") exit 0 ;;
+  *) exit 1 ;;
+esac
+""")
+    assert tree.run("restart-bridge.sh").returncode == 0
+    assert "compose restart" not in tree.calls()
+    result = tree.run("restart-bridge.sh", env={"RUNNING": "container-id"})
+    assert result.returncode == 0, result.stderr
+    assert tree.calls().count("compose restart --no-deps bridge") == 1
+
+
+def test_scheduled_jobs_skip_busy_host(tree):
+    import fcntl
+
+    (tree.root / "logs").mkdir(mode=0o700, exist_ok=True)
+    with open(tree.root / "logs/host.lock", "a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        for args in [("update.sh", "--auto"), ("restart-bridge.sh",)]:
+            result = tree.run(*args)
+            assert result.returncode == 0 and "Host zajęty" in result.stdout
+    assert "docker" not in tree.calls() and "curl" not in tree.calls()
+
+
+def test_auto_update_opt_out(tree):
+    expect_tree(tree)
+    tree.write("config/auto-update.disabled", "1\n")
+    result = tree.run("update.sh", "--auto")
+    assert result.returncode == 0 and "wyłączona w panelu" in result.stdout
+    (tree.root / "config/auto-update.disabled").unlink()
+    (tree.root / "config/auto-update.disabled").symlink_to(tree.root / ".env")
+    assert tree.run("update.sh", "--auto").returncode != 0
+    (tree.root / "config/auto-update.disabled").unlink()
+    tree.write(".env", tree.text(".env") + 'M2S_AUTO_UPDATE="0" # lokalnie\n')
+    assert tree.run("install-backup-timer.sh", "--refresh").returncode == 0
+    assert "disable --now m2s-auto-update.timer" in tree.calls()
+    assert "auto_update=0" in tree.text("config/host-units")
+    result = tree.run("update.sh", "--auto")
+    assert result.returncode == 0 and "wyłączona na hoście" in result.stdout
+    assert "docker" not in tree.calls() and "curl" not in tree.calls()
+
+
+@pytest.mark.parametrize("current", ["edge", "nieznana", "0.7.1", "0.8.0"])
+def test_auto_update_skip_nonrelease_or_no_newer_version(tree, current):
+    expect_tree(tree)
+    result = tree.run("update.sh", "--auto", env={"FAKE_CURRENT": current, "FAKE_LATEST": "0.7.1"})
+    assert result.returncode == 0, result.stderr
+    assert "compose pull" not in tree.calls()
+    assert not (tree.root / "backups-update").exists()
+
+
+def test_auto_update_latest_with_backup(tree):
+    prepare_update_progress(tree)
+    for extra in ("--skip-backup", "--without-backup", "0.6.1", "--expect=0.7.1"):
+        assert tree.run("update.sh", "--auto", extra).returncode != 0
+    result = tree.run("update.sh", "--auto", env={"FAKE_LATEST": "0.7.1", "M2S_UPDATE_WAIT": "0"})
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "M2S_VERSION=0.7.1" in tree.text(".env")
+    assert "sprawdzam możliwość odtworzenia" in result.stdout
+    assert list((tree.root / "backups-update").rglob("*.tar.gz"))

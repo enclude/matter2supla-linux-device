@@ -95,7 +95,7 @@ done
 
 # 4. Konfiguracja: zostają ustawienia tego hosta i - zależnie od wyboru - tożsamość SUPLA z listą kanałów
 # oraz pudełko radiowe z siecią Thread.
-KEEP=(web-sessions.json web-password.json host-units maintenance-request maintenance-result.json maintenance.log backup-status
+KEEP=(web-sessions.json web-password.json auto-update.disabled host-units maintenance-request maintenance-result.json maintenance.log backup-status
       update-request update-status.json update.log pairing-codes.json)
 if [ "$DROP_IDENTITY" != 1 ]; then
   KEEP+=(supla devices.yaml)

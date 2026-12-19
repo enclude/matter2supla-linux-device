@@ -4,7 +4,7 @@
 # Zadania na hoście po aktualizacji: uruchamia go host/update.sh po udanej aktualizacji (od wersji,
 # która ten plik zawiera), można też ręcznie. Bezpieczny do wielokrotnego uruchamiania.
 #   - jednostki systemd kopii zapasowej i zleceń z panelu (odtworzenie, stan początkowy) odświeżone
-#     z zachowaniem harmonogramu i liczby kopii; bez zainstalowanego timera nic się nie dzieje
+#     z zachowaniem harmonogramu i liczby kopii; niezależnie od nich restart łącznika i autoaktualizacja
 #   - właściciele katalogów, w których skrypty hosta działają jako root (host/lib-safe-io.sh): data/
 #     i data/otbr należą do roota, katalogi kopii backups/ i backups-update/ są root:1000 0750 (łącznik
 #     tylko czyta kopie) - instalacje sprzed tej zmiany miały je jako uid 1000
@@ -12,7 +12,7 @@
 #   - odtworzenie i stan początkowy z panelu są od tej wersji domyślnie wyłączone: jednostka
 #     m2s-maintenance.path jest wyłączana, chyba że .env ma jawnie M2S_HOST_MAINTENANCE=1
 #   - aktualizacja z panelu (m2s-update.path, host/panel-update.sh) jest instalowana tylko przy jawnym
-#     M2S_PANEL_UPDATE=1 w .env - aktualizacja niczego nie włącza sama
+#     M2S_PANEL_UPDATE=1 w .env
 #   - konfiguracja brokera jest w mosquitto/ (katalog roota): dawne config/mosquitto i
 #     config/devices.example.yaml (katalog łącznika) są usuwane
 #   - instalacje z donglem USB sprzed profili compose dostają COMPOSE_PROFILES=usb-thread w .env (bez tego

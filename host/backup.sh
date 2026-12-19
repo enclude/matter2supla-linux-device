@@ -145,7 +145,7 @@ fi
 # pliki firmware urządzeń Zigbee (pobrane i wgrane w panelu - do odtworzenia niepotrzebne)
 # i pliki baz zastąpione spójną kopią.
 SKIP=(data/matter/logs data/bridge/zigbee-ota config/backup-request config/backup-result config/maintenance-request
-      config/maintenance-result.json config/maintenance.log 'config/restore-upload.tar.gz*' 'config/esp-import-upload.m2s*' config/host-units
+      config/maintenance-result.json config/maintenance.log 'config/restore-upload.tar.gz*' 'config/esp-import-upload.m2s*' config/host-units config/auto-update.disabled
       config/backup-status config/update-request config/update-status.json config/update.log
       'config/.m2s-tmp-*' "${SKIP_DB[@]}")
 PRUNE=()

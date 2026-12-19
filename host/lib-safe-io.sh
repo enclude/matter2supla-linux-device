@@ -157,6 +157,12 @@ m2s_maintenance_enabled() {   # zlecenia odtworzenia i stanu początkowego z pan
   [ "$(m2s_env_get M2S_HOST_MAINTENANCE 2>/dev/null)" = 1 ]
 }
 
+m2s_auto_update_enabled() {   # brak ustawienia oznacza zgodę, błędna wartość blokuje automat
+  local value
+  value="$(m2s_env_get M2S_AUTO_UPDATE 2>/dev/null || echo 1)"
+  [ "$value" = 1 ]
+}
+
 m2s_panel_update_enabled() {   # aktualizacja bramki zlecana z panelu: tylko przy jawnym M2S_PANEL_UPDATE=1
   [ "$(m2s_env_get M2S_PANEL_UPDATE 2>/dev/null)" = 1 ]
 }
