@@ -322,7 +322,7 @@ async def test_ncp_box_adopt_view_select_and_release(tmp_path, ncpbox):
     with pytest.raises(radios.RadioError, match="routerem granicznym"):
         await svc.prepare_thread(BOX_ID, "new")
     text = svc.set_zigbee_radio(BOX_ID)
-    assert "docker-compose.zigbee-ncp.yml" in text and "--zigbee=ncp" in text
+    assert "wybór koordynatora Zigbee" in text and "install.sh" not in text
     saved = json.loads((tmp_path / "radios.json").read_text())
     assert saved["zigbee_radio"] == BOX_ID and saved["radios"][0]["zncp_port"] == ncpbox.spinel.port
     assert service(tmp_path).store.radios[BOX_ID].zncp_port == ncpbox.spinel.port   # po restarcie łącznika

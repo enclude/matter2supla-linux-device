@@ -1852,9 +1852,7 @@ class RadioService:
         name = self.name_of(box_id)
         log.info("pudełko radiowe %s jest radiem Zigbee bramki", name)
         if stored.kind == KIND_ZIGBEE_NCP:
-            return (f"{name} jest radiem Zigbee bramki. Sieć Zigbee działa przez nie, gdy w .env jest dodatek "
-                    f"{ADDON_FILES[KIND_ZIGBEE_NCP]} zamiast innego dodatku Zigbee (sudo ./host/install.sh "
-                    "--zigbee=ncp). Pudełko bez sieci dostanie sieć z kopii bramki - sparowane urządzenia zostają.")
+            return f"Zapisano wybór koordynatora Zigbee „{name}”."
         return (f"{name} jest radiem Zigbee bramki. Sieć Zigbee działa przez nie, gdy w .env jest dodatek "
                 f"{ADDON_FILES[KIND_ZIGBEE]} (zamiast zigbee-esp albo zigbee-usb); sieć i sparowane urządzenia "
                 "zostają, bo są w bazie bramki.")

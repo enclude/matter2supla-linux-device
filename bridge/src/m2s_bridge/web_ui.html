@@ -3267,11 +3267,21 @@ function radioCard(b, data) {
     if ((b.rcp || b.zncp) && !b.problem) {
       const zb = el("button", b.zigbee_radio ? null : "primary", b.zigbee_radio ? "Przestań używać jako radia Zigbee" : "Użyj jako radio Zigbee");
       zb.type = "button";
-      zb.onclick = () => {
-        const question = b.zncp
-          ? `Używać „${b.name}” jako radia Zigbee bramki? Sparowane urządzenia zostają - pudełko bez sieci dostanie ją z kopii bramki. Na serwerze w .env musi być dodatek docker-compose.zigbee-ncp.yml zamiast innego dodatku Zigbee (sudo ./host/install.sh --zigbee=ncp).`
-          : `Używać „${b.name}” jako radia Zigbee bramki? Sieć i sparowane urządzenia zostają (są w bazie bramki). Na serwerze w .env musi być dodatek docker-compose.zigbee-box.yml zamiast zigbee-esp albo zigbee-usb.\n\nUwaga: pudełko Zigbee po Wi-Fi (samo radio) jest wycofane - urządzeń na baterii nie da się przez nie sparować.`;
-        if (!b.zigbee_radio && !confirm(question)) return;
+      zb.onclick = async () => {
+        if (!b.zigbee_radio && b.zncp) {
+          const z = lastState.zigbee;
+          const body = [];
+          if (!z?.enabled || z.radio !== "m2s-ncp" || !z.path?.startsWith("box://")) {
+            body.push(textBlock("Aby włączyć obsługę koordynatora przez Wi-Fi, wykonaj poniższe polecenie w katalogu bramki na serwerze."),
+              el("code", null, "sudo ./host/install.sh --zigbee=ncp"));
+          } else if (z.state === "setup") {
+            body.push(textBlock("W zakładce „Sieć → Zigbee” możesz utworzyć nową sieć lub zaimportować istniejącą."));
+          } else {
+            body.push(textBlock("Bramka będzie używać tego koordynatora do obsługi sieci Zigbee."));
+          }
+          if (!await confirmDialog({ title: `Użyć „${b.name}” jako koordynatora Zigbee?`,
+            body, okLabel: "Użyj jako koordynatora" })) return;
+        } else if (!b.zigbee_radio && !confirm(`Używać „${b.name}” jako radia Zigbee bramki? Sieć i sparowane urządzenia zostają (są w bazie bramki). Na serwerze w .env musi być dodatek docker-compose.zigbee-box.yml zamiast zigbee-esp albo zigbee-usb.\n\nUwaga: pudełko Zigbee po Wi-Fi (samo radio) jest wycofane - urządzeń na baterii nie da się przez nie sparować.`)) return;
         radioAct(statusBox, async () => (await radioPost(`/api/radios/${b.id}/zigbee`, { use: !b.zigbee_radio })).message);
       };
       actions.append(zb);
