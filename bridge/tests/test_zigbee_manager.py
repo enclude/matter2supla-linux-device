@@ -40,12 +40,12 @@ SETTINGS = ZigbeeSettings(radio="ziggurat", path="ws://127.0.0.1:9999")
 PLUG_KEY = zigbee_key(PLUG_IEEE)
 
 
-async def make(tmp_path, gateway, setup=True):
+async def make(tmp_path, gateway, setup=True, *, auto_add=True):
     zdir = tmp_path / "zigbee"
     zdir.mkdir()
     if setup:
         (zdir / "setup.json").write_text(json.dumps({"mode": "new", "channel": 15}))
-    manager = Manager(parse_config({}), tmp_path / "devices.yaml", tmp_path / "supla" / "supla-device.yaml", "s", "m")
+    manager = Manager(parse_config({"auto_add": auto_add}), tmp_path / "devices.yaml", tmp_path / "supla" / "supla-device.yaml", "s", "m")
     manager.mqtt = FakeMqtt()
     service = zb.ZigbeeService(SETTINGS, manager.core, zdir, factory_for(gateway))
     manager.attach_zigbee(service)
@@ -121,20 +121,15 @@ async def test_join_with_channel_and_name(tmp_path):
 
 async def test_mixed_group_and_native_zigbee_group(tmp_path):
     gateway = FakeGateway([bulb_snapshot(BULB_IEEE), bulb_snapshot(BULB2_IEEE)])
-    manager, service, task = await make(tmp_path, gateway)
+    manager, service, task = await make(tmp_path, gateway, auto_add=False)
     matter_bulb = bulb_node()
     matter_bulb["node_id"] = 4
     client = FakeClient()
     manager.matter_client = client
     await manager.core.matter_connected(client, [matter_bulb])
-    # światła z kanałami zostawiamy - grupa z trzech kolejnych endpointów: dwa Zigbee i jedno Matter
+    # Trzy światła bez własnych kanałów tworzą jeden kanał grupy.
+    assert not manager.config.devices
     members = [(zigbee_key(BULB_IEEE), 1), (zigbee_key(BULB2_IEEE), 1), (4, 1)]
-    for node_id, endpoint in members:
-        manager.config = manager.config.__class__(**{**manager.config.__dict__, "devices": tuple(
-            d for d in manager.config.devices if (d.node_id, d.endpoint) != (node_id, endpoint)
-        )})
-    # Światła bez własnych kanałów od początku: blokada kanałów z automatycznego dopisania nie dotyczy tej sytuacji.
-    (manager.supla_output.parent / "channels.lock.json").unlink(missing_ok=True)
     group = await manager.create_group("Salon", members)
     assert group.members == tuple(members)
     await service.sync_groups()
