@@ -13,12 +13,13 @@ from m2s_bridge.manager import Manager
 from conftest import make_node
 from test_cover import cover_node
 from test_light import bulb_node
-from test_manager import connect, sensor
+from test_manager import FakeMqtt, connect, sensor
 
 
 async def test_first_report_enables_local_control_without_restart(tmp_path, matter_server):
     matter_server.nodes = [make_node(on=None)]
     manager = Manager(parse_config({"matter": {"url": matter_server.url}, "auto_add": False}), tmp_path / "devices.yaml")
+    manager.mqtt = FakeMqtt()
     task = asyncio.create_task(runner._matter_loop(manager))
     try:
         async with asyncio.timeout(5):
