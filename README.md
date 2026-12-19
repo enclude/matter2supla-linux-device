@@ -67,6 +67,7 @@ Co obsługuje łącznik:
 
 | Funkcja | Stan |
 | --- | --- |
+| [Antena XIAO ESP32-C6](docs/pierwsze-kroki/pudelko-radiowe.md#antena-xiao-esp32-c6) | Po 0.8.0. Na XIAO z `zigbee-ncp` sprawdzono 2026-12-19 zmianę w obie strony przez HTTPS i powrót po 30 s bez potwierdzenia. Panel sprawdzono w Chromium z atrapą. Zasięgu Zigbee nie mierzono. |
 | Gniazdko / przekaźnik (klaster OnOff) | GRILLPLATS na RPi 4B - sterowanie z SUPLA, przycisk, dostępność i licznik |
 | [Nowy układ panelu](docs/instrukcja/panel.md#zakładki), krótsze karty kanałów i osobny wybór Matter lub Zigbee | napisane i sprawdzone w 24 testach Chromium z atrapami; na sprzęcie sprawdzono stronę logowania |
 | [Panel WWW](docs/instrukcja/panel.md) - konto SUPLA, parowanie, sterowanie, diagnostyka i kopie | Na RPi sprawdzono zapis konta, parowanie kodem i zdjęciem QR, sterowanie, diagnostykę i kopię z panelu przed zmianą układu. |

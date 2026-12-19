@@ -215,6 +215,7 @@ Dokumentacja z `docs/` ma być publikowana jako strona GitHub Pages. Robione na 
 
 | Punkt | Stan |
 | --- | --- |
+| [Antena XIAO ESP32-C6](../pierwsze-kroki/pudelko-radiowe.md#antena-xiao-esp32-c6) | Po 0.8.0. Na XIAO z `zigbee-ncp` sprawdzono 2026-12-19 zmianę w obie strony przez HTTPS i powrót po 30 s bez potwierdzenia. Panel sprawdzono w Chromium z atrapą. Zasięgu Zigbee nie mierzono. |
 | [Układ panelu](../instrukcja/panel.md#zakładki) | 2026-12-19. Siedem zakładek, krótsze karty kanałów, wybór Matter lub Zigbee przy dodawaniu urządzenia. Na RPi 4B po wdrożeniu `014243d` sprawdzono usługi, rejestrację SUPLA i stronę logowania. Widoki po zalogowaniu sprawdzono lokalnie w Chromium. [Zrzuty na danych przykładowych](dokumentacja.md#zrzuty-panelu). |
 | Dokumentacja przez GitHub Pages | `mkdocs.yml` i workflow napisane, budowa lokalna `--strict` przechodzi; przebiegu workflow i strony Pages na GitHubie w tej pracy nie sprawdzano |
 | 1.1 Brakujące rodzaje czujników | napisane, testy jednostkowe przechodzą. Czujnik ruchu (`motion`) sprawdzony na sprzęcie 2026-12-16: IKEA MYGGSPRAY sparowany przez Bluetooth na Raspberry Pi, automatyczny kanał ruchu zarejestrowany w SUPLA bez konfliktu kanałów, zdarzenie ruchu dotarło do kanału. Pozostałe typy (`thermo`, `contact`, licznik z `CumulativeEnergyExported`) na sprzęcie i w SUPLA niesprawdzone |

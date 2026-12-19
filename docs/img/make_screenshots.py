@@ -648,6 +648,18 @@ async def main() -> None:
             await shot("zigbee", "#zigbee-section", "panel-zigbee-kreator")
             manager.state["zigbee"] = STATE["zigbee"]
 
+        if wanted("antena"):
+            radio = {**STATE["radios"]["boxes"][1], "name": "XIAO ESP32-C6", "chip": "esp32c6",
+                     "fw": "<wersja z obsługą anteny>", "ours": True, "claimed": True, "claim_window_s": 0,
+                     "zigbee_radio": True, "zncp": {"network": "up", "channel": 15, "connected": True},
+                     "antenna": {"active": "internal", "pending": False, "remaining_s": 0}}
+            manager.state["radios"] = {**STATE["radios"], "boxes": [radio], "thread_radio": None}
+            await open_tab(page, "radia")
+            await page.wait_for_selector(".radio-antenna")
+            await shot("radia", "#radios-list .radio-card", "panel-antena")
+            manager.state["radios"] = STATE["radios"]
+            await page.wait_for_selector(".radio-antenna", state="detached")
+
         if wanted("radia"):
             await open_tab(page, "radia")
             await page.locator("#radios-list .radio-card >> nth=0").locator("details summary", has_text="Liczniki").click()
