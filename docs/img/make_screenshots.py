@@ -526,7 +526,7 @@ async def main() -> None:
 
         async def open_page(width: int, height: int, mobile: bool = False):
             context = await browser.new_context(
-                viewport={"width": width, "height": height}, device_scale_factor=2, is_mobile=mobile, has_touch=mobile, locale="pl-PL"
+                viewport={"width": width, "height": height}, device_scale_factor=2.625 if mobile else 2, is_mobile=mobile, has_touch=mobile, locale="pl-PL"
             )
             page = await context.new_page()
 
@@ -590,6 +590,7 @@ async def main() -> None:
         if wanted("grupy"):
             await open_tab(page, "grupy")
             await page.locator("#groups summary").first.click()
+            await page.click("#group-preview-count")
         await shot("grupy", "#tab-grupy section", "panel-grupy")
         await shot("parowanie", "#tab-parowanie section:has(#commission-form)", "panel-parowanie")
         if wanted("urzadzenia-matter") or wanted("urzadzenia-zigbee") or wanted("parowanie-zigbee"):
@@ -756,7 +757,7 @@ async def main() -> None:
             await page.locator("section:has(#report-prepare)").screenshot(path=OUT / "panel-diagnostyka.png")
 
         if any(wanted(name) for name in ("telefon", "energia-telefon", "menu", "ble-telefon")):
-            phone = await open_page(390, 800, mobile=True)
+            phone = await open_page(412, 915, mobile=True)
             if wanted("ble-telefon"):
                 # Tylko widok formularza. Zastępujemy wykrywanie Web Bluetooth, bez dostępu do radia.
                 manager.state["server"].update(bluetooth=False, ble_proxy=True)

@@ -6,11 +6,15 @@ Panel jest częścią łącznika (`bridge`). Służy do wpisania konta SUPLA, pa
 
 ![Panel Matter2Supla - widok całości](../img/panel.png)
 
-Zrzuty pokazują panel z wersji 0.6.0 i zmiany w kanałach z 0.7.0 na [przykładowych danych](../dla-rozwijajacych/dokumentacja.md#zrzuty-panelu). W starszych wydaniach nazwy i położenie zakładek mogą się różnić.
+Zrzuty pokazują panel z gałęzi rozwojowej na [przykładowych danych](../dla-rozwijajacych/dokumentacja.md#zrzuty-panelu). W starszych wydaniach nazwy i położenie zakładek mogą się różnić.
+
+## Kopiowanie do Markdown
+
+Przed skopiowaniem strony do Markdown rozwiń szczegóły interesującego Cię urządzenia. Panel pokazuje parametry i wartości w tabelach. Wtyczka przeglądarki może pominąć zamknięte sekcje, wykresy i pola formularza. Przed udostępnieniem tekstu sprawdź, czy nie zawiera kodów parowania, danych konta, adresów lub nazw prywatnych. Do zgłaszania problemów możesz też użyć zanonimizowanego raportu z diagnostyki `/dev`.
 
 ## Zakładki
 
-Na telefonie na górze znajdziesz „Kanały”, „Grupy” i „Akcje”. Pozostałe zakładki otworzysz przez „Menu”. Aby sparować sprzęt, w „Kanałach” wybierz „Dodaj urządzenie”.
+Na szerokim ekranie zakładki znajdziesz po lewej. Na telefonie na górze znajdziesz „Kanały”, „Grupy” i „Akcje”. Pozostałe zakładki otworzysz przez „Menu”. Aby sparować sprzęt, w „Kanałach” wybierz „Dodaj urządzenie”.
 
 ![Rozwinięte menu telefonu z dostępem do Urządzeń, Sieci i Ustawień](../img/panel-menu.png){ width="390" }
 

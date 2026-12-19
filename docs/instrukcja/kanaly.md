@@ -76,6 +76,8 @@ Nazwę można nadać już przy parowaniu (pole „Nazwa”, [Parowanie](../pierw
 
 ## Grupy świateł
 
+Przy tworzeniu grupy wybierz rodzaj światła i rozwiń „Pasujące światła”. Sprawdzisz nazwy dostępnych i niedostępnych lamp przed utworzeniem grupy. Sam podgląd niczego nie zapisuje.
+
 ![Sekcja „Grupy świateł”](../img/panel-grupy.png)
 
 Grupa to **jeden kanał SUPLA** dla kilku świateł. Może łączyć Matter i Zigbee. Światło może zachować własny kanał lub należeć do grupy bez osobnego kanału.
@@ -120,6 +122,8 @@ Obsługa:
 Szczegóły (tematy MQTT, typy kanałów, plik stanu): [Tematy MQTT](../dla-rozwijajacych/tematy-mqtt.md#kanały-wirtualne). Panel sprawdzony wyrenderowaniem na przykładowych danych; sterowanie z aplikacji SUPLA niesprawdzone.
 
 ## Urządzenia bez kanału
+
+Od czterech pozycji możesz przeszukać tę listę po nazwie, modelu lub adresie. „Kanały” i „Grupy” pokazują nazwę wyjścia Zigbee, a jeśli jej brakuje, nazwę urządzenia z importu Zigbee2MQTT. Przy kilku wyjściach numer endpointu pozwala je odróżnić. Istniejące kanały zachowują własne nazwy.
 
 ![Sekcja „Urządzenia bez kanału”](../img/panel-bez-kanalu.png)
 
