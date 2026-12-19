@@ -69,15 +69,18 @@ STATE = {
     "mqtt_connected": True,
     "matter_connected": True,
     "server": {"version": "matter.js/0.16", "thread_dataset_set": True, "bluetooth": True},
-    "wifi": {"ssid": "PrzykladowaSiec", "password_set": True, "controller_set": True,
-             "controller_ssid": "PrzykladowaSiec", "synced": True, "error": None},
+    "wifi": {"ssid": "<sieć-wi-fi>", "password_set": True, "controller_set": True,
+             "controller_ssid": "<sieć-wi-fi>", "synced": True, "error": None},
     "auto_add": True,
+    "virtual": {"count": 0, "limit": 16},
+    "gateway_update": {"current": "0.5.0", "latest": "0.5.1", "available": True,
+                       "supported": True, "can_update": True, "release": True},
     "version": {
-        "current": "0.2.0",
+        "current": "0.5.0",
         "revision": "4f1c2d7a9b3e5f60718293a4b5c6d7e8f9012345",
-        "latest": "0.3.0",
+        "latest": "0.5.1",
         "update_available": True,
-        "url": "https://github.com/enclude/matter2supla-linux-device/releases/tag/v0.3.0",
+        "url": "https://github.com/enclude/matter2supla-linux-device/releases/tag/v0.5.1",
     },
     "supla": {"server": "svrXX.supla.org", "mail": "<e-mail-konta>"},
     "supla_error": None,
@@ -140,22 +143,22 @@ STATE = {
          "can_identify": False, "groups": []},
     ],
     "lights": [
-        {"node_id": "3", "endpoint": 1, "label": "Lampa - salon", "available": True, "supla_channel": 1},
-        {"node_id": "5", "endpoint": 1, "label": "KAJPLATS GU10 WS 575lm", "available": True, "supla_channel": None},
-        {"node_id": "6", "endpoint": 1, "label": "KAJPLATS GU10 WS 575lm", "available": True, "supla_channel": None},
+        {"node_id": "3", "endpoint": 1, "kind": "light_group", "label": "Lampa - salon", "available": True, "supla_channel": 1},
+        {"node_id": "5", "endpoint": 1, "kind": "light_group", "label": "KAJPLATS GU10 WS 575lm", "available": True, "supla_channel": None},
+        {"node_id": "6", "endpoint": 1, "kind": "light_group", "label": "KAJPLATS GU10 WS 575lm", "available": True, "supla_channel": None},
     ],
     "candidates": [
-        {"node_id": "4", "transport": "matter", "available": True, "vendor": "IKEA of Sweden", "product": "MYGGBETT door/window sensor",
+        {"node_id": "4", "transport": "matter", "available": True, "vendor": "IKEA of Sweden", "product": "Przykładowy czujnik Matter",
          "endpoint": None, "supported": False, "reason": "typ urządzenia jeszcze nieobsługiwany", "control": None},
         {"node_id": str((1 << 64) + 0x00124B000000A04), "transport": "zigbee", "ieee": "00:01:24:b0:00:00:0a:04",
-         "available": True, "vendor": "Przykładowy producent", "product": "Pilot Zigbee", "endpoint": None,
-         "supported": False, "reason": "typ urządzenia jeszcze nieobsługiwany", "control": None, "can_remove": True},
+         "available": True, "vendor": "Przykładowy producent", "product": "Pilot Zigbee", "endpoint": None, "remote": True,
+         "supported": False, "reason": "pilot - przypisz przyciski w sekcji Piloty", "control": None, "can_remove": True},
     ],
     "commission": {"running": False, "message": None, "error": None},
     "zigbee": {
         "enabled": True, "state": "running", "error": None, "radio": "ziggurat", "path": "ws://127.0.0.1:9999",
         "default_channel": None, "preferred_channels": [15, 20, 25, 11], "setup": {"mode": "takeover", "channel": 20},
-        "permit_left": 42, "busy": None, "backup_at": NOW - 3600, "backup_error": None, "topology_at": NOW - 60,
+        "permit_left": 0, "busy": None, "backup_at": NOW - 3600, "backup_error": None, "topology_at": NOW - 60,
         "network": {"channel": 20, "pan_id": "0x1a62", "extended_pan_id": "dd:dd:dd:dd:dd:dd:dd:dd",
                     "coordinator_ieee": "00:01:24:b0:00:00:0a:00"},
         "devices": 3,
@@ -181,17 +184,18 @@ STATE = {
         "otbr_network": None,
         "boxes": [
             {"id": "a1b2c3d4e5f6", "name": "Matter2Supla Radio d4e5f6", "kind": "thread-br", "supported": True,
-             "chip": "esp32c6", "fw": "v0.6.0", "api": 1, "address": "192.0.2.40", "seen_mdns": True,
+             "chip": "esp32c6", "fw": "v0.6.0", "api": 1, "address": "<adres-radia-thread>", "seen_mdns": True,
              "seen_at": NOW - 20, "reachable": True, "error": None, "claimed": True, "claim_window_s": 0, "ours": True,
-             "thread_radio": True, "problem": None, "busy": None, "role": "leader", "network_name": "OpenThread-4a1f",
+             "thread_radio": True, "problem": None, "busy": None, "role": "leader", "network_name": "<sieć-thread>",
              "ext_panid": "dead00beef00cafe", "channel": 15, "has_dataset": True, "omr_prefix": "fd5e:1a2b:3c4d:1::/64",
              "neighbors": 4, "children": 2, "routers": 3, "wifi_rssi": -57, "uptime_s": 4 * 86400 + 3 * 3600,
              "reset_reason": "poweron", "heap_min_free": 81200, "ota_pending_verify": False, "notes": [],
              "counters": {"tx_total": 18342, "tx_retry": 611, "tx_direct_max_retry_expiry": 3, "tx_err_cca": 12,
                           "rx_total": 40211, "rx_err_fcs": 88, "rx_err_other": 0, "detached_role": 0,
                           "partition_id_changes": 0, "parent_changes": 0, "at": NOW - 60}},
-            {"id": "0a0b0c112233", "name": "Matter2Supla Radio 112233", "kind": "thread-br", "supported": True,
-             "chip": "esp32c5", "fw": "v0.6.0", "api": 1, "address": "192.0.2.41", "seen_mdns": True,
+            {"id": "0a0b0c112233", "name": "Matter2Supla Radio 112233", "kind": "zigbee-ncp", "supported": True,
+             "zncp": {"network": "none", "connected": False},
+             "chip": "esp32c5", "fw": "v0.6.0", "api": 1, "address": "<adres-radia-zigbee>", "seen_mdns": True,
              "seen_at": NOW - 5, "reachable": True, "error": None, "claimed": False, "claim_window_s": 720, "ours": False,
              "thread_radio": False, "problem": None, "busy": None, "role": "disabled", "network_name": None,
              "ext_panid": None, "channel": None, "has_dataset": False, "omr_prefix": None, "neighbors": 0,
@@ -199,9 +203,9 @@ STATE = {
              "heap_min_free": 90100, "ota_pending_verify": False, "notes": [], "counters": None},
         ],
         "border_routers": [
-            {"name": "Matter2Supla Radio d4e5f6", "network_name": "OpenThread-4a1f", "ext_panid": "dead00beef00cafe",
+            {"name": "Matter2Supla Radio d4e5f6", "network_name": "<sieć-thread>", "ext_panid": "dead00beef00cafe",
              "vendor": "Matter2Supla", "model": "m2s-radio", "thread_version": "1.4.0", "box": True, "same_network": True},
-            {"name": "Salon", "network_name": "MyHome1234", "ext_panid": "1122334455667788", "vendor": "Apple Inc.",
+            {"name": "Salon", "network_name": "<inna-sieć>", "ext_panid": "1122334455667788", "vendor": "Apple Inc.",
              "model": "AppleTV", "thread_version": "1.3.0", "box": False, "same_network": False},
         ],
         "route": {
@@ -407,11 +411,20 @@ class FakeManager:
         return self.demo.actions_view()
 
     def zigbee_devices_view(self) -> dict:
-        return {"running": True, "devices": [
-            {"name": d["caption"], "ieee": d["ieee"], "model": d["product"], "initialized": True,
-             "available": True, "last_seen": NOW, "channels": [d], "groups": []}
+        devices = [
+            {"name": d["caption"], "ieee": "<adres-gniazdka>" if d["type"] == "onoff" else "<adres-czujnika>",
+             "model": d["product"], "initialized": True,
+             "available": True, "last_seen": NOW - 12, "channels": [d], "groups": [], "lqi": 176,
+             "power_source": "Mains" if d["type"] == "onoff" else "Battery",
+             "logical_type": "Router" if d["type"] == "onoff" else "EndDevice"}
             for d in self.state["devices"] if d.get("transport") == "zigbee"
-        ]}
+        ]
+        for pilot in self.state["candidates"]:
+            if pilot.get("remote"):
+                devices.append({"name": pilot["product"], "ieee": "<adres-pilota>", "remote": True, "initialized": True,
+                                "logical_type": "EndDevice", "power_source": "Battery", "available": True,
+                                "last_seen": NOW - 120, "channels": [], "groups": [], "no_channel_reason": "pilot"})
+        return {"running": True, "devices": devices}
 
     def device_updates_view(self) -> dict:
         return copy.deepcopy(DEVICE_UPDATES)
@@ -483,7 +496,8 @@ def wanted(name: str) -> bool:
 
 
 async def main() -> None:
-    log_file = Path(tempfile.mkdtemp()) / "matter-server.log"
+    log_folder = tempfile.TemporaryDirectory()
+    log_file = Path(log_folder.name) / "matter-server.log"
     log_file.write_text(MATTER_LOG, encoding="utf-8")
     os.environ["M2S_MATTER_LOG"] = str(log_file)
     manager = FakeManager()
@@ -546,16 +560,33 @@ async def main() -> None:
             await target.locator(selector).screenshot(path=OUT / f"{name}.png")
 
         await open_tab(page, "kanaly")
-        await page.locator("#devices .item", has_text="Lampa - sypialnia").locator("button.more").click()  # szczegóły światła kolorowego
-        await page.locator("#devices details.members summary").first.click()  # światła grupy
-        await page.wait_for_timeout(400)
-        await shot("kanaly", "#tab-kanaly section >> nth=0", "panel-kanaly")
+        if wanted("kanaly"):
+            await page.locator("#devices .item", has_text="Lampa - sypialnia").locator("button.more").click()
+            await page.locator("#devices details.members summary").first.click()
+            await page.wait_for_timeout(400)
+            await shot("kanaly", "#tab-kanaly section >> nth=0", "panel-kanaly")
         await shot("kanaly", "#candidates-section", "panel-bez-kanalu")
+        if wanted("wirtualne"):
+            await page.click("#virtual-form-box summary")
+            await page.fill("#virtual-caption", "Tryb wakacyjny")
+            await page.locator("#virtual-caption").blur()
+            await shot("kanaly", "#virtual-section", "panel-wirtualne")
         if wanted("grupy"):
             await open_tab(page, "grupy")
             await page.locator("#groups summary").first.click()
         await shot("grupy", "#tab-grupy section", "panel-grupy")
         await shot("parowanie", "#tab-parowanie section:has(#commission-form)", "panel-parowanie")
+        if wanted("urzadzenia-matter") or wanted("urzadzenia-zigbee") or wanted("parowanie-zigbee"):
+            await open_tab(page, "parowanie")
+            await page.wait_for_selector("#matter-devices .item")
+            await shot("parowanie", "#matter-devices-section", "panel-urzadzenia-matter")
+            await page.wait_for_selector("#zb-devices .item")
+            await shot("parowanie", "#zigbee-devices-section", "panel-urzadzenia-zigbee")
+            if wanted("parowanie-zigbee"):
+                await page.click("#pair-zigbee")
+                await page.click("#zb-join-options summary")
+                await shot("parowanie", "section:has(#zb-join-form)", "panel-parowanie-zigbee")
+                await page.click("#pair-matter")
         await shot("system", "#tab-system section:has(#supla-form)", "panel-konto-supla")
         await shot("system", "#tab-system section:has(#backups)", "panel-kopie")
 
@@ -614,15 +645,20 @@ async def main() -> None:
             await page.locator("#radios-list .radio-card >> nth=0").locator("details summary", has_text="Liczniki").click()
             await shot("radia", "#tab-radia", "panel-radia")
 
-        if wanted("akcje") or wanted("powiadomienia") or wanted("reguly"):
+        if wanted("akcje") or wanted("powiadomienia") or wanted("reguly") or wanted("progi"):
             await open_tab(page, "akcje")
             await page.wait_for_timeout(600)
             await page.locator("#remotes-list details summary >> nth=0").click()  # rozwinięte przypisania pilota
             await shot("akcje", "#tab-akcje section >> nth=0", "panel-akcje")
             await shot("akcje", "#tab-akcje section >> nth=1", "panel-reguly")
+            await shot("akcje", "section:has(#level-form-box)", "panel-progi")
             await shot("akcje", "#tab-akcje section >> nth=3", "panel-powiadomienia")
 
-        await shot("aktualizacje", "#tab-aktualizacje section >> nth=0", "panel-aktualizacje")
+        await shot("aktualizacje", "#gw-section", "panel-wersja")
+        if wanted("aktualizacje"):
+            await open_tab(page, "aktualizacje")
+            await page.wait_for_selector("#ota-devices button")
+            await shot("aktualizacje", "section:has(#ota-devices)", "panel-aktualizacje")
         await page.set_viewport_size({"width": 1320, "height": 1400})   # okna potwierdzenia w całości
         if wanted("aktualizacje-potwierdzenie"):
             await open_tab(page, "aktualizacje")
@@ -654,6 +690,8 @@ async def main() -> None:
             manager.state["supla_error"] = STATE.get("supla_error")
 
         if wanted("logi"):
+            await open_tab(page, "logi")
+            await page.locator("#log-view", has_text="Commissioning").wait_for()
             await page.locator("#log-view").evaluate("el => el.style.height = 'auto'")
         await shot("logi", "#tab-logi section", "panel-logi")
 
@@ -663,16 +701,43 @@ async def main() -> None:
             await shot("parowanie", "#tab-parowanie section:has(#commission-form)", "panel-parowanie-trwa")
             manager.state["commission"] = STATE["commission"]
 
-        if wanted("telefon") or wanted("energia-telefon"):
+        if wanted("diagnostyka"):
+            # Formularz przed przygotowaniem raportu. Bez zgłoszenia i bez połączenia z serwisem.
+            await page.route("**/api/dev/overview", lambda route: route.fulfill(json={
+                "auth": True, "service": {"site": "https://matter2supla.zjawa.tech"},
+                "sections": [], "log_level": "INFO", "nodes": [
+                    {"node_id": "4", "label": "Czujnik Matter", "available": True, "channel": False}
+                ]}))
+            await page.goto(base + "/dev")
+            await page.select_option("#report-node", "4", timeout=5000)
+            await page.locator("section:has(#report-prepare)").screenshot(path=OUT / "panel-diagnostyka.png")
+
+        if any(wanted(name) for name in ("telefon", "energia-telefon", "menu", "ble-telefon")):
             phone = await open_page(390, 800, mobile=True)
+            if wanted("ble-telefon"):
+                # Tylko widok formularza. Zastępujemy wykrywanie Web Bluetooth, bez dostępu do radia.
+                manager.state["server"].update(bluetooth=False, ble_proxy=True)
+                await phone.add_init_script("Object.defineProperty(navigator, 'bluetooth', {value: {}})")
             await login(phone)
             await open_tab(phone, "kanaly")
             if wanted("telefon"):
                 await phone.screenshot(path=OUT / "panel-telefon.png")
-            await shot("energia", "#tab-energia section", "panel-energia-telefon", phone)
+            if wanted("menu"):
+                await phone.click("#menu-toggle")
+                await phone.locator("#main-nav").screenshot(path=OUT / "panel-menu.png")
+                await phone.click("#menu-toggle")
+            if wanted("ble-telefon"):
+                await open_tab(phone, "parowanie")
+                await phone.locator("#ble-mode", has_text="ten telefon").wait_for()
+                await shot("parowanie", "section:has(#commission-form)", "panel-ble-telefon", phone)
+            if wanted("energia-telefon"):
+                await open_tab(phone, "energia")
+                await phone.wait_for_selector("#energy-power svg")
+                await shot("energia", "#tab-energia section", "panel-energia-telefon", phone)
         await browser.close()
     await runner.cleanup()
     shutil.rmtree(demo_folder, ignore_errors=True)
+    log_folder.cleanup()
 
 
 asyncio.run(main())

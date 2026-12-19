@@ -2,6 +2,8 @@
 
 Stanu instalacji nie da się odtworzyć z repozytorium. Utrata katalogu `data/` oznacza ponowne parowanie wszystkich urządzeń, nową sieć Thread i nowe urządzenie w SUPLA Cloud (bez historii starego). Kopia zapasowa pozwala po awarii albo wymianie hosta odtworzyć bramkę bez ponownego parowania.
 
+Na telefonie wybierz [„Menu”](panel.md#zakładki) → „Ustawienia”.
+
 **Stan sprawdzenia:** na Raspberry Pi sprawdzone są tworzenie kopii, harmonogram, pobieranie z panelu i rozpakowanie kopii z porównaniem zawartości. **Pełne odtworzenie na drugim urządzeniu nie było wykonywane.** Odtworzenie i stan początkowy z panelu, nowe opcje `restore.sh`, `factory-reset.sh` i ochrona tożsamości SUPLA (2026-12-17) są sprawdzone testami skryptów w katalogu tymczasowym z atrapą `docker` oraz próbą kontenera `supla` z lokalnym brokerem MQTT - **na prawdziwym hoście jeszcze nie były uruchamiane**.
 
 ## Co zawiera kopia
@@ -15,10 +17,10 @@ Plik `backups/m2s-backup-RRRRMMDD-GGMMSS.tar.gz`:
 | `data/supla` | GUID / AUTHKEY urządzenia SUPLA |
 | `data/bridge` | historia liczników energii (`energy.db`, [Wykresy energii](energia.md)); gdy łącznik działa, kopia bazy powstaje przez niego (`energy-backup`), bez zatrzymywania |
 | `data/zigbee` | sieć Zigbee, jeśli używana: `zigbee.db` (sieć, urządzenia, grupy; przy radiu ESP z Ziggurat to jedyne miejsce zapisu sieci) i `coordinator_backup.json`; gdy łącznik działa, kopia bazy powstaje przez niego (`zigbee-backup`) ([Zigbee](zigbee.md#kopia-zapasowa)) |
-| `config/` | `devices.yaml` (mapowanie kanałów), `supla/` (konto, wygenerowana konfiguracja, `channels.lock.json`), `wifi.json` (nazwa i hasło sieci Wi-Fi dla urządzeń Matter na Wi-Fi, jeśli zapisane), `virtual-state.json` (stan kanałów wirtualnych), `fingerprints.json` (odciski certyfikatów urządzeń do rozpoznania po ponownym parowaniu), `pairing-codes.json` (zapisane kody parowania urządzeń Matter, prawa 0600 - [Zapisane kody parowania](../pierwsze-kroki/parowanie.md#zapisane-kody-parowania)), `radios.json` (przejęte pudełka radiowe i ich tokeny - bez nich odzyskanie pudełka wymaga dostępu do jego konsoli), `remotes.json` (piloty i przypisania gestów), `rules.json` (reguły czujników i progowe), `notify.json` (ustawienia i reguły powiadomień), `pushover.json` (klucze Pushover, prawa 0600), konfiguracja Mosquitto |
+| `config/` | `devices.yaml` (mapowanie kanałów), `supla/` (konto, wygenerowana konfiguracja, `channels.lock.json`), `wifi.json` (nazwa i hasło sieci Wi-Fi dla urządzeń Matter na Wi-Fi, jeśli zapisane), `virtual-state.json` (stan kanałów wirtualnych), `fingerprints.json` (odciski certyfikatów urządzeń do rozpoznania po ponownym parowaniu), `pairing-codes.json` (zapisane kody parowania urządzeń Matter, prawa 0600 - [Zapisane kody parowania](../pierwsze-kroki/parowanie.md#zapisane-kody-parowania)), `radios.json` (przejęte pudełka radiowe i ich tokeny - bez nich odzyskanie pudełka wymaga dostępu do jego konsoli), `remotes.json` (piloty i przypisania gestów), `rules.json` (reguły czujników i progowe), `notify.json` (ustawienia i reguły powiadomień), `pushover.json` (klucze Pushover, prawa 0600) |
 | `.env` | ustawienia, w tym hasło panelu |
 
-Kod projektu nie jest kopiowany - pochodzi z repozytorium.
+Kod projektu i konfiguracja brokera w `mosquitto/` nie są kopiowane - pochodzą z repozytorium.
 
 Kopia z bramki ESP (plik `.m2s`) to inny format - przenosi się ją osobno, z panelu (sekcja „Import z bramki ESP”) albo skryptem `host/import-esp.sh`: [Przeniesienie z bramki ESP](import-z-esp.md).
 
@@ -42,7 +44,7 @@ Zmienne środowiskowe:
 
 Tych samych zmiennych używa `host/update.sh`, który przed aktualizacją zapisuje kopię do osobnego katalogu `backups-update/` ([Aktualizacje](aktualizacje.md)) - rotacja codziennych kopii jej nie obejmuje.
 
-Jeśli `otbr` nie działa, kopia powstanie bez `dataset-active.txt` (skrypt wypisze ostrzeżenie).
+Przy donglu dataset pochodzi z działającego `otbr`, a przy pudełku radiowym - z jego API przez łącznik. Gdy żadna z tych dróg nie odpowiada, skrypt wypisze ostrzeżenie o braku odczytu datasetu; przed przeniesieniem bramki upewnij się, że kopia zawiera aktualny `dataset-active.txt`.
 
 ### Kopia ręczna z panelu
 
@@ -82,7 +84,7 @@ Od tej wersji `host/update.sh` po udanej aktualizacji sam uruchamia `host/post-u
 
 Kopia leżąca na tej samej karcie SD nie chroni przed jej awarią. Możliwości:
 
-- **panel WWW**, sekcja „Kopie zapasowe” → „Pobierz” - połączenie nie jest szyfrowane, więc tylko w zaufanej sieci;
+- **panel WWW**, „Ustawienia” → „System” → „Kopie zapasowe” → „Pobierz” - korzystaj z HTTPS, bo plik zawiera sekrety;
 
   ![Panel WWW - kopie zapasowe](../img/panel-kopie.png)
 - skopiowanie pliku z katalogu `backups/` własnym sposobem (np. `scp`). Katalog należy do roota, grupa 1000 (łącznik) może go tylko czytać: katalog 0750, kopie 0640. Do kopiowania potrzebny jest `root` albo członkostwo w grupie o gid 1000.
@@ -229,7 +231,7 @@ Dwa osobne wybory:
 
 | Wybór | Domyślnie | Skutek |
 | --- | --- | --- |
-| tożsamość SUPLA | **zostaje** | W SUPLA Cloud to nadal to samo urządzenie, z historią. Zostają GUID, AuthKey, konto, `channels.lock.json` i `devices.yaml`, ale wszystkie kanały stają się wolne, czyli odłączone od urządzeń (`m2s-bridge factory-channels`): te same numery i typy, nazwy zostają, grupy są puste. SUPLA nie pozwala usuwać kanałów, więc nowe urządzenia podłącza się do wolnych kanałów przy parowaniu („Podłącz do odłączonego kanału”) albo dostają kolejne numery. Z `--drop-identity` usuwane są `data/supla`, `config/supla/` i `devices.yaml`, a w `.env` czyszczone `SUPLA_SERVER` i `SUPLA_MAIL`. Po starcie powstanie nowe urządzenie w SUPLA Cloud, a stare trzeba tam usunąć ręcznie |
+| tożsamość SUPLA | **zostaje** | W SUPLA Cloud to nadal to samo urządzenie, z historią. Zostają GUID, AuthKey, konto, `channels.lock.json` i `devices.yaml`, ale wszystkie kanały stają się wolne, czyli odłączone od urządzeń (`m2s-bridge factory-channels`): te same numery i typy, nazwy zostają, grupy są puste. Nowe urządzenia podłącza się do wolnych kanałów przy parowaniu („Podłącz do odłączonego kanału”) albo dostają kolejne numery. Usunięcie kanału jest osobną operacją ([Kanały](kanaly.md#usuwanie-kanału)); zwolnionego przez usunięcie numeru nie używa się ponownie. Z `--drop-identity` usuwane są `data/supla`, `config/supla/` i `devices.yaml`, a w `.env` czyszczone `SUPLA_SERVER` i `SUPLA_MAIL`. Po starcie powstanie nowe urządzenie w SUPLA Cloud, a stare trzeba tam usunąć ręcznie |
 | sieć Thread | **zostaje** | Zostaje `data/otbr`, a przy pudełku radiowym `config/radios.json`. Po starcie dataset trafia do nowego kontrolera Matter. Z `--new-thread` powstaje nowa sieć: z donglem przez `host/init-thread.sh`, z pudełkiem - w zakładce „Sieć” → „Radia” |
 
 Przebieg:

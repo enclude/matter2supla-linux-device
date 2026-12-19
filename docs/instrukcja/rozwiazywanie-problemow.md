@@ -2,12 +2,14 @@
 
 Objawy i rozwiązania z rzeczywistych uruchomień (maszyna wirtualna z Ubuntu 26.04 na Proxmox oraz Raspberry Pi 4B), chyba że zaznaczono inaczej. Każdy przypadek ma objaw, przyczynę i rozwiązanie.
 
+Na telefonie dziennik bramki znajdziesz w „Menu” → „Ustawienia” → [„Logi”](panel.md#logi).
+
 ## Od czego zacząć
 
 ```bash
-docker compose ps                               # czy działa pięć usług: otbr, matter-server, mqtt, bridge, supla
+docker compose ps                               # matter-server, mqtt, bridge, supla; otbr tylko z donglem USB
 docker compose logs --tail 50 <usługa>
-docker exec otbr ot-ctl state                   # oczekiwane: leader
+docker exec otbr ot-ctl state                   # tylko dongle USB: oczekiwane leader albo router
 docker compose run --rm bridge nodes            # kontroler: dataset, Bluetooth, sparowane węzły
 ```
 
@@ -47,7 +49,7 @@ Inne rzeczy do sprawdzenia przy tym objawie: czy istnieje `/dev/thread-rcp` (reg
 
 ## `matter-server` restartuje się z błędem `Unknown interface`
 
-**Przyczyna:** zła nazwa interfejsu w `INFRA_IF` (plik `.env`). Domyślna wartość z `.env.example` to `ens18`: właściwa dla VM, nie dla Raspberry Pi.
+**Przyczyna:** zła nazwa interfejsu w `INFRA_IF` (plik `.env`). Wartość z `.env.example` to `eth0`; host może używać innej nazwy, zwłaszcza w maszynie wirtualnej.
 
 **Rozwiązanie:** odczytaj nazwę (`ip -br link`), popraw `.env`, potem `docker compose up -d`.
 
@@ -122,7 +124,7 @@ Szczegóły: [Ochrona tożsamości SUPLA](kopia-zapasowa.md#ochrona-tożsamości
 
 ## Odtworzenie albo stan początkowy z panelu nie rusza
 
-- Panel pokazuje polecenie zamiast przycisków: brak jednostek systemd. Uruchom na hoście `sudo ./host/post-update.sh` (albo `sudo ./host/install-backup-timer.sh`).
+- Panel pokazuje polecenie zamiast przycisków: sprawdź, czy w `.env` jest `M2S_HOST_MAINTENANCE=1`. Następnie odśwież jednostki na hoście: `sudo ./host/install-backup-timer.sh --refresh` (albo `sudo ./host/post-update.sh`). Funkcja wymaga także hasła panelu.
 - „Host nie podjął zlecenia”: sprawdź `systemctl status m2s-maintenance.path m2s-maintenance.service`.
 - Błąd po wykonaniu: dziennik jest w `logs/maintenance.log` (koniec także w `config/maintenance.log`), a poprzedni stan w katalogu `pre-restore-…` i w kopii `backups-update/m2s-reset-…`.
 
@@ -170,9 +172,11 @@ docker compose exec -T bridge m2s-bridge radio-status
 ip -6 route | grep fe80
 ```
 
-Prawidłowo w tablicy tras jest prefiks OMR pudełka (`fdxx:…::/64`) przez jego adres `fe80::…`. Poprawka zależy od tego, co zarządza siecią serwera (NetworkManager, systemd-networkd albo samo jądro) - opis: [Pudełko radiowe, trasa](../pierwsze-kroki/pudelko-radiowe.md#4-trasa-do-sieci-thread-na-serwerze). Napisane według źródeł i dokumentacji, niesprawdzone z prawdziwym pudełkiem.
+Prawidłowo w tablicy tras jest prefiks OMR pudełka (`fdxx:…::/64`) przez jego adres `fe80::…`. Poprawka zależy od tego, co zarządza siecią serwera (NetworkManager, systemd-networkd albo samo jądro) - opis: [Pudełko radiowe, trasa](../pierwsze-kroki/pudelko-radiowe.md#4-trasa-do-sieci-thread-na-serwerze). Na Raspberry Pi z NetworkManagerem i pudełkiem Thread ESP32-C6 (2026-12-17) trasa pojawiła się bez poprawek. Polecenia naprawcze dla pozostałych konfiguracji nie były sprawdzane na sprzęcie.
 
 ## Pudełko radiowe nie pojawia się w zakładce „Sieć” → „Radia”
+
+Otwórz „Sieć” → „Radia” i sprawdź:
 
 - pudełko musi być w tej samej sieci lokalnej (podsieci) co serwer; router Wi-Fi nie może izolować klientów,
 - komunikat „Wykrywanie mDNS nie działa” w zakładce: port 5353 albo multicast zablokowany na serwerze. Łącznik współpracuje z avahi (oba otwierają port 5353 ze współdzieleniem), ale avahi nie może mieć `disallow-other-stacks=yes` w `/etc/avahi/avahi-daemon.conf`,

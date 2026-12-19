@@ -2,6 +2,8 @@
 
 Kopię zapasową z [bramki ESP](https://enclude.github.io/matter2supla-esp/) (plik `.m2s` z jej panelu) można wczytać do świeżej instalacji wersji Linux. Po imporcie bramka Linux jest **tym samym urządzeniem SUPLA** (ten sam GUID i AUTHKEY, te same numery i typy kanałów - historia, nazwy, sceny i harmonogramy w SUPLA Cloud zostają) i **tym samym kontrolerem Matter** w tej samej sieci Thread, więc urządzeń nie paruje się od nowa.
 
+Na telefonie wybierz [„Menu”](panel.md#zakładki) → „Ustawienia”.
+
 !!! danger "Stan: nigdy nie uruchomione z prawdziwą kopią ani na sprzęcie"
     Import jest napisany i sprawdzony wyłącznie na **syntetycznych** kopiach: testy jednostkowe (wszystkie 19 rodzajów kanałów, grupy, piloty, reguły, powiadomienia, uszkodzone pliki), przejęcie wygenerowanego kontrolera przez prawdziwy obraz `matterjs-server` 1.6.1 w wyrzucanym kontenerze (bez radia i bez urządzeń) oraz przebieg `host/import-esp.sh` z atrapą Dockera. Import z panelu (2026-12-19) jest sprawdzony tak samo: testami łącznika, przeglądarką z atrapą hosta i przebiegiem `host/maintenance.sh` z atrapą Dockera - na prawdziwym hoście nie był uruchamiany. Nikt jeszcze nie przeniósł w ten sposób prawdziwej bramki - pierwsza próba to [etap 0](#co-musi-potwierdzić-pierwsza-próba). Zrób ją na bramce testowej, nie na domowej.
 

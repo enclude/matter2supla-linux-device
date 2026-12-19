@@ -2,6 +2,8 @@
 
 Nowe wersje bramki to obrazy kontenerów `bridge` i `supla-device` w GitHub Container Registry. Panel informuje o nowym wydaniu, a aktualizację uruchamiasz ręcznie: jednym poleceniem na hoście albo - po włączeniu na hoście - przyciskiem „Aktualizuj” w panelu ([niżej](#aktualizacja-z-panelu)); ustawienia, parowania i tożsamość SUPLA zostają.
 
+Na telefonie wybierz [„Menu”](panel.md#zakładki) → „Ustawienia”.
+
 **Stan sprawdzenia:** sprawdzone na Raspberry Pi 4B: pipeline wydał `v0.2.0` (obrazy `0.2.0` i `latest`, wydanie w GitHubie), a `sudo ./host/update.sh --yes` zaktualizował działającą instalację z obrazów zbudowanych lokalnie (katalog bez repozytorium git) w ok. 1,5 minuty - kopia trafiła do `backups-update/`, `.env` zmienił się tylko o linię `M2S_VERSION`, `config/`, tożsamość urządzenia SUPLA i sieć Thread zostały bez zmian, kanały wróciły same, panel pokazuje wersję. Po wydaniu `v0.2.1` panel na wersji 0.2.0 zgłosił dostępną aktualizację, a drugie uruchomienie skryptu przeniosło instalację z 0.2.0 na 0.2.1 z tym samym wynikiem. Bieżący skrypt (2026-12-17) sprawdzony w kontenerze testowym z systemd i prawdziwym Dockerem, z lokalnym rejestrem obrazów i lokalnym repozytorium w miejsce GitHuba: aktualizacja repozytorium git należącego do roota 0.6.0 -> 0.7.0 z uruchomieniem `host/post-update.sh` oraz wycofanie, gdy łącznik nowej wersji restartuje się w kółko (pliki, `.env` i obrazy wróciły, usługi działają w poprzedniej wersji). Przejście z wersji 0.5.x: [niżej](#aktualizacja-z-wersji-05x-i-starszych).
 
 Zasada: **nic nie aktualizuje się samo.** Panel WWW informuje, że jest nowsze wydanie; aktualizację uruchamia użytkownik - poleceniem na hoście albo przyciskiem w panelu, zawsze z potwierdzeniem. Nie ma timera ani aktualizacji w tle.
@@ -47,6 +49,8 @@ update_check: false
 Po `docker compose up -d bridge` łącznik nie wysyła już żadnych zapytań o wersję. Przycisk „Sprawdź teraz” w zakładce „Ustawienia” → „Aktualizacje” pyta GitHuba jednorazowo także przy wyłączonym sprawdzaniu (najwyżej raz na minutę).
 
 ## Aktualizacja z panelu
+
+![Wersja bramki i aktualizacja z panelu (przykładowe dane)](../img/panel-wersja.png)
 
 Zakładka „Ustawienia” → „Aktualizacje”, sekcja **„Wersja bramki”**: zainstalowana wersja, najnowsze wydanie, przyciski „Aktualizuj do X…” i „Sprawdź teraz”, postęp, wynik, dziennik ostatniej aktualizacji i lista ostatnich prób. Pod spodem działa ten sam `host/update.sh` co z konsoli - z kopią zapasową przed zmianami i samoczynnym wycofaniem przy błędzie.
 

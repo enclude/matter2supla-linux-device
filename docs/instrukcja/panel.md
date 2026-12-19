@@ -2,15 +2,17 @@
 
 Panel jest częścią łącznika (`bridge`). Służy do wpisania konta SUPLA, parowania urządzeń, sterowania i podglądu kanałów, pobierania diagnostyki i kopii zapasowych. Odświeża się sam co 2 sekundy.
 
-**Stan sprawdzenia:** na Raspberry Pi sprawdzone są dostęp z LAN z logowaniem, zapis konta SUPLA, parowanie kodem i zdjęciem QR z telefonu, sterowanie gniazdkiem i światłami oraz pobieranie kopii. Funkcje sprawdzone tylko testami albo na atrapie mają to zaznaczone przy opisie.
+**Stan sprawdzenia.** Na Raspberry Pi 4B po wdrożeniu `014243d` (2026-12-19) potwierdzono działanie usług, rejestrację SUPLA bez konfliktu kanałów i dostęp do formularza logowania. Nowy układ po zalogowaniu sprawdzono lokalnie w Chromium na atrapach. We wcześniejszym układzie na RPi sprawdzono też zapis konta, parowanie kodem i zdjęciem QR, sterowanie oraz kopie.
 
 ![Panel Matter2Supla - widok całości](../img/panel.png)
 
-Część zrzutów pokazuje poprzedni układ zakładek. Wszystkie powstały na przykładowych danych (skrypt [`docs/img/make_screenshots.py`](https://github.com/enclude/matter2supla-linux-device/blob/main/docs/img/make_screenshots.py)). Na telefonie panel układa się w jedną kolumnę ([zrzut](#zrzuty-ekranu)).
+Zrzuty pokazują panel z gałęzi `main` na [przykładowych danych](../dla-rozwijajacych/dokumentacja.md#zrzuty-panelu). W starszych wydaniach nazwy i położenie zakładek mogą się różnić.
 
 ## Zakładki
 
 Na telefonie na górze znajdziesz „Kanały”, „Grupy” i „Akcje”. Pozostałe zakładki otworzysz przez „Menu”. Aby sparować sprzęt, w „Kanałach” wybierz „Dodaj urządzenie”.
+
+![Rozwinięte menu telefonu z dostępem do Urządzeń, Sieci i Ustawień](../img/panel-menu.png){ width="390" }
 
 | Zakładka | Co możesz zrobić |
 | --- | --- |
@@ -163,11 +165,29 @@ Znaczniki „MQTT” i „Matter · wersja” pokazują połączenie łącznika 
 
 W stopce widać wersję łącznika - nazwa z wersją jest odnośnikiem do repozytorium na GitHubie, a skrót rewizji w nawiasie do konkretnego commita. Gdy na GitHubie jest nowsze wydanie, u góry pojawia się komunikat „Dostępna wersja X” z odnośnikiem do opisu wydania. Panel niczego sam nie aktualizuje: aktualizację uruchamia się poleceniem `sudo ./host/update.sh` na hoście albo - gdy host ma włączone `M2S_PANEL_UPDATE=1` - przyciskiem „Aktualizuj…” w komunikacie i w zakładce „Ustawienia” → „Aktualizacje” (po zalogowaniu hasłem, z potwierdzeniem; [Aktualizacja z panelu](aktualizacje.md#aktualizacja-z-panelu)). Sprawdzanie można wyłączyć (`update_check: false`); szczegóły: [Aktualizacje](aktualizacje.md).
 
+### Gdzie są dawne zakładki?
+
+| Dawniej | Teraz | Bezpośredni adres w panelu |
+| --- | --- | --- |
+| Parowanie | Urządzenia | `#parowanie` |
+| Grupy świateł | Grupy | `#grupy` |
+| Akcje | Automatyzacje (na telefonie Akcje) | `#akcje` |
+| Radia | Sieć → Radia | `#radia` |
+| Mapa sieci | Sieć → Mapa sieci | `#mapa` |
+| Sieć Zigbee w Parowaniu | Sieć → Zigbee | `#zigbee` |
+| System | Ustawienia → System | `#system` |
+| Aktualizacje | Ustawienia → Aktualizacje | `#aktualizacje` |
+| Logi | Ustawienia → Logi | `#logi` |
+
+Dopisz końcówkę po ukośniku, np. `https://<adres-rpi>:8099/#logi`. Zapisane adresy zakładek nadal działają. Przy dodawaniu urządzenia Zigbee wybierz „Urządzenia”, a przy zmianie kanału radiowego „Sieć” → „Zigbee”.
+
 ## Lista urządzeń
 
 W zakładce „Urządzenia” pod formularzem dodawania znajdziesz listę urządzeń Matter. Gniazdko z licznikiem ma jeden wiersz z odnośnikami do obu kanałów. Przy świetle możesz też przejść do jego grupy, a przy pilocie do przypisania przycisków. Od czterech urządzeń możesz wyszukiwać po nazwie, modelu lub numerze węzła.
 
-Gdy działa sieć Zigbee, poniżej pojawia się [lista urządzeń Zigbee](zigbee.md), także tych bez kanału SUPLA. Ustawienia sieci i skan zakłóceń znajdziesz w „Sieć” → „Zigbee”.
+![Urządzenia Matter z odnośnikami do kanałów gniazdka, licznika i grupy świateł](../img/panel-urzadzenia-matter.png)
+
+Gdy działa sieć Zigbee, poniżej pojawia się [lista urządzeń Zigbee](zigbee.md#lista-urządzeń-zigbee), także tych bez kanału SUPLA. Ustawienia sieci i skan zakłóceń znajdziesz w „Sieć” → „Zigbee”.
 
 ## Parowanie urządzenia
 
@@ -224,6 +244,8 @@ Strona pod adresem `/dev` panelu (np. `https://<adres-rpi>:8099/dev`, odnośnik 
 - **Tematy MQTT** - ostatnie stany opublikowane przez łącznik dla `supla-device`.
 - **Dziennik łącznika** - przełącznik „Szczegółowy na 30 min” (poziom DEBUG dla łącznika, bez zapisu: wraca sam po 30 minutach i po restarcie). To jedyna zmiana stanu na tej stronie i wymaga hasła panelu.
 
+![Przygotowanie zgłoszenia z wybranym urządzeniem na stronie diagnostyki](../img/panel-diagnostyka.png)
+
 Pole **„Ukryj dane prywatne”** jest domyślnie zaznaczone. Ukrywanie robi łącznik, zanim tekst trafi do przeglądarki; hasła, tokeny, klucze i kody parowania są usuwane zawsze, także przy odznaczonym polu. Co dokładnie jest ukrywane i dokąd trafiają wysłane dane: [Dane diagnostyczne](../informacje/dane-diagnostyczne.md#panel-bramki-strona-dev). Łącznik sam niczego nie wysyła - zgłoszenie i podgląd na żywo wysyła przeglądarka.
 
 ## Logi
@@ -270,7 +292,7 @@ Dane na zrzutach są przykładowe. Zrzuty poszczególnych części panelu są pr
 
 Panel na telefonie (zakładka „Kanały”):
 
-![Panel WWW na telefonie](../img/panel-telefon.png)
+![Panel WWW na telefonie](../img/panel-telefon.png){ width="390" }
 
 Parowanie w toku:
 

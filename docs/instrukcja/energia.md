@@ -1,6 +1,8 @@
 # Wykresy energii
 
-Zakładka „Energia” w panelu pokazuje moc i zużycie energii każdego kanału licznika (np. gniazdka IKEA GRILLPLATS). Historię zapisuje sam łącznik na dysku hosta, niezależnie od SUPLA Cloud.
+„Energia” w panelu pokazuje moc i zużycie energii każdego kanału licznika (np. gniazdka IKEA GRILLPLATS). Historię zapisuje sam łącznik na dysku hosta, niezależnie od SUPLA Cloud.
+
+Na telefonie wybierz [„Menu”](panel.md#zakładki) → „Energia”.
 
 ![Zakładka „Energia”: moc z ostatnich 24 godzin i energia na godzinę (przykładowe dane)](../img/panel-energia.png)
 
@@ -24,7 +26,7 @@ Najechanie na wykres (na telefonie dotknięcie) pokazuje dokładne wartości. Go
 
 ## Skąd są liczby
 
-Energia pochodzi z licznika w urządzeniu (energia narastająco, klaster Matter ElectricalEnergyMeasurement). Łącznik co 10 sekund odczytuje bieżące pomiary i dopisuje przyrost licznika do właściwej godziny.
+Energia pochodzi z licznika w urządzeniu (energia narastająco, klaster Matter ElectricalEnergyMeasurement albo pomiary energii urządzenia Zigbee). Łącznik co 10 sekund odczytuje bieżące pomiary i dopisuje przyrost licznika do właściwej godziny.
 
 - **Reset licznika w urządzeniu** (np. po przywróceniu ustawień fabrycznych) - łącznik zauważa spadek i liczy dalej od zera. Historia zostaje.
 - **Przerwa w odczytach** (urządzenie niedostępne, restart hosta) - energia zużyta w tym czasie trafia po powrocie urządzenia do godzin przerwy, rozłożona po równo. Po przerwie dłuższej niż 31 dni cały przyrost trafia do chwili powrotu.

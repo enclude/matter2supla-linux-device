@@ -2,13 +2,15 @@
 
 Zakładka „Sieć” → „Mapa sieci” w panelu pokazuje, jak urządzenia Matter over Thread łączą się ze sobą i z border routerem oraz jak dobre są te łącza. Pomaga znaleźć urządzenie ze słabym zasięgiem albo miejsce, w którym przyda się kolejne urządzenie zasilane z sieci.
 
+Na telefonie wybierz [„Menu”](panel.md#zakładki) → „Sieć”.
+
 ![Zakładka „Sieć” → „Mapa sieci” (przykładowe dane)](../img/panel-mapa.png)
 
-**Stan sprawdzenia:** budowa mapy z atrybutów urządzeń i API sprawdzone testami jednostkowymi na ręcznie złożonej sieci, a zakładka - wyrenderowaniem panelu na przykładowych danych. Zrzuty diagnostyczne urządzeń IKEA potwierdzają, że gniazdka, żarówki i czujniki mają potrzebne atrybuty, ale ich wartości (tablice sąsiadów) nie były jeszcze odczytane na prawdziwej sieci.
+**Stan sprawdzenia:** mapa Thread sprawdzona na Raspberry Pi z prawdziwym OTBR, a 2026-12-17 także z pudełkiem Thread ESP32-C6 jako border routerem. Budowa mapy i API mają testy jednostkowe; zrzut na tej stronie pochodzi z przykładowych danych. Mapa Zigbee pozostaje sprawdzona testami i wyrenderowaniem przykładowej sieci.
 
 ## Co widać
 
-- **Border router** (ten serwer z radiem Thread) - w środku.
+- **Border router** (pudełko Thread albo serwer z donglem i OTBR) - w środku.
 - **Routery** - urządzenia zasilane z sieci (gniazdka, żarówki). Przekazują dane innych urządzeń, więc łączą się z wieloma sąsiadami.
 - **Urządzenia końcowe i na baterii** (czujniki) - stoją zaraz za swoim routerem-rodzicem, połączone z nim jedną linią.
 - **Linie** - kolor to jakość łącza: zielona dobra, pomarańczowa średnia, czerwona przerywana słaba, szara kropkowana nieznana. Grubsze linie łączą rodzica z dzieckiem, cieńsze routery między sobą. Przełącznik „łącza między routerami” ukrywa te drugie, gdy mapa jest gęsta.
@@ -32,7 +34,7 @@ Sieć Thread sama zmienia trasy, więc mapa to obraz z chwili odczytu, nie stał
 
 ## Border router
 
-Łącznik pyta border router (OTBR) o jego adres przez REST, domyślnie `http://127.0.0.1:8081`. Gdy REST nie odpowiada, border router jest na mapie jako „Lider sieci spoza kontrolera” albo „Router spoza kontrolera” - z adresu, który podają urządzenia. Adres REST zmienia zmienna `M2S_OTBR_REST` w kontenerze `bridge`; pusta wartość wyłącza zapytania.
+Przy przejętym pudełku Thread łącznik pobiera jego dane i tablice przez przypięte HTTPS. Pudełko ma pierwszeństwo przed OTBR. Przy donglu łącznik pyta border router (OTBR) o jego adres przez lokalny REST, domyślnie `http://127.0.0.1:8081`. Gdy REST nie odpowiada, border router jest na mapie jako „Lider sieci spoza kontrolera” albo „Router spoza kontrolera” - z adresu, który podają urządzenia. Adres REST zmienia zmienna `M2S_OTBR_REST` w kontenerze `bridge`; pusta wartość wyłącza zapytania.
 
 Inne border routery w domu (np. DIRIGERA, Apple TV) i urządzenia sparowane z innym kontrolerem też mogą być widoczne jako urządzenia „spoza kontrolera”, jeśli są w tej samej sieci Thread.
 

@@ -137,9 +137,9 @@ Urządzenia zostają w dotychczasowej sieci - bez ponownego parowania, o ile prz
 
 Wybierz „Sieć” → „Zigbee”, żeby sprawdzić kanał i liczbę urządzeń. Pod „Szczegóły sieci” znajdziesz radio, PAN ID, adres koordynatora i czas kopii sieci.
 
-![Sekcja „Sieć Zigbee” (przykładowe dane)](../img/panel-zigbee.png)
+![Dodawanie urządzenia Zigbee z rozwiniętymi opcjami](../img/panel-parowanie-zigbee.png)
 
-1. Wybierz „Dodaj urządzenie” → „Zigbee”. Rozwiń „Opcje”, wpisz opcjonalnie nazwę i wybierz, co ma się stać po sparowaniu - te same możliwości co przy parowaniu Matter: osobny kanał SUPLA, do grupy świateł, bez kanału SUPLA.
+1. Wybierz „Kanały” → „Dodaj urządzenie” → „Zigbee”. Rozwiń „Opcje”, wpisz opcjonalnie nazwę i wybierz, co ma się stać po sparowaniu - te same możliwości co przy parowaniu Matter: osobny kanał SUPLA, do grupy świateł, bez kanału SUPLA.
 2. „Otwórz sieć na 5 min”, potem wprowadź urządzenie w tryb parowania według jego instrukcji (zwykle przytrzymanie przycisku albo kilkukrotne włączenie i wyłączenie zasilania).
    Przycisk odlicza czas do końca okna; „Zamknij sieć” kończy je wcześniej. Jedno otwarcie sieci w Zigbee trwa najwyżej 254 s, więc dłuższe okno łącznik przedłuża sam - otwiera sieć ponownie 30 s przed końcem poprzedniego otwarcia.
 3. Lista „Ostatnio dołączały” pokazuje postęp: dołącza, rozpoznawanie, gotowe. Rozpoznanie trwa zwykle kilkanaście sekund; urządzenie na baterii trzeba czasem budzić przyciskiem.
@@ -171,6 +171,8 @@ W szczegółach kanału (zakładka „Kanały”, przycisk „Szczegóły”) ur
 
 ## Lista urządzeń Zigbee
 
+![Kanały gniazdka i czujnika oraz pilot bez własnego kanału](../img/panel-urzadzenia-zigbee.png)
+
 Sekcja **Urządzenia Zigbee** (zakładka „Urządzenia”, gdy sieć działa) pokazuje wszystkie urządzenia sparowane w sieci - także te bez kanału SUPLA: nieobsługiwane, ustawione „bez kanału”, piloty i urządzenia, których rozpoznanie się nie skończyło (oznaczenie „nierozpoznane”). Koordynatora na liście nie ma.
 
 W wierszu:
@@ -198,7 +200,9 @@ Sam ściemniacz Zigbee (bez regulacji bieli, typ `light_dimmer`) dostaje kanał 
 
 ## Kanał radiowy i zakłócenia
 
-W sekcji „Kanał radiowy i zakłócenia”:
+![Sieć Zigbee z wynikiem skanu i przykładowym błędem nadawania](../img/panel-zigbee.png)
+
+Wybierz „Sieć” → „Zigbee” i rozwiń „Kanał radiowy i zakłócenia”.
 
 - **Skanuj zakłócenia** - pomiar energii na kanałach 11-26 (kilka sekund, sieć działa dalej). Niższa wartość = ciszej; najcichsze kanały są zaznaczone na zielono, bieżący obwódką.
 - **Przenieś sieć na ten kanał** - urządzenia dostają polecenie zmiany kanału. Urządzenia na baterii przechodzą dopiero po obudzeniu, część może wymagać ponownego parowania. Po zmianie łącznik od razu zapisuje kopię sieci.

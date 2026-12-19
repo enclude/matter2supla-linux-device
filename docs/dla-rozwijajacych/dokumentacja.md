@@ -43,6 +43,25 @@ Działy i ich kolejność są takie jak w dokumentacji [wersji ESP](https://encl
 
 Obrazki leżą w `docs/img/` (zrzuty panelu robi skrypt `docs/img/make_screenshots.py` na przykładowych danych), wygląd w `docs/css/`, `docs/js/` i `docs/wspolne/`.
 
+## Zrzuty panelu
+
+Uruchom generator z katalogu głównego repozytorium. Używa panelu łącznika na `127.0.0.1:18099`, przykładowego stanu i Chromium bez okna. Nie potrzebujesz konta SUPLA ani dostępu do działającej bramki. Dla formularza Bluetooth telefonu generator symuluje dostępność Web Bluetooth. Nie paruje urządzeń i nie wysyła raportu z `/dev`.
+
+```bash
+uv venv --python 3.12 /tmp/m2s-shot-venv
+uv pip install -p /tmp/m2s-shot-venv -e './bridge[dev]' playwright
+/tmp/m2s-shot-venv/bin/python -m playwright install chromium
+/tmp/m2s-shot-venv/bin/python docs/img/make_screenshots.py
+```
+
+Aby odświeżyć tylko wybrane ilustracje, podaj nazwy bez `panel-` i `.png`. Jeśli masz własny Chromium, podaj jego ścieżkę przed `--only`.
+
+```bash
+/tmp/m2s-shot-venv/bin/python docs/img/make_screenshots.py --only menu,ble-telefon,parowanie-zigbee
+```
+
+Obejrzyj wygenerowane pliki w `docs/img/`. Sprawdź, czy sekcje mają dane, czy widać właściwe przyciski i czy ilustracje nie zawierają prywatnych informacji. Przy zmianie nazwy lub kolejności sekcji sprawdź selektory w [generatorze](https://github.com/enclude/matter2supla-linux-device/blob/main/docs/img/make_screenshots.py). Wybieraj sekcję po identyfikatorze lub charakterystycznym elemencie formularza.
+
 ## Styl
 
 - **Krótkie zdania**, jedna myśl w zdaniu. Część czytelników korzysta z tłumacza w przeglądarce.

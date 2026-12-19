@@ -66,7 +66,7 @@ Nazwę można nadać już przy parowaniu (pole „Nazwa”, [Parowanie](../pierw
 
 ![Sekcja „Grupy świateł”](../img/panel-grupy.png)
 
-Grupa to **jeden kanał SUPLA** (ściemniacz z regulacją bieli) sterujący kilkoma światłami naraz. Pojedyncze światła nadal działają jako osobne kanały - oba sposoby można mieszać, a jedno światło może mieć własny kanał i jednocześnie należeć do grupy.
+Grupa to **jeden kanał SUPLA** dla kilku świateł. Może łączyć Matter i Zigbee. Światło może zachować własny kanał lub należeć do grupy bez osobnego kanału.
 
 - **Utwórz grupę** - tworzy pustą grupę, jeszcze bez kanału SUPLA. Kanał powstaje dopiero po dodaniu pierwszego światła (zaznaczeniem w składzie albo parowaniem z wyborem „Do grupy”), więc grupa utworzona na próbę niczego w SUPLA nie zajmuje. Raz nadany kanał zostaje, także gdy grupa znów będzie pusta.
 - **Skład** - po rozwinięciu grupy zaznacza się światła i zapisuje przyciskiem „Zapisz skład”. Skład można zmieniać dowolnie; numer kanału się nie zmienia.
@@ -83,6 +83,8 @@ Zachowanie grupy:
 Grupa z jednym światłem też ma sens: po wymianie żarówki podmienia się skład grupy, a kanał SUPLA z nazwą, harmonogramami i historią zostaje. Żarówka z własnym kanałem po wymianie traci kanał razem z historią (trzeba go usunąć albo podpiąć pod niego nową żarówkę).
 
 ## Kanały wirtualne
+
+![Dodawanie wirtualnego przełącznika „Tryb wakacyjny”](../img/panel-wirtualne.png)
 
 Pod listą kanałów jest sekcja „Kanały wirtualne”. Kanał wirtualny to kanał SUPLA bez urządzenia - stan trzyma bramka i przetrwa on restart; zmienia się go z aplikacji SUPLA, harmonogramem, sceną albo z panelu. Działa także wtedy, gdy kontroler Matter nie odpowiada. Rodzaje:
 

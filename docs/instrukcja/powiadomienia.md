@@ -67,4 +67,4 @@ W godzinach ciszy (okno godzinowe z dniami tygodnia, [zasady jak w regułach](ak
 - Dodane zdarzenia: zalanie z każdego czujnika bez osobnej reguły, pudełko radiowe, błąd konfiguracji SUPLA, uruchomienie łącznika (zamiast zgłoszenia restartu po awarii).
 - Godziny ciszy (ESP ich nie ma).
 - Do 48 reguł powiadomień (ESP: 24) i tekst do 160 znaków (ESP: 68 bajtów).
-- Wiadomość o nowej wersji kieruje do ręcznej aktualizacji na hoście (`sudo ./host/update.sh`), bo panel na Linuksie nie aktualizuje się sam.
+- Wiadomość o nowej wersji informuje o wydaniu. Aktualizację uruchamiasz samodzielnie na hoście (`sudo ./host/update.sh`) albo po włączeniu tej funkcji przyciskiem panelu ([Aktualizacje](aktualizacje.md#aktualizacja-z-panelu)).

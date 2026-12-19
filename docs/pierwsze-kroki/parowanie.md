@@ -11,7 +11,7 @@ Urządzenie Matter parujesz w panelu kodem z naklejki: wpisanym, odczytanym na �
 
 ## Przed pierwszym parowaniem
 
-Bramka musi mieć konto SUPLA, dataset Thread w kontrolerze i Bluetooth: sprawdzisz to w [Pierwsze uruchomienie, krok 4](pierwsze-uruchomienie.md#4-sprawdź-gotowość-do-parowania). Bez konta SUPLA kanał nie powstanie do czasu jego zapisania ([krok 3](pierwsze-uruchomienie.md#3-wpisz-konto-supla)).
+Do parowania Matter over Thread przez Bluetooth bramka musi mieć konto SUPLA, dataset Thread w kontrolerze oraz Bluetooth hosta albo telefonu: sprawdzisz to w [Pierwsze uruchomienie, krok 4](pierwsze-uruchomienie.md#4-sprawdź-gotowość-do-parowania). Bez konta SUPLA kanał nie powstanie do czasu jego zapisania ([krok 3](pierwsze-uruchomienie.md#3-wpisz-konto-supla)).
 
 ## Tryb parowania urządzenia
 
@@ -81,6 +81,8 @@ Naklejka z kodem ginie, a urządzenie po resecie fabrycznym trzeba sparować pon
 
 **Stan:** napisane i sprawdzone testami (jednostkowe, API panelu, Chromium bez okna pod CSP: przełącznik, „i”, „Pokaż” z obrazem QR, „Dodaj kod”, panel bez hasła); na prawdziwym parowaniu niesprawdzone.
 
+Urządzenia Zigbee dodaje się bez kodu w „Urządzeniach” po wybraniu „Zigbee” i otwarciu sieci na 5 minut. Wymaga to skonfigurowanego radia Zigbee, bez datasetu Thread i bez Bluetootha. Szczegóły: [Parowanie Zigbee](../instrukcja/zigbee.md).
+
 ## Bluetooth telefonu zamiast serwera
 
 Serwer nie musi mieć Bluetootha: radiem przy parowaniu może być telefon z Androidem, na którym otwarty jest panel. Kontroler (`matterjs-server`) działa wtedy jako pośrednik Bluetooth i zleca operacje stronie panelu w Chrome (Web Bluetooth), a łącznik przekazuje je przez zalogowaną sesję panelu. Sieć Thread i Wi-Fi przekazuje urządzeniu kontroler, jak zwykle. Szczegóły techniczne: [Bluetooth telefonu: protokół i projekt](../dla-rozwijajacych/ble-przez-telefon.md).
@@ -94,7 +96,7 @@ Wymagania:
     1. **wystarczy kliknąć ostrzeżenie** (Zaawansowane → Przejdź do strony) - sprawdzone; przy pierwszym wejściu warto porównać odcisk SHA-256 urzędu (w szczegółach certyfikatu w przeglądarce: certyfikat na górze łańcucha) z odciskiem z `docker compose logs bridge | grep odcisk` ([dlaczego](../informacje/bezpieczenstwo.md#https-i-urząd-certyfikacji-bramki));
     2. opcjonalnie: urząd bramki zainstalowany w telefonie - ostrzeżenie znika ([instrukcja](../instrukcja/panel.md#certyfikat-urzędu-w-telefonie-i-komputerze));
     3. opcjonalnie: własny certyfikat publiczny dla nazwy w swojej domenie - bez ostrzeżenia i bez urzędu w telefonie ([przykład](../instrukcja/panel.md#przykład-certyfikat-lets-encrypt-dla-nazwy-w-swojej-domenie));
-- kontroler w trybie pośrednika: w `.env` `COMPOSE_FILE=docker-compose.yml:docker-compose.ble-proxy.yml` **zamiast** `docker-compose.bluetooth.yml` i `docker compose up -d`. Kontroler nie używa naraz pośrednika i Bluetootha serwera - w tym trybie adapter serwera jest nieużywany. Powrót: z powrotem `docker-compose.bluetooth.yml` w `COMPOSE_FILE` i `docker compose up -d`. Sparowane urządzenia zostają w obu przypadkach.
+- kontroler w trybie pośrednika: w `.env` `COMPOSE_FILE=docker-compose.yml:docker-compose.ble-proxy.yml` **zamiast** `docker-compose.bluetooth.yml` i `docker compose up -d`. Jeśli używasz dodatków Zigbee, zachowaj je w `COMPOSE_FILE`. Kontroler nie używa naraz pośrednika i Bluetootha serwera - w tym trybie adapter serwera jest nieużywany. Powrót: z powrotem `docker-compose.bluetooth.yml` w `COMPOSE_FILE` i `docker compose up -d`. Sparowane urządzenia zostają w obu przypadkach.
 
 Parowanie:
 
@@ -103,6 +105,8 @@ Parowanie:
 3. Podaj kod: „Skanuj QR”, zdjęcie albo wpisanie ręczne.
 4. „Sparuj”, a w oknie Chrome wybierz urządzenie - często jako „Nieznane urządzenie” albo bez nazwy; to, które właśnie włączyłeś do prądu, zwykle jest na górze listy (najsilniejszy sygnał). Pole „Pokaż tylko urządzenia z usługą Matter” (w „Opcje”) zawęża listę - jeśli po jego zaznaczeniu urządzenia nie ma, odznacz je (część urządzeń nie podaje usługi w ogłoszeniu w formie, którą Chrome filtruje).
 5. Do końca parowania (ok. 1,5 minuty) trzymaj telefon przy urządzeniu, nie wygaszaj ekranu (panel prosi o blokadę wygaszania) i nie przełączaj aplikacji. Postęp jest pod formularzem i w zakładce „Ustawienia” → „Logi”.
+
+![Formularz Matter w widoku telefonu z komunikatem „Bluetooth: ten telefon” (atrapa Web Bluetooth)](../img/panel-ble-telefon.png){ width="390" }
 
 Parowanie przez telefon jest wolniejsze niż przez adapter serwera: Chrome nie podaje stronie rozmiaru pakietu Bluetooth, więc dane idą porcjami po 20 bajtów. Ostrzeżenie kontrolera o przekroczonym czasie sprawdzania unieważnionych certyfikatów (DCL) jest niegroźne - kontroler przyjmuje wtedy certyfikat urządzenia bez tego sprawdzenia.
 
@@ -124,12 +128,12 @@ Szczegóły i zasady: [Kanały: zamiana i odłączanie](../instrukcja/kanaly.md#
 
 Urządzenia Matter na Wi-Fi (np. moduł rolet Sonoff MINI-RBS) paruje się przez Bluetooth tak samo jak urządzenia Thread, ale w trakcie parowania kontroler musi przekazać im nazwę i hasło sieci Wi-Fi. Dlatego przed pierwszym takim parowaniem:
 
-1. W zakładce „Urządzenia” rozwiń „Sieć Wi-Fi dla urządzeń Matter over Wi-Fi”, wpisz nazwę sieci (SSID) i hasło, „Zapisz sieć Wi-Fi”. Łącznik zapisuje je u siebie i od razu przekazuje kontrolerowi Matter; później przekazuje je po każdym swoim uruchomieniu i zawsze, gdy kontroler ich nie ma (np. po odtworzeniu kontrolera od zera).
+1. W zakładce „Urządzenia” rozwiń „Wi-Fi dla urządzeń Matter”, wpisz nazwę sieci (SSID) i hasło, „Zapisz sieć Wi-Fi”. Łącznik zapisuje je u siebie i od razu przekazuje kontrolerowi Matter; później przekazuje je po każdym swoim uruchomieniu i zawsze, gdy kontroler ich nie ma (np. po odtworzeniu kontrolera od zera).
 2. Paruj jak zwykle (kod, „Sparuj”), z odznaczonym „Urządzenie jest już w sieci…”.
 
 Wymagania:
 
-- **Bluetooth w hoście** jest potrzebny jak przy urządzeniach Thread - przez niego idzie parowanie. Kontroler przekazuje sieć Wi-Fi tylko przy parowaniu przez Bluetooth; przy „Urządzenie jest już w sieci” jej nie używa.
+- **Bluetooth hosta albo telefonu** jest potrzebny jak przy urządzeniach Thread - przez niego idzie parowanie. Kontroler przekazuje sieć Wi-Fi tylko przy parowaniu przez Bluetooth; przy „Urządzenie jest już w sieci” jej nie używa.
 - **Sieć 2,4 GHz** - te urządzenia zwykle nie obsługują 5 GHz. Sieci otwarte (bez hasła) nie są obsługiwane; hasło ma 8-64 znaki.
 - **Ta sama podsieć co serwer.** Po sparowaniu kontroler znajduje urządzenie przez mDNS i rozmawia z nim bezpośrednio po IPv6, więc urządzenie musi trafić do tej samej sieci lokalnej (podsieci) co host z łącznikiem. Sieć gości albo osobna sieć dla IoT za routerem zwykle to uniemożliwia.
 - **Radio Thread nie jest potrzebne** - urządzenia Wi-Fi nie korzystają z dongla ani z `otbr`; można je parować także bez sieci Thread.
