@@ -524,3 +524,62 @@ def test_programming_errors_are_not_hidden_as_data_errors(monkeypatch, caplog):
         plan = esp_import.build_plan(b"x")
     assert plan.problems and "niespójne dane" in plan.problems[0]
     assert "data_error" in caplog.text and "sekret-z-kopii" not in caplog.text
+
+
+def test_network_only_keeps_fabric_thread_and_all_active_nodes(full_plan):
+    plan = plan_of(eb.full(), network_only=True, existing_devices_yaml="update_check: false\n")
+    assert plan.ok and plan.network_only
+    assert not full_plan.network_only
+    cfid = esp_import.compressed_fabric_id(eb.ROOT_PUB, 1)
+    common = {"data/matter/chip.json", f"data/matter/{cfid}.json", "data/otbr/dataset-active.txt"}
+    assert {f.path for f in plan.files} == common | {"config/devices.yaml", "data/esp-import/import.env"}
+    for path in common:
+        assert plan.file(path) == full_plan.file(path)
+    config = parse_config(yaml.safe_load(plan.file("config/devices.yaml").content))
+    assert not config.devices and not config.no_channel and not config.names
+    assert not config.auto_add and not config.update_check
+    assert plan.env["M2S_IMPORT_NETWORK_ONLY"] == "1"
+    assert plan.env["M2S_IMPORT_CHANNELS"] == "0" and plan.env["M2S_IMPORT_NODES"] == "18"
+    assert plan.stats["nodes_without_channel"] == plan.stats["nodes"] == 18
+    assert plan.stats["network_only"] and not plan.stats["channels"] and not plan.stats["kinds"]
+    for field in ("supla_mail", "supla_server", "groups", "rules", "remotes", "wifi", "pushover"):
+        assert not plan.stats[field]
+    for private in ("Pralka", "Pilot salon", "example.org", "TestNet", "tajnehaslo123"):
+        assert private not in plan.text() and private not in repr(plan.stats)
+        assert not any(private.encode() in f.content for f in plan.files)
+
+
+def test_network_only_skips_unsupported_supla_config_and_unknown_channel_kind():
+    b = eb.minimal()
+    b.entries = [e for e in b.entries if e[0] != "supla"]
+    b.blob("m2s", "devs", eb.entry(15, 1, 200) + eb.entry(16, 1, 200, flags=1))
+    b.blob("m2s", "rules", b"broken")
+    assert not plan_of(b).ok
+    plan = plan_of(b, network_only=True)
+    assert plan.ok, plan.problems
+    cfid = esp_import.compressed_fabric_id(eb.ROOT_PUB, 1)
+    assert set(file_json(plan, f"data/matter/{cfid}.json")["nodes"]) == {"15"}
+
+
+def test_network_only_no_channels_and_remote_without_actions():
+    b = eb.minimal(kind=1).remove("m2s", "devs")
+    b.blob("m2s", "remotes", eb.remote(42, 1, [1, 2], {0: (2, 1)}, "Pilot"))
+    plan = plan_of(b, network_only=True)
+    assert plan.ok and any("fabrycznych" in n for n in plan.notes)
+    cfid = esp_import.compressed_fabric_id(eb.ROOT_PUB, 1)
+    assert set(file_json(plan, f"data/matter/{cfid}.json")["nodes"]) == {"42"}
+    assert not plan.file("config/remotes.json")
+
+
+def test_network_only_still_checks_backup_and_fresh_installation():
+    used = "devices:\n- {name: a, node_id: 1, endpoint: 1, type: onoff, supla_channel: 0}\n"
+    for plan in (
+        plan_of(eb.minimal(), network_only=True, existing_devices_yaml=used),
+        plan_of(eb.full(), network_only=True, include_wifi=True),
+        plan_of(eb.minimal().remove("openthread", "OT0100"), network_only=True),
+        plan_of(eb.minimal().remove("CHIP_KVS", "f/1/r"), network_only=True),
+        plan_of(eb.full().remove("m2s", "groups"), network_only=True),
+        plan_of(eb.minimal(firmware="v0.1.39"), network_only=True),
+        esp_import.build_plan(b"broken", network_only=True),
+    ):
+        assert plan.network_only and not plan.ok and not plan.files

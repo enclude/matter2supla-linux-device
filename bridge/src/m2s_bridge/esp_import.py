@@ -3,8 +3,9 @@
 
 """Import kopii zapasowej bramki ESP (plik `.m2s`) do wersji Linux.
 
-Cel: ta sama instalacja bez ponownego parowania i to samo urządzenie SUPLA - ten sam GUID i AUTHKEY,
-te same numery i typy kanałów. Moduł składa się z czystych funkcji: czyta i sprawdza plik, dekoduje
+Oba tryby przenoszą kontroler Matter, listę węzłów i sieć Thread. Pełny import zachowuje to samo
+urządzenie SUPLA i jego kanały. W trybie network_only lista kanałów pozostaje pusta.
+Moduł składa się z czystych funkcji: czyta i sprawdza plik, dekoduje
 rekordy i buduje kompletny plan importu (pliki docelowe z treścią, czytelne podsumowanie, lista
 problemów). Import jest „wszystko albo nic”: gdy czegokolwiek nie da się odwzorować w Linuksie, plan
 ma problemy i `write_plan` nie zapisuje niczego.
@@ -677,6 +678,7 @@ class ImportPlan:
     env: dict[str, str] = field(default_factory=dict)
     # Podgląd dla panelu (liczby, adres serwera i e-mail częściowo ukryte) - bez sekretów i bez nazw kanałów.
     stats: dict[str, Any] = field(default_factory=dict)
+    network_only: bool = False
 
     @property
     def ok(self) -> bool:
@@ -791,8 +793,7 @@ def _build_devices(ctx: _Context) -> None:
                 fields["caption"] = None
         elif e.kind in GROUP_MEMBER_KIND:
             if e.endpoint >= len(ctx.groups):
-                ctx.problems.append(f"{where}: grupa świateł {e.endpoint + 1} nie istnieje w kopii (m2s/groups)")
-                continue
+                continue  # brak grupy zgłasza _nodes
             group = ctx.groups[e.endpoint]
             if group.kind != GROUP_MEMBER_KIND[e.kind]:
                 ctx.problems.append(f"{where}: grupa {e.endpoint + 1} ma rodzaj świateł {group.kind}, a kanał - {e.kind}")
@@ -857,19 +858,21 @@ def build_plan(
     *,
     existing_devices_yaml: str | None = None,
     include_wifi: bool = False,
+    network_only: bool = False,
     now: datetime | None = None,
 ) -> ImportPlan:
     """Plan importu z treści pliku `.m2s`. Nie dotyka dysku; `existing_devices_yaml` to obecny config/devices.yaml.
     Każdy błąd danych kończy się planem z problemem (nigdy wyjątkiem): plik pochodzi z zewnątrz."""
     try:
-        return _build_plan(data, existing_devices_yaml=existing_devices_yaml, include_wifi=include_wifi, now=now)
+        return _build_plan(data, existing_devices_yaml=existing_devices_yaml, include_wifi=include_wifi,
+                           network_only=network_only, now=now)
     except EspImportError as err:
-        return ImportPlan(firmware="?", problems=[str(err)])
+        return ImportPlan(firmware="?", network_only=network_only, problems=[str(err)])
     except _DATA_ERRORS as err:
         log.warning("import kopii ESP: niespójne dane (%s) w:\n%s", type(err).__name__,
                     "".join(traceback.format_tb(err.__traceback__)[-6:]).rstrip())
         detail = str(err)[:200]
-        return ImportPlan(firmware="?", problems=[
+        return ImportPlan(firmware="?", network_only=network_only, problems=[
             f"kopia ma niespójne dane i nie da się jej zaimportować ({type(err).__name__}{': ' + detail if detail else ''})"])
 
 
@@ -878,13 +881,14 @@ def _build_plan(
     *,
     existing_devices_yaml: str | None,
     include_wifi: bool,
+    network_only: bool,
     now: datetime | None,
 ) -> ImportPlan:
     try:
         backup = parse_backup(data)
     except EspImportError as err:
-        return ImportPlan(firmware="?", problems=[str(err)])
-    plan = ImportPlan(firmware=backup.firmware)
+        return ImportPlan(firmware="?", network_only=network_only, problems=[str(err)])
+    plan = ImportPlan(firmware=backup.firmware, network_only=network_only)
     problems, notes = plan.problems, plan.notes
     bad, extra = check_firmware(backup.firmware)
     problems += bad
@@ -902,6 +906,47 @@ def _build_plan(
     ctx.remotes = decode_remotes(_records(backup, "remotes", problems))
     loose = [struct.unpack_from("<QH", r) for r in _records(backup, "loose", problems)]
     spare = [struct.unpack_from("<Q", r)[0] for r in _records(backup, "spare", problems)]
+    # --- Matter i Thread ---
+    identity = extract_matter(backup, problems)
+    dataset: ThreadDataset | None = None
+    ot = backup.blob(OT_NS, OT_ACTIVE_DATASET)
+    if ot is None:
+        problems.append("brak datasetu sieci Thread (openthread/OT0100) - urządzenia zostałyby w sieci, której Linux nie zna")
+    else:
+        try:
+            dataset = parse_dataset(ot)
+        except ValueError as err:
+            problems.append(f"dataset sieci Thread: {err}")
+
+    # --- konfiguracja łącznika ---
+    base = _base_config(existing_devices_yaml, problems)
+    nodes = _nodes(ctx, loose, spare)
+    if network_only:
+        if include_wifi:
+            problems.append("przy imporcie samej sieci Thread i urządzeń Matter nie można przenieść ustawień Wi-Fi")
+        if problems:
+            return plan
+        assert identity is not None and dataset is not None
+        config = dataclasses.replace(base, auto_add=False)
+        config_text = _FILE_HEADER + yaml.safe_dump(config_to_raw(config), sort_keys=False, allow_unicode=True)
+        plan.files.append(PlanFile("config/devices.yaml", config_text.encode()))
+        _network_files(plan, ctx, identity, dataset, nodes, 0, now)
+        plan.summary = [
+            "Tylko sieć Thread i sparowane urządzenia Matter",
+            f"Sieć Thread: kanał {dataset.channel}",
+            f"Węzły Matter do przeniesienia: {len(nodes)}",
+            "Konto, tożsamość i kanały SUPLA oraz ustawienia bramki ESP zostaną pominięte.",
+        ]
+        plan.stats = {
+            "network_only": True, "nodes": len(nodes), "nodes_without_channel": len(nodes),
+            "thread_channel": dataset.channel, "channels": 0, "kinds": {}, "detached": 0,
+            "groups": 0, "remotes": 0, "rules": 0, "level_rules": 0, "notify_rules": 0,
+            "pushover": False, "fingerprints": 0, "covers": 0, "supla_server": "", "supla_mail": "",
+            "wifi_in_backup": False, "wifi": False,
+        }
+        notes.append("Po imporcie wybierz „Dodaj kanał” dla urządzeń, które chcesz udostępnić w SUPLA.")
+        return plan
+
     dac = {struct.unpack_from("<Q", r)[0]: r[8:16].hex() for r in _records(backup, "devdac", problems)}
     if not ctx.entries and not problems:
         problems.append("kopia nie ma żadnych kanałów (m2s/devs) - nie ma czego przenosić do SUPLA")
@@ -922,20 +967,6 @@ def _build_plan(
     if not _MAIL.fullmatch(mail):
         problems.append("brak albo błędny e-mail konta SUPLA (supla/email)")
 
-    # --- Matter i Thread ---
-    identity = extract_matter(backup, problems)
-    dataset: ThreadDataset | None = None
-    ot = backup.blob(OT_NS, OT_ACTIVE_DATASET)
-    if ot is None:
-        problems.append("brak datasetu sieci Thread (openthread/OT0100) - urządzenia zostałyby w sieci, której Linux nie zna")
-    else:
-        try:
-            dataset = parse_dataset(ot)
-        except ValueError as err:
-            problems.append(f"dataset sieci Thread: {err}")
-
-    # --- konfiguracja łącznika ---
-    base = _base_config(existing_devices_yaml, problems)
     active = {(d.node_id, d.endpoint) for d in ctx.devices if d.has_node}
     active |= {(d.node_id, d.endpoint_down) for d in ctx.devices if d.has_node and d.endpoint_down is not None}
     no_channel: list[tuple[int, int]] = []
@@ -979,7 +1010,6 @@ def _build_plan(
         notes.append("dane Wi-Fi bramki pominięte (opcja --with-wifi zapisze je jako sieć dla urządzeń Matter over Wi-Fi)")
 
     # --- węzły Matter ---
-    nodes = _nodes(ctx, config, loose, spare)
     otaprov = backup.number("m2s", "otaprov") or 0
     if otaprov and otaprov not in nodes:
         notes.append(f"węzeł {otaprov} (dostawca aktualizacji modułu radiowego ESP) nie jest przenoszony - w Linuksie "
@@ -992,7 +1022,6 @@ def _build_plan(
         return plan
 
     assert identity is not None and dataset is not None and guid is not None and authkey is not None
-    moment = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     files = plan.files
     files.append(PlanFile("config/devices.yaml", config_text.encode()))
     files.append(PlanFile("config/supla/account.json", _json_bytes({"server": server, "mail": mail}, indent=None),
@@ -1003,16 +1032,7 @@ def _build_plan(
                           f"guid: {guid.hex().upper()}\nauthkey: {authkey.hex().upper()}\n".encode(), 0o600, secret=True))
     for channel, text in covers.items():
         files.append(PlanFile(f"data/supla/m2s_relay_cover_{channel}.txt", text.encode()))
-    files.append(PlanFile("data/matter/chip.json", _json_bytes({"sdk-config": identity.sdk_config}, indent=2), 0o600,
-                          secret=True))
-    last_node = max([*nodes, backup.number("m2s", "lastnode") or 0, 0])
-    node_file = {
-        "vendor_info": {},
-        "last_node_id": last_node,
-        "nodes": {str(n): _node_entry(n, ctx.devinfo.get(n), moment) for n in sorted(nodes)},
-    }
-    files.append(PlanFile(f"data/matter/{identity.compressed_fabric_id}.json", _json_bytes(node_file, indent=2)))
-    files.append(PlanFile("data/otbr/dataset-active.txt", (dataset.hex + "\n").encode(), 0o600, owner=None, secret=True))
+    _network_files(plan, ctx, identity, dataset, nodes, len(config.devices), now)
     if virtual_state:
         files.append(PlanFile("config/virtual-state.json", _json_bytes({"channels": virtual_state})))
     fingerprints = {str(n): fp for n, fp in sorted(dac.items()) if re.fullmatch(r"[0-9a-f]{16}", fp) and fp != "0" * 16}
@@ -1028,16 +1048,6 @@ def _build_plan(
         files.append(PlanFile("config/pushover.json", _json_bytes(pushover), 0o600, secret=True))
     if wifi_file is not None:
         files.append(PlanFile("config/wifi.json", _json_bytes(wifi_file, indent=None), 0o600, secret=True))
-    plan.env = {
-        "MATTER_VENDOR_ID": str(identity.vendor_id),
-        "MATTER_FABRIC_ID": str(identity.fabric_id),
-        "M2S_IMPORT_NODES": str(len(nodes)),
-        "M2S_IMPORT_CHANNELS": str(len(config.devices)),
-        "M2S_IMPORT_FIRMWARE": re.sub(r"[^A-Za-z0-9._-]", "_", backup.firmware) or "unknown",
-    }
-    env_text = "".join(f"{k}={v}\n" for k, v in plan.env.items())
-    files.append(PlanFile("data/esp-import/import.env", env_text.encode()))
-
     # --- podsumowanie (bez sekretów) ---
     s = plan.summary
     s.append(f"Konto SUPLA: serwer {server}, e-mail {mask_mail(mail)}; GUID i AUTHKEY z kopii (to samo urządzenie)")
@@ -1095,6 +1105,34 @@ def _build_plan(
     return plan
 
 
+def _network_files(plan: ImportPlan, ctx: _Context, identity: MatterIdentity, dataset: ThreadDataset,
+                   nodes: list[int], channels: int, now: datetime | None) -> None:
+    """Te same dane kontrolera i sieci w obu trybach, niezależnie od konfiguracji SUPLA."""
+    moment = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    backup, files = ctx.backup, plan.files
+    files.append(PlanFile("data/matter/chip.json", _json_bytes({"sdk-config": identity.sdk_config}, indent=2), 0o600,
+                          secret=True))
+    last_node = max([*nodes, backup.number("m2s", "lastnode") or 0, 0])
+    node_file = {
+        "vendor_info": {},
+        "last_node_id": last_node,
+        "nodes": {str(n): _node_entry(n, ctx.devinfo.get(n), moment) for n in sorted(nodes)},
+    }
+    files.append(PlanFile(f"data/matter/{identity.compressed_fabric_id}.json", _json_bytes(node_file, indent=2)))
+    files.append(PlanFile("data/otbr/dataset-active.txt", (dataset.hex + "\n").encode(), 0o600, owner=None, secret=True))
+    plan.env = {
+        "MATTER_VENDOR_ID": str(identity.vendor_id),
+        "MATTER_FABRIC_ID": str(identity.fabric_id),
+        "M2S_IMPORT_NODES": str(len(nodes)),
+        "M2S_IMPORT_CHANNELS": str(channels),
+        "M2S_IMPORT_FIRMWARE": re.sub(r"[^A-Za-z0-9._-]", "_", backup.firmware) or "unknown",
+    }
+    if plan.network_only:
+        plan.env["M2S_IMPORT_NETWORK_ONLY"] = "1"
+    env_text = "".join(f"{k}={v}\n" for k, v in plan.env.items())
+    files.append(PlanFile("data/esp-import/import.env", env_text.encode()))
+
+
 def _node_entry(node: int, info: EspDevInfo | None, moment: datetime) -> dict[str, Any]:
     """Węzeł w pliku serwera `python-matter-server`. matterjs-server przenosi tylko węzły z co najmniej jednym atrybutem,
     więc każdy dostaje opis z BasicInformation (bramka ESP pamięta go w m2s/devinfo); resztę kontroler odczyta sam."""
@@ -1125,12 +1163,18 @@ def _node_entry(node: int, info: EspDevInfo | None, moment: datetime) -> dict[st
     }
 
 
-def _nodes(ctx: _Context, config: Config, loose: list[tuple[int, int]], spare: list[int]) -> list[int]:
+def _nodes(ctx: _Context, loose: list[tuple[int, int]], spare: list[int]) -> list[int]:
+    """Odczytaj sparowania z rejestru, zanim powstaną kanały. Sam opis devinfo może być nieaktualny."""
     found: set[int] = set()
-    for d in config.devices:
-        if d.has_node:
-            found.add(d.node_id)
-        found.update(n for n, _e in d.members)
+    for entry in ctx.entries:
+        if entry.kind in GROUP_MEMBER_KIND:
+            if entry.endpoint >= len(ctx.groups):
+                ctx.problems.append(f"kanał {entry.index}: grupa świateł {entry.endpoint + 1} "
+                                    "nie istnieje w kopii (m2s/groups)")
+            elif not entry.detached:
+                found.update(n for n, _e in ctx.groups[entry.endpoint].members)
+        elif not entry.detached and entry.kind not in VIRTUAL_KINDS:
+            found.add(entry.node)
     found.update(n for n, _e in loose)
     found.update(spare)
     found.update(r.node for r in ctx.remotes if r.node)

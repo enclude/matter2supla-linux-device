@@ -232,7 +232,9 @@ def _import_esp(args: argparse.Namespace) -> int:
         return 2
     devices_yaml = root / "config" / "devices.yaml"
     existing = devices_yaml.read_text(encoding="utf-8") if devices_yaml.exists() else None
-    plan = esp_import.build_plan(data, existing_devices_yaml=existing, include_wifi=args.with_wifi)
+    plan = esp_import.build_plan(
+        data, existing_devices_yaml=existing, include_wifi=args.with_wifi, network_only=args.network_only,
+    )
     matter_dir = root / "data" / "matter"
     if plan.ok and matter_dir.is_dir() and any(p.name != "logs" for p in matter_dir.iterdir()):
         # Kontroler z własnym CA pominąłby migrację (LegacyDataInjector: „Storage already holds a controller CA”).
@@ -347,7 +349,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="katalog projektu z config/ i data/ (domyślnie $M2S_IMPORT_ROOT albo bieżący)",
     )
     imp.add_argument("--replace", action="store_true", help="zastąp istniejące pliki docelowe (host/import-esp.sh)")
-    imp.add_argument(
+    mode = imp.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--network-only", action="store_true",
+        help="tylko sieć Thread i sparowane urządzenia Matter, bez konta SUPLA, kanałów i automatyzacji",
+    )
+    mode.add_argument(
         "--with-wifi", action="store_true",
         help="zapisz sieć Wi-Fi bramki jako sieć dla urządzeń Matter over Wi-Fi (config/wifi.json)",
     )
