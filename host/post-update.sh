@@ -50,6 +50,30 @@ mkdir -p data/bridge data/zigbee && chown -h 1000:1000 data/bridge data/zigbee
 # shellcheck source=host/lib-thread-mode.sh
 . host/lib-thread-mode.sh
 MODE="$(ensure_thread_profile)"
+# Import sprzed obsługi wyboru radia w panelu mógł zakończyć się bez pudełka.
+# Udostępnij sieć do wyboru tylko raz. Samo uaktualnienie niczego nie wysyła do radia.
+offer_imported_thread() {
+  local meta=data/esp-import/import.env file=data/otbr/dataset-active.txt info key entry dataset
+  [ "$MODE" = box ] && m2s_bridge_exists "$meta" || return 0
+  info="$(m2s_bridge_read "$meta" 65536)" || return 1
+  grep -qx 'M2S_THREAD_HANDOFF=1' <<<"$info" && return 0
+  for key in MATTER_VENDOR_ID MATTER_FABRIC_ID; do
+    entry="$(grep -E "^$key=[0-9]+$" <<<"$info")" || return 0
+    [[ "$entry" != *$'\n'* ]] && grep -Fxq "$entry" .env || return 0
+  done
+  if ! m2s_bridge_exists config/esp-thread.txt && {
+    ! m2s_bridge_exists config/radios.json || m2s_bridge_read config/radios.json 1048576 |
+      python3 -I -S -c 'import json,sys; sys.exit(bool(json.load(sys.stdin).get("thread_radio")))' 2>/dev/null
+  }; then
+    m2s_root_dir data/otbr && [ -f "$file" ] && [ ! -L "$file" ] || return 1
+    dataset="$(head -c 513 "$file")" || return 1
+    [[ "$dataset" =~ ^([0-9a-fA-F]{2}){10,255}$ ]] || return 1
+    printf '%s\n' "$dataset" | m2s_bridge_write config/esp-thread.txt 600 || return 1
+    echo "Sieć Thread z importu ESP czeka na wybór pudełka w zakładce Radia."
+  fi
+  printf '%s\nM2S_THREAD_HANDOFF=1\n' "$info" | m2s_bridge_write "$meta" 600
+}
+offer_imported_thread || echo "UWAGA: nie przygotowano sieci Thread z poprzedniego importu ESP." >&2
 # Starsze kontenery PVE mogły utracić trasę po restarcie. Inne instalacje zachowują ustawienia.
 if [ "$MODE" = box ] && [ "$(systemd-detect-virt --container 2>/dev/null || true)" = lxc ]; then
   IFACE="$(sed -n 's/^INFRA_IF=//p' .env | tail -1)"

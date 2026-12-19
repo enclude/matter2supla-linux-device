@@ -22,13 +22,13 @@ Jeśli przenosisz też [sieć Zigbee z Z2S](zigbee.md#kopia-z-z2s-zigbee2supla),
 Na telefonie wybierz [„Menu”](panel.md#zakładki) → „Ustawienia”.
 
 !!! warning "Zakres sprawdzenia"
-    Podgląd importu samej sieci i sparowań sprawdzono na rzeczywistej kopii 0.1.40, bez zapisu do bramki.
+    Na PCT z wersją 0.8.2 zaimportowano 21 węzłów. Po ręcznym ustawieniu sieci na ESP32-C6 i trasy IPv6 kontroler odczytał stan żarówki KAJPLATS bez ponownego parowania. Nowy przebieg bez ręcznego kopiowania sieci sprawdzono z atrapami i w Chromium.
 
-    W próbie z 2026-12-19 odizolowany `matterjs-server` przyjął testowy kontroler z kopii bez danych SUPLA. Po imporcie samej sieci i sparowań jego API zwróciło 18 węzłów. Panel sprawdzono w Chromium, a skrypty hosta z atrapą Dockera. Powrót fizycznych urządzeń z rzeczywistej kopii ESP pozostaje [do sprawdzenia](#co-musi-potwierdzić-pierwsza-próba).
+    W próbie z 2026-12-19 odizolowany `matterjs-server` przyjął testowy kontroler z kopii bez danych SUPLA. Po imporcie samej sieci i sparowań jego API zwróciło 18 węzłów. Panel sprawdzono w Chromium, a skrypty hosta z atrapą Dockera. Powrót wszystkich urządzeń z rzeczywistej kopii ESP pozostaje [do sprawdzenia](#co-musi-potwierdzić-pierwsza-próba).
 
 ## Zanim zaczniesz
 
-- **Świeża instalacja** wersji Linux ([Instalacja](../pierwsze-kroki/instalacja.md)) z gotowym radiem Thread - donglem USB albo [pudełkiem radiowym](../pierwsze-kroki/pudelko-radiowe.md). Bez kanałów i bez sparowanych urządzeń: import odmawia, gdy w `config/devices.yaml` są kanały albo kontroler Matter ma urządzenia.
+- **Świeża instalacja** wersji Linux ([Instalacja](../pierwsze-kroki/instalacja.md)) z radiem Thread - donglem USB albo [pudełkiem radiowym](../pierwsze-kroki/pudelko-radiowe.md). Po 0.8.2 pudełko można wybrać także po imporcie. Bez kanałów i bez sparowanych urządzeń: import odmawia, gdy w `config/devices.yaml` są kanały albo kontroler Matter ma urządzenia.
 - **Aktualna kopia z bramki ESP** - zrobiona tuż przed przeniesieniem, w panelu bramki (kopia zapasowa, pobranie pliku). Plik zawiera wszystkie sekrety bramki - przenoś go bezpiecznie i usuń, gdy nie będzie potrzebny.
 - **Przed importem odłącz bramkę ESP i pozostaw ją wyłączoną.** W obu trybach obie bramki miałyby tę samą tożsamość kontrolera Matter. Przy pełnej migracji używałyby również tej samej tożsamości SUPLA.
 - **Wersja kopii ESP.** Pełna migracja obsługuje firmware do 0.1.38. Od 0.1.39 ESP zapisuje także numery kanałów usuniętych z SUPLA. Od wersji Linux 0.8.1 dla kopii 0.1.39 i 0.1.40 wybierz **Tylko sieć Thread i sparowane urządzenia Matter**. Ten tryb nie przenosi kanałów SUPLA.
@@ -38,7 +38,7 @@ Import można zrobić z panelu WWW albo poleceniem na hoście. Obie drogi kończ
 ## Z panelu WWW
 
 !!! note "Domyślnie wyłączone"
-    Import z panelu działa przez te same zlecenia dla hosta co odtworzenie kopii: dopiero po dopisaniu `M2S_HOST_MAINTENANCE=1` do `.env` i `sudo ./host/install-backup-timer.sh --refresh` ([Bezpieczeństwo](../informacje/bezpieczenstwo.md#zlecenia-z-panelu-do-hosta-domyślnie-wyłączone)). Wymaga hasła panelu. Bez tego sekcja pokazuje, jak to włączyć, i polecenie do uruchomienia na hoście.
+    W kreatorze instalacji włącz import .m2s, odtwarzanie i stan początkowy z panelu. Możesz też włączyć te funkcje po instalacji przez dopisanie `M2S_HOST_MAINTENANCE=1` do `.env` i `sudo ./host/install-backup-timer.sh --refresh` ([Bezpieczeństwo](../informacje/bezpieczenstwo.md#zlecenia-z-panelu-do-hosta-domyślnie-wyłączone)). Wymaga hasła panelu. Bez tego sekcja pokazuje, jak to włączyć, i polecenie do uruchomienia na hoście.
 
 W zakładce „Ustawienia” → „System”, sekcja „Import z bramki ESP”:
 
@@ -48,6 +48,9 @@ W zakładce „Ustawienia” → „System”, sekcja „Import z bramki ESP”:
 4. Zaznacz „Bramka ESP jest odłączona od zasilania i nie będzie już włączana”. Tylko przy pełnej migracji możesz przenieść dane Wi-Fi, jeśli są w kopii. Wybierz „Importuj…” i potwierdź zakres.
 5. Host wykona kopię dotychczasowego stanu i na kilka minut zatrzyma usługi. Po ich uruchomieniu sprawdź wynik oraz liczbę przejętych urządzeń. Zapisz polecenie wycofania.
 6. W wersji rozwojowej po 0.8.2, jeśli wynik prosi o wybór radia, otwórz **Radia**. Przejmij pudełko Thread, jeśli jeszcze nie należy do bramki. Rozwiń **Wgraj sieć Thread z kopii ESP**, sprawdź nazwę i kanał sieci, wybierz **Wykonaj** i potwierdź. Zastąpienie innej sieci wymaga dodatkowego potwierdzenia. Po dołączeniu sprawdź sekcję **Trasa do sieci Thread**. Nie musisz kopiować klucza sieci ani ponawiać importu.
+7. Otwórz **Kanały → Urządzenia bez kanału**. Sprawdź liczbę urządzeń online i wypróbuj [sterowanie lokalne](kanaly.md). Poczekaj na odczyt funkcji urządzeń, zanim zdecydujesz, które dodać do SUPLA.
+
+Po aktualizacji instalacji z wcześniejszym importem ESP i bez przypisanego radia bramka może zaoferować zapisaną sieć w zakładce **Radia**. Wymaga to zachowanych danych importu i zgodności z aktualnym kontrolerem. Jeśli radio już działa, pozostaw jego ustawienia bez zmian.
 
 ![Podgląd importu samej sieci Thread i urządzeń Matter na przykładowych danych](../img/panel-import-esp.png)
 
