@@ -422,7 +422,7 @@ async def test_zigbee_remote_registers_on_first_press_and_holds(tmp_path, runner
 
 
 def test_zigbee_remote_listed_right_after_pairing(tmp_path, runner, clock):
-    """Pilot E1743 jest w zakładce Akcje od razu po sparowaniu, z gestami - bez czekania na naciśnięcie."""
+    """Pilot E1743 jest w sekcji Piloty od razu po sparowaniu, z gestami - bez czekania na naciśnięcie."""
     from m2s_bridge.zigbee_model import matter_attributes
 
     svc = RemoteService(runner, RemoteStore(tmp_path / "remotes.json"), clock=clock, wall=clock)
@@ -596,7 +596,7 @@ async def test_manager_treats_switch_node_as_remote(tmp_path):
     assert added == [] and manager.config.devices == ()  # pilot nie dostaje kanału SUPLA
     assert manager.remotes.find(REMOTE).layout == "dual"
     [candidate] = manager.candidates()
-    assert candidate["remote"] and "Akcje" in candidate["reason"]
+    assert candidate["remote"] and "Piloty" in candidate["reason"]
     view = manager.actions_view()
     assert view["remotes"]["remotes"][0]["node_id"] == str(REMOTE) and view["remotes"]["remotes"][0]["online"]
     with pytest.raises(ManagerError, match="nie ma takiego kanału"):
