@@ -19,7 +19,7 @@ from .virtual import MAX_VIRTUAL, VIRTUAL_TYPES
 # Typy urządzeń obsługiwane przez łącznik (`cover` - roleta Matter, patrz cover.py; `cover_relays` -
 # roleta na dwóch przekaźnikach, patrz relay_cover.py; `virtual_*` - kanały wirtualne, patrz virtual.py).
 DEVICE_TYPES = (
-    "onoff", "light_cct", "light_rgb", "light_dimmer", "meter", "light_group", "light_rgb_group", "cover", "cover_relays", *SENSOR_TYPES,
+    "onoff", "light_cct", "light_rgb", "light_dimmer", "meter", "light_group", "light_rgb_group", "light_dimmer_group", "cover", "cover_relays", *SENSOR_TYPES,
     *VIRTUAL_TYPES,
 )
 # Roleta na dwóch przekaźnikach: `endpoint` to przekaźnik "góra", `endpoint_down` - "dół" (ten sam węzeł).
@@ -29,11 +29,12 @@ RELAY_COVER_TYPE = "cover_relays"
 # (node_id i endpoint są zerowe), a jej skład (`members`) wolno zmieniać bez wpływu na kanał.
 GROUP_TYPE = "light_group"
 RGB_GROUP_TYPE = "light_rgb_group"
-GROUP_TYPES = (GROUP_TYPE, RGB_GROUP_TYPE)
+DIMMER_GROUP_TYPE = "light_dimmer_group"
+GROUP_TYPES = (GROUP_TYPE, RGB_GROUP_TYPE, DIMMER_GROUP_TYPE)
 # Grupa jest jednorodna: każdy rodzaj grupy ma swój rodzaj świateł i własny typ kanału SUPLA.
-GROUP_MEMBER_TYPE = {GROUP_TYPE: "light_cct", RGB_GROUP_TYPE: "light_rgb"}
+GROUP_MEMBER_TYPE = {GROUP_TYPE: "light_cct", RGB_GROUP_TYPE: "light_rgb", DIMMER_GROUP_TYPE: "light_dimmer"}
 # Kanały z własnym czasem przejścia komend jasności i barwy (pole `transition`, dziesiąte części sekundy).
-TRANSITION_TYPES = ("light_cct", "light_rgb", "light_dimmer", GROUP_TYPE, RGB_GROUP_TYPE)
+TRANSITION_TYPES = ("light_cct", "light_rgb", "light_dimmer", *GROUP_TYPES)
 MAX_TRANSITION = 600  # 60 s
 
 # Urządzenie sterowane tylko z panelu i przez MQTT, bez kanału SUPLA (nie trafia do pliku).
@@ -126,7 +127,7 @@ class Device:
     # Tylko typ `meter`: pomiary podawane przez urządzenie (patrz meter.py). Ustalane przy
     # dodaniu kanału; każdy z nich musi być w komunikacie stanu, inaczej SUPLA odrzuca odczyt.
     measurements: tuple[str, ...] = ()
-    # Tylko typ `light_group`: światła należące do grupy jako pary (węzeł, endpoint).
+    # Tylko grupy świateł: światła należące do grupy jako pary (węzeł, endpoint).
     members: tuple[tuple[int, int], ...] = ()
     # Tylko typ `cover_relays`: endpoint przekaźnika "dół" (przekaźnik "góra" to `endpoint`).
     endpoint_down: int | None = None
@@ -382,7 +383,7 @@ def parse_config(raw: Any) -> Config:
                 what = "kanał wirtualny" if dev_type in VIRTUAL_TYPES else "kanał bez źródła (detached)"
                 raise ConfigError(f"{where}: {what} nie ma węzła - usuń pola: {', '.join(extra)}")
         if not is_group and item.get("members"):
-            raise ConfigError(f"{where}.members: pole dotyczy tylko typów grup (`{GROUP_TYPE}`, `{RGB_GROUP_TYPE}`)")
+            raise ConfigError(f"{where}.members: pole dotyczy tylko grup świateł")
         endpoint_down = None
         if dev_type == RELAY_COVER_TYPE and not detached:
             if "endpoint_down" not in item:

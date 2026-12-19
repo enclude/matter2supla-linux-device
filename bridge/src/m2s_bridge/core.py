@@ -14,7 +14,7 @@ Gniazdko (`onoff`):
           T: biel 0-100, R G B: kolor 0-255 (ostatni ustawiony, także gdy świeci biel)
   komenda `M B T R G B`   - M: 0 = zgaś, 1 = biel (B, T), 2 = kolor (B, R, G, B); pola
           nieużywane w danym trybie są pomijane
-Grupa świateł (`light_group`, `light_rgb_group`): tematy `<prefix>/group/<nazwa>/state|set`, format jak dla światła
+Grupa świateł (`light_group`, `light_rgb_group`, `light_dimmer_group`): tematy `<prefix>/group/<nazwa>/state|set`, format jak dla światła
   danego rodzaju (`light_cct` albo `light_rgb`).
   Stan zbiorczy: włączona, gdy świeci którekolwiek światło; jasność i biel z pierwszego
   świecącego (a gdy wszystkie zgaszone - z pierwszego dostępnego); niedostępna dopiero wtedy,
@@ -63,7 +63,7 @@ from typing import Any, Awaitable, Callable, Protocol
 
 from . import cover, light, meter, relay_cover, sensor, virtual
 from . import device_settings as ds
-from .config import GROUP_MEMBER_TYPE, GROUP_TYPES, NO_CHANNEL, RGB_GROUP_TYPE, Config, Device, is_zigbee, node_text
+from .config import DIMMER_GROUP_TYPE, GROUP_MEMBER_TYPE, GROUP_TYPES, NO_CHANNEL, RGB_GROUP_TYPE, Config, Device, is_zigbee, node_text
 from .matter_client import MatterConnectionError, MatterError
 from .zigbee_model import UnsupportedAttribute as ZigbeeUnsupported
 from .zigbee_model import ZigbeeError
@@ -436,7 +436,7 @@ class BridgeCore:
                     f"{current['state']} {current['mode']} {current['brightness']} "
                     f"{current['temperature']} {red} {green} {blue}"
                 )
-            if dev.type == DIMMER_TYPE:
+            if dev.type in (DIMMER_TYPE, DIMMER_GROUP_TYPE):
                 return "-1 0" if current is None else f"{current['state']} {current['brightness']}"
             if current is None:
                 return "-1 0 0"
@@ -1070,7 +1070,7 @@ class BridgeCore:
                 dev,
                 lambda member: self.set_light(member, brightness, temperature),
                 lambda natives: self._light_frames(
-                    natives, brightness, None if dev.type == DIMMER_TYPE else temperature, transition=self.transition_of(dev)
+                    natives, brightness, None if dev.type == DIMMER_GROUP_TYPE else temperature, transition=self.transition_of(dev)
                 ),
             )
         current = self.light_state(dev)

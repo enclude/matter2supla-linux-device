@@ -30,7 +30,6 @@ from .config import (
     TRANSITION_TYPES,
     GROUP_TYPE,
     GROUP_TYPES,
-    RGB_GROUP_TYPE,
     NO_CHANNEL,
     Config,
     ConfigError,
@@ -95,8 +94,8 @@ IDENTITY_RETRY_SEC = 3
 FINGERPRINT_SCAN_SEC = 30  # co tyle zadanie w tle szuka węzłów bez odcisku
 FINGERPRINT_RETRY_SEC = 600  # po nieudanym odczycie węzeł czeka tyle na następną próbę
 REMOVE_NODE_TIMEOUT_SEC = 60
-# Kanał pojedynczego światła zamieniany w grupę: ten sam typ kanału SUPLA (MatterLight / MatterRgbLight).
-LIGHT_TO_GROUP = {"light_cct": GROUP_TYPE, RGB_TYPE: RGB_GROUP_TYPE}
+# Kanał pojedynczego światła zamieniany w grupę: ten sam typ kanału SUPLA.
+LIGHT_TO_GROUP = {member: group for group, member in GROUP_MEMBER_TYPE.items()}
 
 # Opis klastrów Matter w szczegółach urządzenia (Descriptor.ServerList); reszta jako numer.
 MATTER_CLUSTER_NAMES = {
@@ -729,20 +728,19 @@ class Manager:
     def lights(self) -> list[dict[str, Any]]:
         """Światła, które mogą należeć do grupy (także te już w grupach); `kind` to rodzaj grupy, do której pasują."""
         own = {(d.node_id, d.endpoint): d for d in self.config.devices if d.type in SINGLE_LIGHTS}
-        kind_of = {member: group for group, member in GROUP_MEMBER_TYPE.items()}
         found: dict[tuple[int, int], dict[str, Any]] = {}
         for node_id, node in sorted(self.core.nodes.items()):
             attrs = node["attributes"]
             for endpoint in onoff_endpoints(attrs):
                 member_type = endpoint_type(attrs, endpoint)
-                if member_type not in kind_of:
+                if member_type not in LIGHT_TO_GROUP:
                     continue
                 dev = own.get((node_id, endpoint))
                 label = (dev.caption or dev.name) if dev else str(
                     self._local_name(node_id, endpoint) or attrs.get("0/40/5") or attrs.get("0/40/3") or "Światło"
                 )
                 found[(node_id, endpoint)] = {
-                    "kind": kind_of[member_type],
+                    "kind": LIGHT_TO_GROUP[member_type],
                     "label": label,
                     "available": bool(node["available"]),
                     "supla_channel": dev.supla_channel if dev else None,
@@ -770,7 +768,7 @@ class Manager:
             node = self.core.nodes.get(node_id)
             if node is None or endpoint_type(node["attributes"], endpoint) != GROUP_MEMBER_TYPE[kind]:
                 raise ManagerError(
-                    f"węzeł {node_id} endpoint {endpoint} nie jest światłem z regulacją jasności i bieli (bez koloru)"
+                    f"węzeł {node_id} endpoint {endpoint} nie pasuje do rodzaju świateł w tej grupie"
                 )
         return members
 

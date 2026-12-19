@@ -307,3 +307,33 @@ async def test_local_names_for_lights_without_channel(paths):
     assert dev.caption == "Lewa nad stołem" and manager.config.names == ()
     with pytest.raises(ManagerError):
         await manager.set_name(99, 1, "x")
+
+
+def dimmer_node(node_id):
+    data = node(node_id)
+    attrs = {k: v for k, v in data["attributes"].items() if not k.startswith("1/768/")}
+    attrs["1/29/0"] = [{"0": 0x0101}]
+    return {**data, "attributes": attrs}
+
+
+async def test_dimmer_group_channel_and_commands(paths):
+    manager = await make_manager(paths, dimmer_node(3), dimmer_node(4), node(5))
+    assert [l["kind"] for l in manager.lights()] == ["light_dimmer_group", "light_dimmer_group", "light_group"]
+    single = next(d for d in manager.config.devices if d.node_id == 3)
+    with pytest.raises(ManagerError, match="osobną grupę"):
+        await manager.convert_to_group(single.name)
+    group = await manager.create_group("Jasność", [(3, 1), (4, 1)], "light_dimmer_group")
+    with pytest.raises(ManagerError):
+        await manager.set_group_members(group.name, [(5, 1)])
+    config = load_config(paths[0])
+    channels = build_supla_config(config, "svr.example.org", "a@example.org")["channels"]
+    assert channels[group.supla_channel]["type"] == channels[single.supla_channel]["type"] == "MatterDimmer"
+    recorder = Recorder()
+    core = BridgeCore(config, recorder)
+    sender = Sender()
+    await core.matter_connected(sender, [dimmer_node(3), dimmer_node(4)])
+    assert recorder.last(f"m2s/group/{group.name}/state") == "1 100"
+    await core.handle_mqtt(f"m2s/group/{group.name}/set", b"42")
+    assert sorted((n, c) for n, c, _ in sender.sent) == [(3, "MoveToLevelWithOnOff"), (4, "MoveToLevelWithOnOff")]
+    await core.matter_disconnected()
+    assert recorder.last(f"m2s/group/{group.name}/state") == "-1 0"

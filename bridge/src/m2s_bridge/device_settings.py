@@ -52,7 +52,7 @@ MAX_TRANSITION_SEC = 60.0  # urządzenie przyjmie do 6553,5 s; dłuższe przejś
 
 # Rodzaje kanałów (core.py, config.py) - tu jako tekst, żeby moduł nie zależał od core.py.
 _SWITCHES = ("onoff",)
-_DIMMABLE = ("light_cct", "light_rgb", "light_dimmer", "light_group", "light_rgb_group")
+_DIMMABLE = ("light_cct", "light_rgb", "light_dimmer", "light_group", "light_rgb_group", "light_dimmer_group")
 _WHITE = ("light_cct", "light_rgb", "light_group", "light_rgb_group")
 
 

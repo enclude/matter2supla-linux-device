@@ -319,3 +319,20 @@ async def test_zigbee_device_list_without_zigbee(tmp_path):
             await anonymous.close()
     finally:
         await client.close()
+
+
+async def test_native_dimmer_group_ignores_temperature(tmp_path):
+    from zigbee_fakes import dimmer_snapshot
+
+    bulbs = [dict(dimmer_snapshot(), ieee=ieee) for ieee in (BULB_IEEE, BULB2_IEEE)]
+    gateway = FakeGateway(bulbs)
+    manager, service, task = await make(tmp_path, gateway, auto_add=False)
+    try:
+        members = [(zigbee_key(b["ieee"]), 11) for b in bulbs]
+        group = await manager.create_group("Jasność", members, "light_dimmer_group")
+        await service.sync_groups()
+        native, = gateway.application_controller.groups.values()
+        assert await manager.core.set_light(group, 60, 30)
+        assert [cluster for cluster, _, _ in native.calls] == [8]
+    finally:
+        await finish(task)

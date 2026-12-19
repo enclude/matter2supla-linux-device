@@ -69,12 +69,14 @@ WHEEL_STEP = 4    # krok jednego ząbka pokrętła (ESP: kWheelStep)
 MEMORY_SEC = 3.0  # tyle pamiętamy ostatnio wybraną jasność / biel / stan (ESP: 3000 ms)
 
 LIGHT_ALL = (ON, OFF, TOGGLE, BRIGHTER, DIMMER, FULL, WARMER, COLDER, WHITE_NEXT, IDENTIFY, LEVEL, WHITE)
+DIMMER_ACTIONS = (ON, OFF, TOGGLE, BRIGHTER, DIMMER, FULL, IDENTIFY, LEVEL)
 _ALLOWED: dict[str, tuple[str, ...]] = {
     "light_cct": LIGHT_ALL,
     "light_rgb": LIGHT_ALL,
     "light_group": LIGHT_ALL,
     "light_rgb_group": LIGHT_ALL,
-    "light_dimmer": (ON, OFF, TOGGLE, BRIGHTER, DIMMER, FULL, IDENTIFY, LEVEL),
+    "light_dimmer": DIMMER_ACTIONS,
+    "light_dimmer_group": DIMMER_ACTIONS,
     virtual.VIRTUAL_SWITCH: (ON, OFF, TOGGLE),
     virtual.VIRTUAL_DIMMER: (ON, OFF, TOGGLE, BRIGHTER, DIMMER, FULL, LEVEL),
     virtual.VIRTUAL_CCT: (ON, OFF, TOGGLE, BRIGHTER, DIMMER, FULL, WARMER, COLDER, WHITE_NEXT, LEVEL, WHITE),
