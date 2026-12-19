@@ -65,6 +65,7 @@ SENSOR = {**COMMON, "can_identify": False}
 ALPSTUGA = {**SENSOR, "product": "ALPSTUGA air quality monitor", "firmware": "1.0.15"}
 BULB_GU10 = {**COMMON, "product": "KAJPLATS GU10 WS 575lm", "firmware": "1.1.0"}
 
+DRIVER_ID = str((1 << 64) + 0x00124B000000A05)
 STATE = {
     "mqtt_connected": True,
     "matter_connected": True,
@@ -73,15 +74,15 @@ STATE = {
              "controller_ssid": "<sieć-wi-fi>", "synced": True, "error": None},
     "auto_add": True,
     "virtual": {"count": 0, "limit": 16},
-    "gateway_update": {"current": "0.5.0", "latest": "0.5.1", "available": True,
+    "gateway_update": {"current": "0.9.0", "latest": "0.9.1", "available": True,
                        "supported": True, "can_update": True, "release": True,
                        "auto_update": {"enabled": True, "can_change": True, "reason": None}},
     "version": {
-        "current": "0.5.0",
+        "current": "0.9.0",
         "revision": "4f1c2d7a9b3e5f60718293a4b5c6d7e8f9012345",
-        "latest": "0.5.1",
+        "latest": "0.9.1",
         "update_available": True,
-        "url": "https://github.com/enclude/matter2supla-linux-device/releases/tag/v0.5.1",
+        "url": "https://github.com/enclude/matter2supla-linux-device/releases/tag/v0.9.1",
     },
     "supla": {"server": "svrXX.supla.org", "mail": "<e-mail-konta>"},
     "supla_error": None,
@@ -147,6 +148,10 @@ STATE = {
          "can_identify": False, "groups": []},
     ],
     "lights": [
+        {"node_id": DRIVER_ID, "endpoint": 1, "kind": "light_dimmer_group", "label": "Oświetlenie półek",
+         "available": True, "supla_channel": None, "compatible_groups": ["light_dimmer_group"]},
+        {"node_id": "21", "endpoint": 1, "kind": "light_group", "label": "Lampa - gabinet",
+         "available": True, "supla_channel": None, "compatible_groups": ["light_group", "light_dimmer_group"]},
         {"node_id": "14", "endpoint": 1, "kind": "light_rgb_group", "label": "Lampa - sypialnia", "available": True,
          "supla_channel": 5, "compatible_groups": ["light_group", "light_rgb_group", "light_dimmer_group"]},
         {"node_id": "3", "endpoint": 1, "kind": "light_group", "label": "Lampa - salon", "available": True, "supla_channel": 1},
@@ -158,8 +163,14 @@ STATE = {
          "control": {**BULB_E27, "name": "lampa_21", "caption": "Lampa - gabinet", "node_id": "21", "endpoint": 1,
                      "type": "light_cct", "supla_channel": -1, "state": "on", "brightness": 70, "temperature": 42}},
         {"node_id": "22", "transport": "matter", "available": True, "supported": True, "endpoint": 1, "type": "onoff",
-         "control": {**PLUG, "name": "gniazdko_22", "caption": "Gniazdko - kuchnia", "node_id": "22", "endpoint": 1,
+         "with_meter": True, "control": {**PLUG, "name": "gniazdko_22", "caption": "Gniazdko - kuchnia", "node_id": "22", "endpoint": 1,
                      "type": "onoff", "supla_channel": -1, "state": "off"}},
+        {"node_id": "22", "transport": "matter", "available": True, "supported": True, "endpoint": 2, "type": "meter",
+         "caption": "Gniazdko - kuchnia", "vendor": "IKEA of Sweden", "product": "GRILLPLATS Plug", "control": None},
+        {"node_id": DRIVER_ID, "transport": "zigbee", "available": True, "supported": True, "endpoint": 1,
+         "type": "light_dimmer", "control": {**COMMON, "transport": "zigbee", "name": "oswietlenie_polek",
+         "caption": "Oświetlenie półek", "node_id": DRIVER_ID, "endpoint": 1, "product": "TRADFRI Driver 10W",
+         "type": "light_dimmer", "supla_channel": -1, "state": "on", "brightness": 65}},
         {"node_id": "4", "transport": "matter", "available": False, "vendor": "IKEA of Sweden", "product": "TIMMERFLOTTE",
          "endpoint": None, "supported": False, "awaiting_details": True,
          "reason": "Offline - bramka nie odczytała jeszcze funkcji", "control": None},
@@ -584,16 +595,31 @@ async def main() -> None:
             await page.wait_for_timeout(400)
             await shot("kanaly", "#tab-kanaly section >> nth=0", "panel-kanaly")
         await shot("kanaly", "#candidates-section", "panel-bez-kanalu")
+        if wanted("grupa-ww"):
+            driver = page.locator("#candidates .item", has_text="Oświetlenie półek")
+            await driver.get_by_text("Szczegóły", exact=True).click()
+            await driver.get_by_text("Przypisz do grupy").click()
+            await page.locator("#lamp-group-target").blur()
+            await shot("kanaly", "#lamp-group", "panel-grupa-ww")
+            await page.click("#lamp-group-cancel")
+            await driver.get_by_text("Zwiń", exact=True).click()
         if wanted("wirtualne"):
             await page.click("#virtual-form-box summary")
             await page.fill("#virtual-caption", "Tryb wakacyjny")
             await page.locator("#virtual-caption").blur()
             await shot("kanaly", "#virtual-section", "panel-wirtualne")
-        if wanted("grupy"):
+        if wanted("grupy") or wanted("grupa-nazwa"):
             await open_tab(page, "grupy")
             await page.locator("#groups summary").first.click()
+            await page.select_option("#group-kind", "light_dimmer_group")
             await page.click("#group-preview-count")
         await shot("grupy", "#tab-grupy section", "panel-grupy")
+        if wanted("grupa-nazwa"):
+            await page.locator("#groups").get_by_text("Zmień nazwę", exact=True).first.click()
+            await page.fill("#group-rename-caption", "Żyrandol nad stołem")
+            await page.locator("#group-rename-caption").blur()
+            await shot("grupy", "#group-rename", "panel-grupa-nazwa")
+            await page.click("#group-rename-cancel")
         await shot("parowanie", "#tab-parowanie section:has(#commission-form)", "panel-parowanie")
         if wanted("urzadzenia-matter") or wanted("urzadzenia-zigbee") or wanted("parowanie-zigbee"):
             await open_tab(page, "parowanie")
