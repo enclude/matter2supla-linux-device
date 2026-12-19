@@ -1,8 +1,8 @@
 # Powiadomienia
 
-Bramka może wysyłać wiadomości na telefon przez [Pushover](https://pushover.net): gdy urządzenie przestanie odpowiadać, bateria czujnika się kończy, czujnik wykryje wodę, pralka skończy pranie albo ktoś naciśnie przycisk pilota. Ustawia się je w zakładce „Akcje”, w sekcji „Powiadomienia”.
+Bramka może wysyłać wiadomości na telefon przez [Pushover](https://pushover.net): gdy urządzenie przestanie odpowiadać, bateria czujnika się kończy, czujnik wykryje wodę, pralka skończy pranie albo ktoś naciśnie przycisk pilota. Ustawia się je w zakładce „Automatyzacje” (na telefonie „Akcje”), w sekcji „Powiadomienia”.
 
-![Sekcja „Powiadomienia” w zakładce „Akcje” (przykładowe dane)](../img/panel-powiadomienia.png)
+![Sekcja „Powiadomienia” w zakładce „Automatyzacje” (przykładowe dane)](../img/panel-powiadomienia.png)
 
 **Stan sprawdzenia:** napisane i sprawdzone testami jednostkowymi z atrapą serwera Pushover (bez połączenia z Internetem) oraz wyrenderowaniem panelu na przykładowych danych. Prawdziwa wysyłka do Pushover z bramki jeszcze nie była wykonana.
 

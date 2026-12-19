@@ -46,7 +46,7 @@ Jeśli `otbr` nie działa, kopia powstanie bez `dataset-active.txt` (skrypt wypi
 
 ### Kopia ręczna z panelu
 
-W panelu, w zakładce „System”, przycisk „Zrób kopię teraz” zleca kopię bez logowania się na host - np. tuż przed parowaniem kilku urządzeń albo zmianą konta. Kopie ręczne są tymczasowe i nie mieszają się z kopiami z harmonogramu:
+W panelu, w zakładce „Ustawienia” → „System”, przycisk „Zrób kopię teraz” zleca kopię bez logowania się na host - np. tuż przed parowaniem kilku urządzeń albo zmianą konta. Kopie ręczne są tymczasowe i nie mieszają się z kopiami z harmonogramu:
 
 - mają nazwy `m2s-manual-…` i leżą w tym samym katalogu;
 - zostają najwyżej trzy - czwarta zastępuje najstarszą (`M2S_MANUAL_KEEP`);
@@ -94,10 +94,10 @@ Kopia leżąca na tej samej karcie SD nie chroni przed jej awarią. Możliwości
 
     Kopia, odtworzenie, stan początkowy i aktualizacja nie biegną naraz (wspólna blokada `logs/host.lock`): odtworzenie i stan początkowy w trakcie innej pracy odmawiają, a kopia czeka do 30 minut.
 
-W zakładce „System”:
+W zakładce „Ustawienia” → „System”:
 
 - przy każdej kopii na liście jest przycisk „Odtwórz…” - lista obejmuje kopie z `backups/` oraz z `backups-update/` (sprzed aktualizacji, sprzed resetu i odtworzenia),
-- sekcja „Odtworzenie i stan początkowy” → „Odtwórz z pliku kopii…” wysyła plik `m2s-…tar.gz` z komputera (z tej albo innej bramki).
+- sekcja „Przywracanie i reset” → „Odtwórz z pliku kopii…” wysyła plik `m2s-…tar.gz` z komputera (z tej albo innej bramki).
 
 ![Panel WWW - odtworzenie i stan początkowy](../img/panel-odtworzenie.png)
 
@@ -217,7 +217,7 @@ Stan początkowy usuwa z bramki:
 - historię energii,
 - dane Wi-Fi i pudełka radiowe.
 
-Kod, `.env`, sesje panelu, kopie zapasowe i zapisane kody parowania urządzeń Matter (`config/pairing-codes.json` - przydadzą się przy ponownym parowaniu) zostają. W panelu: zakładka „System” → „Stan początkowy…” → wpisanie `RESET`. Z konsoli:
+Kod, `.env`, sesje panelu, kopie zapasowe i zapisane kody parowania urządzeń Matter (`config/pairing-codes.json` - przydadzą się przy ponownym parowaniu) zostają. W panelu: zakładka „Ustawienia” → „System” → „Stan początkowy…” → wpisanie `RESET`. Z konsoli:
 
 ```bash
 sudo ./host/factory-reset.sh [--drop-identity] [--new-thread] [--yes] [--start]
@@ -230,7 +230,7 @@ Dwa osobne wybory:
 | Wybór | Domyślnie | Skutek |
 | --- | --- | --- |
 | tożsamość SUPLA | **zostaje** | W SUPLA Cloud to nadal to samo urządzenie, z historią. Zostają GUID, AuthKey, konto, `channels.lock.json` i `devices.yaml`, ale wszystkie kanały stają się wolne, czyli odłączone od urządzeń (`m2s-bridge factory-channels`): te same numery i typy, nazwy zostają, grupy są puste. SUPLA nie pozwala usuwać kanałów, więc nowe urządzenia podłącza się do wolnych kanałów przy parowaniu („Podłącz do odłączonego kanału”) albo dostają kolejne numery. Z `--drop-identity` usuwane są `data/supla`, `config/supla/` i `devices.yaml`, a w `.env` czyszczone `SUPLA_SERVER` i `SUPLA_MAIL`. Po starcie powstanie nowe urządzenie w SUPLA Cloud, a stare trzeba tam usunąć ręcznie |
-| sieć Thread | **zostaje** | Zostaje `data/otbr`, a przy pudełku radiowym `config/radios.json`. Po starcie dataset trafia do nowego kontrolera Matter. Z `--new-thread` powstaje nowa sieć: z donglem przez `host/init-thread.sh`, z pudełkiem - w zakładce „Radia” |
+| sieć Thread | **zostaje** | Zostaje `data/otbr`, a przy pudełku radiowym `config/radios.json`. Po starcie dataset trafia do nowego kontrolera Matter. Z `--new-thread` powstaje nowa sieć: z donglem przez `host/init-thread.sh`, z pudełkiem - w zakładce „Sieć” → „Radia” |
 
 Przebieg:
 
@@ -283,7 +283,7 @@ Ta ścieżka nie była sprawdzana z kopią zapasową. Przy przejściu na radio E
 Przy [pudełku radiowym](../pierwsze-kroki/pudelko-radiowe.md) zamiast dongla kopia zawiera token pudełka (`config/radios.json`) i dataset sieci Thread odczytany z pudełka (`data/otbr/dataset-active.txt`). Po odtworzeniu:
 
 - **to samo pudełko, nadal z siecią:** nic więcej nie trzeba - bramka zna je po identyfikatorze i ma jego token; sprawdzenie: `docker compose exec -T bridge m2s-bridge radio-status`,
-- **pudełko zresetowane albo inne:** przejmij je w panelu (zakładka Radia) i wybierz „Odtwórz z kopii zapasowej”, wklejając zawartość `data/otbr/dataset-active.txt` - albo, gdy pudełko jest już zapisane jako radio Thread, `sudo ./host/use-radio-box.sh --push-dataset`,
+- **pudełko zresetowane albo inne:** przejmij je w panelu (zakładka „Sieć” → „Radia”) i wybierz „Odtwórz z kopii zapasowej”, wklejając zawartość `data/otbr/dataset-active.txt` - albo, gdy pudełko jest już zapisane jako radio Thread, `sudo ./host/use-radio-box.sh --push-dataset`,
 - **zamiast pudełka dongle USB:** `sudo ./host/use-radio-box.sh --usb`, potem polecenia `ot-ctl` z sekcji wyżej.
 
 `restore.sh` rozpoznaje tryb radia z `COMPOSE_PROFILES` w `.env` i wypisuje właściwą podpowiedź. Napisane, nie sprawdzone z prawdziwym pudełkiem.

@@ -1,6 +1,6 @@
 # Kanały i grupy świateł
 
-Kanały SUPLA bramki w zakładkach „Kanały” i „Grupy świateł” panelu: sterowanie i szczegóły urządzeń, nazwy, grupy świateł, kanały wirtualne, urządzenia bez kanału, usuwanie kanału oraz wymiana urządzenia bez utraty kanału. Jakie urządzenia dostają jaki kanał: [Obsługiwane urządzenia](../informacje/urzadzenia.md).
+Kanały SUPLA bramki w zakładkach „Kanały” i „Grupy” panelu: sterowanie i szczegóły urządzeń, nazwy, grupy świateł, kanały wirtualne, urządzenia bez kanału, usuwanie kanału oraz wymiana urządzenia bez utraty kanału. Jakie urządzenia dostają jaki kanał: [Obsługiwane urządzenia](../informacje/urzadzenia.md).
 
 !!! warning "Typ kanału SUPLA jest trwały"
     **Typu kanału nie da się zmienić.** Kanał można natomiast usunąć - pojedynczo, razem z jego historią ([Usuwanie kanału](#usuwanie-kanału)). Nowy kanał dostaje zawsze kolejny numer, a urządzenie za kanałem można wymienić bez utraty kanału. Wyjaśnienie: [Trwałość kanałów SUPLA](../informacje/jak-to-dziala.md#trwałość-kanałów-supla).
@@ -9,13 +9,13 @@ Kanały SUPLA bramki w zakładkach „Kanały” i „Grupy świateł” panelu:
 
 ![Sekcja „Kanały SUPLA”: gniazdko z licznikiem, rozwinięte światło i grupa ze swoimi światłami](../img/panel-kanaly.png)
 
-Panel ma wygląd panelu bramki ESP: zielone tło, białe karty, zakładki jako przyciski u góry. Nad listą są **pigułki filtrów** z liczbą kanałów: Wszystkie, Światła, Gniazdka i przekaźniki, Rolety, Czujniki, Wirtualne, Matter i Zigbee (obie tylko wtedy, gdy są kanały obu rodzajów; grupa liczy się do rodzaju swoich świateł) i Offline (na czerwono; także kanały bez urządzenia). Widać tylko pigułki, dla których są kanały; wybór zostaje zapamiętany w przeglądarce. Gdy kanałów jest więcej, obok jest pole „Szukaj”: zawęża listę po nazwie, modelu, numerze węzła lub kanału i stanie (np. `wirtualny`, `wolny`, `odłączony`).
+Nad listą są **pigułki filtrów** z liczbą kanałów: Wszystkie, Światła, Gniazdka i przekaźniki, Rolety, Czujniki, Wirtualne, Matter i Zigbee (obie tylko wtedy, gdy są kanały obu rodzajów; grupa liczy się do rodzaju swoich świateł) i Offline (na czerwono; także kanały bez urządzenia). Widać tylko pigułki, dla których są kanały; wybór zostaje zapamiętany w przeglądarce. Gdy kanałów jest więcej, obok jest pole „Szukaj”: zawęża listę po nazwie, modelu, numerze węzła lub kanału i stanie (np. `wirtualny`, `wolny`, `odłączony`).
 
 Każdy kanał to jeden wiersz z kolumnami **Nr**, **Kanał** i **Stan**:
 
 - **Nr** - numer kanału SUPLA w zielonym kółku (szare kółko - kanał zależny, np. licznik; „-” - bez kanału).
-- **Kanał** - nazwa z oznaczeniem rodzaju radia: **Matter** (granatowe, w ciemnym motywie jasne) albo **Zigbee** (fioletowe; nie czerwone, bo czerwień w panelu oznacza błąd). Grupa świateł ma oznaczenie swoich świateł (mieszana - oba), a światła w niej - tylko w grupie mieszanej; kanał wirtualny ma oznaczenie „wirtualny”. Pod nazwą drobnym drukiem rodzaj, węzeł i endpoint (dla Zigbee adres IEEE), producent, model i firmware; przy urządzeniu niedostępnym - kiedy ostatnio dało znak życia. Kliknięcie nazwy rozwija szczegóły.
-- **Stan** - jak w aplikacji SUPLA: „włączone”, „świeci 65%, biel 30%” (z kropką w kolorze światła), „zgaszone (2/2 online)” dla grupy, pomiary licznika, wartości czujnika, położenie rolety. Kanał niedostępny jest wyszarzony, a stan to czerwone „offline”.
+- **Kanał** - nazwa z oznaczeniem rodzaju radia: **Matter** (granatowe, w ciemnym motywie jasne) albo **Zigbee** (fioletowe; nie czerwone, bo czerwień w panelu oznacza błąd). Grupa świateł ma oznaczenie swoich świateł (mieszana - oba), a światła w niej - tylko w grupie mieszanej; kanał wirtualny ma oznaczenie „wirtualny”. Kliknij nazwę, żeby sprawdzić rodzaj urządzenia, węzeł i endpoint (dla Zigbee adres IEEE), producenta, model i wersję firmware.
+- **Stan** - jak w aplikacji SUPLA: „włączone”, kolor światła i wartości przy suwakach, „zgaszone (2/2 online)” dla grupy, pomiary licznika, wartości czujnika, położenie rolety. Kanał niedostępny jest wyszarzony, a stan to czerwone „offline”.
 
 Na telefonie w pierwszej linii jest numer, nazwa i przełącznik, niżej stan z przyciskami, a suwaki zajmują całą szerokość.
 
@@ -93,7 +93,7 @@ Pod listą kanałów jest sekcja „Kanały wirtualne”. Kanał wirtualny to ka
 
 Obsługa:
 
-- **Nowy kanał wirtualny** (rozwijane) → **Utwórz kanał wirtualny** - wybór rodzaju i nazwy (puste pole: nazwa z rodzaju i numeru, np. „Przełącznik wirtualny 1”). Licznik przy nagłówku pokazuje czynne kanały wirtualne; limit to 16, po jego osiągnięciu przycisk jest nieaktywny.
+- **Dodaj kanał wirtualny** (rozwijane) → **Utwórz kanał wirtualny** - wybór rodzaju i nazwy (puste pole: nazwa z rodzaju i numeru, np. „Przełącznik wirtualny 1”). Licznik przy nagłówku pokazuje czynne kanały wirtualne; limit to 16, po jego osiągnięciu przycisk jest nieaktywny.
 - Na liście kanałów kanał wirtualny ma etykietę **wirtualny**, a pod nazwą swój rodzaj zamiast modelu i węzła. Steruje się nim jak prawdziwym urządzeniem: przełącznikiem i suwakami w wierszu, a kolorem także kołem kolorów w szczegółach (te same elementy co dla świateł Matter). „Zmień nazwę” działa jak dla innych kanałów.
 - **Usuń kanał wirtualny** (w szczegółach) - kanał SUPLA zostaje jako **wolny kanał (offline)**, bez zmian w SUPLA. Następny kanał wirtualny tego samego rodzaju przejmie jego numer (całkiem usuwa się kanał przyciskiem „Usuń z SUPLA…”, [niżej](#usuwanie-kanału)); przed utworzeniem panel mówi, czy powstanie nowy kanał, czy zostanie przejęty wolny. Przejęty kanał zaczyna jako wyłączony, a SUPLA zachowuje nazwę nadaną mu wcześniej w Cloud.
 
@@ -140,7 +140,7 @@ Numery kanałów:
 - zmiana typu kanału to usunięcie kanału i ponowne dodanie urządzenia (pod nowym numerem);
 - kanał dopisany zaraz po usunięciu innego czeka do pierwszej udanej rejestracji (serwer do tego czasu nie przyjmuje nowych kanałów), potem dopisuje się sam.
 
-Panel pokazuje też konflikty, których łącznik nie rozwiązuje sam: serwer ma kanał, którego bramka nie zna (np. po odtworzeniu starszej kopii) - usuń go w SUPLA Cloud albo odtwórz kopię z tym kanałem; kanał ma w SUPLA Cloud inny typ niż w bramce - usuń go w SUPLA Cloud i dodaj urządzenie ponownie. Stan rejestracji („Bramka w SUPLA: zarejestrowana”) jest w zakładce System, pod kontem SUPLA. Jak to działa: [Usuwanie kanałów](../informacje/jak-to-dziala.md#usuwanie-kanałów).
+Panel pokazuje też konflikty, których łącznik nie rozwiązuje sam: serwer ma kanał, którego bramka nie zna (np. po odtworzeniu starszej kopii) - usuń go w SUPLA Cloud albo odtwórz kopię z tym kanałem; kanał ma w SUPLA Cloud inny typ niż w bramce - usuń go w SUPLA Cloud i dodaj urządzenie ponownie. Stan rejestracji („Bramka w SUPLA: zarejestrowana”) jest w zakładce „Ustawienia” → „System”, pod kontem SUPLA. Jak to działa: [Usuwanie kanałów](../informacje/jak-to-dziala.md#usuwanie-kanałów).
 
 **Stan sprawdzenia:** napisane i sprawdzone testami jednostkowymi oraz wyrenderowaniem panelu. Na prawdziwym serwerze SUPLA (Cloud 26.11.01) sprawdzona rejestracja osobnego urządzenia testowego z flagami usuwania kanałów; samo usuwanie kanału w SUPLA Cloud - w trakcie sprawdzania.
 
@@ -150,7 +150,7 @@ Urządzenie za kanałem można wymienić (np. gniazdko po awarii) albo odłączy
 
 - **Odłącz urządzenie** - wszystkie kanały urządzenia (gniazdko razem z licznikiem) zostają w SUPLA jako offline, a światło wychodzi z grup. Drugie pytanie: „Usunąć też to urządzenie z kontrolera Matter?” - „Anuluj” zostawia je sparowane na liście urządzeń bez kanału (gotowe do ponownego podłączenia), „OK” je rozparowuje.
 - **Odłączony kanał** ma na liście znacznik „odłączony”, stan „odłączony - offline w SUPLA”, zachowaną nazwę (można ją zmienić) i numer węzła, który go obsługiwał („był: węzeł N”). Nie ma przełącznika.
-- **Zamień urządzenie / Podłącz urządzenie** - lista sparowanych urządzeń bez kanału, które pasują rodzajem (przekaźnik za przekaźnik, światło za takie samo światło, czujnik za taki sam czujnik); pozostałe są wymienione pod listą jako „nie pasują rodzajem”. Przy odłączonym kanale na liście jest też „to samo urządzenie”, jeśli nadal jest sparowane - to ponowne podłączenie. Wybrane urządzenie przejmuje wszystkie kanały i miejsca w grupach dotychczasowego; licznik energii przechodzi, gdy nowe urządzenie go ma, a inaczej zostaje odłączony. Dotychczasowe urządzenie trafia na listę bez kanału. Nowe urządzenie można też sparować od razu na miejsce starego: w zakładce Parowanie „Po sparowaniu: zastąp urządzenie w kanale N” ([Parowanie](../pierwsze-kroki/parowanie.md#zamiana-urządzenia-i-ponowne-parowanie)).
+- **Zamień urządzenie / Podłącz urządzenie** - lista sparowanych urządzeń bez kanału, które pasują rodzajem (przekaźnik za przekaźnik, światło za takie samo światło, czujnik za taki sam czujnik); pozostałe są wymienione pod listą jako „nie pasują rodzajem”. Przy odłączonym kanale na liście jest też „to samo urządzenie”, jeśli nadal jest sparowane - to ponowne podłączenie. Wybrane urządzenie przejmuje wszystkie kanały i miejsca w grupach dotychczasowego; licznik energii przechodzi, gdy nowe urządzenie go ma, a inaczej zostaje odłączony. Dotychczasowe urządzenie trafia na listę bez kanału. Nowe urządzenie można też sparować od razu na miejsce starego: w zakładce „Urządzenia” wybierz „Po sparowaniu: zastąp urządzenie w kanale N” ([Parowanie](../pierwsze-kroki/parowanie.md#zamiana-urządzenia-i-ponowne-parowanie)).
 - **Zamień w grupę** (kanał pojedynczego światła) - kanał staje się grupą świateł z tym światłem; numer, typ, nazwa i historia w SUPLA zostają, a do grupy można potem dołączać kolejne światła. Zmiana jest jednokierunkowa.
 - **Po resecie i ponownym parowaniu** (informacja w szczegółach) - czy łącznik zna już certyfikat urządzenia. Jeśli tak, urządzenie zresetowane i sparowane ponownie samo wraca do swoich kanałów, nazw i grup.
 

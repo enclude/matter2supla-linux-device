@@ -12,7 +12,7 @@ Zanotuj przy okazji **adres serwera SUPLA** (np. `svrXX.supla.org`); widać go w
 
 `host/install.sh` na końcu wypisuje adres panelu:
 
-- **z opcją `--lan`:** `https://<adres-rpi>:8099`; hasło jest w pliku `.env` w katalogu projektu (zmienna `M2S_WEB_PASSWORD`). Przeglądarka ostrzeże o certyfikacie, dopóki nie zainstalujesz urzędu bramki (pobranie: zakładka System → HTTPS i certyfikat albo odnośnik na stronie logowania; opis: [HTTPS](../instrukcja/panel.md#https)). Stary adres `http://` przekierowuje na `https://`,
+- **z opcją `--lan`:** `https://<adres-rpi>:8099`; hasło jest w pliku `.env` w katalogu projektu (zmienna `M2S_WEB_PASSWORD`). Przeglądarka ostrzeże o certyfikacie, dopóki nie zainstalujesz urzędu bramki (pobranie: zakładka „Ustawienia” → „System” → HTTPS i certyfikat albo odnośnik na stronie logowania; opis: [HTTPS](../instrukcja/panel.md#https)). Stary adres `http://` przekierowuje na `https://`,
 - **bez `--lan`:** panel działa tylko na samym hoście (`127.0.0.1:8099`); dopóki nie ustawisz hasła (baner u góry panelu), jest tylko do podglądu. Z innego komputera otwórz go przez tunel SSH: `ssh -L 8099:127.0.0.1:8099 <użytkownik>@<adres-rpi>` i wejdź na `http://localhost:8099`.
 
 Panel z sieci LAN pyta o hasło (formularz z samym hasłem). Zalogowana przeglądarka pamięta sesję przez 180 dni.
@@ -26,7 +26,7 @@ Jak włączyć dostęp z LAN później, jak działa logowanie i dostęp ze skryp
 
 ## 3. Wpisz konto SUPLA
 
-Bez wpisanego konta panel otwiera się na zakładce „System”, na formularzu „Konto SUPLA”.
+Bez wpisanego konta panel otwiera się na zakładce „Ustawienia” → „System”, na formularzu „Konto SUPLA”.
 
 ![Sekcja „Konto SUPLA”](../img/panel-konto-supla.png)
 

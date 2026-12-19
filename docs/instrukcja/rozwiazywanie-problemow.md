@@ -19,7 +19,7 @@ W panelu znaczniki „MQTT” i „Matter” w nagłówku pokazują, czy łączn
 
 **Objaw:** po odcięciu zasilania (bez zamknięcia systemu) `docker compose logs bridge` (albo innej usługi) przerywa się z błędem `invalid character '\x00' looking for beginning of value` albo pokazuje tylko wpisy sprzed awarii. Zaobserwowane dwa razy na Raspberry Pi.
 
-**Przyczyna:** system plików nie zdążył zapisać końca pliku dziennika Dockera - zostaje blok zer, a nowe wpisy trafiają za niego. Bramka działa normalnie; to tylko dziennik Dockera. Zakładka „Logi” panelu go nie używa (dziennik łącznika jest w pamięci, a kontrolera w pliku `data/matter/logs/`).
+**Przyczyna:** system plików nie zdążył zapisać końca pliku dziennika Dockera - zostaje blok zer, a nowe wpisy trafiają za niego. Bramka działa normalnie; to tylko dziennik Dockera. Zakładka „Ustawienia” → „Logi” panelu go nie używa (dziennik łącznika jest w pamięci, a kontrolera w pliku `data/matter/logs/`).
 
 **Rozwiązanie:** utworzyć kontener na nowo (nowy plik dziennika, dane zostają):
 
@@ -115,7 +115,7 @@ To stan normalny do czasu, aż istnieje konto SUPLA **i** pierwszy kanał. Wpisz
 
 Kontener `supla` wstrzymał start, bo zniknął albo jest uszkodzony plik `data/supla/guid_auth.yaml`, a bramka miała już tożsamość w SUPLA (odcisk w `config/supla/identity.json`). Start bez pliku utworzyłby nowe urządzenie w SUPLA Cloud. W panelu widać czerwony komunikat „Połączenie z SUPLA wstrzymane”.
 
-- Masz kopię zapasową: zakładka „System” → przycisk „Tylko tożsamość” przy kopii albo „Odtwórz tożsamość z pliku kopii…”. Z konsoli: `sudo ./host/restore.sh backups/m2s-backup-….tar.gz --identity-only`. Kontener sam zauważy plik w ciągu kilku sekund.
+- Masz kopię zapasową: zakładka „Ustawienia” → „System” → przycisk „Tylko tożsamość” przy kopii albo „Odtwórz tożsamość z pliku kopii…”. Z konsoli: `sudo ./host/restore.sh backups/m2s-backup-….tar.gz --identity-only`. Kontener sam zauważy plik w ciągu kilku sekund.
 - Nie masz kopii: „Utwórz nową tożsamość…” i słowo `NOWA`. W SUPLA Cloud trzeba będzie dodać nowe urządzenie, a stare usunąć.
 
 Szczegóły: [Ochrona tożsamości SUPLA](kopia-zapasowa.md#ochrona-tożsamości-supla).
@@ -163,7 +163,7 @@ sudo chown -R 1000:1000 data/matter data/supla data/bridge config
 
 ## Pudełko radiowe: urządzenia Thread niedostępne, choć pudełko działa
 
-Najczęściej serwer nie przyjął trasy do sieci Thread ogłaszanej przez pudełko. Sprawdź sekcję „Trasa do sieci Thread” w zakładce Radia albo:
+Najczęściej serwer nie przyjął trasy do sieci Thread ogłaszanej przez pudełko. Sprawdź sekcję „Trasa do sieci Thread” w zakładce „Sieć” → „Radia” albo:
 
 ```bash
 docker compose exec -T bridge m2s-bridge radio-status
@@ -172,7 +172,7 @@ ip -6 route | grep fe80
 
 Prawidłowo w tablicy tras jest prefiks OMR pudełka (`fdxx:…::/64`) przez jego adres `fe80::…`. Poprawka zależy od tego, co zarządza siecią serwera (NetworkManager, systemd-networkd albo samo jądro) - opis: [Pudełko radiowe, trasa](../pierwsze-kroki/pudelko-radiowe.md#4-trasa-do-sieci-thread-na-serwerze). Napisane według źródeł i dokumentacji, niesprawdzone z prawdziwym pudełkiem.
 
-## Pudełko radiowe nie pojawia się w zakładce Radia
+## Pudełko radiowe nie pojawia się w zakładce „Sieć” → „Radia”
 
 - pudełko musi być w tej samej sieci lokalnej (podsieci) co serwer; router Wi-Fi nie może izolować klientów,
 - komunikat „Wykrywanie mDNS nie działa” w zakładce: port 5353 albo multicast zablokowany na serwerze. Łącznik współpracuje z avahi (oba otwierają port 5353 ze współdzieleniem), ale avahi nie może mieć `disallow-other-stacks=yes` w `/etc/avahi/avahi-daemon.conf`,

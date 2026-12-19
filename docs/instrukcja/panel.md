@@ -6,26 +6,23 @@ Panel jest częścią łącznika (`bridge`). Służy do wpisania konta SUPLA, pa
 
 ![Panel Matter2Supla - widok całości](../img/panel.png)
 
-Zrzuty ekranu pokazują panel na przykładowych danych (skrypt [`docs/img/make_screenshots.py`](https://github.com/enclude/matter2supla-linux-device/blob/main/docs/img/make_screenshots.py)), nie prawdziwą instalację. Na telefonie panel układa się w jedną kolumnę ([zrzut](#zrzuty-ekranu)).
+Część zrzutów pokazuje poprzedni układ zakładek. Wszystkie powstały na przykładowych danych (skrypt [`docs/img/make_screenshots.py`](https://github.com/enclude/matter2supla-linux-device/blob/main/docs/img/make_screenshots.py)). Na telefonie panel układa się w jedną kolumnę ([zrzut](#zrzuty-ekranu)).
 
 ## Zakładki
 
-| Zakładka | Co jest w środku |
+Na telefonie na górze znajdziesz „Kanały”, „Grupy” i „Akcje”. Pozostałe zakładki otworzysz przez „Menu”. Aby sparować sprzęt, w „Kanałach” wybierz „Dodaj urządzenie”.
+
+| Zakładka | Co możesz zrobić |
 | --- | --- |
-| **Kanały** | lista kanałów SUPLA z filtrami, przełącznikami, suwakami i szczegółami (oznaczenia „Matter” i „Zigbee” przy urządzeniach), kanały wirtualne, urządzenia bez kanału, zamiana i odłączanie urządzeń; opis: [Kanały i grupy świateł](kanaly.md). Liczba przy zakładce to liczba kanałów, a dopisek `+N` oznacza urządzenia czekające bez kanału |
-| **Grupy świateł** | tworzenie grup i zmiana ich składu: [Grupy świateł](kanaly.md#grupy-świateł) |
-| **Energia** | moc i zużycie energii liczników na wykresach (24 h, dzień, miesiąc, rok): [Wykresy energii](energia.md) |
-| **Mapa sieci** | urządzenia Thread albo Zigbee, ich role i jakość łączy między nimi: [Mapa sieci](mapa-sieci.md) |
-| **Akcje** | piloty (gesty przycisków → akcje na kanałach), reguły czujników i reguły progowe z oknami godzinowymi, powiadomienia Pushover i ostatnie zdarzenia: [Akcje lokalne](akcje-lokalne.md), [Powiadomienia](powiadomienia.md). Napisane i sprawdzone testami, bez prawdziwych pilotów |
-| **Parowanie** | formularz parowania (kod, skanowanie aparatem albo zdjęcie kodu QR, nazwa, cel parowania, zapis kodu parowania), zapisane kody parowania, sieć Wi-Fi dla urządzeń Matter na Wi-Fi, dataset sieci Thread, sieć Zigbee (gdy włączona: stan, kreator, parowanie, kanał radiowy - [Zigbee](zigbee.md)): [niżej](#parowanie-urządzenia) |
-| **Radia** | pudełka radiowe Thread w sieci: przejęcie, wybór radia Thread (nowa sieć, przeniesienie z dongla, kopia), trasa do sieci Thread na serwerze, aktualizacja firmware, inne routery graniczne Thread w domu: [Pudełko radiowe w sieci](../pierwsze-kroki/pudelko-radiowe.md). Wykrzyknik przy zakładce oznacza problem z przejętym pudełkiem (zniknęło z sieci, odrzuca token). Napisane i sprawdzone testami, bez prawdziwego pudełka |
-| **Aktualizacje** | wersja bramki: zainstalowana i najnowsza, „Sprawdź teraz”, przycisk „Aktualizuj” (po włączeniu na hoście), postęp, wynik i historia: [Aktualizacja z panelu](aktualizacje.md#aktualizacja-z-panelu). Niżej wersje firmware urządzeń Matter, sprawdzanie i aktualizacja z potwierdzeniem, postęp i wyniki: [Aktualizacje](aktualizacje.md#firmware-urządzeń-matter). Liczba przy zakładce to liczba dostępnych aktualizacji urządzeń, „…” - aktualizacja w toku |
-| **System** | konto SUPLA ([Pierwsze uruchomienie](../pierwsze-kroki/pierwsze-uruchomienie.md#3-wpisz-konto-supla)), kopie zapasowe, odtworzenie, stan początkowy, import z bramki ESP i tożsamość SUPLA ([niżej](#kopie-zapasowe)); na dole odnośnik do strony [Diagnostyka](#diagnostyka-strona-dev) |
-| **Logi** | dziennik kontrolera Matter i łącznika: [niżej](#logi) |
+| **Kanały** | [Steruj urządzeniami](kanaly.md), filtruj listę i twórz kanały wirtualne. Kliknij nazwę lub „Szczegóły”, żeby sprawdzić dane techniczne. |
+| **Grupy** | [Połącz światła](kanaly.md#grupy-świateł) i zmieniaj skład grup. |
+| **Automatyzacje** (na telefonie **Akcje**) | Skonfiguruj [piloty i reguły](akcje-lokalne.md) oraz [powiadomienia](powiadomienia.md). Sprawdź ostatnie zdarzenia. |
+| **Energia** | Sprawdź [moc i zużycie energii](energia.md) dla wybranego okresu. |
+| **Urządzenia** | Dodaj [urządzenie Matter](#parowanie-urządzenia) lub [Zigbee](zigbee.md), przejrzyj urządzenia i zapisane kody. |
+| **Sieć** | Wybierz „Radia” i skonfiguruj [radio sieciowe](../pierwsze-kroki/pudelko-radiowe.md). W „Zigbee” utwórz lub przejmij sieć i sprawdź zakłócenia. Otwórz [mapę sieci](mapa-sieci.md), żeby sprawdzić jakość łączy. |
+| **Ustawienia** | Wybierz „System” i wpisz [konto SUPLA](../pierwsze-kroki/pierwsze-uruchomienie.md#3-wpisz-konto-supla), pobierz [certyfikat](#https), wykonaj [kopię](#kopie-zapasowe) lub [import z ESP](import-z-esp.md). Tu znajdziesz też [diagnostykę](#diagnostyka-strona-dev). Osobne widoki to [Aktualizacje](aktualizacje.md) i [Logi](#logi). |
 
-Wybrana zakładka jest zapisana w adresie strony (np. `#grupy`), więc odświeżenie jej nie zmienia. Gdy adres nie wskazuje zakładki, panel wybiera ją sam przy otwarciu: bez wpisanego konta SUPLA „System” (tam jest formularz konta), z kontem na telefonie (ekran dotykowy, wąskie okno) „Parowanie”, a na komputerze „Kanały”. Dopóki konta nie ma, zakładka „Parowanie” pokazuje żółtą informację „Brak konta SUPLA”.
-
-Wygląd jest wzorowany na panelu bramki ESP: zielone tło, białe karty, zakładki jako przyciski (wybrana jest biała), główne przyciski czarne; przy ciemnym motywie systemu tło i karty są ciemne. Na telefonie zakładki zawijają się w kilka rzędów. Dłuższe objaśnienia w zakładkach są zwinięte pod „Więcej” - szczegóły są w tej dokumentacji.
+Przy pierwszym uruchomieniu bez konta SUPLA panel pokazuje formularz konta. Po skonfigurowaniu konta otwiera „Kanały”. Adres z nazwą zakładki (np. `#grupy`) prowadzi od razu do wybranego widoku. Panel dostosowuje jasny lub ciemny motyw do ustawień systemu.
 
 ## Dostęp
 
@@ -93,13 +90,13 @@ Skąd certyfikat, w kolejności:
     M2S_WEB_TLS_KEY=/config/certs/privkey.pem
     ```
 
-    Łącznik co godzinę sprawdza datę zmiany plików i wczytuje nowe bez restartu. Błąd (brak pliku, zły klucz) jest w zakładce System i w `docker compose logs bridge`; panel działa wtedy po HTTP.
+    Łącznik co godzinę sprawdza datę zmiany plików i wczytuje nowe bez restartu. Błąd (brak pliku, zły klucz) jest w zakładce „Ustawienia” → „System” i w `docker compose logs bridge`; panel działa wtedy po HTTP.
 
 2. **Domyślnie: urząd certyfikacji bramki.** Przy pierwszym starcie łącznik tworzy własny urząd (CA, ECDSA P-256, ważny 10 lat) w `data/bridge/tls/` (klucz `ca.key` z prawami 0600, w kopii zapasowej razem z resztą sekretów) i wystawia nim certyfikat panelu ważny 90 dni dla: wszystkich adresów prywatnych hosta (IPv4 i IPv6 ULA, bez interfejsów Thread i Dockera), `localhost`, `127.0.0.1`, `::1`, nazwy maszyny, `<nazwa>.local` i nazw z `M2S_WEB_HOSTS`. Certyfikat odnawia się sam na 30 dni przed końcem ważności i gdy host dostanie nowy adres lub nazwę (sprawdzanie co godzinę, bez restartu). Gdy zegar systemu nie jest jeszcze ustawiony (Raspberry Pi bez zegara z baterią, przed synchronizacją czasu), łącznik czeka z wystawieniem certyfikatu.
 
 #### Certyfikat urzędu w telefonie i komputerze
 
-W zakładce **System → HTTPS i certyfikat** są przyciski „Pobierz certyfikat urzędu (.crt)” (DER) i „Ten sam w formacie PEM” oraz odcisk SHA-256 urzędu. Ten sam odcisk łącznik wypisuje przy starcie:
+W zakładce **Ustawienia → System → HTTPS i certyfikat** są przyciski „Pobierz certyfikat urzędu (.crt)” (DER) i „Ten sam w formacie PEM” oraz odcisk SHA-256 urzędu. Ten sam odcisk łącznik wypisuje przy starcie:
 
 ```bash
 docker compose logs bridge | grep odcisk
@@ -164,13 +161,21 @@ Ten przykład nie był uruchamiany; `<twoja-domena>` i `<wtyczka-dostawcy>` to m
 
 Znaczniki „MQTT” i „Matter · wersja” pokazują połączenie łącznika z brokerem i kontrolerem. Żółty komunikat u góry informuje o problemie z konfiguracją SUPLA (np. brak konta albo konflikt kanałów).
 
-W stopce widać wersję łącznika - nazwa z wersją jest odnośnikiem do repozytorium na GitHubie, a skrót rewizji w nawiasie do konkretnego commita. Gdy na GitHubie jest nowsze wydanie, u góry pojawia się komunikat „Dostępna wersja X” z odnośnikiem do opisu wydania. Panel niczego sam nie aktualizuje: aktualizację uruchamia się poleceniem `sudo ./host/update.sh` na hoście albo - gdy host ma włączone `M2S_PANEL_UPDATE=1` - przyciskiem „Aktualizuj…” w komunikacie i w zakładce „Aktualizacje” (po zalogowaniu hasłem, z potwierdzeniem; [Aktualizacja z panelu](aktualizacje.md#aktualizacja-z-panelu)). Sprawdzanie można wyłączyć (`update_check: false`); szczegóły: [Aktualizacje](aktualizacje.md).
+W stopce widać wersję łącznika - nazwa z wersją jest odnośnikiem do repozytorium na GitHubie, a skrót rewizji w nawiasie do konkretnego commita. Gdy na GitHubie jest nowsze wydanie, u góry pojawia się komunikat „Dostępna wersja X” z odnośnikiem do opisu wydania. Panel niczego sam nie aktualizuje: aktualizację uruchamia się poleceniem `sudo ./host/update.sh` na hoście albo - gdy host ma włączone `M2S_PANEL_UPDATE=1` - przyciskiem „Aktualizuj…” w komunikacie i w zakładce „Ustawienia” → „Aktualizacje” (po zalogowaniu hasłem, z potwierdzeniem; [Aktualizacja z panelu](aktualizacje.md#aktualizacja-z-panelu)). Sprawdzanie można wyłączyć (`update_check: false`); szczegóły: [Aktualizacje](aktualizacje.md).
+
+## Lista urządzeń
+
+W zakładce „Urządzenia” pod formularzem dodawania znajdziesz listę urządzeń Matter. Gniazdko z licznikiem ma jeden wiersz z odnośnikami do obu kanałów. Przy świetle możesz też przejść do jego grupy, a przy pilocie do przypisania przycisków. Od czterech urządzeń możesz wyszukiwać po nazwie, modelu lub numerze węzła.
+
+Gdy działa sieć Zigbee, poniżej pojawia się [lista urządzeń Zigbee](zigbee.md), także tych bez kanału SUPLA. Ustawienia sieci i skan zakłóceń znajdziesz w „Sieć” → „Zigbee”.
 
 ## Parowanie urządzenia
 
-![Sekcja „Parowanie urządzenia”](../img/panel-parowanie.png)
+W „Kanałach” wybierz „Dodaj urządzenie”. Domyślnie zobaczysz formularz Matter. Jeśli bramka obsługuje też Zigbee, możesz wybrać „Zigbee” i [otworzyć sieć](zigbee.md#parowanie).
 
-Formularz przyjmuje kod `MT:…` albo kod numeryczny. Kod jest widoczny w polu (żeby dało się go sprawdzić przed parowaniem) i nie trafia do dziennika; po udanym parowaniu bramka zapisuje go przy urządzeniu, jeśli włączony jest przełącznik „Zapisz kod parowania urządzenia” (domyślnie tak; przycisk „i” obok wyjaśnia po co - [Zapisane kody parowania](../pierwsze-kroki/parowanie.md#zapisane-kody-parowania)). Kod można wpisać, zeskanować na żywo („Skanuj kod” - tylko po `https://`; podgląd z aparatu, kod odczytuje się sam: [Parowanie](../pierwsze-kroki/parowanie.md#skanowanie-kodu-qr-aparatem)) albo odczytać ze zdjęcia: „Zdjęcie kodu” (aparat telefonu) / „Z galerii”. Zdjęcie i klatki podglądu są dekodowane lokalnie w łączniku i nigdzie nie są zapisywane; limit rozmiaru zdjęcia to 12 MB (przeglądarka zmniejsza zdjęcie przed wysłaniem).
+![Dodawanie urządzenia Matter](../img/panel-parowanie.png)
+
+Formularz przyjmuje kod `MT:…` albo kod numeryczny. Kod jest widoczny w polu (żeby dało się go sprawdzić przed parowaniem) i nie trafia do dziennika; po udanym parowaniu bramka zapisuje go przy urządzeniu, jeśli włączony jest przełącznik „Zapisz kod parowania urządzenia” (domyślnie tak; przycisk „i” obok wyjaśnia po co - [Zapisane kody parowania](../pierwsze-kroki/parowanie.md#zapisane-kody-parowania)). Kod można wpisać, zeskanować na żywo („Skanuj QR” - tylko po `https://`; podgląd z aparatu, kod odczytuje się sam: [Parowanie](../pierwsze-kroki/parowanie.md#skanowanie-kodu-qr-aparatem)) albo odczytać ze zdjęcia: „Zrób zdjęcie” (aparat telefonu) / „Wybierz z galerii”. Zdjęcie i klatki podglądu są dekodowane lokalnie w łączniku i nigdzie nie są zapisywane; limit rozmiaru zdjęcia to 12 MB (przeglądarka zmniejsza zdjęcie przed wysłaniem).
 
 Pola „Nazwa”, „Po sparowaniu” i „Urządzenie jest już w sieci…” są w zwiniętej części „Opcje” - jej nagłówek pokazuje bieżący wybór, więc na telefonie kod, przyciski aparatu i „Sparuj” mieszczą się na jednym ekranie. Pod „Opcje” panel pokazuje, czyj Bluetooth posłuży do parowania („Bluetooth: serwer” albo „Bluetooth: ten telefon”).
 
@@ -210,7 +215,7 @@ Format pasuje do komendy `import_test_node` kontrolera, więc zrzut można wczyt
 
 ## Diagnostyka (strona `/dev`)
 
-Strona pod adresem `/dev` panelu (np. `https://<adres-rpi>:8099/dev`, odnośnik na dole zakładki „System”) zbiera to, co przydaje się przy zgłaszaniu problemu - odpowiednik strony `/dev` bramki ESP. Wymaga tego samego logowania co panel.
+Strona pod adresem `/dev` panelu (np. `https://<adres-rpi>:8099/dev`, odnośnik na dole zakładki „Ustawienia” → „System”) zbiera to, co przydaje się przy zgłaszaniu problemu - odpowiednik strony `/dev` bramki ESP. Wymaga tego samego logowania co panel.
 
 - **Stan bramki** - wersja i rewizja łącznika, czas pracy, Python i wersje bibliotek (także `zha` i `zigpy`, gdy są), pamięć łącznika, obciążenie i wolne miejsce, połączenie z kontrolerem Matter (wersja, schemat, fabric, dataset Thread, Wi-Fi, Bluetooth), rejestracja SUPLA (stan, usuwanie kanałów, konflikt, wycofane i wstrzymane numery), MQTT, radia (Thread, pudełka, Zigbee) i ustawienia (`devices.yaml`, zmienne `M2S_` bez haseł).
 - **Dane diagnostyczne** - jeden plik tekstowy: stan bramki, kanały SUPLA, urządzenia (producent, model, wersja firmware, klastry - bez numerów seryjnych), endpointy bez kanału, blokada kanałów SUPLA, ostatni raport konfliktu kanałów z `supla-device`, pudełka radiowe, Zigbee, ostatnia mapa sieci Thread, aktualizacje urządzeń, automatyka i końcówki dzienników łącznika i kontrolera Matter (najnowsze wiersze, razem do ok. 480 KB). Opcjonalnie ze zrzutem atrybutów wybranego urządzenia. Przycisk „Przygotuj” pokazuje podgląd, „Pobierz plik” zapisuje dokładnie ten tekst, a „Wyślij do nas…” wysyła go po potwierdzeniu w okienku, które pokazuje cały wysyłany tekst; w odpowiedzi przychodzi numer zgłoszenia do podania przy opisie problemu.
@@ -223,7 +228,7 @@ Pole **„Ukryj dane prywatne”** jest domyślnie zaznaczone. Ukrywanie robi ł
 
 ## Logi
 
-![Zakładka „Logi”: dziennik kontrolera Matter w czasie parowania (przykładowe dane)](../img/panel-logi.png)
+![Zakładka „Ustawienia” → „Logi”: dziennik kontrolera Matter w czasie parowania (przykładowe dane)](../img/panel-logi.png)
 
 Zakładka pokazuje koniec dziennika, odświeżany co 2 s, gdy jest otwarta:
 
@@ -244,7 +249,7 @@ Niżej lista kopii z przyciskami „Pobierz” i „Odtwórz…”. Na liście s
 
 ### Odtworzenie i stan początkowy
 
-![Sekcja „Odtworzenie i stan początkowy”](../img/panel-odtworzenie.png)
+![Sekcja „Przywracanie i reset”](../img/panel-odtworzenie.png)
 
 - „Odtwórz…” przy kopii albo „Odtwórz z pliku kopii…” (plik z komputera) - zastępuje stan bramki kopią. Wymaga wpisania słowa `ODTWÓRZ`. `.env` tego hosta i zalogowane sesje zostają.
 - „Stan początkowy…” - czyści bramkę. Domyślnie zostają tożsamość SUPLA i sieć Thread. Wymaga wpisania słowa `RESET`.
@@ -263,7 +268,7 @@ Sekcja pojawia się, gdy kontener `supla` wstrzymał start, bo zniknął plik z 
 
 Dane na zrzutach są przykładowe. Zrzuty poszczególnych części panelu są przy ich opisach: [kanały](kanaly.md#lista-kanałów), [grupy świateł](kanaly.md#grupy-świateł), [urządzenia bez kanału](kanaly.md#urządzenia-bez-kanału), [parowanie](#parowanie-urządzenia), [piloty i reguły](akcje-lokalne.md), [powiadomienia](powiadomienia.md), [logi](#logi), [kopie zapasowe](#kopie-zapasowe), [logowanie](../pierwsze-kroki/pierwsze-uruchomienie.md#2-otwórz-panel) i [konto SUPLA](../pierwsze-kroki/pierwsze-uruchomienie.md#3-wpisz-konto-supla).
 
-Panel na telefonie (zakładka „Parowanie”):
+Panel na telefonie (zakładka „Kanały”):
 
 ![Panel WWW na telefonie](../img/panel-telefon.png)
 

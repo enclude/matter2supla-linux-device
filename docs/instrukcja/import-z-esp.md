@@ -19,7 +19,7 @@ Import można zrobić z panelu WWW albo poleceniem na hoście. Obie drogi kończ
 !!! note "Domyślnie wyłączone"
     Import z panelu działa przez te same zlecenia dla hosta co odtworzenie kopii: dopiero po dopisaniu `M2S_HOST_MAINTENANCE=1` do `.env` i `sudo ./host/install-backup-timer.sh --refresh` ([Bezpieczeństwo](../informacje/bezpieczenstwo.md#zlecenia-z-panelu-do-hosta-domyślnie-wyłączone)). Wymaga hasła panelu. Bez tego sekcja pokazuje, jak to włączyć, i polecenie do uruchomienia na hoście.
 
-W zakładce „System”, sekcja „Import z bramki ESP”:
+W zakładce „Ustawienia” → „System”, sekcja „Import z bramki ESP”:
 
 1. Sekcja pokazuje warunki: hasło panelu, włączone zlecenia dla hosta, brak kanałów i urządzeń w `config/devices.yaml`, kontroler Matter działa i nie ma sparowanych urządzeń.
 2. „Wybierz plik kopii (.m2s)…” wysyła plik do bramki (najwyżej 256 kB). Łącznik sprawdza go tymi samymi funkcjami co próba z konsoli (sygnatura, suma SHA-256, wersja firmware, rodzaje kanałów, tożsamość SUPLA, kontroler Matter, dataset Thread). Plik odrzucony - lista powodów i plik od razu usunięty.
@@ -109,7 +109,7 @@ Wycofanie (także później, ręcznie):
 sudo ./host/import-esp.sh --rollback pre-import-RRRRMMDD-GGMMSS
 ```
 
-Stan po imporcie trafia do `failed-import-*/` (zawiera sekrety - usuń po wyjaśnieniu problemu), wraca stan sprzed importu i `.env`, dongle wraca do sieci Thread sprzed importu (przy pudełku radiowym trzeba to zrobić w panelu, zakładka „Radia”). Po wycofaniu bramka Linux nie używa już tożsamości bramki ESP - bramkę ESP można włączyć z powrotem. Ostateczna droga powrotu to pełna kopia z `backups-update/` i `host/restore.sh` ([Kopia zapasowa](kopia-zapasowa.md#odtworzenie-na-innym-urządzeniu)).
+Stan po imporcie trafia do `failed-import-*/` (zawiera sekrety - usuń po wyjaśnieniu problemu), wraca stan sprzed importu i `.env`, dongle wraca do sieci Thread sprzed importu (przy pudełku radiowym trzeba to zrobić w panelu, zakładka „Sieć” → „Radia”). Po wycofaniu bramka Linux nie używa już tożsamości bramki ESP - bramkę ESP można włączyć z powrotem. Ostateczna droga powrotu to pełna kopia z `backups-update/` i `host/restore.sh` ([Kopia zapasowa](kopia-zapasowa.md#odtworzenie-na-innym-urządzeniu)).
 
 Jeśli kontroler Matter wystartował choć raz bez `MATTER_VENDOR_ID` (np. ręczne `docker compose up` przed końcem importu), założył już własny kontroler i przejęcie z kopii nie nastąpi („Storage already holds a controller CA other than the legacy one” w `docker logs matter-server`). Wtedy: wycofanie i import od nowa.
 

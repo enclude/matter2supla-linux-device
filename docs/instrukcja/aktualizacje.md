@@ -44,11 +44,11 @@ Wyłączenie sprawdzania - w `config/devices.yaml` (edytuj przy zatrzymanym łą
 update_check: false
 ```
 
-Po `docker compose up -d bridge` łącznik nie wysyła już żadnych zapytań o wersję. Przycisk „Sprawdź teraz” w zakładce „Aktualizacje” pyta GitHuba jednorazowo także przy wyłączonym sprawdzaniu (najwyżej raz na minutę).
+Po `docker compose up -d bridge` łącznik nie wysyła już żadnych zapytań o wersję. Przycisk „Sprawdź teraz” w zakładce „Ustawienia” → „Aktualizacje” pyta GitHuba jednorazowo także przy wyłączonym sprawdzaniu (najwyżej raz na minutę).
 
 ## Aktualizacja z panelu
 
-Zakładka **„Aktualizacje”**, sekcja **„Wersja bramki”**: zainstalowana wersja, najnowsze wydanie, przyciski „Aktualizuj do X…” i „Sprawdź teraz”, postęp, wynik, dziennik ostatniej aktualizacji i lista ostatnich prób. Pod spodem działa ten sam `host/update.sh` co z konsoli - z kopią zapasową przed zmianami i samoczynnym wycofaniem przy błędzie.
+Zakładka „Ustawienia” → „Aktualizacje”, sekcja **„Wersja bramki”**: zainstalowana wersja, najnowsze wydanie, przyciski „Aktualizuj do X…” i „Sprawdź teraz”, postęp, wynik, dziennik ostatniej aktualizacji i lista ostatnich prób. Pod spodem działa ten sam `host/update.sh` co z konsoli - z kopią zapasową przed zmianami i samoczynnym wycofaniem przy błędzie.
 
 **Stan sprawdzenia:** napisane i sprawdzone testami - łącznik (zlecenie, warunki przycisku, wrogi plik stanu), skrypty hosta w drzewach w `/tmp` z atrapami (`docker`, `curl`, `git`, `systemctl`, bez prawdziwego roota), przebieg w panelu w Chromium (okno potwierdzenia, postęp, zniknięcie łącznika w trakcie, powrót w nowej wersji). **Na prawdziwym hoście nieuruchomione** - wymaga instalacji z wydania i nowszego wydania do zainstalowania.
 
@@ -287,7 +287,7 @@ Jak wydaje się nową wersję: [Testy i wydania](../dla-rozwijajacych/rozwoj.md#
 
 ## Firmware urządzeń Matter
 
-Zakładka „Aktualizacje” w panelu pokazuje wersję firmware każdego urządzenia Matter i pozwala je zaktualizować. Korzysta z dostawcy OTA wbudowanego w kontroler `matterjs-server`. Bramka niczego nie pobiera sama: pliki firmware pobiera kontroler z rejestru DCL organizacji CSA, do `data/matter/ota`.
+Zakładka „Ustawienia” → „Aktualizacje” w panelu pokazuje wersję firmware każdego urządzenia Matter i pozwala je zaktualizować. Korzysta z dostawcy OTA wbudowanego w kontroler `matterjs-server`. Bramka niczego nie pobiera sama: pliki firmware pobiera kontroler z rejestru DCL organizacji CSA, do `data/matter/ota`.
 
 **Stan sprawdzenia:** polecenia `check_node_update` i `update_node` sprawdzone na kontrolerze `matterjs-server` 1.6.1 (schemat 15) w kontenerze testowym, bez urządzeń: są dostępne, a dla nieistniejącego węzła zwracają błąd 5. Ścieżka łącznika sprawdzona testami z atrapą kontrolera. **Aktualizacja prawdziwego urządzenia nie była wykonywana.**
 

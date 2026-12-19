@@ -15,7 +15,7 @@ flowchart LR
 
 ## Jeden układ, dwa radia - uwaga Espressifa
 
-Pudełko obsługuje Wi-Fi i Thread **jednym układem z jedną anteną**. Espressif opisuje taki wariant jako możliwy, ale niezalecany: w dokumentacji `esp-thread-br` dla ESP32-C5 pisze, że Wi-Fi i Thread nie mogą odbierać pakietów jednocześnie, a użycie jednego układu do obu interfejsów nie jest zalecane. Zalecany przez Espressifa wariant to dwa układy (procesor z Wi-Fi i osobne radio RCP). Jak sprawdzi się to przy kilku-kilkunastu urządzeniach w domu - do zmierzenia; zakładka „Radia” pokazuje liczniki radia (ponowienia, błędy), które pozwalają to ocenić.
+Pudełko obsługuje Wi-Fi i Thread **jednym układem z jedną anteną**. Espressif opisuje taki wariant jako możliwy, ale niezalecany: w dokumentacji `esp-thread-br` dla ESP32-C5 pisze, że Wi-Fi i Thread nie mogą odbierać pakietów jednocześnie, a użycie jednego układu do obu interfejsów nie jest zalecane. Zalecany przez Espressifa wariant to dwa układy (procesor z Wi-Fi i osobne radio RCP). Jak sprawdzi się to przy kilku-kilkunastu urządzeniach w domu - do zmierzenia; zakładka „Sieć” → „Radia” pokazuje liczniki radia (ponowienia, błędy), które pozwalają to ocenić.
 
 ## Bluetooth zostaje przy serwerze
 
@@ -56,9 +56,9 @@ Opcje `host/radio-box.sh`: `--port=PORT` (gdy przy kablu jest kilka pudełek), `
 
 ## 2. Przejęcie w panelu
 
-Zakładka **Radia** pokazuje pudełka znalezione w sieci (nazwa, układ, wersja firmware, rola w sieci Thread, siła Wi-Fi, właściciel).
+Zakładka „Sieć” → „Radia” pokazuje pudełka znalezione w sieci (nazwa, układ, wersja firmware, rola w sieci Thread, siła Wi-Fi, właściciel).
 
-![Zakładka Radia](../img/panel-radia.png)
+![Zakładka „Sieć” → „Radia”](../img/panel-radia.png)
 
 Kliknij **Przejmij**. Pudełko bez właściciela przyjmuje nowego właściciela przez **15 minut od włączenia zasilania** (płytka z włączonym przyciskiem: dopiero po krótkim naciśnięciu przycisku); potem odpowiada już tylko bramce, która je przejęła. Bramka zapisuje token pudełka w `config/radios.json` (uprawnienia 0600, w kopii zapasowej, nigdy w odpowiedziach panelu ani w dzienniku) i rozpoznaje pudełko po identyfikatorze.
 
@@ -128,7 +128,7 @@ Dla działającej instalacji z donglem. Urządzenia zostają w tej samej sieci (
 
 ## 4. Trasa do sieci Thread na serwerze
 
-To najczęstsza przeszkoda. Pudełko ogłasza w sieci lokalnej trasę do sieci Thread (prefiks OMR, opcja trasy RIO w komunikatach Router Advertisement). Serwer musi tę trasę przyjąć - inaczej kontroler Matter nie dotrze do urządzeń Thread, choć pudełko działa. Sekcja „Trasa do sieci Thread” w zakładce Radia (i polecenie `m2s-bridge radio-status`) sprawdza tablicę tras serwera i podaje poprawkę dla tego, co zarządza siecią:
+To najczęstsza przeszkoda. Pudełko ogłasza w sieci lokalnej trasę do sieci Thread (prefiks OMR, opcja trasy RIO w komunikatach Router Advertisement). Serwer musi tę trasę przyjąć - inaczej kontroler Matter nie dotrze do urządzeń Thread, choć pudełko działa. Sekcja „Trasa do sieci Thread” w zakładce „Sieć” → „Radia” (i polecenie `m2s-bridge radio-status`) sprawdza tablicę tras serwera i podaje poprawkę dla tego, co zarządza siecią:
 
 | Na serwerze | Poprawka | Skąd wiadomo |
 | --- | --- | --- |
@@ -158,7 +158,7 @@ Firmware może być zbudowany z **podpisem obrazów**: wtedy pudełko przyjmuje 
 
 ## Pudełko Zigbee
 
-Ten sam szkielet pudełka (Wi-Fi, HTTPS z przypiętym certyfikatem, mDNS, przejęcie z odciskiem, aktualizacja z anty-rollbackiem) ma rodzaj **`zigbee-ncp`** (pliki `m2s-zigbee-ncp-<układ>.bin`): płytka jest **koordynatorem Zigbee** - stos Zigbee Espressifa na płytce prowadzi sieć, a bramka dostaje przez Wi-Fi gotowe wiadomości urządzeń. Pełny opis, włączenie i ponowne parowanie: [Zigbee](../instrukcja/zigbee.md#pudełko-zigbee-z-koordynatorem). Pierwsze uruchomienie na ESP32-C5 2026-12-18. Różnice w zakładce **Radia**:
+Ten sam szkielet pudełka (Wi-Fi, HTTPS z przypiętym certyfikatem, mDNS, przejęcie z odciskiem, aktualizacja z anty-rollbackiem) ma rodzaj **`zigbee-ncp`** (pliki `m2s-zigbee-ncp-<układ>.bin`): płytka jest **koordynatorem Zigbee** - stos Zigbee Espressifa na płytce prowadzi sieć, a bramka dostaje przez Wi-Fi gotowe wiadomości urządzeń. Pełny opis, włączenie i ponowne parowanie: [Zigbee](../instrukcja/zigbee.md#pudełko-zigbee-z-koordynatorem). Pierwsze uruchomienie na ESP32-C5 2026-12-18. Różnice w zakładce „Sieć” → „Radia”:
 
 - zamiast roli w sieci Thread pudełko pokazuje sieć Zigbee (kanał, PAN ID, liczba sąsiadów) i stan połączenia z łącznikiem,
 - przycisk **Użyj jako radio Zigbee** (i **Przestań używać jako radia Zigbee**) zamiast kreatora sieci Thread; bramka używa jednego pudełka Zigbee naraz,
@@ -172,7 +172,7 @@ Pudełko Zigbee i pudełko Thread to dwie osobne płytki.
 !!! warning "Wycofane z kreatora i strony wgrywania 2026-12-18"
     Przez Wi-Fi pudełko z samym radiem steruje urządzeniami zasilanymi z sieci, ale urządzeń na baterii nie da się przez nie sparować, łącze zrywało się przy parowaniu, a aktualizacja pudełka w trakcie pracy radia nie przechodziła. Zastępuje je pudełko z koordynatorem (wyżej). Istniejące instalacje działają dalej dla urządzeń zasilanych z sieci; opis niżej zostaje dla nich.
 
-Firmware w rodzaju `zigbee-rcp` (pliki `m2s-zigbee-rcp-<układ>.bin`) robi z płytki **radio Zigbee w sieci Wi-Fi**: pudełko jest tylko radiem 802.15.4, a stos i sieć Zigbee zostają na serwerze, jak przy płytce przy USB. Wgranie, Wi-Fi, przejęcie z odciskiem, aktualizacja i bezpieczeństwo - jak wyżej. Różnice w zakładce **Radia**:
+Firmware w rodzaju `zigbee-rcp` (pliki `m2s-zigbee-rcp-<układ>.bin`) robi z płytki **radio Zigbee w sieci Wi-Fi**: pudełko jest tylko radiem 802.15.4, a stos i sieć Zigbee zostają na serwerze, jak przy płytce przy USB. Wgranie, Wi-Fi, przejęcie z odciskiem, aktualizacja i bezpieczeństwo - jak wyżej. Różnice w zakładce „Sieć” → „Radia”:
 
 - zamiast roli w sieci Thread pudełko pokazuje stan strumienia radia (połączony klient, liczba sesji, resetów radia) i kanał Wi-Fi,
 - przycisk **Użyj jako radio Zigbee** (i **Przestań używać jako radia Zigbee**) zamiast kreatora sieci Thread; bramka używa jednego pudełka Zigbee naraz,
@@ -193,8 +193,8 @@ Po wybraniu pudełka trzeba jeszcze włączyć dodatek `docker-compose.zigbee-bo
 
 Do wykonania przy pierwszym uruchomieniu z prawdziwym pudełkiem (poza krokami z [listy firmware](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#pierwszy-test-na-płytce)):
 
-1. Panel, zakładka Radia: pudełko widoczne w ciągu ok. 30 s od podłączenia do Wi-Fi; układ, wersja, rola, Wi-Fi zgodne z konsolą pudełka (`status`).
-2. Przejęcie: odcisk w okienku przejęcia = odcisk z konsoli pudełka (`status`); „przejęte”, plik `config/radios.json` z uprawnieniami 0600 i polem `cert_sha256`; token nie występuje w `/api/state`, `/api/radios` ani w zakładce Logi. Czas przejęcia (uzgodnienie TLS na pudełku) do zanotowania.
+1. Panel, zakładka „Sieć” → „Radia”: pudełko widoczne w ciągu ok. 30 s od podłączenia do Wi-Fi; układ, wersja, rola, Wi-Fi zgodne z konsolą pudełka (`status`).
+2. Przejęcie: odcisk w okienku przejęcia = odcisk z konsoli pudełka (`status`); „przejęte”, plik `config/radios.json` z uprawnieniami 0600 i polem `cert_sha256`; token nie występuje w `/api/state`, `/api/radios` ani w zakładce „Ustawienia” → „Logi”. Czas przejęcia (uzgodnienie TLS na pudełku) do zanotowania.
 3. Restart łącznika (`docker compose restart bridge`): pudełko nadal „przejęte”. Zmiana adresu IP pudełka (np. rezerwacja DHCP): bramka przechodzi na nowy adres sama (w dzienniku „nowy adres … ten sam certyfikat”). `factory-reset yes` w konsoli pudełka: panel pokazuje „inny certyfikat niż przy przejęciu”, ponowne przejęcie działa po wpisaniu nowego odcisku z konsoli.
 4. Przejęcie drugą bramką albo po `unclaim yes` w konsoli: komunikaty z tabeli wyżej; po ponownym przejęciu „Wgraj sieć z kopii bramki” przywraca tę samą sieć.
 5. Nowa sieć na pudełku (instalacja testowa): rola `leader`, dataset w kontrolerze (`server_info`), sparowanie gniazdka przez Bluetooth serwera, sterowanie z SUPLA.

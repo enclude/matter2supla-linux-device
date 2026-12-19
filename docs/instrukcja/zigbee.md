@@ -44,10 +44,10 @@ Czym różni się od pudełka z samym radiem i od płytki z `ot_rcp`:
 
 #### Włączenie
 
-1. Wgraj firmware ze [strony wgrywania](https://matter2supla.zjawa.tech/#pudelko-zigbee) (wybór „Pudełko Zigbee Wi-Fi”) i ustaw Wi-Fi. Płytka po pudełku z samym radiem (`zigbee-rcp`) też tylko kablem - aktualizacja przez sieć nie zmienia rodzaju (pudełko przyjmuje wyłącznie obraz swojego rodzaju). Obraz scalony kasuje przy wgraniu ustawienia płytki (Wi-Fi, przejęcie, certyfikat), więc potem krok 2 od nowa; jeśli bramka znała to pudełko, „Zwolnij” w zakładce **Radia** przed przejęciem. Płytka po `ot_rcp` przy USB: najpierw `docker compose stop zigbee-serial ziggurat`, potem wgranie kablem.
-2. Z płytką przy kablu: `sudo ./host/radio-box.sh --wifi=matter --zigbee --yes` (Wi-Fi z `config/wifi.json`, przejęcie z odciskiem odczytanym kablem i wybór jako radio Zigbee) - albo ręcznie: zakładka **Radia**, **Przejmij**, **Użyj jako radio Zigbee**.
+1. Wgraj firmware ze [strony wgrywania](https://matter2supla.zjawa.tech/#pudelko-zigbee) (wybór „Pudełko Zigbee Wi-Fi”) i ustaw Wi-Fi. Płytka po pudełku z samym radiem (`zigbee-rcp`) też tylko kablem - aktualizacja przez sieć nie zmienia rodzaju (pudełko przyjmuje wyłącznie obraz swojego rodzaju). Obraz scalony kasuje przy wgraniu ustawienia płytki (Wi-Fi, przejęcie, certyfikat), więc potem krok 2 od nowa; jeśli bramka znała to pudełko, „Zwolnij” w zakładce „Sieć” → „Radia” przed przejęciem. Płytka po `ot_rcp` przy USB: najpierw `docker compose stop zigbee-serial ziggurat`, potem wgranie kablem.
+2. Z płytką przy kablu: `sudo ./host/radio-box.sh --wifi=matter --zigbee --yes` (Wi-Fi z `config/wifi.json`, przejęcie z odciskiem odczytanym kablem i wybór jako radio Zigbee) - albo ręcznie: zakładka „Sieć” → „Radia”, **Przejmij**, **Użyj jako radio Zigbee**.
 3. `sudo ./host/install.sh --zigbee=ncp` - wpisuje dodatek `docker-compose.zigbee-ncp.yml` do `COMPOSE_FILE` w miejsce poprzedniego dodatku Zigbee i uruchamia usługi (osierocone kontenery `ziggurat`, `zigbee-serial`, `zigbee-link` są usuwane). Przy płytce zostawionej przy USB: `--zigbee=ncp-usb` (opcjonalnie `--zigbee-device=/dev/serial/by-id/...`). Kreator (`host/wizard.sh`) proponuje pudełko z koordynatorem sam, gdy takie jest na kablu.
-4. Przy starcie łącznik porównuje sieć w pudełku ze swoją kopią. Pudełko bez sieci dostaje sieć bramki. Pudełka z inną siecią łącznik nie nadpisuje: zgłasza w sekcji „Sieć Zigbee” niezgodność sieci („not compatible with most recent backup”) i nie uruchamia Zigbee - wtedy w konsoli pudełka `unclaim yes` (kasuje sieć i właściciela) i przejęcie od nowa. Pudełka z siecią nie da się zresztą przejąć (panel odmawia), więc dotyczy to tylko płytki przeniesionej z innej bramki z zachowanym tokenem. Bramka bez sieci Zigbee: utwórz ją w zakładce „Parowanie” ([Nowa sieć](#nowa-sieć)).
+4. Przy starcie łącznik porównuje sieć w pudełku ze swoją kopią. Pudełko bez sieci dostaje sieć bramki. Pudełka z inną siecią łącznik nie nadpisuje: zgłasza w sekcji „Sieć Zigbee” niezgodność sieci („not compatible with most recent backup”) i nie uruchamia Zigbee - wtedy w konsoli pudełka `unclaim yes` (kasuje sieć i właściciela) i przejęcie od nowa. Pudełka z siecią nie da się zresztą przejąć (panel odmawia), więc dotyczy to tylko płytki przeniesionej z innej bramki z zachowanym tokenem. Bramka bez sieci Zigbee: utwórz ją w „Sieć” → „Zigbee” ([Nowa sieć](#nowa-sieć)).
 
 #### Czy trzeba parować od nowa
 
@@ -80,10 +80,10 @@ Do sprawdzenia przez właściciela (wymaga rąk przy urządzeniach); wynik warto
 
 Pomiar 2026-12-18 na Raspberry Pi bramki, od 09:51 przez 2 godziny 10 minut (polecenie do żarówki co 30 s): w pierwszej godzinie 107 z 107 poleceń, w całym pomiarze 190 ze 193 (mediana 332 ms, p95 1,4 s, najdłuższe 8,1 s), odczyt ustawień z żarówki 19 z 26 (mediana 2,1 s), w 59 z 252 próbek żarówka była niedostępna. W drugiej godzinie łącze zrywało się co kilka minut: Ziggurat zapisał 19 razy „RCP unresponsive after 4 consecutive command timeouts”, 13 razy reset radia, 25 nieudanych nadań do żarówki i dwa razy zakończył się sam („RCP link lost, exiting”). Całodzienny podgląd obok pokazał, że pudełko Thread w tym czasie było liderem z dwójką dzieci, a urządzenia Matter dostępne - problem dotyczył łącza radia Zigbee przez Wi-Fi, nie sieci domowej.
 
-Płytka ESP32-C5 albo ESP32-C6 z firmware pudełka radiowego zbudowanym jako rodzaj `zigbee-rcp` (pliki `m2s-zigbee-rcp-<układ>.bin`) jest radiem 802.15.4 dla Ziggurat, dostępnym przez Wi-Fi zamiast kabla. Wi-Fi, przejęcie w zakładce **Radia** z odciskiem certyfikatu i aktualizacja firmware działają jak przy [pudełku Thread](../pierwsze-kroki/pudelko-radiowe.md#pudełko-zigbee). Sieć Zigbee, urządzenia i klucz sieci zostają na serwerze, więc przejście z płytki przy USB na pudełko (i z powrotem) **nie wymaga ponownego parowania** - pod warunkiem, że to ta sama płytka albo sieć jest przenoszona z kopii (adres koordynatora wynika z płytki).
+Płytka ESP32-C5 albo ESP32-C6 z firmware pudełka radiowego zbudowanym jako rodzaj `zigbee-rcp` (pliki `m2s-zigbee-rcp-<układ>.bin`) jest radiem 802.15.4 dla Ziggurat, dostępnym przez Wi-Fi zamiast kabla. Wi-Fi, przejęcie w zakładce „Sieć” → „Radia” z odciskiem certyfikatu i aktualizacja firmware działają jak przy [pudełku Thread](../pierwsze-kroki/pudelko-radiowe.md#pudełko-zigbee). Sieć Zigbee, urządzenia i klucz sieci zostają na serwerze, więc przejście z płytki przy USB na pudełko (i z powrotem) **nie wymaga ponownego parowania** - pod warunkiem, że to ta sama płytka albo sieć jest przenoszona z kopii (adres koordynatora wynika z płytki).
 
 1. Wgraj firmware `m2s-zigbee-rcp-<układ>.bin` (esptool od adresu 0; plik z listy na stronie `/dev` strony wgrywania). Jeśli płytka była radiem przy USB, zatrzymaj najpierw `zigbee-serial` i `ziggurat` (`docker compose stop zigbee-serial ziggurat`).
-2. Z płytką przy kablu: `sudo ./host/radio-box.sh --wifi=matter --zigbee --yes` - Wi-Fi z `config/wifi.json`, przejęcie z odciskiem odczytanym kablem i wybór jako radio Zigbee (albo ręcznie: Wi-Fi z konsoli, zakładka **Radia**, **Użyj jako radio Zigbee**).
+2. Z płytką przy kablu: `sudo ./host/radio-box.sh --wifi=matter --zigbee --yes` - Wi-Fi z `config/wifi.json`, przejęcie z odciskiem odczytanym kablem i wybór jako radio Zigbee (albo ręcznie: Wi-Fi z konsoli, zakładka „Sieć” → „Radia”, **Użyj jako radio Zigbee**).
 3. `sudo ./host/install.sh --zigbee=box` - zamienia dodatek w `COMPOSE_FILE` na `docker-compose.zigbee-box.yml` i uruchamia usługi (bez kontenera `zigbee-serial`).
 4. Wpisy płytki przy USB nie są już potrzebne: `ZIGBEE_RCP_DEVICE`, `ZIGBEE_RCP_BAUDRATE` w `.env` i reguła udev `/dev/zigbee-rcp` (albo `/dev/thread-rcp`, jeśli była). Od tej chwili pudełku wystarcza zasilacz USB.
 
@@ -110,7 +110,7 @@ Dane sieci Zigbee są w `data/zigbee/`: baza `zigbee.db` (sieć, urządzenia, gr
 
 ## Pierwsze uruchomienie: przejęcie sieci albo nowa sieć
 
-Przy pierwszym starcie łącznik nie uruchamia radia, tylko czeka na wybór w zakładce „Parowanie”, w sekcji „Sieć Zigbee”:
+Przy pierwszym starcie łącznik nie uruchamia radia, tylko czeka na wybór w panelu „Sieć” → „Zigbee”:
 
 ![Kreator sieci Zigbee (przykładowe dane)](../img/panel-zigbee-kreator.png)
 
@@ -135,11 +135,11 @@ Urządzenia zostają w dotychczasowej sieci - bez ponownego parowania, o ile prz
 
 ## Parowanie
 
-Gdy sieć działa, sekcja pokazuje stan w jednym wierszu (kanał, liczba urządzeń); radio, PAN ID, adres koordynatora i czas kopii sieci są pod „Szczegóły sieci”.
+Wybierz „Sieć” → „Zigbee”, żeby sprawdzić kanał i liczbę urządzeń. Pod „Szczegóły sieci” znajdziesz radio, PAN ID, adres koordynatora i czas kopii sieci.
 
 ![Sekcja „Sieć Zigbee” (przykładowe dane)](../img/panel-zigbee.png)
 
-1. W sekcji „Sieć Zigbee” rozwiń „Opcje”, wpisz opcjonalnie nazwę i wybierz, co ma się stać po sparowaniu - te same możliwości co przy parowaniu Matter: osobny kanał SUPLA, do grupy świateł, bez kanału SUPLA.
+1. Wybierz „Dodaj urządzenie” → „Zigbee”. Rozwiń „Opcje”, wpisz opcjonalnie nazwę i wybierz, co ma się stać po sparowaniu - te same możliwości co przy parowaniu Matter: osobny kanał SUPLA, do grupy świateł, bez kanału SUPLA.
 2. „Otwórz sieć na 5 min”, potem wprowadź urządzenie w tryb parowania według jego instrukcji (zwykle przytrzymanie przycisku albo kilkukrotne włączenie i wyłączenie zasilania).
    Przycisk odlicza czas do końca okna; „Zamknij sieć” kończy je wcześniej. Jedno otwarcie sieci w Zigbee trwa najwyżej 254 s, więc dłuższe okno łącznik przedłuża sam - otwiera sieć ponownie 30 s przed końcem poprzedniego otwarcia.
 3. Lista „Ostatnio dołączały” pokazuje postęp: dołącza, rozpoznawanie, gotowe. Rozpoznanie trwa zwykle kilkanaście sekund; urządzenie na baterii trzeba czasem budzić przyciskiem.
@@ -171,7 +171,7 @@ W szczegółach kanału (zakładka „Kanały”, przycisk „Szczegóły”) ur
 
 ## Lista urządzeń Zigbee
 
-Sekcja **Urządzenia Zigbee** (zakładka „Parowanie”, pod „Siecią Zigbee”, gdy sieć działa) pokazuje wszystkie urządzenia sparowane w sieci - także te bez kanału SUPLA: nieobsługiwane, ustawione „bez kanału”, piloty i urządzenia, których rozpoznanie się nie skończyło (oznaczenie „nierozpoznane”). Koordynatora na liście nie ma.
+Sekcja **Urządzenia Zigbee** (zakładka „Urządzenia”, gdy sieć działa) pokazuje wszystkie urządzenia sparowane w sieci - także te bez kanału SUPLA: nieobsługiwane, ustawione „bez kanału”, piloty i urządzenia, których rozpoznanie się nie skończyło (oznaczenie „nierozpoznane”). Koordynatora na liście nie ma.
 
 W wierszu:
 
@@ -207,7 +207,7 @@ Gdy radio nie może nadać ramki (np. silne Wi-Fi albo mikrofalówka w pobliżu 
 
 ## Mapa sieci
 
-Zakładka „Mapa sieci” ma przełącznik **Thread (Matter) / Zigbee**. Mapa Zigbee pokazuje koordynator, routery (urządzenia zasilane z sieci) i urządzenia na baterii pod ich rodzicem, z jakością łączy 0-3 wyliczoną z LQI (0-255) z tablic sąsiadów. „Odśwież” pyta tylko koordynator i routery - urządzeń na baterii nie budzi. Opis rysunku: [Mapa sieci](mapa-sieci.md).
+Zakładka „Sieć” → „Mapa sieci” ma przełącznik **Thread (Matter) / Zigbee**. Mapa Zigbee pokazuje koordynator, routery (urządzenia zasilane z sieci) i urządzenia na baterii pod ich rodzicem, z jakością łączy 0-3 wyliczoną z LQI (0-255) z tablic sąsiadów. „Odśwież” pyta tylko koordynator i routery - urządzeń na baterii nie budzi. Opis rysunku: [Mapa sieci](mapa-sieci.md).
 
 ![Mapa sieci Zigbee (przykładowe dane)](../img/panel-mapa-zigbee.png)
 
@@ -230,13 +230,13 @@ Urządzenie Zigbee bez znaku życia przechodzi w stan „niedostępne”, a jego
 
 Biblioteka `zha` sama też sprawdza urządzenia zasilane z sieci, ale ostrożnie: dopiero po `M2S_ZIGBEE_MAINS_TIMEOUT` ciszy (u nas 600 s, w `zha` domyślnie 2 godziny), potem co 30-45 s dwa pytania, więc w praktyce po kilkunastu minutach. Zostaje to jako zabezpieczenie, a przy `M2S_ZIGBEE_PING=0` (sprawdzanie łącznika wyłączone) jest jedynym mechanizmem.
 
-**Radio, które przestało nadawać.** Zdarzyło się na sprzęcie (grudzień 2026): płytka radia Zigbee (`ot_rcp`) zresetowała się pod pracującym serwerem Ziggurat, a ten nie zauważył restartu - działał dalej, ale każda ramka kończyła się `unexpected transmit failure: Failed` i wszystkie urządzenia zostały niedostępne do ręcznego restartu usług. Łącznik pilnuje tego sam: gdy **wszystkie** urządzenia zasilane z sieci są niedostępne, a radio od 5 minut nie odebrało żadnej ramki, łącznik najpierw pyta samo radio (Ziggurat: krótki skan zakłóceń na kanale sieci, który wymaga płytki; dongle i pudełko z koordynatorem: zwykłe pytanie do układu). Gdy radio odpowiada, to urządzenia milczą (np. jedyne gniazdko wyjęte z prądu) - łącznik zapisuje to w dzienniku i nic nie zmienia. Dopiero gdy radio nie odpowiada w 20 s, łącznik łączy się z nim od nowa (przy połączeniu serwer Ziggurat ustawia płytkę od początku). Kolejne próby co 15 min, 30 min, 1 h, ... najwyżej co 4 h, nigdy w trakcie parowania ani zmiany kanału; pierwsza ramka od urządzenia kończy liczenie. Panel (zakładka Zigbee) pokazuje wtedy ostrzeżenie z godziną i poleceniem ręcznej naprawy właściwym dla trybu radia, np. przy płytce ESP z Zigguratem:
+**Radio, które przestało nadawać.** Zdarzyło się na sprzęcie (grudzień 2026): płytka radia Zigbee (`ot_rcp`) zresetowała się pod pracującym serwerem Ziggurat, a ten nie zauważył restartu - działał dalej, ale każda ramka kończyła się `unexpected transmit failure: Failed` i wszystkie urządzenia zostały niedostępne do ręcznego restartu usług. Łącznik pilnuje tego sam: gdy **wszystkie** urządzenia zasilane z sieci są niedostępne, a radio od 5 minut nie odebrało żadnej ramki, łącznik najpierw pyta samo radio (Ziggurat: krótki skan zakłóceń na kanale sieci, który wymaga płytki; dongle i pudełko z koordynatorem: zwykłe pytanie do układu). Gdy radio odpowiada, to urządzenia milczą (np. jedyne gniazdko wyjęte z prądu) - łącznik zapisuje to w dzienniku i nic nie zmienia. Dopiero gdy radio nie odpowiada w 20 s, łącznik łączy się z nim od nowa (przy połączeniu serwer Ziggurat ustawia płytkę od początku). Kolejne próby co 15 min, 30 min, 1 h, ... najwyżej co 4 h, nigdy w trakcie parowania ani zmiany kanału; pierwsza ramka od urządzenia kończy liczenie. Panel (zakładka „Sieć” → „Zigbee”) pokazuje wtedy ostrzeżenie z godziną i poleceniem ręcznej naprawy właściwym dla trybu radia, np. przy płytce ESP z Zigguratem:
 
 ```bash
 sudo docker compose restart zigbee-serial ziggurat bridge
 ```
 
-Przy donglu po USB wystarczy `sudo docker compose restart bridge`, a przy pudełku z koordynatorem - ponowne uruchomienie pudełka w zakładce „Radia”. Usługi do polecenia podaje dodatek compose (`M2S_ZIGBEE_SERVICES`).
+Przy donglu po USB wystarczy `sudo docker compose restart bridge`, a przy pudełku z koordynatorem - ponowne uruchomienie pudełka w zakładce „Sieć” → „Radia”. Usługi do polecenia podaje dodatek compose (`M2S_ZIGBEE_SERVICES`).
 
 **Pudełko z koordynatorem: przerwy w łączu.** Sieć działa w pudełku także bez łącznika, więc przerwa w łączu z pudełkiem nie jest awarią urządzeń. Łącznik pyta pudełko co 30 s; gdy nie odpowie w 10 s (np. sesja TLS zawieszona przez Wi-Fi), łączy się z nim od nowa ze wznowieniem zdarzeń i pyta drugi raz - dopiero potem uznaje radio za utracone i uruchamia Zigbee od nowa. Kanały urządzeń Zigbee przechodzą w offline dopiero, gdy radio nie wróci w 90 s (`M2S_ZIGBEE_OFFLINE_GRACE` w `.env`, 0-600 s; przy innych radiach domyślnie 0 - offline od razu). W tym czasie SUPLA pokazuje ostatni stan, a polecenia są odrzucane.
 
@@ -246,7 +246,7 @@ Grupa świateł jest dostępna, dopóki odpowiada choć jedno jej światło (tak
 
 ## Aktualizacje firmware
 
-Urządzenia Zigbee z klastrem OTA są w zakładce **Aktualizacje** obok urządzeń Matter (oznaczenie „Zigbee”). Sprawdzanie w internecie jest domyślnie wyłączone; po włączeniu wybierasz źródła plików: serwery producentów (IKEA, Ledvance, Sonoff), indeks zigpy-ota albo indeks społeczności Zigbee2MQTT. Własny plik od producenta wgrywa się przyciskiem „Plik…”. Nic nie instaluje się samo, naraz trwa jedna aktualizacja Zigbee, a przesyłanie można przerwać. Szczegóły: [Aktualizacje - firmware urządzeń Zigbee](aktualizacje.md#firmware-urządzeń-zigbee).
+Urządzenia Zigbee z klastrem OTA są w zakładce „Ustawienia” → „Aktualizacje” obok urządzeń Matter (oznaczenie „Zigbee”). Sprawdzanie w internecie jest domyślnie wyłączone; po włączeniu wybierasz źródła plików: serwery producentów (IKEA, Ledvance, Sonoff), indeks zigpy-ota albo indeks społeczności Zigbee2MQTT. Własny plik od producenta wgrywa się przyciskiem „Plik…”. Nic nie instaluje się samo, naraz trwa jedna aktualizacja Zigbee, a przesyłanie można przerwać. Szczegóły: [Aktualizacje - firmware urządzeń Zigbee](aktualizacje.md#firmware-urządzeń-zigbee).
 
 Przy pudełku Zigbee w Wi-Fi przesyłanie jest wolniejsze i znosi przerwy w łączu do 60 s; przy dłuższych łącznik ponawia przesyłanie (dwa razy).
 

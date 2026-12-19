@@ -1,6 +1,6 @@
 # Akcje lokalne: piloty i reguły
 
-Zakładka „Akcje” w panelu łączy urządzenia ze sobą bez SUPLA Cloud: przycisk pilota zapala światło, czujnik ruchu włącza lampę na 2 minuty, czujnik zalania wyłącza pralkę, a spadek mocy gniazdka oznacza koniec prania. Akcje wykonuje sam łącznik na hoście, więc działają także bez Internetu. Zasady są przeniesione z bramki Matter2Supla na ESP32, z kilkoma rozszerzeniami (lista na końcu strony).
+Zakładka „Automatyzacje” (na telefonie „Akcje”) łączy urządzenia ze sobą bez SUPLA Cloud: przycisk pilota zapala światło, czujnik ruchu włącza lampę na 2 minuty, czujnik zalania wyłącza pralkę, a spadek mocy gniazdka oznacza koniec prania. Akcje wykonuje sam łącznik na hoście, więc działają także bez Internetu. Zasady są przeniesione z bramki Matter2Supla na ESP32, z kilkoma rozszerzeniami (lista na końcu strony).
 
 **Stan sprawdzenia:** napisane i sprawdzone testami jednostkowymi na syntetycznych zdarzeniach oraz wyrenderowaniem panelu na przykładowych danych (zrzuty na tej stronie). Format zdarzeń przycisków Matter (`node_event`) sprawdzony w źródłach i w obrazie `matterjs-server` 1.6.1, a zdarzenia pilotów Zigbee - w bibliotece `zha` 2.5.2. Z prawdziwymi pilotami, czujnikami i światłami jeszcze nie działało.
 
@@ -8,9 +8,9 @@ Zakładka „Akcje” w panelu łączy urządzenia ze sobą bez SUPLA Cloud: prz
 
 ![Pilot IKEA BILRESA z przypisanymi gestami (przykładowe dane)](../img/panel-akcje.png)
 
-Pilot paruje się jak każde urządzenie - Matter (np. IKEA BILRESA) w zakładce „Parowanie”, Zigbee przez otwarcie sieci Zigbee. Pilot **nie dostaje kanału SUPLA**: w zakładce „Kanały” stoi na liście urządzeń bez kanału z dopiskiem „pilot” i odnośnikiem „Przypisz przyciski”.
+Pilot paruje się jak każde urządzenie - Matter (np. IKEA BILRESA) w zakładce „Urządzenia”, Zigbee przez otwarcie sieci Zigbee. Pilot **nie dostaje kanału SUPLA**: w zakładce „Kanały” stoi na liście urządzeń bez kanału z dopiskiem „pilot” i odnośnikiem „Przypisz przyciski”.
 
-- **Pilot Matter** (klaster Switch) pojawia się w zakładce „Akcje” od razu po sparowaniu. Układ wynika z liczby przycisków: dwa przyciski to „przycisk podwójny (I / O)”, dziewięć (pilot z pokrętłem, np. BILRESA scroll wheel: trzy części po obrót w prawo, w lewo i naciśnięcie) to „pokrętło”, inna liczba to lista przycisków.
+- **Pilot Matter** (klaster Switch) pojawia się w zakładce „Automatyzacje” od razu po sparowaniu. Układ wynika z liczby przycisków: dwa przyciski to „przycisk podwójny (I / O)”, dziewięć (pilot z pokrętłem, np. BILRESA scroll wheel: trzy części po obrót w prawo, w lewo i naciśnięcie) to „pokrętło”, inna liczba to lista przycisków.
 - **Pilot Zigbee** pojawia się zaraz po sparowaniu (urządzenie, które wysyła polecenia włącz/wyłącz, a samo nie jest światłem ani gniazdkiem), a najpóźniej po pierwszym naciśnięciu dowolnego przycisku. Gesty znanych pilotów (IKEA E1743: włącz, wyłącz, jaśniej i ciemniej - przytrzymanie, puszczenie) są do wyboru od razu; u innych każdy gest dopisuje się do listy, gdy go użyjesz (np. „włącz”, „jaśniej - przytrzymanie”, „scena 2”).
 
 Gesty przycisku Matter:
@@ -38,6 +38,8 @@ Dla każdego gestu wybiera się **kanał** bramki i **akcję**. Lista akcji zale
 Przycisk „Próba” wykonuje akcję gestu od razu. „Skopiuj przypisania z” przenosi przypisania z innego pilota tego samego układu. „Usuń pilota” tylko ukrywa go w zakładce (nie usuwa z sieci) - wraca przyciskiem „Przywróć” w sekcji „Pominięte piloty”.
 
 ## Reguły czujników
+
+W panelu wybierz „Zmiana stanu kanału” i „Dodaj regułę”.
 
 ![Reguły czujników: ruch zapala światło w nocy z wyłączeniem po 2 minutach, zalanie wyłącza pralkę (przykładowe dane)](../img/panel-reguly.png)
 

@@ -1,8 +1,8 @@
 # Mapa sieci
 
-Zakładka „Mapa sieci” w panelu pokazuje, jak urządzenia Matter over Thread łączą się ze sobą i z border routerem oraz jak dobre są te łącza. Pomaga znaleźć urządzenie ze słabym zasięgiem albo miejsce, w którym przyda się kolejne urządzenie zasilane z sieci.
+Zakładka „Sieć” → „Mapa sieci” w panelu pokazuje, jak urządzenia Matter over Thread łączą się ze sobą i z border routerem oraz jak dobre są te łącza. Pomaga znaleźć urządzenie ze słabym zasięgiem albo miejsce, w którym przyda się kolejne urządzenie zasilane z sieci.
 
-![Zakładka „Mapa sieci” (przykładowe dane)](../img/panel-mapa.png)
+![Zakładka „Sieć” → „Mapa sieci” (przykładowe dane)](../img/panel-mapa.png)
 
 **Stan sprawdzenia:** budowa mapy z atrybutów urządzeń i API sprawdzone testami jednostkowymi na ręcznie złożonej sieci, a zakładka - wyrenderowaniem panelu na przykładowych danych. Zrzuty diagnostyczne urządzeń IKEA potwierdzają, że gniazdka, żarówki i czujniki mają potrzebne atrybuty, ale ich wartości (tablice sąsiadów) nie były jeszcze odczytane na prawdziwej sieci.
 

@@ -254,7 +254,7 @@ docker compose run --rm bridge set-thread-dataset "$(docker exec otbr ot-ctl dat
 docker compose run --rm bridge nodes
 ```
 
-Drugie polecenie powinno pokazać `dataset Thread ustawiony: True` oraz `Bluetooth: True`. Dataset można też wkleić w panelu (rozwijana sekcja „Dataset sieci Thread” na dole zakładki „Parowanie”). `host/install.sh` i `host/init-thread.sh` przekazują dataset kontrolerowi same.
+Drugie polecenie powinno pokazać `dataset Thread ustawiony: True` oraz `Bluetooth: True`. Dataset można też wkleić w panelu (rozwijana sekcja „Dataset sieci Thread” na dole zakładki „Urządzenia”). `host/install.sh` i `host/init-thread.sh` przekazują dataset kontrolerowi same.
 
 !!! warning "Dataset to klucz do sieci Thread"
     Nie zapisuj go w repozytorium ani w notatkach dostępnych dla innych.

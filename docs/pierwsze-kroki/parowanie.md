@@ -28,10 +28,10 @@ Dla innych urządzeń sposób wejścia w tryb parowania i resetu podaje instrukc
 
 ![Parowanie w toku (przykładowe dane)](../img/panel-parowanie-trwa.png)
 
-1. Otwórz panel i przejdź do zakładki „Parowanie”.
+1. Otwórz panel i wybierz „Dodaj urządzenie”. Jeśli widzisz wybór rodzaju urządzenia, zaznacz „Matter”.
 
    ![Panel WWW - parowanie](../img/panel-parowanie.png)
-2. Podaj kod: wpisz `MT:…` / kod numeryczny, naciśnij „Skanuj kod” ([niżej](#skanowanie-kodu-qr-aparatem); panel po `https://`) albo „Zdjęcie kodu” (telefon; panel musi być dostępny z LAN: [Panel WWW](../instrukcja/panel.md#z-sieci-lan---z-hasłem)). Kod QR jest na naklejce urządzenia.
+2. Podaj kod: wpisz `MT:…` / kod numeryczny, naciśnij „Skanuj QR” ([niżej](#skanowanie-kodu-qr-aparatem); panel po `https://`) albo „Zrób zdjęcie” (telefon; panel musi być dostępny z LAN: [Panel WWW](../instrukcja/panel.md#z-sieci-lan---z-hasłem)). Kod QR jest na naklejce urządzenia.
 3. Pola z punktów 3-5 są w zwiniętej części **„Opcje”** pod przyciskami kodu; jej nagłówek pokazuje bieżący wybór (domyślnie „Osobny kanał SUPLA”). Opcjonalnie wpisz **„Nazwa”** (np. „Lampa salon”) - [niżej](#pole-nazwa).
 4. Pole „Urządzenie jest już w sieci…” zostaw **odznaczone** (parowanie przez Bluetooth).
 5. Wybierz w polu „Po sparowaniu”, co ma się stać z urządzeniem: osobny kanał SUPLA (domyślnie), dodanie światła do [grupy świateł](../instrukcja/kanaly.md#grupy-świateł), roleta na dwóch przekaźnikach, brak kanału albo zastąpienie urządzenia w istniejącym kanale ([niżej](#zamiana-urządzenia-i-ponowne-parowanie)). Kanał SUPLA jest trwały, więc światło przeznaczone tylko do grupy i podwójny przekaźnik sterujący roletą trzeba wskazać tu, przed parowaniem - z domyślnym wyborem każdy przekaźnik dostanie własny kanał i rolety z nich już nie będzie. Urządzenie sparowane „bez kanału” można zamienić w roletę później, z listy urządzeń bez kanału ([roleta na dwóch przekaźnikach](../informacje/urzadzenia.md#roleta-na-dwóch-przekaźnikach)).
@@ -42,13 +42,13 @@ Po udanym parowaniu urządzenie obsługiwanego typu samo pojawia się w „Kana�
 
 ### Skanowanie kodu QR aparatem
 
-Przycisk „Skanuj kod” jest widoczny, gdy panel jest otwarty po `https://` (także z klikniętym ostrzeżeniem o certyfikacie) i przeglądarka udostępnia aparat. Otwiera podgląd z tylnego aparatu: wystarczy skierować telefon na kod QR z naklejki (z odległości ok. 10-20 cm), a kod odczyta się sam - bez robienia zdjęcia. Przy pierwszym użyciu przeglądarka pyta o zgodę na aparat. Gdy telefon ma latarkę dostępną dla przeglądarki, obok jest przycisk „Latarka”.
+Przycisk „Skanuj QR” jest widoczny, gdy panel jest otwarty po `https://` (także z klikniętym ostrzeżeniem o certyfikacie) i przeglądarka udostępnia aparat. Otwiera podgląd z tylnego aparatu: wystarczy skierować telefon na kod QR z naklejki (z odległości ok. 10-20 cm), a kod odczyta się sam - bez robienia zdjęcia. Przy pierwszym użyciu przeglądarka pyta o zgodę na aparat. Gdy telefon ma latarkę dostępną dla przeglądarki, obok jest przycisk „Latarka”.
 
 - Odczytany kod trafia do pola „Kod parowania” (komunikat „Rozpoznano kod parowania Matter”), telefon krótko wibruje, a aparat się wyłącza.
 - Przyjmowany jest tylko poprawny kod Matter (`MT:…`); inny kod QR (np. adres strony z opakowania) daje podpowiedź „to nie jest kod Matter”, a skanowanie trwa dalej.
 - Aparat wyłącza się też po „Zamknij aparat”, przejściu do innej zakładki panelu, przełączeniu aplikacji lub wygaszeniu ekranu i po 5 minutach bez odczytu (wtedy podpowiedź, by zrobić zdjęcie albo wpisać kod).
 - Kod odczytuje przeglądarka, jeśli ma wbudowany czytnik kodów (`BarcodeDetector` - według dokumentacji Chrome na Androidzie z usługami Google Play; Chrome na Windows i Linuksie, Firefox i Safari go nie mają). W pozostałych przeglądarkach panel co ok. pół sekundy wysyła zmniejszoną klatkę podglądu do łącznika, który odczytuje ją tak samo jak zdjęcie (lokalnie, bez zapisywania, bez wpisu kodu do dziennika).
-- Po zwykłym `http://` przycisku nie ma - przeglądarki dają aparat tylko bezpiecznym stronom. Wtedy działa „Zdjęcie kodu” (aparat) i „Z galerii”, jak dotąd; obie drogi zostają też przy `https://`, np. gdy aparat nie łapie ostrości z bliska.
+- Po zwykłym `http://` przycisku nie ma - przeglądarki dają aparat tylko bezpiecznym stronom. Wtedy działa „Zrób zdjęcie” (aparat) i „Wybierz z galerii”, jak dotąd; obie drogi zostają też przy `https://`, np. gdy aparat nie łapie ostrości z bliska.
 
 **Stan:** napisane i sprawdzone testami (Chromium bez okna z atrapą aparatu: odczyt przez łącznik od początku do końca, gałąź z wbudowanym czytnikiem na atrapie, zwalnianie aparatu); na telefonie jeszcze niesprawdzone.
 
@@ -70,10 +70,10 @@ Puste pole: kanały dostają nazwę z modelu urządzenia, jak dotąd. Kanały no
 
 Naklejka z kodem ginie, a urządzenie po resecie fabrycznym trzeba sparować ponownie - z tą bramką albo z nową. Dlatego po **udanym** parowaniu bramka zapisuje użyty kod przy urządzeniu: kod QR (`MT:…`) i kod numeryczny (wyliczany z kodu QR), albo sam kod numeryczny, jeśli tylko taki wpisano. Nieudane parowanie niczego nie zapisuje.
 
-- **Przełącznik** „Zapisz kod parowania urządzenia” w zakładce „Parowanie”, domyślnie włączony. Ustawienie zapisuje bramka (to samo na telefonie i komputerze); wyłączone - kody nowych urządzeń nie są zapisywane, a zapisane wcześniej zostają. Przycisk „i” obok wyjaśnia, do czego służy kod.
+- **Przełącznik** „Zapisz kod parowania urządzenia” w zakładce „Urządzenia”, domyślnie włączony. Ustawienie zapisuje bramka (to samo na telefonie i komputerze); wyłączone - kody nowych urządzeń nie są zapisywane, a zapisane wcześniej zostają. Przycisk „i” obok wyjaśnia, do czego służy kod.
 - **Gdzie jest kod:** w szczegółach urządzenia - w liście kanałów („Szczegóły”) i pod urządzeniem w „Urządzeniach bez kanału”: wiersz „Kod parowania: zapisany <data>” z przyciskami „Pokaż” (kod numeryczny i kod QR do zeskanowania telefonem albo inną bramką; znika sam po 2 minutach), „Kopiuj” (kod numeryczny do schowka; schowek działa tylko po `https://`), „Zmień kod” i „Usuń zapisany kod”. Obraz kodu QR tworzy bramka, bez usług z internetu.
 - **Urządzenia sparowane wcześniej** (przed tą funkcją albo z wiersza poleceń): „Dodaj kod” w tym samym miejscu. Kod jest sprawdzany jak przy parowaniu (cyfra kontrolna, poprawność kodu QR), a kod QR innego modelu niż urządzenie jest odrzucany.
-- **Lista wszystkich kodów:** „Zapisane kody parowania” w zakładce „Parowanie”, także urządzeń, których bramka już nie ma; „Pobierz listę z kodami (JSON)” zapisuje je do pliku (nazwa, producent, model, kod numeryczny, kod QR, data).
+- **Lista wszystkich kodów:** „Zapisane kody parowania” w zakładce „Urządzenia”, także urządzeń, których bramka już nie ma; „Pobierz listę z kodami (JSON)” zapisuje je do pliku (nazwa, producent, model, kod numeryczny, kod QR, data).
 - **Usunięcie urządzenia z kontrolera nie usuwa kodu** - po to jest zapisany. Kod usuwa się tylko przyciskiem „Usuń zapisany kod”. To samo urządzenie sparowane ponownie (ten sam kod albo, po odczycie, ten sam certyfikat urządzenia) aktualizuje swój wpis zamiast dopisywać nowy.
 - Kody są w pliku `config/pairing-codes.json` (prawa 0600) i trafiają do [kopii zapasowej](../instrukcja/kopia-zapasowa.md#co-zawiera-kopia); [stan początkowy](../instrukcja/kopia-zapasowa.md#stan-początkowy) ich nie usuwa. Odtworzenie kopii zastępuje listę tą z kopii.
 - **Bezpieczeństwo:** sam kod nie daje kontroli nad sparowanym urządzeniem - działa tylko, gdy urządzenie jest w trybie parowania (po resecie fabrycznym albo w otwartym oknie parowania). Kto ma kod i dostęp do urządzenia, może je przejąć - tak samo jak z naklejką. Panel pokazuje kody tylko po zalogowaniu hasłem (bez hasła panel jest do podglądu i kodów nie daje), nie ma ich w stanie odświeżanym co 2 s ani w dzienniku; więcej: [Bezpieczeństwo](../informacje/bezpieczenstwo.md).
@@ -98,11 +98,11 @@ Wymagania:
 
 Parowanie:
 
-1. Otwórz panel na telefonie (`https://<adres-bramki>:8099`, zaloguj się) i przejdź do zakładki „Parowanie”. Ma być „Bluetooth: ten telefon”; w razie wątpliwości rozwiń „Bluetooth tego telefonu - diagnostyka” (wiersz „Kontroler w trybie pośrednika: tak”).
+1. Otwórz panel na telefonie (`https://<adres-bramki>:8099`, zaloguj się) i wybierz „Dodaj urządzenie”. Jeśli widzisz wybór rodzaju urządzenia, zaznacz „Matter”. Ma być „Bluetooth: ten telefon”; w razie wątpliwości rozwiń „Bluetooth tego telefonu - diagnostyka” (wiersz „Kontroler w trybie pośrednika: tak”).
 2. Wprowadź urządzenie w tryb parowania (po resecie fabrycznym) i połóż telefon obok niego.
-3. Podaj kod: „Skanuj kod”, zdjęcie albo wpisanie ręczne.
+3. Podaj kod: „Skanuj QR”, zdjęcie albo wpisanie ręczne.
 4. „Sparuj”, a w oknie Chrome wybierz urządzenie - często jako „Nieznane urządzenie” albo bez nazwy; to, które właśnie włączyłeś do prądu, zwykle jest na górze listy (najsilniejszy sygnał). Pole „Pokaż tylko urządzenia z usługą Matter” (w „Opcje”) zawęża listę - jeśli po jego zaznaczeniu urządzenia nie ma, odznacz je (część urządzeń nie podaje usługi w ogłoszeniu w formie, którą Chrome filtruje).
-5. Do końca parowania (ok. 1,5 minuty) trzymaj telefon przy urządzeniu, nie wygaszaj ekranu (panel prosi o blokadę wygaszania) i nie przełączaj aplikacji. Postęp jest pod formularzem i w zakładce „Logi”.
+5. Do końca parowania (ok. 1,5 minuty) trzymaj telefon przy urządzeniu, nie wygaszaj ekranu (panel prosi o blokadę wygaszania) i nie przełączaj aplikacji. Postęp jest pod formularzem i w zakładce „Ustawienia” → „Logi”.
 
 Parowanie przez telefon jest wolniejsze niż przez adapter serwera: Chrome nie podaje stronie rozmiaru pakietu Bluetooth, więc dane idą porcjami po 20 bajtów. Ostrzeżenie kontrolera o przekroczonym czasie sprawdzania unieważnionych certyfikatów (DCL) jest niegroźne - kontroler przyjmuje wtedy certyfikat urządzenia bez tego sprawdzenia.
 
@@ -124,7 +124,7 @@ Szczegóły i zasady: [Kanały: zamiana i odłączanie](../instrukcja/kanaly.md#
 
 Urządzenia Matter na Wi-Fi (np. moduł rolet Sonoff MINI-RBS) paruje się przez Bluetooth tak samo jak urządzenia Thread, ale w trakcie parowania kontroler musi przekazać im nazwę i hasło sieci Wi-Fi. Dlatego przed pierwszym takim parowaniem:
 
-1. W zakładce „Parowanie” rozwiń „Sieć Wi-Fi dla urządzeń Matter over Wi-Fi”, wpisz nazwę sieci (SSID) i hasło, „Zapisz sieć Wi-Fi”. Łącznik zapisuje je u siebie i od razu przekazuje kontrolerowi Matter; później przekazuje je po każdym swoim uruchomieniu i zawsze, gdy kontroler ich nie ma (np. po odtworzeniu kontrolera od zera).
+1. W zakładce „Urządzenia” rozwiń „Sieć Wi-Fi dla urządzeń Matter over Wi-Fi”, wpisz nazwę sieci (SSID) i hasło, „Zapisz sieć Wi-Fi”. Łącznik zapisuje je u siebie i od razu przekazuje kontrolerowi Matter; później przekazuje je po każdym swoim uruchomieniu i zawsze, gdy kontroler ich nie ma (np. po odtworzeniu kontrolera od zera).
 2. Paruj jak zwykle (kod, „Sparuj”), z odznaczonym „Urządzenie jest już w sieci…”.
 
 Wymagania:
@@ -136,7 +136,7 @@ Wymagania:
 
 Zapisana sieć jest jedna (taka, jaką dostaje każde nowo parowane urządzenie Wi-Fi). Zmiana albo usunięcie sieci w panelu nie dotyczy urządzeń już sparowanych - zostają w sieci, którą dostały przy parowaniu. Hasła panel nie pokazuje: by zmienić samą nazwę sieci, trzeba wpisać hasło ponownie; zapis tej samej nazwy z pustym hasłem zostawia zapisane hasło.
 
-Gdzie leżą dane: nazwa i hasło są w pliku `config/wifi.json` (uprawnienia 0600, poza repozytorium, w [kopii zapasowej](../instrukcja/kopia-zapasowa.md#co-zawiera-kopia)). Kontroler Matter trzyma własną kopię w `data/matter`. Hasło nie trafia do dziennika łącznika i nie wraca w żadnej odpowiedzi panelu ani kontrolera (panel dostaje tylko nazwę sieci i informację, że hasło jest zapisane); zakładka „Logi” wycina je także z dziennika kontrolera.
+Gdzie leżą dane: nazwa i hasło są w pliku `config/wifi.json` (uprawnienia 0600, poza repozytorium, w [kopii zapasowej](../instrukcja/kopia-zapasowa.md#co-zawiera-kopia)). Kontroler Matter trzyma własną kopię w `data/matter`. Hasło nie trafia do dziennika łącznika i nie wraca w żadnej odpowiedzi panelu ani kontrolera (panel dostaje tylko nazwę sieci i informację, że hasło jest zapisane); zakładka „Ustawienia” → „Logi” wycina je także z dziennika kontrolera.
 
 **Stan:** napisane i sprawdzone testami jednostkowymi; polecenia kontrolera (`set_wifi_credentials`, `remove_wifi_credentials`) sprawdzone na `matterjs-server` 1.6.1 uruchomionym lokalnie bez radia i bez Bluetootha. Parowanie prawdziwego urządzenia Wi-Fi z Linuksa niesprawdzone (moduł MINI-RBS działał z wersją ESP).
 
@@ -163,7 +163,7 @@ Nazwę kanałów z wiersza poleceń ustawia się po parowaniu w panelu - `commis
 
 ## Ile to trwa i jak to śledzić
 
-Udane parowanie przez Bluetooth trwa ok. 1,5-2 minut na urządzenie (przez telefon zmierzone 86 s): dane idą małymi porcjami, a kroków jest kilkanaście (uwierzytelnienie kodem, sprawdzenie certyfikatów, przekazanie sieci Thread, ponowne połączenie już przez Thread). Postęp widać w panelu w zakładce „Logi” (źródło „Kontroler Matter”, filtr `commissioning step`).
+Udane parowanie przez Bluetooth trwa ok. 1,5-2 minut na urządzenie (przez telefon zmierzone 86 s): dane idą małymi porcjami, a kroków jest kilkanaście (uwierzytelnienie kodem, sprawdzenie certyfikatów, przekazanie sieci Thread, ponowne połączenie już przez Thread). Postęp widać w panelu w zakładce „Ustawienia” → „Logi” (źródło „Kontroler Matter”, filtr `commissioning step`).
 
 ![Panel WWW - logi](../img/panel-logi.png)
 

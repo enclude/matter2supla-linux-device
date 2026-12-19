@@ -79,7 +79,7 @@ STATE = {
         "update_available": True,
         "url": "https://github.com/enclude/matter2supla-linux-device/releases/tag/v0.3.0",
     },
-    "supla": {"server": "svr1.supla.org", "mail": "supla@zjawa.tech"},
+    "supla": {"server": "svrXX.supla.org", "mail": "<e-mail-konta>"},
     "supla_error": None,
     "devices": [
         {"name": "grillplats_plug_2", "caption": "Gniazdko - biurko", "node_id": "2", "endpoint": 1,
@@ -406,6 +406,13 @@ class FakeManager:
     def actions_view(self) -> dict:
         return self.demo.actions_view()
 
+    def zigbee_devices_view(self) -> dict:
+        return {"running": True, "devices": [
+            {"name": d["caption"], "ieee": d["ieee"], "model": d["product"], "initialized": True,
+             "available": True, "last_seen": NOW, "channels": [d], "groups": []}
+            for d in self.state["devices"] if d.get("transport") == "zigbee"
+        ]}
+
     def device_updates_view(self) -> dict:
         return copy.deepcopy(DEVICE_UPDATES)
 
@@ -524,33 +531,38 @@ async def main() -> None:
         if wanted("panel"):
             await page.screenshot(path=OUT / "panel.png", full_page=True)
 
+        async def open_tab(target, tab: str) -> None:
+            # Adres działa też dla podstron ustawień oraz zakładek w menu telefonu.
+            await target.evaluate("tab => { location.hash = tab; }", tab)
+            await target.wait_for_selector(f"#tab-{tab}:not([hidden])")
+
         async def shot(tab: str, selector: str, name: str, target=None) -> None:
             if not wanted(name):
                 return
             target = target or page
-            await target.click(f'.tabs button[data-tab="{tab}"]')
+            await open_tab(target, tab)
             await target.mouse.move(0, 0)  # bez podświetlenia wiersza pod kursorem
             await target.wait_for_timeout(300)
             await target.locator(selector).screenshot(path=OUT / f"{name}.png")
 
-        await page.click('.tabs button[data-tab="kanaly"]')
+        await open_tab(page, "kanaly")
         await page.locator("#devices .item", has_text="Lampa - sypialnia").locator("button.more").click()  # szczegóły światła kolorowego
         await page.locator("#devices details.members summary").first.click()  # światła grupy
         await page.wait_for_timeout(400)
         await shot("kanaly", "#tab-kanaly section >> nth=0", "panel-kanaly")
         await shot("kanaly", "#candidates-section", "panel-bez-kanalu")
         if wanted("grupy"):
-            await page.click('.tabs button[data-tab="grupy"]')
+            await open_tab(page, "grupy")
             await page.locator("#groups summary").first.click()
         await shot("grupy", "#tab-grupy section", "panel-grupy")
-        await shot("parowanie", "#tab-parowanie section >> nth=0", "panel-parowanie")
+        await shot("parowanie", "#tab-parowanie section:has(#commission-form)", "panel-parowanie")
         await shot("system", "#tab-system section:has(#supla-form)", "panel-konto-supla")
         await shot("system", "#tab-system section:has(#backups)", "panel-kopie")
 
         # Energia: 24 h z podpowiedzią nad wykresem mocy, potem miesiąc (słupki dni).
         if wanted("energia") or wanted("energia-miesiac"):
             await page.set_viewport_size({"width": 1320, "height": 1100})  # cała sekcja na ekranie - przewinięcie zdjęłoby podpowiedź
-            await page.click('.tabs button[data-tab="energia"]')
+            await open_tab(page, "energia")
             await page.wait_for_timeout(500)  # przerysowanie po zmianie rozmiaru okna
             await page.wait_for_selector("#energy-power svg")
             await page.locator("#energy-power svg").scroll_into_view_if_needed()
@@ -568,24 +580,24 @@ async def main() -> None:
             await page.click('#energy-views button[data-view="24h"]')
             await page.set_viewport_size({"width": 1320, "height": 640})
         if wanted("mapa"):
-            await page.click('.tabs button[data-tab="mapa"]')
+            await open_tab(page, "mapa")
             await page.wait_for_selector("#map-graph svg")
             await shot("mapa", "#tab-mapa section >> nth=0", "panel-mapa")
 
         if wanted("mapa-zigbee"):
-            await page.click('.tabs button[data-tab="mapa"]')
+            await open_tab(page, "mapa")
             await page.click('#map-net button[data-net="zigbee"]')
             await page.wait_for_timeout(500)
             await page.wait_for_selector("#map-graph svg")
             await shot("mapa", "#tab-mapa section >> nth=0", "panel-mapa-zigbee")
             await page.click('#map-net button[data-net="thread"]')
         if wanted("zigbee"):
-            await page.click('.tabs button[data-tab="parowanie"]')
+            await open_tab(page, "zigbee")
             await page.locator("#zigbee-radio summary").click()
             await page.locator("#zigbee-failures summary").click()
-            await shot("parowanie", "#zigbee-section", "panel-zigbee")
+            await shot("zigbee", "#zigbee-section", "panel-zigbee")
         if wanted("kanaly-zigbee"):
-            await page.click('.tabs button[data-tab="kanaly"]')
+            await open_tab(page, "kanaly")
             await page.locator("#devices .item", has_text="Lampka - balkon").locator("button.more").click()
             await page.wait_for_timeout(400)
             await page.locator("#devices .item", has_text="Lampka - balkon").screenshot(path=OUT / "panel-kanaly-zigbee.png")
@@ -594,16 +606,16 @@ async def main() -> None:
             manager.state["zigbee"] = {**STATE["zigbee"], "state": "setup", "network": None, "setup": None, "permit_left": 0,
                                        "joining": [], "join": None, "energy": None, "tx_failures": [], "default_channel": 15}
             await page.wait_for_timeout(2500)
-            await shot("parowanie", "#zigbee-section", "panel-zigbee-kreator")
+            await shot("zigbee", "#zigbee-section", "panel-zigbee-kreator")
             manager.state["zigbee"] = STATE["zigbee"]
 
         if wanted("radia"):
-            await page.click('.tabs button[data-tab="radia"]')
+            await open_tab(page, "radia")
             await page.locator("#radios-list .radio-card >> nth=0").locator("details summary", has_text="Liczniki").click()
             await shot("radia", "#tab-radia", "panel-radia")
 
-        if wanted("akcje") or wanted("powiadomienia"):
-            await page.click('.tabs button[data-tab="akcje"]')
+        if wanted("akcje") or wanted("powiadomienia") or wanted("reguly"):
+            await open_tab(page, "akcje")
             await page.wait_for_timeout(600)
             await page.locator("#remotes-list details summary >> nth=0").click()  # rozwinięte przypisania pilota
             await shot("akcje", "#tab-akcje section >> nth=0", "panel-akcje")
@@ -613,7 +625,7 @@ async def main() -> None:
         await shot("aktualizacje", "#tab-aktualizacje section >> nth=0", "panel-aktualizacje")
         await page.set_viewport_size({"width": 1320, "height": 1400})   # okna potwierdzenia w całości
         if wanted("aktualizacje-potwierdzenie"):
-            await page.click('.tabs button[data-tab="aktualizacje"]')
+            await open_tab(page, "aktualizacje")
             await page.wait_for_timeout(400)
             await page.locator("#ota-devices button", has_text="Aktualizuj").first.click()
             await page.wait_for_timeout(300)
@@ -624,7 +636,7 @@ async def main() -> None:
         for name, button in (("panel-odtworzenie-potwierdzenie", "#backups button:has-text('Odtwórz')"),
                              ("panel-stan-poczatkowy", "#factory-reset")):
             if wanted(name.removeprefix("panel-")):
-                await page.click('.tabs button[data-tab="system"]')
+                await open_tab(page, "system")
                 await page.wait_for_timeout(300)
                 await page.locator(button).first.click()
                 await page.wait_for_timeout(300)
@@ -642,21 +654,21 @@ async def main() -> None:
             manager.state["supla_error"] = STATE.get("supla_error")
 
         if wanted("logi"):
-            await page.add_style_tag(content="#log-view { height: auto !important; }")
+            await page.locator("#log-view").evaluate("el => el.style.height = 'auto'")
         await shot("logi", "#tab-logi section", "panel-logi")
 
         if wanted("parowanie-trwa"):
             manager.state["commission"] = {"running": True, "message": "Parowanie trwa (do kilku minut)…", "error": None}
             await page.wait_for_timeout(2500)
-            await shot("parowanie", "#tab-parowanie section >> nth=0", "panel-parowanie-trwa")
+            await shot("parowanie", "#tab-parowanie section:has(#commission-form)", "panel-parowanie-trwa")
             manager.state["commission"] = STATE["commission"]
 
         if wanted("telefon") or wanted("energia-telefon"):
             phone = await open_page(390, 800, mobile=True)
-            await login(phone)  # telefon z ustawionym kontem SUPLA zaczyna od zakładki „Parowanie”
-            await phone.wait_for_selector("#tab-parowanie:not([hidden])")
+            await login(phone)
+            await open_tab(phone, "kanaly")
             if wanted("telefon"):
-                await phone.screenshot(path=OUT / "panel-telefon.png", full_page=True)
+                await phone.screenshot(path=OUT / "panel-telefon.png")
             await shot("energia", "#tab-energia section", "panel-energia-telefon", phone)
         await browser.close()
     await runner.cleanup()
