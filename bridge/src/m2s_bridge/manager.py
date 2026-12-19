@@ -434,9 +434,7 @@ class Manager:
                     endpoint=candidate["endpoint"],
                     type=candidate["type"],
                     supla_channel=NO_CHANNEL,
-                    caption=self._local_name(candidate["node_id"], candidate["endpoint"])
-                    or str(candidate["product"] or "")
-                    or None,
+                    caption=candidate["caption"] or str(candidate["product"] or "") or None,
                 )
             )
         if tuple(extras) == self._extras and self.core.devices == self.config.devices + self._extras:
@@ -453,7 +451,7 @@ class Manager:
             await self.core.publish_new()
 
     def candidates(self) -> list[dict[str, Any]]:
-        """Endpointy węzłów Matter, które nie są jeszcze kanałami SUPLA."""
+        """Endpointy węzłów Matter i Zigbee, które nie są jeszcze kanałami SUPLA."""
         mapped = self._mapped()
         result: list[dict[str, Any]] = []
         for node_id, node in sorted(self.core.nodes.items()):
@@ -469,6 +467,7 @@ class Manager:
             meters = meter.endpoints(attrs)
             sensors = sensor.slots(attrs)
             covers = cover.endpoints(attrs)
+            multiple_endpoints = len(set(endpoints + meters + covers + [e for _, e in sensors])) > 1
             if not endpoints and not meters and not sensors and not covers:
                 if any(n == node_id for n, _, _ in mapped):
                     continue
@@ -497,7 +496,10 @@ class Manager:
                 if (node_id, endpoint, "") in mapped:
                     continue
                 kind = endpoint_type(attrs, endpoint)
-                entry = {**base, "endpoint": endpoint, "type": kind, "caption": self._local_name(node_id, endpoint)}
+                entry = {
+                    **base, "endpoint": endpoint, "type": kind,
+                    "caption": self._endpoint_caption(node_id, endpoint, multiple_endpoints),
+                }
                 can_be_channel = kind == "onoff" or (kind in SINGLE_LIGHTS and self.config.lights_as_channels)
                 in_groups = self._groups_of((node_id, endpoint)) if kind in SINGLE_LIGHTS else []
                 # `manual`: kanał nie powstanie sam, ale da się go dodać przyciskiem w panelu.
@@ -544,7 +546,7 @@ class Manager:
                     **base,
                     "endpoint": endpoint,
                     "type": cover.COVER_TYPE,
-                    "caption": self._local_name(node_id, endpoint),
+                    "caption": self._endpoint_caption(node_id, endpoint, multiple_endpoints),
                 }
                 if not cover.has_lift(attrs, endpoint):
                     result.append({**entry, "supported": False, "reason": "roleta tylko z nachylaniem lameli - jeszcze nieobsługiwana"})
@@ -557,6 +559,8 @@ class Manager:
                 if (node_id, endpoint, "meter") in mapped:
                     continue
                 entry = {**base, "endpoint": endpoint, "type": "meter"}
+                if is_zigbee(node_id):
+                    entry["caption"] = self._endpoint_caption(node_id, endpoint, multiple_endpoints)
                 if (node_id, endpoint) in self.config.no_channel:
                     result.append(
                         {**entry, "supported": False, "manual": True, "reason": "licznik bez kanału SUPLA (wybór w panelu)"}
@@ -566,7 +570,10 @@ class Manager:
             for kind, endpoint in sensors:
                 if (node_id, endpoint, kind) in mapped:
                     continue
-                entry = {**base, "endpoint": endpoint, "type": kind, "caption": self._local_name(node_id, endpoint)}
+                entry = {
+                    **base, "endpoint": endpoint, "type": kind,
+                    "caption": self._endpoint_caption(node_id, endpoint, multiple_endpoints),
+                }
                 if (node_id, endpoint) in self.config.no_channel:
                     result.append(
                         {**entry, "supported": False, "manual": True, "reason": "czujnik bez kanału SUPLA (wybór w panelu)"}
@@ -623,6 +630,16 @@ class Manager:
             if (named_node, named_endpoint) == (node_id, endpoint or 0):
                 return caption
         return None
+
+    def _endpoint_caption(self, node_id: int, endpoint: int, multiple_endpoints: bool) -> str | None:
+        caption = self._local_name(node_id, endpoint)
+        if caption or not is_zigbee(node_id):
+            return caption
+        # Import z Zigbee2MQTT zapisuje nazwę całego urządzenia przy endpoincie 0.
+        inherited = self._local_name(node_id, 0)
+        if inherited and multiple_endpoints:
+            return f"{inherited} - ep {endpoint}"
+        return inherited
 
     async def _apply(
         self,
@@ -742,13 +759,17 @@ class Manager:
         found: dict[tuple[int, int], dict[str, Any]] = {}
         for node_id, node in sorted(self.core.nodes.items()):
             attrs = node["attributes"]
+            multiple_endpoints = is_zigbee(node_id) and len(node_endpoints(attrs)) > 1
             for endpoint in onoff_endpoints(attrs):
                 member_type = endpoint_type(attrs, endpoint)
                 if member_type not in LIGHT_TO_GROUP:
                     continue
                 dev = own.get((node_id, endpoint))
                 label = (dev.caption or dev.name) if dev else str(
-                    self._local_name(node_id, endpoint) or attrs.get("0/40/5") or attrs.get("0/40/3") or "Światło"
+                    self._endpoint_caption(node_id, endpoint, multiple_endpoints)
+                    or attrs.get("0/40/5")
+                    or attrs.get("0/40/3")
+                    or "Światło"
                 )
                 found[(node_id, endpoint)] = {
                     "kind": LIGHT_TO_GROUP[member_type],

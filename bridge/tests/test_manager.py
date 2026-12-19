@@ -6,7 +6,7 @@ import json
 import pytest
 import yaml
 
-from m2s_bridge.config import load_config, parse_config
+from m2s_bridge.config import load_config, parse_config, zigbee_key
 from m2s_bridge.manager import Manager, ManagerError
 
 from conftest import make_node
@@ -264,3 +264,48 @@ async def test_imported_matter_nodes_wait_for_attributes(manager):
     assert not await manager.auto_add()
     await manager.core.handle_event("node_updated", make_node(1, on=True))
     assert manager.candidates()[0]["supported"]
+
+
+async def test_imported_zigbee_names_in_candidates_controls_and_group_picker(paths):
+    single_ieee = "0011223344556601"
+    multi_ieee = "0011223344556602"
+    single, multi = zigbee_key(single_ieee), zigbee_key(multi_ieee)
+    manager = Manager(parse_config({
+        "auto_add": False,
+        "names": [
+            {"ieee": multi_ieee, "endpoint": 2, "caption": "Nazwa wyjścia"},
+            {"node_id": 1, "endpoint": 0, "caption": "Nazwa węzła Matter"},
+        ],
+        "devices": [
+            {
+                "transport": "zigbee", "ieee": multi_ieee, "name": "existing", "endpoint": 3,
+                "type": "light_cct", "supla_channel": 7, "caption": "Nazwa kanału",
+            },
+        ],
+    }), paths[0], paths[1])
+    manager.mqtt = FakeMqtt()
+    onoff = {"0/40/3": "MODEL", "1/6/0": True}
+    lights = {"0/40/3": "MODEL"}
+    for endpoint in (1, 2, 3):
+        lights.update({f"{endpoint}/6/0": True, f"{endpoint}/8/0": 120, f"{endpoint}/768/7": 370})
+    await connect(manager, {"node_id": 1, "available": True, "attributes": onoff})
+    await manager.core.zigbee_connected(FakeClient(), {
+        single: {"available": True, "attributes": onoff},
+        multi: {"available": True, "attributes": lights},
+    })
+
+    assert await manager.import_zigbee_names({single_ieee: "Gniazdko", multi_ieee: "Taśma"}) == 2
+    snapshot = manager.snapshot()
+    assert {
+        (c["node_id"], c["endpoint"]): (c["caption"], c["control"]["caption"])
+        for c in snapshot["candidates"]
+    } == {
+        ("1", 1): (None, "MODEL"),
+        (str(single), 1): ("Gniazdko", "Gniazdko"),
+        (str(multi), 1): ("Taśma - ep 1", "Taśma - ep 1"),
+        (str(multi), 2): ("Nazwa wyjścia", "Nazwa wyjścia"),
+    }
+    assert [(light["endpoint"], light["label"]) for light in snapshot["lights"]] == [
+        (1, "Taśma - ep 1"), (2, "Nazwa wyjścia"), (3, "Nazwa kanału"),
+    ]
+    assert [(d.supla_channel, d.caption) for d in manager.config.devices] == [(7, "Nazwa kanału")]
