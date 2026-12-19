@@ -92,8 +92,6 @@ def update(
         entry = lock.channels[number]
         node = _physical_node(dev)
         if dev.type in GROUP_TYPES or dev.type in VIRTUAL_TYPES:
-            entry.pop("subdevice_id", None)
-            entry.pop("identify", None)
             continue
         identifier = entry.get("subdevice_id")
         if identifier is None and dev.has_node and number not in existing_numbers and node not in legacy_nodes:

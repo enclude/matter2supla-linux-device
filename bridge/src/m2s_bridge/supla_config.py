@@ -50,7 +50,7 @@ from typing import Any
 import yaml
 
 from . import subdevices
-from .config import MAX_SUPLA_CHANNEL, Config, Device
+from .config import GROUP_TYPES, MAX_SUPLA_CHANNEL, VIRTUAL_TYPES, Config, Device
 from .topics import command_topic, position_topic, set_topic, state_topic
 
 LOCK_FILE_NAME = "channels.lock.json"
@@ -269,7 +269,10 @@ def build_supla_config(
     if not server or not mail:
         raise ValueError("wymagane SUPLA_SERVER i SUPLA_MAIL")
     skipped = set(exclude)
-    devices = [d for d in _ordered(config) if d.supla_channel not in skipped]
+    ordered = _ordered(config)
+    if lock is not None:
+        _check_subdevice_channels(ordered, lock)
+    devices = [d for d in ordered if d.supla_channel not in skipped]
     if not devices:
         raise ValueError("brak urządzeń w konfiguracji - nie ma czego generować")
     mqtt: dict[str, Any] = {
@@ -482,6 +485,17 @@ def check_lock_file(config: Config, output: str | Path) -> None:
     if lock is None:
         return
     check_lock(config, {str(n): e for n, e in lock.channels.items()}, lock.retired)
+    _check_subdevice_channels(_ordered(config), lock)
+
+
+def _check_subdevice_channels(devices: Iterable[Device], lock: ChannelLock) -> None:
+    for dev in devices:
+        entry = lock.channels.get(dev.supla_channel, {})
+        if "subdevice_id" in entry and (dev.type in GROUP_TYPES or dev.type in VIRTUAL_TYPES):
+            raise ChannelConflictError(
+                f"kanał {dev.supla_channel} należy do podurządzenia SUPLA. "
+                "Utwórz osobną grupę albo osobny kanał wirtualny."
+            )
 
 
 def next_channel_number(config: Config, output: str | Path | None, devices: Iterable[Device] | None = None) -> int:

@@ -12,6 +12,7 @@ from m2s_bridge.supla_config import (
     LOCK_FILE_NAME,
     ChannelConflictError,
     build_supla_config,
+    check_lock_file,
     load_lock,
     mark_registered,
     set_hold_new,
@@ -247,3 +248,20 @@ def test_cli_preserves_subdevices_and_requires_matching_lock(tmp_path, capsys):
     assert "Przywróć pasującą kopię" in capsys.readouterr().err
     assert lock_path.read_text(encoding="utf-8") == "{"
     assert out.read_bytes() == before
+
+
+@pytest.mark.parametrize(("physical", "standalone"), [("light_cct", "light_group"), ("onoff", "virtual_switch")])
+def test_grouped_channel_cannot_become_standalone(tmp_path, physical, standalone):
+    out = tmp_path / "supla-device.yaml"
+    write_supla_config(cfg(dev("a", 0, type=physical)), out, "s", "m")
+    before = out.read_bytes()
+    lock_path = tmp_path / LOCK_FILE_NAME
+    lock_before = lock_path.read_bytes()
+    converted = cfg({"name": "a", "type": standalone, "supla_channel": 0})
+
+    with pytest.raises(ChannelConflictError, match="Utwórz osobną grupę"):
+        check_lock_file(converted, out)
+    with pytest.raises(ChannelConflictError, match="Utwórz osobną grupę"):
+        write_supla_config(converted, out, "s", "m")
+    assert out.read_bytes() == before
+    assert lock_path.read_bytes() == lock_before
