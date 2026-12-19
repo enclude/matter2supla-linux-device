@@ -959,7 +959,7 @@ def create_app(
         data = await body(request)
         if data.get("confirm") is not True:
             raise ManagerError("usunięcie kanału z SUPLA wymaga potwierdzenia")
-        message = await manager.remove_channel(request.match_info["name"])
+        message = await manager.remove_channel(request.match_info["name"], data.get("subdevice_channels"))
         return web.json_response({"ok": True, "message": message})
 
     async def device_to_group(request: web.Request) -> web.Response:

@@ -263,3 +263,41 @@ async def test_changing_server_forgets_registered(manager, paths):
     # Raport od nowego serwera bez kanału 0 - nic nie jest wycofane.
     await cloud_delete(manager, paths, 0)
     assert 0 in channel_numbers(paths) and not load_lock(paths[1]).retired
+
+
+async def test_panel_requires_exact_subdevice_confirmation(manager, paths):
+    await registered(manager, paths)
+    views = manager.snapshot()["devices"]
+    assert views[0]["subdevice_id"] == views[1]["subdevice_id"] == 1
+    assert views[0]["subdevice_channels"] == views[1]["subdevice_channels"] == [0, 1]
+    assert views[2]["subdevice_channels"] == []
+    for invalid in (None, [0], [False, True], [0, 1, 2]):
+        with pytest.raises(ManagerError, match="wszystkie kanały"):
+            await manager.remove_channel("plug_meter", invalid)
+        assert not load_lock(paths[1]).retired
+    await manager.remove_channel("plug_meter", [0, 1])
+    assert channel_numbers(paths) == [2, 3, 4, 5, 6]
+    assert load_lock(paths[1]).awaiting_cloud == {0, 1}
+    assert {(2, 1), (2, 2)} <= set(manager.config.no_channel)
+
+
+async def test_cloud_removes_all_channels_in_group(manager, paths):
+    await registered(manager, paths)
+    write_report(paths, [2, 3, 4, 5, 6], channel_numbers(paths))
+    await manager.check_supla_status()
+    assert set(load_lock(paths[1]).retired) == {0, 1}
+    assert channel_numbers(paths) == [2, 3, 4, 5, 6]
+
+
+async def test_last_subdevice_stops_registration_and_preserves_numbers(paths, monkeypatch):
+    config = parse_config({"devices": devices()[:2]})
+    manager = Manager(config, paths[0], paths[1], "svr.example.org", "user@example.org")
+    manager.regenerate_supla()
+    monkeypatch.setenv("M2S_CHANNEL_DELETION", "off")
+    with pytest.raises(ManagerError, match="ostatniego"):
+        await manager.remove_channel("plug", [0, 1])
+    assert paths[1].exists()
+    monkeypatch.setenv("M2S_CHANNEL_DELETION", "on")
+    await manager.remove_channel("plug", [0, 1])
+    assert not paths[1].exists()
+    assert set(load_lock(paths[1]).retired) == {0, 1}

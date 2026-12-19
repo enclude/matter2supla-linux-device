@@ -50,6 +50,7 @@ from .replace import ReplaceError, Slot
 from .supla_config import (
     SUPLA_TYPES,
     ChannelConflictError,
+    channel_deletion_enabled,
     check_lock_file,
     forget_registration,
     load_lock,
@@ -1648,13 +1649,26 @@ class Manager:
         except BaseException:
             restore_lock_text(self.supla_output, previous)
             raise
+        # Po wycofaniu ostatniego kanału entrypoint czeka na nową konfigurację.
+        # Zachowujemy blokadę numerów i tożsamość bramki.
+        if not any(d.supla_channel != NO_CHANNEL for d in devices):
+            self.supla_output.unlink(missing_ok=True)
         for number in numbers:
             self.rules.forget_channel(number)
             self.remotes.forget_channel(number)
             self.notify.forget_channel(number)
         return removed
 
-    async def remove_channel(self, name: str) -> str:
+    def _subdevice_groups(self) -> dict[int, tuple[int, list[int]]]:
+        lock = load_lock(self.supla_output) if self.supla_output else None
+        groups: dict[int, list[int]] = {}
+        if lock:
+            for number, entry in sorted(lock.channels.items()):
+                if identifier := entry.get("subdevice_id"):
+                    groups.setdefault(identifier, []).append(number)
+        return {n: (identifier, members) for identifier, members in groups.items() for n in members}
+
+    async def remove_channel(self, name: str, subdevice_channels: list[int] | None = None) -> str:
         """Panel: usuwa kanał z SUPLA. Bramka przestaje wysyłać ten numer; do czasu usunięcia kanału
         w SUPLA Cloud serwer odrzuca rejestrację (w Cloud „Konflikt” przy tym kanale i przycisk „Usuń”)."""
         async with self._change_lock:
@@ -1662,7 +1676,29 @@ class Manager:
             if dev.supla_channel == NO_CHANNEL:
                 raise ManagerError("to urządzenie nie ma kanału SUPLA")
             number = dev.supla_channel
-            await self._retire({number}, "panel")
+            try:
+                members = self._subdevice_groups().get(number, (None, []))[1]
+                if len(members) > 1 or subdevice_channels is not None:
+                    if (not isinstance(subdevice_channels, list)
+                            or any(type(n) is not int for n in subdevice_channels)
+                            or members != subdevice_channels):
+                        raise ManagerError("Potwierdź wszystkie kanały podurządzenia SUPLA. Odśwież panel.")
+                numbers = set(members or [number])
+                last = not any(d.supla_channel >= 0 and d.supla_channel not in numbers for d in self.config.devices)
+                if last and self.supla_output:
+                    lock = load_lock(self.supla_output)
+                    if lock and not channel_deletion_enabled(default=lock.channel_deletion):
+                        raise ManagerError("Bez flag usuwania najpierw dodaj inny kanał. "
+                                           "Po wycofaniu ostatniego bramka nie zgłosi konfliktu w Cloud.")
+                await self._retire(numbers, "panel")
+            except ChannelConflictError as err:
+                raise ManagerError(str(err)) from None
+        if last:
+            return ("Wycofano ostatnie kanały SUPLA. Usuń je też w SUPLA Cloud. "
+                    "Bramka połączy się z SUPLA po dodaniu nowego kanału.")
+        if len(numbers) > 1:
+            return (f"Wycofano kanały {', '.join(map(str, members))}. Usuń podurządzenie w SUPLA Cloud "
+                    "na liście kanałów z oznaczeniem „Konflikt”. Do tego czasu bramka jest w SUPLA offline.")
         label = dev.caption or dev.name
         message = (
             f"Kanał {number} („{label}”) usunięty z bramki. Teraz usuń go w SUPLA Cloud: urządzenie, kanał "
@@ -2835,6 +2871,12 @@ class Manager:
             self._device_view(d)
             for d in sorted(self.config.devices, key=lambda d: (d.supla_channel == NO_CHANNEL, d.supla_channel))
         ]
+        try:
+            groups = self._subdevice_groups()
+        except ChannelConflictError:
+            groups = {}  # panel pokaże błąd blokady, zapis nadal będzie zabroniony
+        for view in devices:
+            view["subdevice_id"], view["subdevice_channels"] = groups.get(view["supla_channel"], (None, []))
         extras = {(d.node_id, d.endpoint): self._device_view(d) for d in self._extras}
         candidates = []
         for c in self.candidates():

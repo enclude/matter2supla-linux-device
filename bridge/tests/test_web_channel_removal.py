@@ -14,7 +14,8 @@ async def test_remove_supla_channel_requires_confirmation(tmp_path):
         assert manager.config.devices[0].supla_channel == 0
         r = await client.post("/api/devices/grillplats_1/remove-supla", json={"confirm": True})
         body = await r.json()
-        assert r.status == 200 and "Konflikt" in body["message"]
+        assert r.status == 200 and "ostatnie" in body["message"]
+        assert not manager.supla_output.exists()
         assert all(d.supla_channel != 0 for d in manager.config.devices)
         state = await (await client.get("/api/state")).json()
         retired = state["supla_channels"]["retired"]

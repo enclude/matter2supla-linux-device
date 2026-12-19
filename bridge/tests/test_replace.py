@@ -341,6 +341,16 @@ async def test_replace_rejects_group_and_virtual(paths):
 async def test_light_channel_becomes_group_on_same_channel(paths):
     manager = await make(paths, cct(3), rgb(5))
     before = [c["type"] for c in supla_channels(paths)]
+    with pytest.raises(ManagerError, match="osobną grupę"):
+        await manager.convert_to_group("kajplats_e27_ws_globe_1521lm_3")
+    # Konwersja na tym samym numerze pozostaje dostępna dla dawnych kanałów bez podurządzeń.
+    path = paths[1].parent / LOCK_FILE_NAME
+    lock = json.loads(path.read_text())
+    lock.pop("subdevices")
+    for entry in lock["channels"].values():
+        entry.pop("subdevice_id")
+        entry.pop("identify", None)
+    path.write_text(json.dumps(lock))
     group = await manager.convert_to_group("kajplats_e27_ws_globe_1521lm_3")
     assert (group.type, group.supla_channel, group.members) == ("light_group", 0, ((3, 1),))
     rgb_group = await manager.convert_to_group(manager.config.devices[1].name)
@@ -531,14 +541,14 @@ async def test_web_endpoints(paths):
     response = await client.post("/api/devices/grillplats_5/replace", json={"node_id": 3})
     assert response.status == 400 and "ma już kanał" in (await response.json())["error"]
     response = await client.post("/api/devices/kajplats_e27_ws_globe_1521lm_3/to-group", json={})
-    assert response.status == 200 and (await response.json())["supla_channel"] == 0
+    assert response.status == 400 and "osobną grupę" in (await response.json())["error"]
     response = await client.post("/api/devices/grillplats_5/detach", json={"remove": False})
     assert response.status == 200 and "odłączony" in (await response.json())["message"]
     response = await client.post("/api/devices/grillplats_5/replace", json={"node_id": 5})
     assert response.status == 200 and "ponownie" in (await response.json())["message"]
     assert (await client.post("/api/nodes/5/remove", json={})).status == 400  # w użyciu
     state = await (await client.get("/api/state")).json()
-    assert state["devices"][1]["can_detach"] is True and state["devices"][0]["type"] == "light_group"
+    assert state["devices"][1]["can_detach"] is True and state["devices"][0]["type"] == "light_cct"
     await client.close()
     lock_ok(manager, paths)
 
