@@ -24,6 +24,7 @@ import zigpy.zcl.clusters.measurement as measurement  # noqa: E402
 import zigpy.zcl.clusters.security as security  # noqa: E402
 import zigpy.zcl.clusters.smartenergy as smartenergy  # noqa: E402
 
+from m2s_bridge import sensor  # noqa: E402
 from m2s_bridge import zigbee as zb  # noqa: E402
 from m2s_bridge import zigbee_model as zm  # noqa: E402
 
@@ -142,6 +143,53 @@ def test_cluster_cache_and_events_on_real_cluster():
     from m2s_bridge.manager import endpoint_type
 
     assert endpoint_type(attributes, 1) == "light_dimmer"
+
+
+@pytest.mark.asyncio
+async def test_tuya_ts0601_presence_report():
+    import zhaquirks
+    from zha.quirks import DEVICE_REGISTRY
+
+    zhaquirks.setup()
+    app = mock.MagicMock()
+    device = zigpy.device.Device(app, t.EUI64.convert("00:11:22:33:44:55:66:07"), 0x1234)
+    device.manufacturer = "_TZE204_sxm7l9xa"
+    device.model = "TS0601"
+    endpoint = device.add_endpoint(1)
+    endpoint.profile_id = 260
+    endpoint.device_type = 0x0051
+    endpoint.add_input_cluster(general.Basic.cluster_id)
+    endpoint.add_input_cluster(general.Groups.cluster_id)
+    endpoint.add_input_cluster(general.Scenes.cluster_id)
+    endpoint.add_input_cluster(0xEF00)
+    device = DEVICE_REGISTRY.resolve(device)
+    occupancy = device.endpoints[1].in_clusters[zm.OCCUPANCY]
+    listener = mock.Mock()
+    occupancy.on_event("attribute_updated", listener)
+    fake = mock.Mock(spec=["device", "ieee", "nwk", "available"])
+    fake.device, fake.ieee, fake.nwk, fake.available = device, device.ieee, device.nwk, True
+    attributes = zm.node_of(zb.snapshot_of(fake))["attributes"]
+    assert zm.OCCUPANCY in attributes["1/29/1"]
+    assert sensor.slots(attributes) == []
+
+    for dp_value in (1, 0):
+        listener.reset_mock()
+        # ZCL 0x06 (raport Tuya), DP 105 (0x69), typ enum (0x04), jeden bajt danych.
+        payload = bytes.fromhex("19 01 06 00 01 69 04 00 01") + bytes([dp_value])
+        device.packet_received(t.ZigbeePacket(
+            profile_id=260,
+            cluster_id=0xEF00,
+            src_ep=1,
+            dst_ep=1,
+            data=t.SerializableBytes(payload),
+            dst=t.AddrModeAddress(addr_mode=t.AddrMode.NWK, address=0),
+        ))
+        listener.assert_called_once()
+        snapshot = zb.snapshot_of(fake)
+        assert snapshot["endpoints"]["1"]["in"][str(zm.OCCUPANCY)]["0"] is bool(dp_value)
+        attributes = zm.node_of(snapshot)["attributes"]
+        assert sensor.slots(attributes) == [("motion", 1)]
+        assert sensor.values(attributes, "motion", 1, ()) == {"state": dp_value}
 
 
 def test_group_endpoint_cluster_access():

@@ -250,6 +250,9 @@ def _matter_endpoint(endpoint: int, data: dict[str, Any], attributes: dict[str, 
             for attribute, value in cache.items():
                 if cluster == ONOFF and attribute == 0:
                     value = bool(value) if value is not None else None
+                elif cluster == OCCUPANCY and attribute == 0 and isinstance(value, bool):
+                    # Quirki Tuya mogą zapisać bool w atrybucie Occupancy. Matter używa bitmapy.
+                    value = int(value)
                 elif (cluster, attribute) in NULLABLE_SETTINGS:
                     value = zcl_to_matter(cluster, attribute, value)
                 if value is not None or (cluster, attribute) in NULLABLE_SETTINGS:

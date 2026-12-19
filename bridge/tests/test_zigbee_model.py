@@ -234,6 +234,16 @@ def test_motion_from_ias_and_temperature():
     assert ("motion", 1) in slots
 
 
+@pytest.mark.parametrize(("occupancy", "bitmap"), [(False, 0), (True, 1), (2, 2), (3, 3)])
+def test_occupancy_sensing_translation(occupancy, bitmap):
+    snapshot = {"endpoints": {"1": {"in": {zm.OCCUPANCY: {"0": occupancy}}}}}
+    attributes = zm.matter_attributes(snapshot)
+    assert type(attributes["1/1030/0"]) is int
+    assert attributes["1/1030/0"] == bitmap
+    assert sensor.slots(attributes) == [("motion", 1)]
+    assert sensor.values(attributes, "motion", 1, ()) == {"state": bitmap & 1}
+
+
 def test_node_of_and_unknown_device_has_no_type():
     snapshot = {"ieee": PLUG_IEEE, "available": False, "endpoints": {"1": {"profile": 260, "device_type": 0x0006, "in": {"0": {}}, "out": [6]}}}
     node = zm.node_of(snapshot)
