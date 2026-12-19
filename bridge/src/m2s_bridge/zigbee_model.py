@@ -706,8 +706,9 @@ def z2m_names(text: str) -> dict[str, str]:
     klucz sieci) jest pomijana i nigdzie nie trafia."""
     try:
         data = yaml.safe_load(text)
-    except yaml.YAMLError as err:
-        raise ZigbeeError(f"błąd składni YAML: {err}") from None
+    except (yaml.YAMLError, ValueError, RecursionError):
+        # Komunikat parsera może zawierać hasła z configuration.yaml.
+        raise ZigbeeError("błąd składni YAML w pliku nazw Zigbee2MQTT") from None
     if not isinstance(data, dict):
         raise ZigbeeError("plik Zigbee2MQTT nie jest mapą YAML")
     section = data.get("devices") if isinstance(data.get("devices"), dict) else data

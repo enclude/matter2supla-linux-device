@@ -39,9 +39,11 @@ from .qr import QrError, decode_matter_qr
 from .radios import ConfirmRequired, RadioError
 from .tls import PanelTls, TlsError, TlsSettings
 from .zigbee_model import ZigbeeError, z2m_names
+from .zigbee_zip import MAX_Z2M_ZIP, read_z2m_zip
 
 log = logging.getLogger(__name__)
 
+Z2M_ZIP_PATH = "/api/zigbee/setup/zip"
 SESSION_COOKIE = "m2s_session"
 SESSION_TTL_SEC = 180 * 24 * 3600
 SESSION_RENEW_SEC = 24 * 3600  # ważność przedłużana przy wejściu do panelu, nie częściej niż raz na dobę
@@ -624,7 +626,10 @@ def create_app(
             is_firmware = (bool(RADIO_OTA_PATH.fullmatch(request.path)) or bool(ZIGBEE_OTA_FILE_PATH.fullmatch(request.path))) \
                 and request.content_type == "application/octet-stream"
             is_backup = request.path in (RESTORE_UPLOAD_PATH, ESP_UPLOAD_PATH) and request.content_type == "application/octet-stream"
-            if request.content_type != "application/json" and not is_photo and not is_firmware and not is_backup:
+            if request.path == Z2M_ZIP_PATH:
+                if request.content_type != "application/zip":
+                    return web.json_response({"error": "wymagany ZIP"}, status=415)
+            elif request.content_type != "application/json" and not is_photo and not is_firmware and not is_backup:
                 return web.json_response({"error": "wymagany JSON"}, status=415)
         if (request.method != "GET" and manager.z2s.busy and
                 request.path.startswith(("/api/radios/", "/api/zigbee/", "/api/maintenance/", "/api/updates/"))):
@@ -1493,6 +1498,21 @@ def create_app(
             return web.json_response({"ok": True, "summary": summary})
         raise ValueError("mode: new albo takeover")
 
+    async def zigbee_setup_zip(request: web.Request) -> web.Response:
+        if (request.content_length or 0) > MAX_Z2M_ZIP:
+            raise ManagerError("ZIP przekracza 8 MiB")
+        raw = bytearray()
+        async for chunk in request.content.iter_chunked(UPLOAD_CHUNK):
+            if len(raw) + len(chunk) > MAX_Z2M_ZIP:
+                raise ManagerError("ZIP przekracza 8 MiB")
+            raw.extend(chunk)
+        try:
+            backup, names = await asyncio.to_thread(read_z2m_zip, bytes(raw))
+        except ZigbeeError as err:
+            raise ManagerError(str(err)) from None
+        summary = await manager.zigbee_takeover(backup, names)
+        return web.json_response({"ok": True, "summary": summary})
+
     async def zigbee_names(request: web.Request) -> web.Response:
         data = await body(request)
         text = data.get("text")
@@ -1802,6 +1822,7 @@ def create_app(
             web.post("/api/zigbee-map/refresh", zigbee_map_refresh),
             web.post("/api/zigbee/permit", zigbee_permit),
             web.post("/api/zigbee/setup", zigbee_setup),
+            web.post(Z2M_ZIP_PATH, zigbee_setup_zip),
             web.post("/api/zigbee/import-z2s", z2s_operation),
             web.post("/api/zigbee/rollback-z2s", z2s_operation),
             web.post("/api/zigbee/names", zigbee_names),

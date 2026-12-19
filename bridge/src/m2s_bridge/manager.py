@@ -2372,7 +2372,7 @@ class Manager:
         service = self._zigbee_service()
         try:
             check_backup(backup)
-            names = z2m_names(names_text) if names_text else {}
+            names = await asyncio.to_thread(z2m_names, names_text) if names_text else {}
             summary = await service.setup_takeover(backup)
         except ZigbeeError as err:
             raise ManagerError(str(err)) from None

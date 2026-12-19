@@ -6,7 +6,9 @@
 Urządzenia są syntetyczne (zigbee_fakes.py), brama zha to atrapa."""
 
 import asyncio
+import io
 import json
+import zipfile
 
 import pytest
 import yaml
@@ -187,7 +189,16 @@ async def web_client(manager):
     return client
 
 
-async def test_panel_wizard_takeover_with_names(tmp_path):
+def z2m_archive(files):
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, data in files.items():
+            archive.writestr(name, data)
+    return stream.getvalue()
+
+
+@pytest.mark.parametrize("upload", ["files", "zip", "legacy"])
+async def test_panel_wizard_takeover_with_names(tmp_path, upload):
     gateway = FakeGateway([])
     restored = []
     manager, service, task = await make(tmp_path, gateway, setup=False)
@@ -203,7 +214,15 @@ async def test_panel_wizard_takeover_with_names(tmp_path):
         bad = await client.post("/api/zigbee/setup", json={"mode": "takeover", "backup": {"metadata": {}}})
         assert bad.status == 400 and "Open Coordinator Backup" in (await bad.json())["error"]
         names = "devices:\n  '0x0011223344556601':\n    friendly_name: Gniazdko salon\n"
-        r = await client.post("/api/zigbee/setup", json={"mode": "takeover", "backup": BACKUP, "names": names})
+        if upload == "files":
+            r = await client.post("/api/zigbee/setup", json={"mode": "takeover", "backup": BACKUP, "names": names})
+        else:
+            files = {"coordinator_backup.json": json.dumps(BACKUP), "configuration.yaml": names, "log.txt": b"\xff"}
+            if upload == "legacy":
+                files["devices.yaml"] = names.removeprefix("devices:\n")
+                files["configuration.yaml"] = "devices: devices.yaml"
+                files = {"data/" + key: value for key, value in files.items()}
+            r = await client.post("/api/zigbee/setup/zip", data=z2m_archive(files), headers={"Content-Type": "application/zip"})
         summary = (await r.json())["summary"]
         assert r.status == 200 and summary["channel"] == 15 and summary["names"] == 1
         assert "key" not in json.dumps(summary).replace("coordinator_ieee", "")
@@ -348,4 +367,37 @@ async def test_native_dimmer_group_ignores_temperature(tmp_path):
         assert await manager.core.set_light(group, 60, 30)
         assert [cluster for cluster, _, _ in native.calls] == [8]
     finally:
+        await finish(task)
+
+
+async def test_z2m_bad_archive_keeps_wizard_open(tmp_path, monkeypatch):
+    manager, service, task = await make(tmp_path, FakeGateway([]), setup=False)
+    client = await web_client(manager)
+    path = "/api/zigbee/setup/zip"
+    headers = {"Content-Type": "application/zip"}
+    key = "coordinator_backup.json"
+    backup = json.dumps(BACKUP)
+    try:
+        assert (await client.post(path, json={})).status == 415
+        assert (await client.post("/api/zigbee/setup", headers=headers, data=b"x")).status == 415
+        for data in (
+            b"bad",
+            z2m_archive({"configuration.yaml": "devices: {}"}),
+            z2m_archive({key: backup, "other/" + key: backup}),
+            z2m_archive({"../" + key: backup}),
+            z2m_archive({key: "secret!"}),
+            z2m_archive({key: "{}"}),
+            z2m_archive({key: backup, "configuration.yaml": "password: [secret!"}),
+            z2m_archive({key: backup, "devices.yaml": b"x" * (2 * 1024 * 1024 + 1)}),
+        ):
+            response = await client.post(path, headers=headers, data=data)
+            assert response.status == 400
+            assert "secret!" not in (await response.json())["error"]
+            assert not service.configured()
+        monkeypatch.setattr("m2s_bridge.web.MAX_Z2M_ZIP", 8)
+        response = await client.post(path, headers=headers, data=b"123456789", chunked=True)
+        assert response.status == 400 and "8 MiB" in (await response.json())["error"]
+        assert not service.configured()
+    finally:
+        await client.close()
         await finish(task)
