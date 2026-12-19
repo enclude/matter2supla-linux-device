@@ -462,7 +462,7 @@ def test_install_units_and_refresh(tree):
     assert r.returncode == 0, r.stderr
     assert "PathExists=" + str(tree.root / "config/maintenance-request") in (units / "m2s-maintenance.path").read_text()
     assert "maintenance.sh --finish" in (units / "m2s-maintenance.service").read_text()
-    assert tree.text("config/host-units") == "backup=1\nmaintenance=1\nupdate=0\n"
+    assert tree.text("config/host-units") == "backup=1\nmaintenance=1\nupdate=0\nesp_import=1\n"
     (tree.root / "config/host-units").unlink()
     r = tree.run("post-update.sh", env=env)
     assert r.returncode == 0, r.stderr
@@ -1200,7 +1200,7 @@ def test_maintenance_is_opt_in(tree):
     assert "WYŁĄCZONE" in r.stdout and not (units / "m2s-maintenance.path").exists()
     assert "disable --now m2s-maintenance.path" in tree.calls()
     assert (units / "m2s-backup-manual.path").exists()
-    assert tree.text("config/host-units") == "backup=1\nmaintenance=0\nupdate=0\n"
+    assert tree.text("config/host-units") == "backup=1\nmaintenance=0\nupdate=0\nesp_import=0\n"
     request(tree, action="factory", keep_identity="1", keep_thread="1")
     r = tree.run("maintenance.sh")
     assert r.returncode == 1 and "wyłączone" in result(tree)["message"]
@@ -1739,13 +1739,13 @@ def test_install_units_for_panel_update(tree):
     assert "KillMode=mixed" in service and "StartLimitIntervalSec=0" in service
     assert "PathExists=" + str(tree.root / "config/update-request") in (units / "m2s-update.path").read_text()
     assert not (units / "m2s-maintenance.path").exists()
-    assert tree.text("config/host-units") == "backup=1\nmaintenance=0\nupdate=1\n"
+    assert tree.text("config/host-units") == "backup=1\nmaintenance=0\nupdate=1\nesp_import=0\n"
     assert "enable --now m2s-update.path" in tree.calls()
     tree.write(".env", ENV_BASE)                                          # wyłączenie: jednostki znikają
     r = tree.run("post-update.sh", env=env)
     assert r.returncode == 0, r.stderr
     assert not (units / "m2s-update.path").exists() and not (units / "m2s-update.service").exists()
-    assert tree.text("config/host-units") == "backup=1\nmaintenance=0\nupdate=0\n"
+    assert tree.text("config/host-units") == "backup=1\nmaintenance=0\nupdate=0\nesp_import=0\n"
     assert "Aktualizacja z panelu: wyłączona" in r.stdout
 
 
@@ -1840,3 +1840,204 @@ def test_update_refuses_while_host_busy(tree):
         fcntl.flock(handle, fcntl.LOCK_EX)
         r = tree.run("update.sh", "--yes", "--expect=0.7.0", env={"FAKE_CURRENT": "0.6.0", "FAKE_LATEST": "0.7.0"})
     assert r.returncode == 1 and "inna praca" in r.stderr and "curl" not in tree.calls()
+
+
+# --- import kopii bramki ESP z panelu (host/maintenance.sh, action=esp_import) --------------------------
+
+ESP_FILE = b"M2SBAK1\x00" + b"\x01\x00\x00\x00" + b"v0.1.38".ljust(52, b"\x00") + b"syntetyczna kopia testowa"
+
+# Atrapa Dockera dla udanego importu: kontroler działa i jest pusty, przejmuje fabric z kopii, SUPLA się rejestruje.
+FAKE_DOCKER_IMPORT_OK = r"""#!/bin/bash
+echo "docker $*" >> "$FAKE_LOG"
+case "$*" in
+  *"import-esp --help"*) exit 0 ;;
+  *--dry-run*) [ -n "${FAKE_DRY_FAIL:-}" ] && { echo "Błąd: zła suma kontrolna SHA-256" >&2; exit 3; }; echo "Kanały SUPLA: 1"; exit 0 ;;
+  *"import-esp /import/kopia.m2s"*)
+    while [ "$#" -gt 0 ]; do
+      if [ "$1" = -v ]; then
+        src="${2%%:*}"; dst="${2#*:}"; dst="${dst%%:*}"
+        case "$dst" in
+          /m2s/data/esp-import) printf 'MATTER_VENDOR_ID=4939\nMATTER_FABRIC_ID=1\nM2S_IMPORT_NODES=1\nM2S_IMPORT_CHANNELS=1\n' > "$src/import.env" ;;
+          /m2s/data/otbr) echo "$FAKE_DATASET" > "$src/dataset-active.txt" ;;
+          /m2s/config) mkdir -p "$src/supla"; printf '{"channels": {"0": {"type": "CustomRelay"}}}\n' > "$src/supla/channels.lock.json" ;;
+        esac
+        shift
+      fi
+      shift
+    done
+    exit 0 ;;
+  *"ps -q --status running matter-server"*) echo abc123 ;;
+  *"bridge nodes"*) [[ "$*" == *m2s-bridge* ]] && echo "node_id=1 dostępny=tak" ;;
+  "logs matter-server") echo "Installed the legacy CA"; echo "Added legacy fabric" ;;
+  "logs supla") if [ -n "${FAKE_SUPLA_CONFLICT:-}" ]; then echo "Channel conflict"; else echo "Registered and ready"; fi ;;
+esac
+exit 0
+"""
+
+
+def esp_tree(tree: Tree, docker: str = FAKE_DOCKER_IMPORT_OK, data: bytes = ESP_FILE) -> Path:
+    (tree.bin / "docker").write_text(docker)
+    tree.write("docker-compose.yml", "# MATTER_VENDOR_ID\n")
+    upload = tree.root / "config/esp-import-upload.m2s"
+    upload.write_bytes(data)
+    upload.chmod(0o600)
+    return upload
+
+
+def esp_request(tree: Tree, with_wifi: str = "0", **extra: str) -> None:
+    request(tree, action="esp_import", with_wifi=with_wifi, **extra)
+
+
+def test_maintenance_esp_import_success(tree):
+    """Zlecenie z panelu: kopia do katalogu roota, oryginał usunięty, import-esp.sh --yes bez --force-empty-check."""
+    upload = esp_tree(tree)
+    esp_request(tree)
+    r = tree.run("maintenance.sh")
+    assert r.returncode == 0, r.stdout + r.stderr
+    res = result(tree)
+    assert res["state"] == "ok" and res["action"] == "esp_import", res
+    assert "Import zakończony" in res["message"] and "Registered and ready" in res["message"]
+    assert "--rollback pre-import-" in res["message"] and "Bramki ESP nie włączaj" in res["message"]
+    assert not upload.exists() and not list(tree.root.glob(".m2s-maintenance.*"))
+    calls = tree.calls()
+    assert "lib-safe-io.py config read esp-import-upload.m2s 262144" in calls
+    assert "import-esp /import/kopia.m2s --output-root /import/root --dry-run" in calls
+    assert "import-esp /import/kopia.m2s --output-root /m2s --replace" in calls
+    assert "--with-wifi" not in calls and "--force-empty-check" not in calls
+    assert "MATTER_VENDOR_ID=4939" in tree.text(".env")
+    assert "Import kopii bramki ESP z panelu" in tree.text("config/maintenance.log")
+    assert list((tree.root / "backups-update").glob("m2s-backup-*.tar.gz"))       # pełna kopia przed importem
+
+
+def test_maintenance_esp_import_with_wifi(tree):
+    esp_tree(tree)
+    esp_request(tree, with_wifi="1")
+    r = tree.run("maintenance.sh")
+    assert r.returncode == 0, r.stdout + r.stderr
+    calls = tree.calls()
+    assert "--dry-run --with-wifi" in calls and "--replace --with-wifi" in calls
+
+
+def test_maintenance_esp_import_refused_file_changes_nothing(tree):
+    upload = esp_tree(tree)
+    esp_request(tree)
+    r = tree.run("maintenance.sh", env={"FAKE_DRY_FAIL": "1"})
+    assert r.returncode == 1
+    res = result(tree)
+    assert res["state"] == "error" and "niczego nie zmieniono" in res["message"], res
+    assert not upload.exists()
+    assert tree.text("data/supla/guid_auth.yaml") == GUID_OLD and "--replace" not in tree.calls()
+
+
+def test_maintenance_esp_import_failure_after_changes_is_rolled_back(tree):
+    """Kontroler nie przejął danych (atrapa bez „Added legacy fabric”): import-esp.sh przywraca stan sprzed importu."""
+    upload = esp_tree(tree, FAKE_DOCKER_IMPORT_OK.replace('echo "Added legacy fabric"', "true"))
+    esp_request(tree)
+    r = tree.run("maintenance.sh")
+    assert r.returncode == 1
+    res = result(tree)
+    assert res["state"] == "error" and "nie przejął danych" in res["message"], res
+    assert "przywrócono stan sprzed importu" in res["message"]
+    assert tree.text("data/supla/guid_auth.yaml") == GUID_OLD and not upload.exists()
+
+
+def test_maintenance_esp_import_supla_conflict_gives_rollback_command(tree):
+    esp_tree(tree)
+    esp_request(tree)
+    r = tree.run("maintenance.sh", env={"FAKE_SUPLA_CONFLICT": "1"})
+    assert r.returncode == 1
+    res = result(tree)
+    assert res["state"] == "error" and "odrzucił urządzenie" in res["message"], res
+    assert "sudo ./host/import-esp.sh --rollback pre-import-" in res["message"]
+    assert "docker compose stop supla" in tree.calls()
+
+
+@pytest.mark.parametrize("fields, data, message", [
+    ({"with_wifi": "yes"}, ESP_FILE, "with_wifi"),
+    ({"with_wifi": "0", "force_empty_check": "1"}, ESP_FILE, "nieznany klucz"),
+    ({"with_wifi": "0"}, b"to nie jest kopia ESP" * 4, "nie jest kopią bramki ESP"),
+    ({"with_wifi": "0"}, ESP_FILE + b"x" * 262144, "nie można odczytać"),
+])
+def test_maintenance_esp_import_rejects_bad_requests(tree, fields, data, message):
+    upload = esp_tree(tree, data=data)
+    request(tree, action="esp_import", **fields)
+    r = tree.run("maintenance.sh")
+    assert r.returncode == 1
+    res = result(tree)
+    assert res["state"] == "error" and message in res["message"], res
+    assert not upload.exists()                                          # plik z sekretami nie zostaje
+    assert "import-esp" not in tree.calls()
+
+
+def test_maintenance_esp_import_without_file(tree):
+    esp_tree(tree).unlink()
+    esp_request(tree)
+    assert tree.run("maintenance.sh").returncode == 1
+    assert "brak wysłanej kopii" in result(tree)["message"]
+
+
+def test_maintenance_esp_upload_removed_on_every_run(tree):
+    """Kopia ESP nie zostaje w config/: także przy innym zleceniu, przy wyłączonych zleceniach i w --finish."""
+    upload = esp_tree(tree)
+    request(tree, action="factory", keep_identity="1", keep_thread="1")
+    assert tree.run("maintenance.sh").returncode == 0
+    assert not upload.exists()
+    upload = esp_tree(tree)
+    tree.write(".env", tree.text(".env").replace("M2S_HOST_MAINTENANCE=1\n", ""))
+    esp_request(tree)
+    r = tree.run("maintenance.sh")
+    assert r.returncode == 1 and "wyłączone" in result(tree)["message"]
+    assert not upload.exists() and "import-esp" not in tree.calls()
+    upload = esp_tree(tree)
+    tree.write("config/maintenance-result.json", '{"action": "esp_import", "state": "running", "message": "Import", "archive": "", "started": 1}\n')
+    r = tree.run("maintenance.sh", "--finish", env={"SERVICE_RESULT": "timeout"})
+    assert r.returncode == 0
+    res = result(tree)
+    assert res["state"] == "error" and res["action"] == "esp_import" and "timeout" in res["message"]
+    assert not upload.exists()
+
+
+def test_maintenance_esp_import_refused_while_host_busy(tree):
+    import fcntl
+
+    upload = esp_tree(tree)
+    (tree.root / "logs").mkdir(mode=0o700, exist_ok=True)
+    esp_request(tree)
+    with open(tree.root / "logs/host.lock", "a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        r = tree.run("maintenance.sh")
+        assert r.returncode == 1 and "inna praca" in result(tree)["message"]
+        assert not upload.exists() and "import-esp" not in tree.calls()
+        # Polecenie z SSH też czeka na blokadę (próba --dry-run nie).
+        source = tree.root.parent / "kopia.m2s"
+        source.write_bytes(ESP_FILE)
+        r = tree.run("import-esp.sh", "--yes", str(source))
+        assert r.returncode == 1 and "inna praca" in r.stderr
+        r = tree.run("import-esp.sh", "--dry-run", str(source))
+        assert r.returncode == 0, r.stdout + r.stderr
+
+
+@needs_userns
+def test_maintenance_esp_upload_symlink_to_root_file_is_not_read(tree, private):
+    """Wysłana kopia ESP jako dowiązanie do pliku roota: odczyt z prawami uid 1000 zawodzi, import nie rusza."""
+    esp_tree(tree).unlink()
+    secret = private / "kopia-roota.m2s"
+    secret.write_bytes(ESP_FILE)
+    secret.chmod(0o600)
+    (tree.root / "config/esp-import-upload.m2s").symlink_to(secret)
+    esp_request(tree)
+    r = tree.run("maintenance.sh", env={"FAKE_PRIVATE": str(private)})
+    assert r.returncode == 1
+    assert "import-esp" not in tree.calls()
+    assert secret.read_bytes() == ESP_FILE
+
+
+def test_backup_skips_esp_upload(tree):
+    tree.write("config/esp-import-upload.m2s", "sekrety")
+    tree.write("config/esp-import-upload.m2s.part", "sekrety")
+    r = tree.run("backup.sh")
+    assert r.returncode == 0, r.stderr
+    out = next((tree.root / "backups").glob("m2s-backup-*.tar.gz"))
+    with tarfile.open(out) as tar:
+        names = tar.getnames()
+    assert not any("esp-import-upload" in name for name in names) and "config/devices.yaml" in names

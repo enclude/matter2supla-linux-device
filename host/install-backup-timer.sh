@@ -5,7 +5,7 @@
 # oraz obsługę kopii ręcznej zlecanej z panelu WWW: panel zapisuje plik config/backup-request,
 # a systemd (jednostka .path) uruchamia wtedy host/backup.sh. Kontener panelu nie dostaje przez to
 # żadnych uprawnień do hosta ani do Dockera.
-# Odtworzenie kopii i stan początkowy z panelu (plik config/maintenance-request uruchamia host/maintenance.sh,
+# Odtworzenie kopii, stan początkowy i import kopii bramki ESP z panelu (plik config/maintenance-request uruchamia host/maintenance.sh,
 # jednostki m2s-maintenance.path i .service) są instalowane tylko przy M2S_HOST_MAINTENANCE=1 w .env -
 # hasło panelu dawałoby inaczej uprawnienia roota. Bez tego jednostki są wyłączane i usuwane.
 # Aktualizacja bramki z panelu (plik config/update-request uruchamia host/panel-update.sh, jednostki
@@ -190,7 +190,8 @@ UNIT
 # trwa (ten skrypt uruchamia wtedy host/post-update.sh z nowej wersji) - skrypt zdjął je zresztą na początku.
 mkdir -p "$DIR/config"
 m2s_bridge_rm "$DIR/config/backup-request" "$DIR/config/maintenance-request" "$DIR/config/update-request" || true
-printf 'backup=1\nmaintenance=%s\nupdate=%s\n' "$MAINTENANCE" "$PANEL_UPDATE" | m2s_bridge_write "$DIR/config/host-units" 644 \
+# esp_import: host/maintenance.sh obsługuje import kopii bramki ESP (ten sam wyłącznik co odtworzenie).
+printf 'backup=1\nmaintenance=%s\nupdate=%s\nesp_import=%s\n' "$MAINTENANCE" "$PANEL_UPDATE" "$MAINTENANCE" | m2s_bridge_write "$DIR/config/host-units" 644 \
   || echo "UWAGA: nie zapisano config/host-units (panel nie pokaże przycisków kopii i odtworzenia)" >&2
 systemctl daemon-reload
 systemctl enable --now m2s-backup.timer m2s-backup-prune.timer m2s-backup-manual.path

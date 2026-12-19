@@ -29,6 +29,10 @@
 # (config/, data/matter, data/supla, data/esp-import) i plikiem kopii do odczytu; dataset Thread zapisuje
 # do katalogu roboczego, a do data/otbr (katalog roota) przenosi go ten skrypt po sprawdzeniu formatu.
 # Pliki w config/ (katalog łącznika) skrypt czyta, zapisuje i usuwa z prawami uid 1000 (host/lib-safe-io.sh).
+#
+# Z panelu WWW (sekcja „Import z bramki ESP”) skrypt uruchamia host/maintenance.sh z --yes, po zleceniu
+# action=esp_import; kody wyjścia: 0 - import zakończony, 1 - błąd (przed zmianami albo z przywróceniem stanu),
+# 2 - serwer SUPLA odrzucił urządzenie (supla zatrzymane, wycofanie przez --rollback).
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -75,6 +79,10 @@ otctl() { docker exec otbr ot-ctl "$@" 2>&1 | tr -d '\r'; }
 
 [ "$(id -u)" -eq 0 ] || die "uruchom przez sudo"
 [ -f .env ] || die "brak pliku .env - to nie wygląda na zainstalowaną bramkę (host/install.sh)"
+# Jedna praca roota naraz (kopia, odtworzenie, aktualizacja); z panelu blokadę ma już host/maintenance.sh.
+if [ "$DRY" != 1 ]; then
+  m2s_host_lock 2>/dev/null || die "trwa inna praca na hoście (kopia zapasowa, odtworzenie albo aktualizacja) - spróbuj za kilka minut"
+fi
 
 # Pliki config/, które import zapisuje albo które opisują dotychczasową tożsamość SUPLA.
 CONFIG_FILES="devices.yaml virtual-state.json fingerprints.json remotes.json rules.json notify.json pushover.json wifi.json

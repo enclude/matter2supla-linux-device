@@ -1,7 +1,8 @@
 #!/bin/bash
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Wykonuje zlecenie z panelu WWW: odtworzenie kopii albo stan początkowy. Uruchamiany przez systemd
+# Wykonuje zlecenie z panelu WWW: odtworzenie kopii, stan początkowy albo import kopii bramki ESP (.m2s).
+# Uruchamiany przez systemd
 # (m2s-maintenance.path -> m2s-maintenance.service z host/install-backup-timer.sh), gdy łącznik
 # zapisze plik config/maintenance-request. Łącznik nie ma dostępu do Dockera ani do data/ - całą pracę
 # wykonuje ten skrypt jako root.
@@ -9,7 +10,8 @@
 # Zlecenie to wiersze klucz=wartość. Przyjmowane są wyłącznie klucze i wartości z poniższej listy;
 # nazwa kopii musi pasować do wzorca nazw z host/backup.sh i jest szukana tylko w backups/ oraz
 # backups-update/ (zwykły plik, nie dowiązanie). Kopia wysłana z przeglądarki leży w
-# config/restore-upload.tar.gz. Żadna wartość ze zlecenia nie trafia do powłoki jako polecenie albo ścieżka.
+# config/restore-upload.tar.gz, kopia bramki ESP - w config/esp-import-upload.m2s. Żadna wartość ze zlecenia nie
+# trafia do powłoki jako polecenie albo ścieżka.
 #
 # config/ należy do łącznika (uid 1000), więc wszystko, co ten skrypt tam czyta albo zapisuje (zlecenie,
 # wynik, dziennik, wysłana kopia), idzie przez host/lib-safe-io.py: bez podążania za dowiązaniami, zapis
@@ -24,6 +26,14 @@
 #   action=restore source=backups|update archive=<nazwa> scope=full|identity
 #   action=restore source=upload archive=upload scope=full|identity
 #   action=factory keep_identity=0|1 keep_thread=0|1
+#   action=esp_import with_wifi=0|1
+#
+# Import kopii bramki ESP: plik (wszystkie sekrety bramki) jest czytany przez host/lib-safe-io.py z limitem 256 kB
+# do katalogu roboczego roota, a oryginał w config/ znika - przy każdym przebiegu tego skryptu, także po błędzie,
+# przy innym zleceniu i w --finish. Kontrola łącznika służy tylko podglądowi: całość sprawdza od nowa
+# host/import-esp.sh (próba w kontenerze łącznika z obrazu roota, świeża instalacja, kontroler bez urządzeń).
+# Uruchamiany z --yes: pytanie o wyłączenie bramki ESP zastępuje pole wyboru w panelu (host i tak nie umiałby
+# tego sprawdzić). Bez --force-empty-check - gdy kontroler Matter nie odpowiada, import z panelu odmawia.
 #
 # Wynik: config/maintenance-result.json (stan running/ok/error, opis). Dziennik: logs/maintenance.log (tylko
 # root); oczyszczona kopia jego końca trafia do config/maintenance.log przy każdej zmianie stanu.
@@ -42,10 +52,12 @@ LOG=config/maintenance.log
 LOGDIR="$DIR/logs"
 LOGFILE="$LOGDIR/maintenance.log"
 UPLOAD=config/restore-upload.tar.gz
+ESP_UPLOAD=config/esp-import-upload.m2s
+ESP_MAX=262144   # esp_import.FILE_MAX
 UPLOAD_DIR="$DIR/backups-upload"
 
-json_text() {  # tekst jako wartość JSON: bez znaków sterujących, z ucieczką \ i "
-  printf '%s' "$1" | tr -d '\000-\037' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | head -c 600
+json_text() {  # tekst jako wartość JSON: bez znaków sterujących, przycięty przed ucieczką \ i " (cięcie nie psuje JSON)
+  printf '%s' "$1" | tr -d '\000-\037' | head -c 600 | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
 }
 STARTED="$(date +%s)"; ACTION=""; ARCHIVE_NAME=""
 result() {  # result <stan> <opis>
@@ -66,11 +78,13 @@ if ! command -v python3 >/dev/null; then
   echo "Brak python3 - nie da się bezpiecznie wymieniać plików z łącznikiem, zlecenie pominięte" >&2; exit 1
 fi
 if [ "${1:-}" = --finish ]; then
-  # ExecStopPost: zlecenie zdjęte, a wynik „w toku” po przerwaniu (limit czasu, zatrzymanie) zamieniony na błąd.
+  # ExecStopPost: zlecenie i kopia bramki ESP zdjęte, a wynik „w toku” po przerwaniu (limit czasu, zatrzymanie)
+  # zamieniony na błąd.
   m2s_bridge_rm "$REQUEST"
+  m2s_bridge_rm "$ESP_UPLOAD" 2>/dev/null || true
   CURRENT="$(m2s_bridge_read "$RESULT" 4096 2>/dev/null || true)"
   if grep -q '"state": "running"' <<<"$CURRENT"; then
-    ACTION="$(sed -n 's/.*"action": "\(restore\|factory\)".*/\1/p' <<<"$CURRENT" | head -1)"
+    ACTION="$(sed -n 's/.*"action": "\(restore\|factory\|esp_import\)".*/\1/p' <<<"$CURRENT" | head -1)"
     ARCHIVE_NAME="$(sed -n 's/.*"archive": "\([^"]*\)".*/\1/p' <<<"$CURRENT" | head -1)"
     m2s_valid_backup_name "$ARCHIVE_NAME" || ARCHIVE_NAME=""
     STARTED="$(sed -n 's/.*"started": \([0-9]\{1,12\}\).*/\1/p' <<<"$CURRENT" | head -1)"
@@ -82,6 +96,11 @@ fi
 m2s_bridge_exists "$REQUEST" || { echo "Brak zlecenia $REQUEST" >&2; exit 0; }
 RAW="$(m2s_bridge_read "$REQUEST" 1024 || true)"
 m2s_bridge_rm "$REQUEST"   # zlecenie wykonuje się raz, także po błędzie
+# Kopia bramki ESP (sekrety) nie zostaje w config/ po żadnym przebiegu: zlecenie importu najpierw kopiuje ją
+# niżej do katalogu roboczego roota, a każde zakończenie skryptu (pułapka EXIT) usuwa oryginał.
+# shellcheck disable=SC2329  # wywoływana przez trap
+drop_esp_upload() { m2s_bridge_rm "$ESP_UPLOAD" 2>/dev/null || true; }
+trap drop_esp_upload EXIT
 if ! m2s_maintenance_enabled; then
   fail "zlecenia z panelu są wyłączone na tym hoście (włączenie: M2S_HOST_MAINTENANCE=1 w .env)"
 fi
@@ -96,7 +115,7 @@ LOG_PID=$!
 # Katalog roboczy roota (0700) na kopię wybranego archiwum.
 STAGE="$(mktemp -d "$DIR/.m2s-maintenance.XXXXXX")" || fail "nie można utworzyć katalogu roboczego"
 # shellcheck disable=SC2329  # wywoływana przez trap
-finish_log() { rm -rf -- "$STAGE"; exec >&- 2>&-; wait "$LOG_PID" 2>/dev/null; publish_log; }
+finish_log() { rm -rf -- "$STAGE"; drop_esp_upload; exec >&- 2>&-; wait "$LOG_PID" 2>/dev/null; publish_log; }
 trap finish_log EXIT
 COPY="$STAGE/kopia.tar.gz"
 
@@ -105,12 +124,12 @@ while IFS= read -r line; do
   [ -n "$line" ] || continue
   [[ "$line" =~ ^([a-z_]{1,32})=([A-Za-z0-9._-]{0,80})$ ]] || fail "niedozwolony wiersz zlecenia"
   case "${BASH_REMATCH[1]}" in
-    action|source|archive|scope|keep_identity|keep_thread|requested) REQ[${BASH_REMATCH[1]}]="${BASH_REMATCH[2]}" ;;
+    action|source|archive|scope|keep_identity|keep_thread|with_wifi|requested) REQ[${BASH_REMATCH[1]}]="${BASH_REMATCH[2]}" ;;
     *) fail "nieznany klucz zlecenia: ${BASH_REMATCH[1]}" ;;
   esac
 done <<< "$RAW"
 ACTION="${REQ[action]:-}"
-case "$ACTION" in restore|factory) ;; *) ACTION=""; fail "nieznane zlecenie" ;; esac
+case "$ACTION" in restore|factory|esp_import) ;; *) ACTION=""; fail "nieznane zlecenie" ;; esac
 REQUESTED="${REQ[requested]:-0}"
 [[ "$REQUESTED" =~ ^[0-9]{1,12}$ ]] || fail "niepoprawny czas zlecenia"
 # Zlecenie sprzed godziny (np. host był wyłączony) jest nieważne - panel pokaże błąd zamiast niespodzianki.
@@ -132,6 +151,53 @@ if [ "$ACTION" = factory ]; then
     exit 0
   fi
   fail "stan początkowy nie powiódł się - szczegóły w logs/maintenance.log"
+fi
+
+# --- import kopii bramki ESP --------------------------------------------------------------------------
+if [ "$ACTION" = esp_import ]; then
+  WITH_WIFI="${REQ[with_wifi]:-}"
+  [[ "$WITH_WIFI" =~ ^[01]$ ]] || fail "niepoprawna wartość with_wifi"
+  m2s_bridge_exists "$ESP_UPLOAD" || fail "brak wysłanej kopii bramki ESP - wyślij plik w panelu jeszcze raz"
+  ESP_COPY="$STAGE/kopia.m2s"
+  # Odczyt bez podążania za dowiązaniami, z limitem, do nowego pliku roota; oryginał znika od razu.
+  if ! m2s_bridge_read "$ESP_UPLOAD" "$ESP_MAX" > "$ESP_COPY"; then
+    fail "nie można odczytać wysłanej kopii bramki ESP (najwyżej $ESP_MAX B, zwykły plik)"
+  fi
+  drop_esp_upload
+  printf 'M2SBAK1\0' | cmp -s -n 8 - "$ESP_COPY" || fail "wysłany plik nie jest kopią bramki ESP (.m2s)"
+  IMPORT_ARGS=(--yes)
+  [ "$WITH_WIFI" = 1 ] && IMPORT_ARGS+=(--with-wifi)
+  OUT="$STAGE/import.out"
+  : > "$OUT"
+  result running "sprawdzanie pliku"
+  echo "Import kopii bramki ESP z panelu (sieć Wi-Fi z kopii: $WITH_WIFI)"
+  # Etapy host/import-esp.sh (wiersze „== …”) jako postęp dla panelu.
+  "$DIR/host/import-esp.sh" "${IMPORT_ARGS[@]}" "$ESP_COPY" < /dev/null 2>&1 | while IFS= read -r line; do
+    printf '%s\n' "$line"
+    printf '%s\n' "$line" >> "$OUT"
+    case "$line" in "== "*) result running "${line#== }" ;; esac
+  done
+  RC="${PIPESTATUS[0]}"
+  rm -f -- "$ESP_COPY"
+  SAFE="$(grep -aoE 'pre-import-[0-9]{8}-[0-9]{6}' "$OUT" | tail -1 || true)"
+  ROLLBACK="${SAFE:+ Wycofanie na hoście: sudo ./host/import-esp.sh --rollback $SAFE}"
+  # Pierwszy „BŁĄD:” to przyczyna (po nim import-esp.sh opisuje przywracanie).
+  REASON="$(grep -a '^BŁĄD: ' "$OUT" | head -1 | sed 's/^BŁĄD: //')"
+  case "$RC" in
+    0)
+      SUMMARY="$(grep -aE '^  (Węzły Matter|SUPLA|Sieć Thread):' "$OUT" | sed 's/^  //' | paste -sd ';' - | sed 's/;/; /g')"
+      result ok "Import zakończony. ${SUMMARY:-szczegóły w dzienniku}.$ROLLBACK Bramki ESP nie włączaj ponownie."
+      exit 0 ;;
+    2)
+      fail "serwer SUPLA odrzucił urządzenie (konflikt kanałów albo odmowa) - supla zatrzymane, nic nie zostało usunięte ani w SUPLA Cloud, ani w bramce.$ROLLBACK Potem bramkę ESP można włączyć z powrotem." ;;
+    *)
+      if grep -aq 'Przywrócono stan sprzed importu' "$OUT"; then
+        fail "${REASON:-import nie powiódł się} - przywrócono stan sprzed importu, usługi uruchomione"
+      elif [ -n "$SAFE" ]; then
+        fail "${REASON:-import przerwany} - import przerwany w trakcie, stan sprzed importu jest w $SAFE.$ROLLBACK"
+      fi
+      fail "${REASON:-import nie powiódł się (kod $RC)} - niczego nie zmieniono" ;;
+  esac
 fi
 
 # --- odtworzenie -------------------------------------------------------------------------------------
