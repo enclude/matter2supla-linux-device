@@ -295,6 +295,16 @@ def build_supla_config(
     grouped, captions = subdevices.render(devices, lock) if lock is not None else ([], {})
     if grouped:
         m2s["subdevices"] = grouped
+    # Tylko jednoznaczne pary z tej samej rejestracji, bez zgadywania po kolejności kanałów.
+    pairs: dict[int, dict[str, list[int]]] = {}
+    for dev in ordered:
+        if dev.has_node and dev.type in ("onoff", "meter"):
+            pairs.setdefault(dev.node_id, {"onoff": [], "meter": []})[dev.type].append(dev.supla_channel)
+    links = [{"relay": pair["onoff"][0], "meter": pair["meter"][0]} for pair in pairs.values()
+             if len(pair["onoff"]) == len(pair["meter"]) == 1
+             and pair["onoff"][0] not in skipped and pair["meter"][0] not in skipped]
+    if links:
+        m2s["meter_links"] = links
     channels = []
     for dev in devices:
         channel = _channel(config, dev)

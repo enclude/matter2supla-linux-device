@@ -31,6 +31,7 @@
 #include <linux_mqtt_client.h>
 #include <supla-common/proto.h>
 #include <supla/channels/channel.h>
+#include <supla/control/relay.h>
 #include <supla/device/channel_conflict_resolver.h>
 #include <supla/device/register_device.h>
 #include <supla/element.h>
@@ -328,12 +329,42 @@ class M2sDevice : public Supla::Element,
       }
       readIdentifyMqtt(config["mqtt"]);
       readSubdevices(options["subdevices"]);
+      readMeterLinks(options["meter_links"]);
       if (options["channel_deletion"]) {
         deletionEnabled = options["channel_deletion"].as<bool>();
       }
     } catch (const std::exception &ex) {
       SUPLA_LOG_WARNING("M2S: cannot read option m2s.channel_deletion: %s",
                         ex.what());
+    }
+  }
+
+  void readMeterLinks(const YAML::Node &links) {
+    if (!links || !links.IsSequence()) {
+      return;
+    }
+    for (const auto &link : links) {
+      if (!link.IsMap()) {
+        continue;
+      }
+      const int number = link["relay"].as<int>(-1);
+      const int meter = link["meter"].as<int>(-1);
+      if (number < 0 || number > 255 || meter < 0 || meter > 255 ||
+          number == meter) {
+        SUPLA_LOG_WARNING("M2S: invalid relay or meter number");
+        continue;
+      }
+      auto relay = dynamic_cast<Supla::Control::Relay *>(
+          Supla::Element::getElementByChannelNumber(number));
+      auto channel = Supla::Channel::GetByChannelNumber(meter);
+      if (!relay || !channel ||
+          channel->getChannelType() != SUPLA_CHANNELTYPE_ELECTRICITY_METER ||
+          relay->isDefaultRelatedMeterChannelSet()) {
+        SUPLA_LOG_WARNING("M2S: ignoring meter link %d -> %d", number, meter);
+        continue;
+      }
+      // SUPLA Cloud stosuje tę wskazówkę tylko przy braku powiązania użytkownika.
+      relay->setDefaultRelatedMeterChannelNo(meter);
     }
   }
 

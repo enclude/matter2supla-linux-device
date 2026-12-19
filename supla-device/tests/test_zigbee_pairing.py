@@ -49,6 +49,26 @@ CHANNEL = """\
     type: Json
     refresh_time_ms: 1000
 """
+RELAY = """\
+- type: CustomRelay
+  name: relay
+  channel_number: 0
+  state: state
+  turn_on_payload: "ON"
+  turn_off_payload: "OFF"
+  source: {type: MQTT, state_topic: test/state/0}
+  parser: {type: Json, refresh_time_ms: 1000}
+  output: {type: MQTT, control_topic: test/set/0, qos: 2}
+  payload: {type: Simple}
+"""
+METER = """\
+- type: MatterMeter
+  name: meter
+  channel_number: 14
+  phase_1: [{voltage: voltage}]
+  source: {type: MQTT, state_topic: test/state/14}
+  parser: {type: Json, refresh_time_ms: 1000}
+"""
 SUBDEVICE_NAME = "Żarówka testowa"
 LONG_VERSION = "1" * 19 + "ą"
 # Więcej szczegółów niż mieści kolejka SRPC. Dwa kanały dzielą id 255.
@@ -57,10 +77,12 @@ SUBDEVICE_IDS = {0: 0, 1: 255, 2: 255, **{n: n for n in range(3, 15)}}
 
 def config(enabled: bool) -> str:
     if not enabled:
-        return CONFIG + CHANNEL.format(number=0)
-    channels = "".join(CHANNEL.format(number=n) for n in SUBDEVICE_IDS)
+        return CONFIG + RELAY
+    channels = RELAY + "".join(CHANNEL.format(number=n) for n in range(1, 14)) + METER
     groups = (
         "m2s:\n"
+        # Kanał 1 to czujnik binarny. Dopiero drugi wpis wskazuje licznik.
+        "  meter_links: [{relay: 0, meter: 1}, {relay: 0, meter: 14}]\n"
         "  channel_deletion: true\n"
         "  subdevices:\n"
         f"  - id: 255\n    name: {SUBDEVICE_NAME}\n"
@@ -163,6 +185,17 @@ def mqtt_peer():
         client.loop_stop()
 
 
+def check_meter_link(connection: socket.socket, enabled: bool) -> None:
+    # Pusta konfiguracja POWERSWITCH z serwera. Urządzenie odsyła
+    # TChannelConfig_PowerSwitch z polami DefaultRelatedMeter*.
+    send(connection, 100, 682, struct.pack("<BiBH", 0, 130, 0, 0))
+    send(connection, 101, 683, bytes([0]))
+    _, payload = receive(connection, 681)
+    assert struct.unpack_from("<BiBH", payload) == (0, 130, 0, 42)
+    assert struct.unpack_from("<IIBB", payload, 8) == (0, 0, int(enabled), 14 if enabled else 0)
+    send(connection, 102, 691, bytes([1, 0, 0]))
+
+
 def exercise_pairing(
     connection: socket.socket,
     client: mqtt.Client,
@@ -184,6 +217,7 @@ def exercise_pairing(
     send(connection, 1, 71, struct.pack("<iBBBH", 3, 60, 27, 1, 0))
     if enabled:
         check_details(connection)
+    check_meter_link(connection, enabled)
     pairing_request(connection, 2, authorized=0)
     pairing_response(connection, 2, overall=104)
     assert events.empty()
@@ -388,7 +422,7 @@ def main() -> None:
         run_fixture(args.fixture == "1")
     else:
         run_in_docker(args.image)
-        print("Parowanie Zigbee, podurządzenia SUPLA i Identify przez MQTT / SRPC OK")
+        print("Powiązanie licznika, parowanie Zigbee, podurządzenia SUPLA i Identify przez MQTT / SRPC OK")
 
 
 if __name__ == "__main__":

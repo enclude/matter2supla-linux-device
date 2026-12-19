@@ -14,3 +14,5 @@ Sprawdza flagę rejestracji, odmowę przy braku autoryzacji lub odpowiedzi łąc
 Sprawdza też identyfikatory podurządzeń w rejestracji kanałów, flagi usuwania kanałów, nazwę i wersję przesłane oddzielnym komunikatem SRPC, puste pola kodu produktu i numeru seryjnego oraz odmowę uruchomienia przy powtórzonym kanale.
 
 Polecenie Identify dowolnego kanału w obsługiwanej grupie trafia na MQTT z numerem wybranego kanału. Test sprawdza flagę kanału, brak retain, odmowę dla innych grup, brak autoryzacji i odrzucenie danych polecenia.
+
+Test sprawdza też, czy opcja `m2s.meter_links` ustawia w ramce konfiguracji przekaźnika domyślny numer licznika. Obejmuje brak wpisu, błędne wskazanie czujnika i prawidłowe powiązanie z kanałem MatterMeter.
