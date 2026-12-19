@@ -114,6 +114,10 @@ Przy pierwszym starcie łącznik nie uruchamia radia, tylko czeka na wybór w pa
 
 ![Kreator sieci Zigbee (przykładowe dane)](../img/panel-zigbee-kreator.png)
 
+### Kopia z Z2S (Zigbee2Supla)
+
+Wersja 0.6.0 nie obsługuje importu Z2S. Zachowaj wszystkie pliki z „Backup All Partitions”, w tym `zb_storage` i `spiffs`. Nie resetuj urządzeń ani starej bramki. [Co zawiera kopia i jak planujemy sprawdzić migrację](../dla-rozwijajacych/zigbee-koordynator-na-esp.md#8-import-z-kopii-z2s).
+
 ### Przejęcie sieci z Zigbee2MQTT
 
 Urządzenia zostają w dotychczasowej sieci - bez ponownego parowania, o ile przejęcie się uda.
