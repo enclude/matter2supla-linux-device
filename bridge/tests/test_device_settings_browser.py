@@ -122,7 +122,10 @@ async def test_settings_in_browser(tmp_path):
             # urządzenie Zigbee: szczegóły sieci i przyciski
             zigbee = next(d for d in manager.config.devices if d.transport == "zigbee")
             zrow = await open_details(page, zigbee.caption or zigbee.name)
-            facts = await zrow.locator(".facts").first.inner_text()
+            table = zrow.locator("table.facts").first
+            assert await table.locator("thead th[scope=col]").all_inner_texts() == ["Parametr", "Wartość"]
+            assert await table.locator("tbody tr > th[scope=row] + td").count() > 0
+            facts = await table.inner_text()
             assert "LQI 180" in facts and "RSSI -60 dBm" in facts and "router" in facts
             assert await zrow.locator("button", has_text="Rozpoznaj ponownie").count() == 1
             assert await zrow.locator("details.clusters summary").inner_text() == "Endpointy i klastry (1)"

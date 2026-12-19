@@ -397,6 +397,13 @@ async def test_imported_devices_without_channels(tmp_path):
             assert "Sparuj urządzenie" not in await page.inner_text("#devices")
             rows = page.locator("#candidates .item")
             assert await rows.locator("input[role=switch]").count() == 2
+            await page.fill("#candidate-filter", "kajplats")
+            assert await rows.count() == 1
+            assert " Matter" in await rows.locator("h3.title").text_content()
+            assert "Jasność " in await rows.locator(".sl").first.text_content()
+            await page.fill("#candidate-filter", "brak dopasowania")
+            assert await rows.count() == 0
+            await page.fill("#candidate-filter", "")
             lamp = rows.filter(has_text="KAJPLATS")
             assert await lamp.get_by_role("button", name="Dodaj kanał").is_visible()
             assert await lamp.locator(".ctls input").count() == 2

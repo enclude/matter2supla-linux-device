@@ -51,6 +51,9 @@ async def test_dimmer_group_controls(tmp_path):
             await page.goto(base + "/#grupy")
             await page.fill("#group-caption", group["caption"])
             await page.select_option("#group-kind", kind)
+            await page.click("#group-preview-count")
+            assert "TRÅDFRI WW" in await page.locator("#group-preview-list").inner_text()
+            assert not requests
             await page.get_by_role("button", name="Utwórz grupę").click()
             await page.locator("#groups summary").click()
             boxes = page.locator("#groups input[type=checkbox]")

@@ -61,11 +61,14 @@
   textarea.out, pre.out { width: 100%; height: 46vh; margin: 8px 0 0; padding: 10px 12px; border-radius: 8px; background: #111; color: #ddd; border: 0;
     font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; overflow: auto; resize: vertical; }
   pre.out.small { height: 22vh; }
-  .overview { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 0 24px; }
+  .overview { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 0 24px; }
   table.data { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 10px; }
   table.data caption { text-align: left; font-weight: 700; padding: 8px 0 4px; }
   table.data th, table.data td { text-align: left; padding: 4px 8px 4px 0; border-top: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
   table.data th { color: var(--muted); font-weight: 400; width: 38%; }
+  .overview table { table-layout: fixed; }
+  .overview thead th { font-weight: 600; width: auto; }
+  .overview thead th:first-child { width: 38%; }
   table.data td code { font-size: 12px; }
   #mqtt-table td:first-child { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
   /* Stan udostępniania: pasek przyklejony do góry, widoczny przez cały czas */
@@ -82,7 +85,7 @@
   dialog.confirm ul { margin: 6px 0 10px; padding-left: 20px; font-size: 14px; }
   footer { font-size: 12px; color: var(--page-ink); text-align: center; margin-top: 16px; }
   [hidden] { display: none !important; }
-  @media (max-width: 760px) { input[type=text], select, textarea { font-size: 16px; } }
+  @media (max-width: 760px) { button, select, input[type=text] { min-height: 44px; } input[type=text], select, textarea { font-size: 16px; } }
 </style>
 </head>
 <body>
@@ -249,10 +252,18 @@ function renderOverview(data) {
     const table = document.createElement("table");
     table.className = "data";
     table.createCaption().textContent = section.title;
+    const header = table.createTHead().insertRow();
+    for (const label of ["Parametr", "Wartość"]) {
+      const col = document.createElement("th");
+      col.scope = "col";
+      col.textContent = label;
+      header.append(col);
+    }
     const body = table.createTBody();
     for (const [name, value] of section.rows) {
       const row = body.insertRow();
       const th = document.createElement("th");
+      th.scope = "row";
       th.textContent = name;
       row.append(th);
       row.insertCell().textContent = value;

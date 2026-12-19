@@ -35,7 +35,7 @@
     }
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.45 Helvetica, Arial, sans-serif; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.45 system-ui, sans-serif; }
   main { max-width: 960px; margin: 0 auto; padding: 18px 12px 40px; }
   body[data-tab=logi] main { max-width: min(1800px, 100%); }  /* dziennik: cała szerokość okna */
   body[data-tab=kanaly] main, body[data-tab=energia] main, body[data-tab=mapa] main { max-width: 1140px; }
@@ -270,9 +270,15 @@
   .details .controls { display: grid; gap: 14px; }
   .details .ctls { margin: 0; }
   .details .actions { justify-content: flex-start; flex-wrap: wrap; }
-  .facts { display: grid; grid-template-columns: max-content 1fr; gap: 3px 16px; margin: 0; font-size: 13px; }
-  .facts dt { color: var(--muted); }
-  .facts dd { margin: 0; overflow-wrap: anywhere; }
+  table.facts { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 13px; }
+  .facts :is(th, td) { text-align: left; vertical-align: top; padding: 5px 8px; overflow-wrap: anywhere; }
+  .facts th:first-child { width: min(38%, 275px); }
+  .facts thead { background: var(--chip); color: var(--chip-ink); }
+  .facts tbody th { color: var(--muted); font-weight: 400; }
+  .facts tbody tr + tr { border-top: 1px solid var(--line); }
+  .facts:not(:has(tbody tr)) { display: none; }
+  h3.title { margin: 0; font-size: inherit; }
+
   .dev-settings { display: grid; gap: 6px; border-top: 1px solid var(--line); padding-top: 10px; }
   .dev-settings .ds-head { font-size: 13px; }
   .dev-settings .ds-head .hint { display: inline; }
@@ -453,6 +459,45 @@
     #commission-form .field > .actions button { padding: 6px 3px; }
     #zb-join-form .actions button { width: 100%; }
   }
+  #candidate-filter { margin: 12px 0; max-width: 460px; }
+  #group-preview { margin: 0 0 16px; }
+  #group-preview-list { overflow-wrap: anywhere; }
+  h1 { font-weight: 650; font-size: 21px; letter-spacing: -.5px; }
+  section { border: 1px solid var(--line); box-shadow: 0 2px 4px #102f2110; border-radius: 14px; }
+  @media (min-width: 1080px) {
+    body[data-tab] main { max-width: 1520px; padding: 22px 26px 48px 256px; }
+    #main-nav { position: fixed; top: 20px; left: max(20px, 50vw - 740px); width: 216px; max-height: calc(100dvh - 40px);
+      overflow-y: auto; padding: 10px; background: var(--card); border: 1px solid var(--line);
+      border-radius: 16px; box-shadow: var(--shadow); flex-direction: column; flex-wrap: nowrap; gap: 4px; }
+    #main-nav button { flex: none; display: flex; align-items: center; gap: 10px; text-align: left; min-height: 46px; }
+    #main-nav button:not([aria-current]):not(:hover) { background: transparent; color: var(--ink); }
+    #main-nav button[hidden], #main-nav #menu-toggle { display: none; }
+    #main-nav .count { margin-left: auto; }
+    #main-nav svg { width: 19px; height: 19px; flex: none; }
+    .subnav { margin-top: 18px; }
+    .subnav button { flex: none; padding-inline: 20px; }
+    section { padding: 20px 22px; }
+    #tab-parowanie > section:first-child, #tab-grupy, #tab-system, #tab-radia { max-width: 1060px; }
+    .line:hover { background: var(--soft); }
+  }
+  @media (max-width: 1079px) { #main-nav svg { display: none; } }
+  @media (max-width: 720px) {
+    main { padding: 10px 8px 32px; }
+    section { padding: 14px 12px; }
+    h2 { font-size: 17px; }
+    button:not(.info), a.button, .switch, summary { min-height: 44px; }
+    .switch .knob { inset: 8px 0; }
+    summary { align-content: center; }
+    #commission-options { padding-block: 0; }
+    #commission-form .pair-fields .hint { margin-top: 2px; }
+    #main-nav { position: sticky; top: 0; z-index: 4; background: var(--page); padding-block: 4px; }
+    html { scroll-padding-top: 60px; }
+    input[type=text], input[type=password], select, textarea { font-size: 16px; min-height: 44px; }
+    .facts :is(th, td) { padding: 6px 4px; }
+    .hint, .meta { font-size: 13px; }
+    .line .actions { gap: 8px; }
+    .pair-links button { min-height: 44px; }
+  }
 </style>
 </head>
 <body>
@@ -468,15 +513,15 @@
   <div id="notices"></div>
 
   <nav class="tabs" id="main-nav" aria-label="Części panelu">
-    <button data-tab="kanaly">Kanały <span class="count" id="count-kanaly"></span></button>
-    <button data-tab="grupy">Grupy <span class="count" id="count-grupy"></span></button>
-    <button data-tab="akcje"><span class="long-name">Automatyzacje</span><span class="short-name">Akcje</span></button>
+    <button data-tab="kanaly"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z"/></svg>Kanały <span class="count" id="count-kanaly"></span></button>
+    <button data-tab="grupy"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M2 7l10-5 10 5-10 5z M2 12l10 5 10-5 M2 17l10 5 10-5"/></svg>Grupy <span class="count" id="count-grupy"></span></button>
+    <button data-tab="akcje"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M13 2L4 14h7l-1 8 10-13h-8z"/></svg><span class="long-name">Automatyzacje</span><span class="short-name">Akcje</span></button>
     <button id="menu-toggle" aria-expanded="false" aria-controls="more-nav">Menu ☰</button>
     <div id="more-nav">
-      <button id="nav-energy" data-tab="energia" hidden>Energia</button>
-      <button data-tab="parowanie">Urządzenia</button>
-      <button data-tab="radia">Sieć <span class="count" id="count-radia"></span></button>
-      <button data-tab="system">Ustawienia <span class="count" id="count-aktualizacje"></span></button>
+      <button id="nav-energy" data-tab="energia" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 3v18h18 M8 16v-4 M13 16V5 M18 16V9"/></svg>Energia</button>
+      <button data-tab="parowanie"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 3h12v18H6z M10 17h4 M9 9h6 M12 6v6"/></svg>Urządzenia</button>
+      <button data-tab="radia"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M2 8q10-10 20 0 M5 12q7-7 14 0 M8 16q4-4 8 0 M11 20h2"/></svg>Sieć <span class="count" id="count-radia"></span></button>
+      <button data-tab="system"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 7h5m5 0h8M3 17h9m5 0h4 M8 4h5v6H8z M12 14h5v6h-5z"/></svg>Ustawienia <span class="count" id="count-aktualizacje"></span></button>
     </div>
   </nav>
   <nav class="tabs subnav" id="network-nav" aria-label="Sieć" hidden>
@@ -539,6 +584,7 @@
     <p class="hint" id="candidates-summary"></p>
     <p class="notice warn" id="candidates-thread" hidden></p>
     <p class="hint" id="candidates-hint-waiting" hidden>Po imporcie Matter odczyt funkcji może potrwać kilka minut. Nie paruj urządzeń ponownie.<span id="candidates-hint-offline" hidden> Sprawdź zasilanie urządzeń offline. Dla Thread sprawdź też radio i trasę IPv6 w zakładce <a href="#radia">Radia</a>.</span></p>
+    <input type="text" id="candidate-filter" placeholder="Szukaj po nazwie, modelu lub adresie…" aria-label="Filtr urządzeń bez kanału" autocomplete="off" hidden>
     <div id="candidates"></div>
     <p class="hint" id="candidates-hint-unsupported" hidden>Jeśli bramka nie obsługuje typu urządzenia, pobierz plik „Diagnostyka”. Pomoże dodać obsługę.</p>
   </section>
@@ -560,6 +606,10 @@
         </select>
         <p class="hint">Jeden kanał SUPLA dla kilku świateł tego samego rodzaju. Kanał powstaje z pierwszym światłem; rodzaju grupy nie zmienisz później.</p>
       </div>
+      <details id="group-preview">
+        <summary id="group-preview-count"></summary>
+        <ul id="group-preview-list"></ul>
+      </details>
       <button class="primary">Utwórz grupę</button>
     </form>
     <div id="group-status"></div>
@@ -1603,11 +1653,33 @@ function transportsOf(dev) {
     : [dev.transport];
   return TRANSPORTS.map(([kind]) => kind).filter((kind) => kinds.includes(kind));
 }
-const transportBadges = (kinds) => kinds.map((kind) => el("span", "badge " + kind, TRANSPORTS.find(([k]) => k === kind)[1]));
+const transportBadges = (kinds) => kinds.flatMap((kind) => [" ", el("span", "badge " + kind, TRANSPORTS.find(([k]) => k === kind)[1])]);
 const nodeName = (nodeId) => (ieeeOf(nodeId) ? `Zigbee ${ieeeOf(nodeId)}` : `węzeł ${nodeId}`);
 const isLight = (dev) => LIGHT_KINDS.includes(dev.type) || isGroup(dev);
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+// Nagłówek i etykiety wierszy zachowują znaczenie także po skopiowaniu tabeli do Markdown.
+function factsTable() {
+  const table = el("table", "facts");
+  const head = table.createTHead().insertRow();
+  for (const label of ["Parametr", "Wartość"]) {
+    const th = el("th", null, label);
+    th.scope = "col";
+    head.append(th);
+  }
+  table.createTBody();
+  return table;
+}
+function addFact(table, label, value) {
+  const row = table.tBodies[0].insertRow();
+  const th = el("th", null, label);
+  th.scope = "row";
+  const td = el("td");
+  td.append(value ?? "-");
+  row.append(th, td);
+}
+
 const STATE_LABEL = { on: "włączone", off: "wyłączone", measuring: "dostępne", ready: "dostępna", unavailable: "niedostępne", free: "wolny kanał (offline)" };
 const METER_FIELDS = [["power", "moc", "W", 1], ["voltage", "napięcie", "V", 1], ["current", "prąd", "A", 3], ["energy", "energia", "kWh", 3], ["frequency", "częstotliwość", "Hz", 2]];
 
@@ -1845,7 +1917,7 @@ function slider(dev, key, label, opts) {
     sliderHold[dev.name] = sliderMoved = Date.now();
     sendLater(dev, opts.path, opts.payload(value), key);
   };
-  wrap.append(lab, input, out);
+  wrap.append(lab, " ", input, " ", out);
   return wrap;
 }
 
@@ -2104,8 +2176,8 @@ function detailsBox(dev, options) {
     ? "rozpozna się samo (certyfikat urządzenia odczytany)"
     : "jeszcze nie rozpozna się samo - certyfikat zostanie odczytany, gdy urządzenie będzie dostępne"]);
   if ((dev.settings && Object.keys(dev.settings).length) || dev.transition != null || (dev.can_read_settings && dev.transport === "zigbee")) left.append(settingsBox(dev));
-  const list = el("dl", "facts");
-  for (const [term, value] of facts) list.append(el("dt", null, term), el("dd", null, value));
+  const list = factsTable();
+  for (const [term, value] of facts) addFact(list, term, value);
   const right = el("div");
   right.append(list);
   if (dev.transport === "matter" && !isGroup(dev) && !dev.virtual && !dev.detached && !dev.caption_linked && !options.placeholder)
@@ -2182,10 +2254,10 @@ function clustersBox(dev, endpoints) {
   box.open = openRows.has(key);
   box.ontoggle = () => { if (box.open) openRows.add(key); else openRows.delete(key); };
   box.append(el("summary", null, `Endpointy i klastry (${endpoints.length})`));
-  const list = el("dl", "facts");
+  const list = factsTable();
   for (const ep of endpoints) {
-    list.append(el("dt", null, `endpoint ${ep.endpoint}`), el("dd", null, ep.in.join(", ") || "-"));
-    if (ep.out && ep.out.length) list.append(el("dt", null, "  wyjściowe"), el("dd", null, ep.out.join(", ")));
+    addFact(list, `endpoint ${ep.endpoint}`, ep.in.join(", ") || "-");
+    if (ep.out && ep.out.length) addFact(list, "  wyjściowe", ep.out.join(", "));
   }
   box.append(list);
   return box;
@@ -2433,10 +2505,10 @@ function deviceItem(dev, options = {}) {
   chan.title = dev.supla_channel < 0 ? "bez kanału SUPLA" : "kanał SUPLA " + dev.supla_channel;
   const toggleDetails = () => { if (openRows.has(key)) openRows.delete(key); else openRows.add(key); renderDevices(lastState); };
   const info = el("div", "info");
-  const title = el("div", "title", sub ? "↳ licznik energii" : deviceTitle(dev));
+  const title = el("h3", "title", sub ? "↳ licznik energii" : deviceTitle(dev));
   if (sub) title.title = dev.caption || "";
-  if (dev.virtual) title.append(el("span", "badge", "wirtualny"));
-  if (dev.detached && !dev.virtual) title.append(el("span", "badge detached", "odłączony"));
+  if (dev.virtual) title.append(" ", el("span", "badge", "wirtualny"));
+  if (dev.detached && !dev.virtual) title.append(" ", el("span", "badge detached", "odłączony"));
   if (!sub && !options.sameTransport) title.append(...transportBadges(transportsOf(dev)));   // światło jednorodnej grupy: oznaczenie przy grupie
   title.onclick = toggleDetails;
   info.append(title);
@@ -2472,7 +2544,7 @@ function deviceItem(dev, options = {}) {
   const toggle = toggleSwitch(dev, key);
   if (toggle) tg.append(toggle);
   if (!state.text) line.classList.add("no-sum");
-  line.append(chan, info, sum, actions, tg);
+  line.append(info, chan, sum, actions, tg);
   item.append(line);
   if (inlineControls) {
     if (isLight(dev)) item.append(lightControls(dev, options.child ? key : undefined));
@@ -2586,6 +2658,7 @@ function renderChannelRows(state, members) {
     else items.push(...children.map((c) => deviceItem(c.dev, { child: true, key: c.key })));
   }
   const head = el("div", "line head");
+  head.setAttribute("aria-hidden", "true");
   head.append(el("div", null, "Nr"), el("div", null, "Kanał"), el("div", null, "Stan"), el("div"), el("div"));
   keepFocus(box, () => box.replaceChildren(...(items.length ? [head, ...items] : [el("p", "empty", "Żaden kanał nie pasuje do filtra.")])));
 }
@@ -2627,8 +2700,18 @@ function renderCandidates(state, members) {
   $("candidates-hint-waiting").hidden = !candidates.some((c) => c.awaiting_details);
   $("candidates-hint-offline").hidden = !thread.hidden || !candidates.some((c) => c.awaiting_details && !c.available);
   $("candidates-hint-unsupported").hidden = !candidates.some((c) => !c.awaiting_details && !c.supported && !c.manual && !c.remote && !c.control);
+  const filter = $("candidate-filter");
+  filter.hidden = candidates.length < 4;
+  const needle = filter.hidden ? "" : filter.value.trim().toLowerCase();
+  const visible = needle ? candidates.filter(c =>
+    [c.caption, c.product, c.vendor, c.transport, nodeName(c.node_id), c.control && searchText(c.control)]
+      .filter(Boolean).join(" ").toLowerCase().includes(needle)) : candidates;
+  if (!visible.length) {
+    $("candidates").replaceChildren(el("p", "empty", "Brak pasujących urządzeń."));
+    return;
+  }
   const codeShown = new Set();   // kod parowania raz na urządzenie (urządzenie może mieć kilka endpointów)
-  keepFocus($("candidates"), () => $("candidates").replaceChildren(...candidates.map((c) => {
+  keepFocus($("candidates"), () => $("candidates").replaceChildren(...visible.map((c) => {
     if (c.control) return deviceItem(c.control, { key: "c/" + c.control.name, candidate: c });
     const item = el("div", "item");
     const line = el("div", "line cand");
@@ -2636,7 +2719,7 @@ function renderCandidates(state, members) {
     chan.append(el("small", null, "kanał "), "-");
     chan.title = "bez kanału SUPLA";
     const info = el("div", "info");
-    const title = el("div", "title", c.caption || c.product || (c.transport === "zigbee" ? "Urządzenie Zigbee" : "Urządzenie Matter"));
+    const title = el("h3", "title", c.caption || c.product || (c.transport === "zigbee" ? "Urządzenie Zigbee" : "Urządzenie Matter"));
     title.append(...transportBadges(transportsOf(c)));
     info.append(title);
     const where = c.endpoint_down != null ? `, ep ${c.endpoint} i ${c.endpoint_down}` : (c.endpoint != null ? `, ep ${c.endpoint}` : "");
@@ -2660,7 +2743,7 @@ function renderCandidates(state, members) {
     if (c.can_reconfigure) actions.append(reconfigureButton(c.node_id));
     actions.append(diagLink(c.node_id));
     if (c.can_remove && c.type !== "cover_relays") actions.append(removeCandidateButton(c));
-    line.append(chan, info, sum, actions, el("div", "tg"));
+    line.append(info, chan, sum, actions, el("div", "tg"));
     item.append(line);
     if (c.transport === "matter" && !codeShown.has(c.node_id)) {
       codeShown.add(c.node_id);
@@ -2735,7 +2818,12 @@ function showTab(name, remember) {
   }
   if (!TABS.includes(name)) name = TABS[0];
   for (const tab of TABS) $("tab-" + tab).hidden = tab !== name;
+  if (document.body.dataset.tab !== name) window.scrollTo(0, 0);
   document.body.dataset.tab = name;
+  const active = document.querySelector('.subnav button[data-tab="' + name + '"]')
+    || document.querySelector('#main-nav button[data-tab="' + name + '"]');
+  const tabLabel = active.querySelector(".long-name") || [...active.childNodes].find(n => n.nodeType === Node.TEXT_NODE);
+  document.title = "Matter2Supla - " + tabLabel.textContent.trim();
   const network = ["radia", "mapa", "zigbee"].includes(name);
   const settings = ["system", "aktualizacje", "logi"].includes(name);
   $("network-nav").hidden = !network;
@@ -2766,6 +2854,7 @@ function showChannel(name) {
   const dev = lastState.devices.find((d) => d.name === name);
   if (dev && (dev.caption_linked || !chipMatch(dev, chosenChip))) chosenChip = "all";
   $("device-filter").value = "";
+  $("candidate-filter").value = "";
   openRows.add(name);
   renderDevices(lastState);
   const row = [...document.querySelectorAll("#devices .item")].find((item) => item.dataset.key === name);
@@ -2790,6 +2879,15 @@ function renderCounts(state) {
 let shownGroups = null;
 let groupsDirty = false;
 
+function groupPreview(lights) {
+  const matching = lights.filter(l => l.kind === $("group-kind").value);
+  $("group-preview-count").textContent = "Pasujące światła (" + matching.length + ")";
+  $("group-preview-list").replaceChildren(...matching.map(l =>
+    el("li", null, l.label + " · " + nodeName(l.node_id) + (l.available ? "" : " · niedostępne"))));
+  if (!matching.length) $("group-preview-list").append(el("li", null, "Brak świateł tego rodzaju."));
+}
+$("group-kind").onchange = () => groupPreview(lastState.lights || []);
+
 function renderGroups(state) {
   // Skład grup i lista wyboru przy parowaniu; bez przebudowy co 2 s, żeby nie gubić zaznaczeń.
   const groups = state.devices.filter(isGroup);
@@ -2798,6 +2896,7 @@ function renderGroups(state) {
   const key = JSON.stringify([groups.map((g) => [g.name, g.caption, g.members]), lights, replaceable.map((d) => [d.name, d.caption, d.detached])]);
   if (key === shownGroups || groupsDirty) return;
   shownGroups = key;
+  groupPreview(lights);
 
   const select = $("commission-target");
   const chosen = select.value;
@@ -3030,7 +3129,7 @@ function statusPill(text, ok, kind) {
   // Pigułka stanu w nagłówku: kolor mówi o stanie (czerwona = problem), kropka w barwie znaku - o rodzaju radia.
   const pill = el("span", "pill " + (ok ? "ok" : "bad"));
   if (ok && kind) pill.append(el("span", "tr-dot " + kind));
-  pill.append(text);
+  pill.append(text, " ");
   return pill;
 }
 
@@ -3067,7 +3166,7 @@ function renderMatterDevices(state) {
     if (needle && ![title, meta, ...channels.map(deviceTitle)].join(" ").toLowerCase().includes(needle)) continue;
     const item = el("div", "item toolbar");
     const info = el("div", "info");
-    info.append(el("div", "title", title), el("div", "meta", meta));
+    info.append(el("h3", "title", title), el("div", "meta", meta));
     item.append(info);
     for (const dev of channels) {
       const go = el("button", "more", (isGroup(dev) ? "Grupa" : "Kanał") + " " + dev.supla_channel);
@@ -3228,8 +3327,8 @@ function radioFacts(b) {
   if (b.uptime_s != null) facts.push(["Czas pracy", b.uptime_s >= 86400 ? `${Math.floor(b.uptime_s / 86400)} d ${Math.floor(b.uptime_s % 86400 / 3600)} godz.` : `${Math.floor(b.uptime_s / 3600)} godz. ${Math.floor(b.uptime_s % 3600 / 60)} min`]);
   if (b.reset_reason && b.reset_reason !== "poweron" && b.reset_reason !== "sw") facts.push(["Ostatni restart", b.reset_reason]);
   facts.push(["Ostatnio widziane", timeAgo(b.seen_at)]);
-  const list = el("dl", "facts");
-  for (const [k, v] of facts) list.append(el("dt", null, k), el("dd", null, v));
+  const list = factsTable();
+  for (const [k, v] of facts) addFact(list, k, v);
   return list;
 }
 
@@ -3327,10 +3426,10 @@ function antennaControl(b) {
 function radioCard(b, data) {
   const card = el("div", "radio-card");
   const title = el("h3", null, b.name);
-  if (b.ours) title.append(el("span", "badge", "przejęte"));
-  if (b.thread_radio) title.append(el("span", "badge role", "radio Thread bramki"));
-  if (b.zigbee_radio) title.append(el("span", "badge role", "radio Zigbee bramki"));
-  if (!b.supported) title.append(el("span", "badge", b.kind || "nieznany rodzaj"));
+  if (b.ours) title.append(" ", el("span", "badge", "przejęte"));
+  if (b.thread_radio) title.append(" ", el("span", "badge role", "radio Thread bramki"));
+  if (b.zigbee_radio) title.append(" ", el("span", "badge role", "radio Zigbee bramki"));
+  if (!b.supported) title.append(" ", el("span", "badge", b.kind || "nieznany rodzaj"));
   card.append(title);
   const statusBox = el("div");
   for (const note of b.notes || []) card.append(el("div", "notice warn", note));
@@ -3440,10 +3539,10 @@ function radioCard(b, data) {
     d.open = radioCountersOpen.has(b.id);
     d.addEventListener("toggle", () => { if (d.open) radioCountersOpen.add(b.id); else radioCountersOpen.delete(b.id); });
     d.append(el("summary", null, "Liczniki radia 802.15.4"));
-    const list = el("dl", "facts");
+    const list = factsTable();
     const rows = [["Wysłane ramki", c.tx_total], ["Ponowienia", c.tx_retry], ["Błędy CCA (zajęty kanał)", c.tx_err_cca], ["Odebrane ramki", c.rx_total],
                   ["Błędy FCS", c.rx_err_fcs], ["Zmiany rodzica", c.parent_changes], ["Zmiany partycji", c.partition_id_changes]];
-    for (const [k, v] of rows) list.append(el("dt", null, k), el("dd", null, v == null ? "?" : String(v)));
+    for (const [k, v] of rows) addFact(list, k, v == null ? "?" : String(v));
     d.append(list);
     card.append(d);
   }
@@ -3508,11 +3607,11 @@ function renderRadios(data) {
     more.open = routeDetailsOpen;
     more.ontoggle = () => { routeDetailsOpen = more.open; };
     more.append(el("summary", null, (route.fix || []).length ? "Szczegóły i poprawka" : "Szczegóły"));
-    const list = el("dl", "facts");
+    const list = factsTable();
     const sys = route.sysctl || {};
-    list.append(el("dt", null, "Interfejs"), el("dd", null, route.interface || "nieznany (INFRA_IF)"));
-    if (route.route) list.append(el("dt", null, "Trasa"), el("dd", null, `${route.route.network} przez ${route.route.gateway || "-"} (${route.route.device}, metryka ${route.route.metric})`));
-    list.append(el("dt", null, "accept_ra / max_plen / forwarding"), el("dd", null, `${sys.accept_ra ?? "?"} / ${sys.accept_ra_rt_info_max_plen ?? "?"} / ${sys.forwarding ?? "?"}`));
+    addFact(list, "Interfejs", route.interface || "nieznany (INFRA_IF)");
+    if (route.route) addFact(list, "Trasa", `${route.route.network} przez ${route.route.gateway || "-"} (${route.route.device}, metryka ${route.route.metric})`);
+    addFact(list, "accept_ra / max_plen / forwarding", `${sys.accept_ra ?? "?"} / ${sys.accept_ra_rt_info_max_plen ?? "?"} / ${sys.forwarding ?? "?"}`);
     more.append(list);
     if ((route.fix || []).length) {
       more.append(el("div", "meta", "Poprawka (zależnie od tego, co zarządza siecią na serwerze):"));
@@ -3530,13 +3629,14 @@ function renderRadios(data) {
     const table = el("table", "data");
     const head = el("tr");
     for (const h of ["Nazwa", "Producent / model", "Sieć Thread", "Uwagi"]) head.append(el("th", null, h));
-    table.append(head);
+    table.createTHead().append(head);
+    const body = table.createTBody();
     for (const br of brs) {
       const tr = el("tr");
       const notes = br.box ? "pudełko radiowe" : br.same_network ? "ta sama sieć co bramka" : "inna sieć";
       tr.append(el("td", null, br.name), el("td", null, [br.vendor, br.model].filter(Boolean).join(" ") || "-"),
                 el("td", null, `${br.network_name || "?"}${br.ext_panid ? " · " + br.ext_panid : ""}`), el("td", null, notes));
-      table.append(tr);
+      body.append(tr);
     }
     $("radios-brs").replaceChildren(table);
   }
@@ -3648,8 +3748,8 @@ function renderZigbee(z) {
   }
   if (z.backup_at) facts.push(["Kopia sieci", new Date(z.backup_at * 1000).toLocaleString("pl-PL")]);
   if (z.busy) facts.push(["W toku", z.busy]);
-  const list = el("dl", "facts");
-  for (const [k, v] of facts) list.append(el("dt", null, k), el("dd", null, v));
+  const list = factsTable();
+  for (const [k, v] of facts) addFact(list, k, v);
   let parts = [list];
   if (z.state === "running" && z.network && !z.busy) {
     // Działająca sieć: jeden wiersz stanu, reszta po rozwinięciu (zachowuje stan rozwinięcia przy odświeżeniu).
@@ -3778,14 +3878,14 @@ function zbDetails(d) {
     ? "na baterii - tylko komunikaty od urządzenia" : "bez pytań bramki"]);
   facts.push(["Ostatnio widziane", d.last_seen ? timeAgo(d.last_seen) : "brak danych od startu łącznika"]);
   if (d.endpoints.length) facts.push(["Endpointy", d.endpoints.join(", ")]);
-  const list = el("dl", "facts");
-  for (const [term, value] of facts) list.append(el("dt", null, term), el("dd", null, value));
-  const channels = el("dl", "facts");
-  const linksRow = (term, links) => { const dd = el("dd"); dd.append(links); channels.append(el("dt", null, term), dd); };
+  const list = factsTable();
+  for (const [term, value] of facts) addFact(list, term, value);
+  const channels = factsTable();
+  const linksRow = (term, links) => addFact(channels, term, links);
   if (d.channels.length) linksRow("Kanały SUPLA", zbChannelLinks(d.channels, "kanał"));
   if (d.groups.length) linksRow("Grupy", zbChannelLinks(d.groups, "grupa na kanale"));
-  if (d.remote) channels.append(el("dt", null, "Pilot"), el("dd", null, "przyciski przypisuje się w Automatyzacjach (na telefonie w Akcjach)"));
-  if (!d.channels.length && !d.groups.length && d.no_channel_reason) channels.append(el("dt", null, "Bez kanału"), el("dd", null, d.no_channel_reason));
+  if (d.remote) addFact(channels, "Pilot", "przyciski przypisuje się w Automatyzacjach (na telefonie w Akcjach)");
+  if (!d.channels.length && !d.groups.length && d.no_channel_reason) addFact(channels, "Bez kanału", d.no_channel_reason);
   const tools = el("div", "actions");
   for (const p of d.pending) {
     if (!p.can_add) continue;
@@ -3813,8 +3913,8 @@ function zbDetails(d) {
   left.append(channels, tools);
   const pending = d.pending.filter((p) => p.endpoint != null && (d.channels.length || d.groups.length));
   if (pending.length) {
-    const rest = el("dl", "facts");
-    for (const p of pending) rest.append(el("dt", null, `ep ${p.endpoint}` + (p.type ? `, ${TYPE_LABEL[p.type] || p.type}` : "")), el("dd", null, p.reason));
+    const rest = factsTable();
+    for (const p of pending) addFact(rest, `ep ${p.endpoint}` + (p.type ? `, ${TYPE_LABEL[p.type] || p.type}` : ""), p.reason);
     left.append(el("div", "meta", "Endpointy bez kanału:"), rest);
   }
   const right = el("div");
@@ -3835,10 +3935,10 @@ function zbDeviceItem(d) {
   chan.title = numbers.length ? "kanały SUPLA " + numbers.join(", ") : "bez własnego kanału SUPLA";
   const toggle = () => { if (zbOpen.has(d.ieee)) zbOpen.delete(d.ieee); else zbOpen.add(d.ieee); zbDevicesRender(); };
   const info = el("div", "info");
-  const title = el("div", "title", zbTitle(d));
+  const title = el("h3", "title", zbTitle(d));
   title.onclick = toggle;
-  if (d.remote) title.append(el("span", "badge", "pilot"));
-  if (!d.initialized) title.append(el("span", "badge detached", "nierozpoznane"));
+  if (d.remote) title.append(" ", el("span", "badge", "pilot"));
+  if (!d.initialized) title.append(" ", el("span", "badge detached", "nierozpoznane"));
   info.append(title);
   info.append(el("div", "meta", [zbRole(d), `Zigbee ${d.ieee}`].filter(Boolean).join(" · ")));
   const model = [d.manufacturer, d.model && d.model !== zbTitle(d) ? d.model : null].filter(Boolean).join(" ");
@@ -3867,7 +3967,7 @@ function zbDeviceItem(d) {
   more.setAttribute("aria-expanded", String(open));
   more.onclick = toggle;
   actions.append(more);
-  line.append(chan, info, sum, actions, el("div", "tg"));
+  line.append(info, chan, sum, actions, el("div", "tg"));
   item.append(line);
   if (open) item.append(zbDetails(d));
   return item;
@@ -3889,6 +3989,7 @@ function zbDevicesRender() {
   const needle = $("zb-dev-filter").hidden ? "" : $("zb-dev-filter").value.trim().toLowerCase();
   const items = devices.filter((d) => !needle || zbSearchText(d).includes(needle)).map(zbDeviceItem);
   const head = el("div", "line cand head");
+  head.setAttribute("aria-hidden", "true");
   head.append(el("div", null, "Nr"), el("div", null, "Urządzenie"), el("div", null, "Stan"), el("div"), el("div"));
   keepFocus(box, () => box.replaceChildren(...(items.length ? [head, ...items] : [el("p", "empty", "Żadne urządzenie nie pasuje do filtra.")])));
 }
@@ -4820,6 +4921,7 @@ $("factory-reset").onclick = async () => {
   if (answer) act(() => post("/api/maintenance/factory", { confirm: "RESET", keep_identity: answer.keep_identity, keep_thread: answer.keep_thread }), $("maint-status"));
 };
 $("device-filter").addEventListener("input", () => refresh());
+$("candidate-filter").addEventListener("input", () => renderDevices(lastState));
 $("virtual-form").addEventListener("submit", (e) => {
   e.preventDefault();
   const kind = $("virtual-kind").value, caption = $("virtual-caption").value;
@@ -5135,7 +5237,10 @@ function energyTable(d) {
   });
   const total = el("tr");
   total.append(el("th", null, "Razem"), el("th", "num", energyText(d.total_wh)), el("th"));
-  table.replaceChildren(head, ...rows, total);
+  table.replaceChildren();
+  table.createTHead().append(head);
+  table.createTBody().append(...rows);
+  table.createTFoot().append(total);
 }
 
 function energyGo(view, at) {
@@ -5391,7 +5496,8 @@ function mapTable(d) {
   const table = el("table", "data");
   const head = el("tr");
   head.append(el("th", null, "Urządzenie"), el("th", null, "Łącza (jakość i sygnał: odbiór tutaj / po drugiej stronie)"));
-  table.append(head);
+  table.createTHead().append(head);
+  const body = table.createTBody();
   const center = d.nodes.find((n) => n.id === d.center);
   const rows = [...(center ? [center] : []), ...mapOrder(d)];
   for (const v of rows) {
@@ -5402,7 +5508,7 @@ function mapTable(d) {
     const items = mapLinkLines(d, v.id);
     lines.append(...(items.length ? items : [el("span", "meta", "brak znanych łączy")]));
     tr.append(who, lines);
-    table.append(tr);
+    body.append(tr);
   }
   $("map-table").replaceChildren(table);
 }
@@ -5422,8 +5528,8 @@ function mapDetail() {
   if (v.short_address) facts.push([zigbee ? "Adres sieciowy (NWK)" : "RLOC16", v.short_address]);
   if (v.channel != null) facts.push(["Kanał radiowy", String(v.channel)]);
   facts.push(["Stan", v.available ? (v.has_tables || v.external || v.kind === "border_router" ? "dostępne" : "dostępne, bez tablicy sąsiadów") : "nie odpowiada"]);
-  const list = el("dl", "facts");
-  for (const [k, val] of facts) list.append(el("dt", null, k), el("dd", null, val));
+  const list = factsTable();
+  for (const [k, val] of facts) addFact(list, k, val);
   const links = el("div");
   links.append(el("div", "meta", "Łącza (odbiór tutaj / po drugiej stronie):"), ...mapLinkLines(d, v.id));
   const section = el("div", "map-card");
@@ -6176,7 +6282,7 @@ function otaZigbeeSettings(zb) {
       save(zb.enabled, chosen);
     };
     const text = el("span");
-    text.append(el("strong", null, option.label), option.community ? el("span", "badge", "społeczność") : "", el("div", "hint", option.note));
+    text.append(el("strong", null, option.label), " ", option.community ? el("span", "badge", "społeczność") : "", el("div", "hint", option.note));
     label.append(input, text);
     sources.append(label);
   }
@@ -6215,7 +6321,7 @@ function otaZigbeeJob(zb) {
 function otaOfferLine(line, offer) {
   line.append(el("span", "avail", `dostępna ${offer.version_string}`));
   if (offer.source_label && offer.source !== "matter") line.append(` (${offer.source_label}${offer.size ? `, ${otaSize(offer.size)}` : ""})`);
-  if (offer.community) line.append(el("span", "badge", "społeczność"));
+  if (offer.community) line.append(" ", el("span", "badge", "społeczność"));
   const url = offer.release_notes_url || offer.release_url;
   if (url && url.startsWith("https://")) {
     const link = el("a", null, "opis wersji");
@@ -6319,7 +6425,7 @@ function otaRender() {
       const zigbee = d.kind === "zigbee";
       const row = el("div", "ota-row");
       const info = el("div");
-      const title = el("div", "title", d.label);
+      const title = el("h3", "title", d.label);
       title.append(...transportBadges([zigbee ? "zigbee" : "matter"]));
       info.append(title);
       const meta = [d.vendor, d.product].filter(Boolean).join(" ");
@@ -6367,7 +6473,7 @@ function otaRender() {
     const row = el("div", "row");
     row.style.gridTemplateColumns = "1fr";
     const info = el("div");
-    const title = el("div", "title", `${r.ok ? "✓" : "✗"} ${r.label}`);
+    const title = el("h3", "title", `${r.ok ? "✓" : "✗"} ${r.label}`);
     if (r.kind) title.append(...transportBadges([r.kind]));
     info.append(title);
     info.append(el("div", r.ok ? "meta" : "meta err", `${otaWhen(r.finished)} · ${r.message}${r.from_string ? ` (było: ${r.from_string})` : ""}`));
