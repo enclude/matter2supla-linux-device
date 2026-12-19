@@ -431,6 +431,8 @@ def is_cluster_command(asdu: bytes) -> bool:
 
 
 class Link:
+    box_identity: tuple[str, str] | None = None  # ID i przypięty certyfikat, jeśli łącze jest z pudełkiem
+
     """Otwarte łącze: `read()` (pusty bajt = koniec), `write()`, `close()`."""
 
     async def read(self) -> bytes:
@@ -451,8 +453,11 @@ class Link:
 
 
 class StreamLink(Link):
-    def __init__(self, reader: asyncio.StreamReader, writer: Any, label: str) -> None:
+    def __init__(
+        self, reader: asyncio.StreamReader, writer: Any, label: str, box_identity: tuple[str, str] | None = None,
+    ) -> None:
         self._reader, self._writer, self._label = reader, writer, label
+        self.box_identity = box_identity
 
     async def read(self) -> bytes:
         return await self._reader.read(4096)
@@ -562,7 +567,8 @@ def box_factory(radios_path: str) -> LinkFactory:
     async def factory() -> Link:
         target = await asyncio.to_thread(box_link.load_target, Path(radios_path), box_link.KIND_ZNCP)
         reader, writer, version = await box_link.connect_box(target, line=HELLO_PREFIX + "{token}\n")
-        return StreamLink(reader, writer, f"{target.name} ({target.address}, {version or '?'})")
+        return StreamLink(reader, writer, f"{target.name} ({target.address}, {version or '?'})",
+                          (target.box_id, target.pin))
 
     return factory
 
@@ -621,6 +627,10 @@ class NcpClient:
     @property
     def connected(self) -> bool:
         return self._up.is_set()
+
+    @property
+    def box_identity(self) -> tuple[str, str] | None:
+        return self._link.box_identity if self._link is not None and self.connected else None
 
     @property
     def link_label(self) -> str:

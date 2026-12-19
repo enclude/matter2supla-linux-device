@@ -1464,6 +1464,8 @@ class RadioService:
     async def release(self, box_id: str) -> str:
         """Zapomina pudełko w łączniku. Pudełko zachowuje właściciela do `unclaim yes` w konsoli (to
         kasuje też jego sieć Thread). Kopia datasetu w `radios.json` zostaje."""
+        if box_id in self.busy:
+            raise RadioError("trwa operacja na radiu")
         if box_id not in self.store.radios:
             raise RadioError("ta bramka nie przejęła tego pudełka")
         name = self.name_of(box_id)
@@ -1507,7 +1509,13 @@ class RadioService:
 
     async def reboot(self, box_id: str) -> None:
         self._stored(box_id)
-        await self.client(box_id).reboot()
+        if box_id in self.busy:
+            raise RadioError("trwa operacja na radiu")
+        self.busy[box_id] = "restart"
+        try:
+            await self.client(box_id).reboot()
+        finally:
+            self.busy.pop(box_id, None)
         log.info("pudełko radiowe %s: restart", self.name_of(box_id))
 
     async def ota(self, box_id: str, image: bytes) -> str:
@@ -1733,6 +1741,8 @@ class RadioService:
     def set_zigbee_radio(self, box_id: str | None) -> str:
         """Pudełko Zigbee jako radio Zigbee bramki (None = żadne). Wybór z `radios.json` czyta przy każdym
         połączeniu radio `m2s-ncp` (pudełko z koordynatorem) albo `m2s-bridge radio-link` (zigbee-rcp)."""
+        if box_id in self.busy or self.store.zigbee_radio in self.busy:
+            raise RadioError("trwa operacja na radiu")
         if box_id is None:
             self.store.zigbee_radio = None
             self.store.save()

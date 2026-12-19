@@ -32,11 +32,15 @@ import json
 import logging
 import os
 import random
+import shutil
+import tempfile
 import time
+from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Awaitable, Callable
+from typing import Any, AsyncIterator, Awaitable, Callable
 
 from . import zigbee_model as zm
+from . import zigbee_z2s as z2s
 from .config import ieee_of, is_zigbee, zigbee_key
 from .zigbee_model import ZigbeeError, ZigbeeSettings
 
@@ -60,6 +64,7 @@ JOIN_LIST_KEPT = 20
 GROUP_PREFIX = "m2s:"  # nazwa natywnej grupy Zigbee dla grupy świateł łącznika
 GROUP_ID_RANGE = (0x0100, 0xFEFF)  # jak w zha: poniżej 0x0100 przydzielają piloty touchlink
 TAKEOVER_NAME = "takeover.json"  # kopia z Zigbee2MQTT czekająca na zapis do radia (zawiera klucz sieci)
+RESTORE_COUNTER_MARGIN = 10_000  # zapas nad świeżym licznikiem ramek sprzed zatrzymania Zigbee
 ENERGY_SCAN_CHANNELS = zm.CHANNELS
 # Piloty: klastry wyjściowe (OnOff, LevelControl, Scenes) wiązane z grupą, w której jest koordynator - jak
 # `default_bind_group` 901 w Zigbee2MQTT. Piloty IKEA bez powiązania wysyłają przyciski na grupę 0x0000,
@@ -379,12 +384,26 @@ def quiet_identify_on_join(gateway: Any) -> None:
     gateway.async_create_task = create_task
 
 
-async def create_gateway(settings: ZigbeeSettings, data_dir: Path, channel: int | None) -> Any:
+async def create_gateway(
+    settings: ZigbeeSettings, data_dir: Path, channel: int | None, *, auto_form: bool = True,
+) -> Any:
     """Uruchamia `zha.Gateway`: radio, sieć (nowa na podanym kanale, gdy radio jej nie ma), urządzenia z bazy."""
     if settings.radio == "m2s-ncp":
-        from .zncp_radio import gateway_class
+        from .zncp_radio import ControllerApplication, gateway_class
 
         Gateway = gateway_class()
+        if not auto_form:
+            class ExistingNetworkController(ControllerApplication):
+                async def startup(self, *, auto_form: bool = False) -> None:
+                    # ZHA wywołuje startup(auto_form=True), także gdy sieć została już przejęta.
+                    await super().startup(auto_form=False)
+
+            class ExistingNetworkGateway(Gateway):
+                def get_application_controller_data(self) -> tuple[type, dict[str, Any]]:
+                    _, config = super().get_application_controller_data()
+                    return ExistingNetworkController, config
+
+            Gateway = ExistingNetworkGateway
     else:
         from zha.application.gateway import Gateway
 
@@ -392,13 +411,38 @@ async def create_gateway(settings: ZigbeeSettings, data_dir: Path, channel: int 
     quiet_identify_on_join(gateway)
     show_bind_results()
     await gateway.async_initialize()
-    await gateway.async_initialize_devices_and_entities()
+    try:
+        await gateway.async_initialize_devices_and_entities()
+    except BaseException:
+        await gateway.shutdown()
+        raise
     return gateway
 
 
-async def restore_backup(settings: ZigbeeSettings, data_dir: Path, backup: dict[str, Any]) -> None:
+def _check_box_identity(app: Any, expected: tuple[str, str]) -> None:
+    if app.client.box_identity != expected:
+        raise ZigbeeError("łącznik jest połączony z innym pudełkiem Zigbee")
+
+
+def _restored_network_matches(app: Any, saved: dict[str, Any], margin: int) -> bool:
+    current = app.backups.from_network_state().as_open_coordinator_json()
+    fields = ("coordinator_ieee", "pan_id", "extended_pan_id", "channel", "nwk_update_id")
+    current_key, saved_key = current["network_key"], saved["network_key"]
+    return (
+        all(current[field] == saved[field] for field in fields)
+        and current_key["key"] == saved_key["key"]
+        and current_key["sequence_number"] == saved_key["sequence_number"]
+        and current_key["frame_counter"] >= saved_key["frame_counter"] + margin
+    )
+
+
+async def restore_backup(
+    settings: ZigbeeSettings, data_dir: Path, backup: dict[str, Any], *,
+    box_identity: tuple[str, str] | None = None,
+) -> None:
     """Zapisuje sieć z kopii Open Coordinator Backup do radia (jak `zigpy radio ... restore`)."""
     import zigpy.backups
+    import zigpy.exceptions
 
     controller = _controller_class(settings.radio)
     config = _zigpy_config(settings, data_dir, None)
@@ -406,7 +450,23 @@ async def restore_backup(settings: ZigbeeSettings, data_dir: Path, backup: dict[
     app = await controller.new(config=config, auto_form=False, start_radio=False)
     try:
         await app.connect()
-        await app.backups.restore_backup(zigpy.backups.NetworkBackup.from_open_coordinator_json(backup))
+        if box_identity is not None:
+            _check_box_identity(app, box_identity)
+            try:
+                await app.load_network_info()
+            except zigpy.exceptions.NetworkNotFormed:
+                pass
+            else:
+                _check_box_identity(app, box_identity)
+                if _restored_network_matches(app, backup, 0):
+                    return  # radio nadal ma starą sieć lub poprzednie przywracanie zdążyło zakończyć FORM
+        await app.backups.restore_backup(
+            zigpy.backups.NetworkBackup.from_open_coordinator_json(backup), counter_increment=RESTORE_COUNTER_MARGIN,
+        )
+        if box_identity is not None:
+            _check_box_identity(app, box_identity)
+            if not _restored_network_matches(app, backup, RESTORE_COUNTER_MARGIN):
+                raise ZigbeeError("radio nie odtworzyło parametrów sieci Zigbee z kopii")
     finally:
         await app.shutdown()
 
@@ -457,6 +517,8 @@ class ZigbeeService:
         self._desired_groups: dict[str, set[tuple[str, int]]] = {}
         self._group_lock = asyncio.Lock()
         self._busy: str | None = None  # długa operacja (zmiana kanału, skan) - drugiej nie zaczynamy
+        self._lifecycle = asyncio.Lock()
+        self._z2s_busy = False
         # Dostępność urządzeń zasilanych z sieci (adres IEEE -> stan); zegar i odstępy podmieniane w testach.
         self._health: dict[str, _Health] = {}
         self._ping_slots = asyncio.Semaphore(PING_CONCURRENCY)
@@ -497,17 +559,13 @@ class ZigbeeService:
 
     def _write_private(self, name: str, data: dict[str, Any]) -> None:
         self.data_dir.mkdir(parents=True, exist_ok=True)
-        path = self._path(name)
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-        os.chmod(tmp, 0o600)
-        tmp.replace(path)
+        z2s.write_json(self._path(name), data)
 
     async def setup_new(self, channel: int) -> None:
         """Kreator: nowa sieć na wybranym kanale (powstanie przy najbliższym starcie radia)."""
         if channel not in zm.CHANNELS:
             raise ZigbeeError("kanał Zigbee: 11-26")
-        if self.configured():
+        if self._z2s_busy or self._z2s_pending() or self.configured():
             raise ZigbeeError("sieć Zigbee już jest - kreator służy tylko do pierwszego uruchomienia")
         self._write_private(zm.SETUP_NAME, {"mode": "new", "channel": channel, "at": int(time.time())})
         log.info("Zigbee: wybrano nową sieć na kanale %d", channel)
@@ -516,7 +574,7 @@ class ZigbeeService:
     async def setup_takeover(self, backup: dict[str, Any]) -> dict[str, Any]:
         """Kreator: przejęcie sieci z kopii Zigbee2MQTT (`coordinator_backup.json`); zwraca podsumowanie."""
         summary = zm.check_backup(backup)
-        if self.configured():
+        if self._z2s_busy or self._z2s_pending() or self.configured():
             raise ZigbeeError("sieć Zigbee już jest - kreator służy tylko do pierwszego uruchomienia")
         self._write_private(TAKEOVER_NAME, backup)
         self._write_private(
@@ -529,6 +587,214 @@ class ZigbeeService:
         )
         self._wake.set()
         return summary
+
+    def _z2s_pending(self) -> bool:
+        try:
+            record = z2s.load_state(self.data_dir)
+        except ZigbeeError:
+            return True  # uszkodzony znacznik nie daje podstaw do uruchomienia sieci
+        return record is not None and record["phase"] != "imported"
+
+    def z2s_status(self) -> dict[str, Any]:
+        """Stan importu i kopii do przywrócenia, bez danych sieci."""
+        try:
+            record = z2s.load_state(self.data_dir)
+        except ZigbeeError as err:
+            return {"available": False, "busy": self._z2s_busy, "pending": True, "error": str(err)}
+        status: dict[str, Any] = {"available": False, "busy": self._z2s_busy, "pending": False}
+        if record is not None:
+            archive = self._path(record["archive"])
+            status.update(
+                available=archive.is_dir() and (not record["had_network"] or (archive / zm.BACKUP_NAME).is_file()),
+                pending=record["phase"] != "imported",
+                radio_id=record["radio_id"], had_network=record["had_network"], phase=record["phase"],
+                at=record["at"],
+            )
+        return status
+
+    def _z2s_target(self, radio_id: str) -> Any:
+        from .box_link import KIND_ZNCP, LinkError, load_target
+
+        try:
+            target = load_target(Path(self.settings.path.removeprefix("box://") or "/config/radios.json"), KIND_ZNCP)
+        except LinkError as err:
+            raise ZigbeeError(str(err)) from None
+        if target.box_id != radio_id:
+            raise ZigbeeError("aktywne pudełko Zigbee zmieniło się")
+        return target
+
+    @asynccontextmanager
+    async def _z2s_operation(self, name: str) -> AsyncIterator[None]:
+        from .radios import RadioError
+
+        if self.settings.radio != "m2s-ncp" or not self.settings.path.startswith("box://"):
+            raise ZigbeeError("import Z2S wymaga aktywnego pudełka Zigbee po Wi-Fi")
+        if self._busy:
+            raise ZigbeeError(f"trwa inna operacja: {self._busy}")
+        if self.permit_open:
+            raise ZigbeeError("zamknij parowanie Zigbee przed zmianą sieci")
+        self._busy, self._z2s_busy = name, True
+        try:
+            async with self._lifecycle:
+                try:
+                    yield
+                except BaseException as err:
+                    if self._z2s_pending() and self.state in ("maintenance", "starting"):
+                        self.state, self.error = "error", "import Z2S wymaga przywrócenia poprzedniego stanu"
+                        await self._shutdown(final=True)
+                    if isinstance(err, RadioError):
+                        raise ZigbeeError(str(err)) from None
+                    if isinstance(err, Exception) and not isinstance(err, ZigbeeError):
+                        raise ZigbeeError(f"{name}: {type(err).__name__}") from None
+                    raise
+        finally:
+            self._busy, self._z2s_busy = None, False
+            self._wake.set()
+
+    @asynccontextmanager
+    async def _z2s_controller(self) -> AsyncIterator[Any]:
+        """Połączenie diagnostyczne bez bazy i bez inicjalizacji sieci przez zigpy."""
+        config = _zigpy_config(self.settings, self.data_dir, None)
+        config.pop("database_path")
+        config["device"] = {"path": self.settings.path, "baudrate": self.settings.baudrate}
+        app = _controller_class(self.settings.radio)(config)
+        try:
+            await app.connect()
+            yield app
+        finally:
+            await app.shutdown()
+
+    async def _z2s_live_backup(self, replace: bool, box_identity: tuple[str, str]) -> dict[str, Any] | None:
+        from . import zncp
+
+        async def read(app: Any) -> dict[str, Any] | None:
+            _check_box_identity(app, box_identity)
+            info = await app.client.net_info()
+            _check_box_identity(app, box_identity)
+            if info.state == zncp.NET_NONE:
+                return None
+            if info.state != zncp.NET_UP:
+                raise ZigbeeError("pudełko Zigbee nie zakończyło uruchamiania sieci")
+            if info.permit_left:
+                raise ZigbeeError("zamknij parowanie Zigbee przed zmianą sieci")
+            if not replace:
+                raise ZigbeeError("pudełko ma działającą sieć Zigbee - potwierdź jej zastąpienie")
+            backup = await app.backups.create_backup(load_devices=True)
+            _check_box_identity(app, box_identity)
+            data = backup.as_open_coordinator_json()
+            zm.check_backup(data)
+            return data
+
+        if self.gateway is not None:
+            return await read(self.gateway.application_controller)
+        async with self._z2s_controller() as app:
+            return await read(app)
+
+    async def import_z2s(self, *, replace: bool, radio_id: str, upload: Callable[[], Awaitable[None]]) -> dict[str, Any]:
+        """Przejmuje sieć po migracji w radiu, z prywatną kopią poprzedniego stanu Zigbee."""
+        async with self._z2s_operation("import Z2S"):
+            previous = z2s.load_state(self.data_dir)
+            if previous is not None and previous["phase"] != "imported":
+                raise ZigbeeError("najpierw przywróć stan sprzed poprzedniego importu Z2S")
+            configured = self.configured()
+            if configured and not replace:
+                raise ZigbeeError("Zigbee jest skonfigurowane - potwierdź zastąpienie sieci")
+            if self._path(TAKEOVER_NAME).exists():
+                raise ZigbeeError("najpierw zakończ przejęcie sieci Zigbee z poprzedniej kopii")
+            target = self._z2s_target(radio_id)
+            box_identity = (target.box_id, target.pin)
+            backup = await self._z2s_live_backup(replace, box_identity)
+            if configured and backup is None:
+                raise ZigbeeError("brak działającej sieci w radiu, nie można zrobić aktualnej kopii Zigbee")
+            if backup is not None and backup["network_key"]["frame_counter"] > 0xFFFFFFFF - RESTORE_COUNTER_MARGIN:
+                raise ZigbeeError("licznik ramek Zigbee jest za wysoki do przywrócenia z kopii")
+            self.state = "maintenance"
+            await self._shutdown(final=True, strict=True)
+            archive = z2s.stage(self.data_dir, backup)
+            record = {
+                "archive": archive.name, "radio_id": radio_id, "pin": target.pin,
+                "phase": "pending", "had_network": backup is not None, "at": int(time.time()),
+            }
+            z2s.write_json(self._path(z2s.STATE), record)
+            if previous is not None:
+                shutil.rmtree(self._path(previous["archive"]), ignore_errors=True)
+            await upload()
+            if self._z2s_target(radio_id).pin != record["pin"]:
+                raise ZigbeeError("pudełko Zigbee ma inny certyfikat")
+            z2s.clear_network_files(self.data_dir)
+            self._write_private(zm.SETUP_NAME, {"mode": "z2s", "at": record["at"]})
+            self.joining.clear()
+            self.backup_at, self.backup_error = None, None
+            self.state = "starting"
+            await self._start(auto_form=False, box_identity=box_identity)
+            z2s.write_json(self._path(z2s.STATE), {**record, "phase": "imported"})
+            self.state, self.error = "running", None
+            await self.export_backup()
+            return {"rollback": True, "network": self._network_info()}
+
+    async def _z2s_erase_network(self, box_identity: tuple[str, str]) -> None:
+        """Przywrócenie radia, na którym przed importem nie było sieci Zigbee."""
+        from . import zncp
+
+        async with self._z2s_controller() as app:
+            client = app.client
+            _check_box_identity(app, box_identity)
+            info = await client.net_info()
+            _check_box_identity(app, box_identity)
+            if info.state == zncp.NET_NONE:
+                return
+            await client.request_ok(zncp.RESET, b"\x01")
+            async with asyncio.timeout(45):
+                while True:
+                    await asyncio.sleep(1)
+                    if await client.wait_connected(5):
+                        _check_box_identity(app, box_identity)
+                        with contextlib.suppress(zncp.NcpError):
+                            if (await client.net_info()).state == zncp.NET_NONE:
+                                _check_box_identity(app, box_identity)
+                                return
+
+    async def rollback_z2s(self) -> dict[str, Any]:
+        """Odtwarza poprzednią sieć i jej bazę albo wraca do pustego radia i kreatora."""
+        async with self._z2s_operation("przywracanie sieci sprzed importu Z2S"):
+            record = z2s.load_state(self.data_dir)
+            if record is None or not self.z2s_status()["available"]:
+                raise ZigbeeError("brak kopii sieci sprzed importu Z2S")
+            target = self._z2s_target(record["radio_id"])
+            if target.pin != record["pin"]:
+                raise ZigbeeError("pudełko Zigbee ma inny certyfikat niż zapisany przy imporcie")
+            box_identity = (target.box_id, target.pin)
+            archive = self._path(record["archive"])
+            backup = None
+            if record["had_network"]:
+                backup = json.loads((archive / zm.BACKUP_NAME).read_text(encoding="utf-8"))
+                zm.check_backup(backup)
+            self.state = "maintenance"
+            await self._shutdown(final=True, strict=True)
+            z2s.write_json(self._path(z2s.STATE), {**record, "phase": "rolling_back"})
+            if backup is not None:
+                with tempfile.TemporaryDirectory(prefix="z2s-restore-", dir=self.data_dir) as temporary:
+                    if self._restorer is restore_backup:
+                        await restore_backup(self.settings, Path(temporary), backup, box_identity=box_identity)
+                    else:
+                        await self._restorer(self.settings, Path(temporary), backup)
+            else:
+                await self._z2s_erase_network(box_identity)
+            z2s.restore_network_files(self.data_dir, archive)
+            self.joining.clear()
+            self.backup_at, self.backup_error = None, None
+            if backup is not None and not self.configured():
+                self._write_private(zm.SETUP_NAME, {"mode": "z2s", "at": record["at"]})
+            if self.configured():
+                self.state = "starting"
+                await self._start(auto_form=False, box_identity=box_identity)
+                self.state = "running"
+            else:
+                self.state = "setup"
+            z2s.forget(self.data_dir, archive)
+            self.error = None
+            await self.export_backup()
+            return {"rollback": False, "network": self._network_info()}
 
     def status(self) -> dict[str, Any]:
         """Stan dla panelu - bez klucza sieci."""
@@ -587,42 +853,60 @@ class ZigbeeService:
         if not self.enabled:
             return
         delay = RETRY_MIN_SEC
-        while True:
-            if not self.configured():
-                self.state, self.error = "setup", None
-                await self._wake.wait()
-                self._wake.clear()
-                continue
-            self.state = "starting"
-            try:
-                await self._start()
-                self.state, self.error = "running", None
-                delay = RETRY_MIN_SEC
-                await self._serve()
-                self.error = "utracono połączenie z radiem Zigbee"
-            except asyncio.CancelledError:
+        try:
+            while True:
+                lost = None
+                retry = False
+                async with self._lifecycle:
+                    self._wake.clear()
+                    if self._z2s_pending():
+                        self.state, self.error = "error", "import Z2S wymaga przywrócenia poprzedniego stanu"
+                    elif not self.configured():
+                        self.state, self.error = "setup", None
+                    else:
+                        try:
+                            if not self.running:
+                                self.state = "starting"
+                                await self._start()
+                                self.state, self.error = "running", None
+                            lost, delay = self._lost, RETRY_MIN_SEC
+                        except Exception as err:  # noqa: BLE001 - radio nie może zatrzymać łącznika
+                            self.error = _describe(err)
+                            log.warning("Zigbee: %s - ponowna próba za %.0f s", self.error, delay)
+                            await self._shutdown()
+                            retry = True
+                    if retry:
+                        self.state = "error"
+                        self.restarts += 1
+                if lost is not None:
+                    await lost.wait()
+                    async with self._lifecycle:
+                        if lost is not self._lost or not self.running:
+                            continue  # zakończenie sesji podczas importu lub przywracania
+                        self.error = "utracono połączenie z radiem Zigbee"
+                        await self._shutdown()
+                        self.state = "error"
+                        self.restarts += 1
+                    retry = True
+                with contextlib.suppress(TimeoutError):
+                    async with asyncio.timeout(delay if retry else None):
+                        await self._wake.wait()
+                if retry:
+                    delay = min(delay * 2, self.retry_max_sec())
+        finally:
+            async with self._lifecycle:
                 await self._shutdown(final=True)
-                raise
-            except Exception as err:  # noqa: BLE001 - radio nie może zatrzymać łącznika
-                self.error = _describe(err)
-                log.warning("Zigbee: %s - ponowna próba za %.0f s", self.error, delay)
-            await self._shutdown()
-            self.state = "error"
-            self.restarts += 1
-            with contextlib.suppress(TimeoutError):
-                async with asyncio.timeout(delay):
-                    await self._wake.wait()
-            self._wake.clear()
-            delay = min(delay * 2, self.retry_max_sec())
 
     def retry_max_sec(self) -> float:
         """Najdłuższa przerwa między próbami startu radia: pudełko przez sieć krótko, radio przy USB dłużej."""
         return RETRY_MAX_BOX_SEC if self.settings.radio == "m2s-ncp" else RETRY_MAX_SEC
 
-    async def _start(self) -> None:
+    async def _start(
+        self, *, auto_form: bool = True, box_identity: tuple[str, str] | None = None,
+    ) -> None:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         takeover = self._path(TAKEOVER_NAME)
-        if takeover.exists():
+        if takeover.exists() and auto_form:
             backup = json.loads(takeover.read_text(encoding="utf-8"))
             zm.check_backup(backup)
             log.info("Zigbee: zapis sieci z kopii do radia")
@@ -630,8 +914,14 @@ class ZigbeeService:
             takeover.unlink()  # klucz sieci jest już w radiu i w bazie; plik z kopią nie jest potrzebny
         choice = self.setup_choice() or {}
         channel = choice.get("channel") if choice.get("mode") == "new" else None
-        self._lost.clear()
-        self.gateway = await self._factory(self.settings, self.data_dir, channel)
+        auto_form = auto_form and choice.get("mode") != "z2s"
+        self._lost = asyncio.Event()
+        if self._factory is create_gateway and not auto_form:
+            self.gateway = await create_gateway(self.settings, self.data_dir, channel, auto_form=False)
+        else:
+            self.gateway = await self._factory(self.settings, self.data_dir, channel)
+        if box_identity is not None:
+            _check_box_identity(self.gateway.application_controller, box_identity)
         self._unsubs.append(self.gateway.on_all_events(self._on_gateway_event))
         self._listen_radio(self.gateway.application_controller)
         self._started_at = self._last_frame = self.clock()
@@ -687,11 +977,11 @@ class ZigbeeService:
         app.handle_join = handle_join
         self._unsubs.append(lambda: app.__dict__.pop("handle_join", None))
 
-    async def _serve(self) -> None:
-        await self._lost.wait()
-
-    async def _shutdown(self, final: bool = False) -> None:
-        for task in list(self._tasks):
+    async def _shutdown(self, final: bool = False, *, strict: bool = False) -> None:
+        gateway, self.gateway = self.gateway, None
+        self._lost.set()
+        tasks = list(self._tasks)
+        for task in tasks:
             task.cancel()
         self._tasks.clear()
         for unsub in self._unsubs:
@@ -703,13 +993,17 @@ class ZigbeeService:
         if self._flush_handle is not None:
             self._flush_handle.cancel()
             self._flush_handle = None
-        gateway, self.gateway = self.gateway, None
         self.permit_until = 0.0
+        if self._permit_task is not None:
+            tasks.append(self._permit_task)
         self._stop_permit_renewal()
+        await asyncio.gather(*tasks, return_exceptions=True)
         if gateway is not None:
             try:
                 await gateway.shutdown()
             except Exception as err:  # noqa: BLE001
+                if strict:
+                    raise ZigbeeError("nie udało się zatrzymać Zigbee przed zmianą sieci") from None
                 log.warning("Zigbee: zatrzymanie radia: %s", err)
             with contextlib.suppress(Exception):
                 await self.core.zigbee_disconnected(0 if final else self.settings.offline_grace_sec)
@@ -717,8 +1011,9 @@ class ZigbeeService:
         self._health.clear()
 
     async def stop(self) -> None:
-        await self._shutdown(final=True)
-        self.state = "disabled" if not self.enabled else "stopped"
+        async with self._lifecycle:
+            await self._shutdown(final=True)
+            self.state = "disabled" if not self.enabled else "stopped"
 
     def _spawn(self, coro: Awaitable[Any], name: str) -> None:
         task = asyncio.ensure_future(coro)
@@ -1400,6 +1695,8 @@ class ZigbeeService:
     async def permit(self, seconds: int = PERMIT_DEFAULT_SEC) -> None:
         """Otwiera sieć na `seconds` (0 = zamyka). Okno dłuższe niż PERMIT_STEP_SEC (limit jednego otwarcia
         w Zigbee) łącznik przedłuża sam: kolejne otwarcie PERMIT_RENEW_BEFORE_SEC przed końcem poprzedniego."""
+        if self._z2s_busy:
+            raise ZigbeeError("trwa zmiana sieci Zigbee")
         app = self._require_running()
         seconds = max(0, min(PERMIT_MAX_SEC, int(seconds)))
         self._stop_permit_renewal()

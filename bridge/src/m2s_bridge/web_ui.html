@@ -857,6 +857,24 @@
       </details>
       <div id="zb-setup-status"></div>
     </div>
+    <details id="z2s-import" hidden>
+      <summary>Import sieci z Z2S (eksperymentalny)</summary>
+      <p class="hint">Import zastępuje całą sieć Zigbee, nie łączy dwóch sieci. Nie zmienia Matter, konta SUPLA ani numerów kanałów. Część urządzeń może wymagać ponownego parowania.</p>
+      <p class="hint">Wyłącz stary koordynator i pozostaw go wyłączonego. Dwa koordynatory z tą samą tożsamością uszkadzają sieć. Cofnięcie liczników może utrudnić również powrót do Z2S. Kopia zawiera klucze - przechowuj ją prywatnie, nie dodawaj do zgłoszeń.</p>
+      <p id="z2s-reason" class="hint"></p>
+      <p id="z2s-replace-warning" class="notice warn" hidden>Dotychczasowa sieć Zigbee zostanie zastąpiona. Przed zmianą powstanie automatyczna kopia. Powrót odtworzy lokalny stan Zigbee. Kopia może nie zawierać indywidualnych kluczy urządzeń. Nie cofnie zmian w urządzeniach ani liczników starego Z2S.</p>
+      <div class="field"><label for="z2s-file">Kopia zb_storage z Z2S (.bin, dokładnie 16 KiB)</label><input id="z2s-file" type="file" accept=".bin,application/octet-stream"></div>
+      <div class="field"><label for="z2s-ieee">Adres IEEE starego koordynatora (16 cyfr szesnastkowych, bez separatorów)</label><input id="z2s-ieee" type="text" maxlength="16" autocomplete="off" spellcheck="false"></div>
+      <label><input id="z2s-stopped" type="checkbox"> Stary koordynator Z2S jest wyłączony i pozostanie wyłączony</label>
+      <div class="field" id="z2s-confirm-field" hidden><label for="z2s-confirm">Aby zastąpić obecną sieć, wpisz ZASTĄP</label><input id="z2s-confirm" type="text" autocomplete="off" spellcheck="false"></div>
+      <button id="z2s-start" type="button">Importuj sieć Z2S</button>
+      <div id="z2s-rollback" hidden>
+        <p class="hint">Dostępna kopia sprzed importu. Powrót odtwarza lokalny stan Zigbee bez cofania zmian w urządzeniach. Nie uruchamiaj starego Z2S.</p>
+        <label for="z2s-rollback-confirm">Aby przywrócić kopię, wpisz PRZYWRÓĆ</label><input id="z2s-rollback-confirm" type="text" autocomplete="off" spellcheck="false">
+        <button id="z2s-rollback-start" type="button">Przywróć poprzednią sieć Zigbee</button>
+      </div>
+      <div id="z2s-status" role="status" aria-live="polite"></div>
+    </details>
     <details id="zigbee-radio" hidden>
       <summary>Kanał radiowy i zakłócenia</summary>
       <div>
@@ -3263,6 +3281,76 @@ const ZB_JOIN = { joining: "dołącza…", interview: "rozpoznawanie (interview)
 let zbChannelsFilled = false;
 let zbFactsOpen = false;
 
+let z2sState = null;
+let z2sBusy = false;
+function renderZ2s(state) {
+  // Pola pozostają w DOM podczas cyklicznego odświeżania stanu.
+  const previous = z2sState;
+  z2sState = state || null;
+  $("z2s-import").hidden = !state;
+  if (!state) return;
+  if (previous && (previous.radio_id !== state.radio_id || previous.network_id !== state.network_id || previous.replace !== state.replace)) {
+    $("z2s-confirm").value = "";
+    $("z2s-rollback-confirm").value = "";
+    $("z2s-stopped").checked = false;
+  }
+  $("z2s-reason").textContent = state.reason || state.message || "Wymagane jedno aktywne radio m2s-ncp przez Wi-Fi z obsługą importu.";
+  $("z2s-replace-warning").hidden = !state.replace;
+  $("z2s-confirm-field").hidden = !state.replace;
+  $("z2s-rollback").hidden = !state.available;
+  const locked = z2sBusy || state.busy || readOnly();
+  for (const id of ["z2s-file", "z2s-ieee", "z2s-stopped", "z2s-confirm"]) $(id).disabled = locked || !state.supported || !state.ready;
+  $("z2s-start").disabled = locked || !state.supported || !state.ready;
+  $("z2s-rollback-confirm").disabled = locked;
+  $("z2s-rollback-start").disabled = locked || !state.available;
+}
+async function z2sRun(rollback) {
+  const state = z2sState;
+  if (!state || z2sBusy || state.busy || readOnly()) return;
+  const status = $("z2s-status");
+  try {
+    const payload = {radio_id: state.radio_id, network_id: state.network_id};
+    if (rollback) {
+      if (!state.available) return;
+      if ($("z2s-rollback-confirm").value !== "PRZYWRÓĆ") throw new Error("Wpisz PRZYWRÓĆ, aby przywrócić kopię.");
+      payload.confirm = "PRZYWRÓĆ";
+    } else {
+      if (!state.supported || !state.ready) return;
+      const file = $("z2s-file").files[0];
+      if (!file || !/\.bin$/i.test(file.name) || file.size !== 16384) throw new Error("Wybierz plik .bin zb_storage o rozmiarze dokładnie 16 KiB. Kopie 64 KiB nie są obsługiwane.");
+      const ieee = $("z2s-ieee").value.trim();
+      if (!/^[0-9a-f]{16}$/i.test(ieee)) throw new Error("Podaj adres IEEE jako 16 cyfr szesnastkowych bez separatorów.");
+      if (!$("z2s-stopped").checked) throw new Error("Potwierdź wyłączenie starego koordynatora Z2S.");
+      if (state.replace && $("z2s-confirm").value !== "ZASTĄP") throw new Error("Wpisz ZASTĄP, aby zastąpić obecną sieć.");
+      Object.assign(payload, {ieee, replace: !!state.replace, confirm: state.replace ? "ZASTĄP" : "", stopped: true});
+      // Blokada obejmuje także odczyt pliku, bez przechowywania kopii w localStorage.
+      z2sBusy = true;
+      renderZ2s(state);
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      payload.image = btoa(String.fromCharCode(...bytes));
+      if (!z2sState || z2sState.radio_id !== state.radio_id || z2sState.network_id !== state.network_id || z2sState.replace !== state.replace) throw new Error("Stan radia zmienił się. Sprawdź sieć i ponów potwierdzenie.");
+    }
+    z2sBusy = true;
+    renderZ2s(state);
+    status.textContent = "Operacja trwa, do 3 minut. Nie wyłączaj radia ani bramki i nie ponawiaj żądania.";
+    const result = await post(rollback ? "/api/zigbee/rollback-z2s" : "/api/zigbee/import-z2s", payload);
+    if (!result.ok) throw new Error(result.message || "Operacja nie powiodła się.");
+    status.textContent = result.message || "Operacja zakończona. Sprawdź dostępność urządzeń Zigbee.";
+    $("z2s-file").value = "";
+    $("z2s-confirm").value = "";
+    $("z2s-rollback-confirm").value = "";
+    $("z2s-stopped").checked = false;
+    refresh();
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    z2sBusy = false;
+    renderZ2s(z2sState);
+  }
+}
+$("z2s-start").onclick = () => z2sRun(false);
+$("z2s-rollback-start").onclick = () => z2sRun(true);
+
 function renderZigbee(z) {
   const on = !!(z && z.enabled);
   $("zigbee-section").hidden = !on;
@@ -3310,6 +3398,7 @@ function renderZigbee(z) {
       "Jeśli urządzenia nie wrócą, uruchom ponownie usługi Zigbee: " + (z.restart_hint || "docker compose restart bridge")));
   }
   $("zigbee-state").replaceChildren(...parts);
+  renderZ2s(z.z2s);
   $("zigbee-setup").hidden = z.state !== "setup";
   $("zigbee-join").hidden = z.state !== "running";
   $("pair-zigbee-state").textContent = z.state === "setup" ? "Najpierw skonfiguruj sieć." :

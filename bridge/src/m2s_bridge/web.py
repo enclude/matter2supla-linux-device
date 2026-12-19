@@ -626,6 +626,9 @@ def create_app(
             is_backup = request.path in (RESTORE_UPLOAD_PATH, ESP_UPLOAD_PATH) and request.content_type == "application/octet-stream"
             if request.content_type != "application/json" and not is_photo and not is_firmware and not is_backup:
                 return web.json_response({"error": "wymagany JSON"}, status=415)
+        if (request.method != "GET" and manager.z2s.busy and
+                request.path.startswith(("/api/radios/", "/api/zigbee/", "/api/maintenance/", "/api/updates/"))):
+            return web.json_response({"error": "Trwa zmiana sieci Zigbee."}, status=409)
         try:
             return await handler(request)
         except ConfirmRequired as err:
@@ -1435,6 +1438,26 @@ def create_app(
         await manager.start_zigbee_join(seconds, str(data.get("target") or "channel"), name)
         return web.json_response({"ok": True})
 
+    async def z2s_operation(request: web.Request) -> web.Response:
+        if not request.secure and not local_request(request):
+            return web.json_response({"error": "Przesłanie kopii Zigbee wymaga HTTPS."}, status=403)
+        if request.content_length is None or request.content_length > 24576:
+            raise ManagerError("Wymagana kopia zb_storage 16 KiB.")
+        if request.headers.get("Content-Encoding", "identity").lower() != "identity":
+            raise ManagerError("Prześlij kopię bez kompresji.")
+        try:
+            raw = await request.content.readexactly(request.content_length)
+            data = json.loads(raw, parse_constant=_reject_constant)
+        except (asyncio.IncompleteReadError, ValueError, RecursionError):
+            raise ManagerError("Nieprawidłowe dane importu Z2S.") from None
+        if not isinstance(data, dict):
+            raise ManagerError("Oczekiwano obiektu JSON.")
+        try:
+            message = await manager.z2s.run(manager, data, rollback=request.path.endswith("/rollback-z2s"))
+        except ZigbeeError as err:
+            raise ManagerError(str(err)) from None
+        return web.json_response({"ok": True, "message": message})
+
     async def zigbee_setup(request: web.Request) -> web.Response:
         data = await body(request)
         mode = data.get("mode")
@@ -1756,6 +1779,8 @@ def create_app(
             web.post("/api/zigbee-map/refresh", zigbee_map_refresh),
             web.post("/api/zigbee/permit", zigbee_permit),
             web.post("/api/zigbee/setup", zigbee_setup),
+            web.post("/api/zigbee/import-z2s", z2s_operation),
+            web.post("/api/zigbee/rollback-z2s", z2s_operation),
             web.post("/api/zigbee/names", zigbee_names),
             web.post("/api/zigbee/energy-scan", zigbee_energy_scan),
             web.post("/api/zigbee/channel", zigbee_channel),

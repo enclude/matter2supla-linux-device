@@ -20,6 +20,7 @@ import aiomqtt
 
 from . import actions, cover, device_updates, energy, identity, light, logs, meter, notify, pairing_codes, radios, relay_cover, remotes, rules, sensor, supla_identity, supla_status, thread_map, virtual, wifi
 from . import device_settings as ds
+from . import z2s
 from . import replace as replacing
 from .config import (
     GROUP_MEMBER_TYPE,
@@ -328,6 +329,7 @@ class Manager:
         self.device_updates.listeners.append(self.notify.on_device_update)
         # Sieć Zigbee (zigbee.py) - None, gdy łącznik działa bez niej; ustawiana w cli.py.
         self.zigbee: Any = None
+        self.z2s = z2s.Importer()
         # Aktualizacje firmware urządzeń Zigbee (zigbee_updates.py) - tworzone w attach_zigbee.
         self.zigbee_updates: Any = None
         self.data_dir = data_dir
@@ -2166,6 +2168,7 @@ class Manager:
         if self.zigbee is None:
             return {"enabled": False, "state": "disabled"}
         view = self.zigbee.status()
+        view["z2s"] = self.z2s.view(self)
         join = self._zigbee_join_active()
         view["join"] = None if join is None else {
             "target": join["target"],
