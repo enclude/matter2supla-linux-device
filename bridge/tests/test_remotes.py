@@ -368,6 +368,7 @@ async def test_copy_and_test(tmp_path, runner, clock):
     svc.copy(8, REMOTE)
     assert svc.find(8).bindings["I:short"].action == "on"
     svc.test(8, "I:short")
+    assert svc.view({})["remotes"][1]["last"] is None
     await svc.idle()
     assert runner.calls == [(1, "on", 10, None)]
     with pytest.raises(ValueError):
@@ -681,3 +682,18 @@ async def test_runner_routes_node_event_to_remotes(tmp_path, matter_server):
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
+
+
+def test_e1743_partial_descriptor_and_early_event(tmp_path, runner, clock):
+    svc = RemoteService(runner, RemoteStore(tmp_path / "remotes.json"), clock=clock, wall=clock)
+    a, b = [zigbee_key(f"00:11:22:33:44:55:66:{i:02x}") for i in (1, 2)]
+    svc.zigbee_event(a, {"endpoint_id": 1, "cluster_id": 6, "command": "on"}, "Salon")
+    nodes = {a: {"attributes": {"0/40/3": "TRADFRI on/off switch"}},
+             b: {"attributes": {"0/40/3": "E1743"}}}
+    assert [r.node_id for r in svc.sync(nodes)] == [b]
+    first, second = svc.view(nodes)["remotes"]
+    assert first["name"] == "Salon" and first["last"]["key"] == "1:on"
+    assert first["gestures"] == second["gestures"] and len(second["gestures"]) == 5
+    assert second["model_label"] == "IKEA E1743" and second["last"] is None
+    svc.remove(b)
+    assert svc.sync(nodes) == [] and svc.find(b) is None

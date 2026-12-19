@@ -342,7 +342,7 @@ class Manager:
         service.on_ready = self._zigbee_ready
         service.on_connected = self._zigbee_connected
         service.on_remote_event = lambda key, data, model: self.remotes.zigbee_event(
-            key, data, self._local_name(key, None) or model
+            key, data, self._local_name(key, None) or model, model=model
         )
         self._attach_zigbee_updates(service)
 

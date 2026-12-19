@@ -100,9 +100,8 @@ ZIGBEE_LABELS = {
 # Gesty znanych pilotów Zigbee, widoczne w panelu od razu po sparowaniu (inne - po pierwszym naciśnięciu).
 # IKEA E1743 (TRADFRI on/off switch): I/O krótko = on/off, przytrzymanie I = move_with_on_off w górę,
 # przytrzymanie O = move w dół, puszczenie = stop_with_on_off.
-ZIGBEE_PRESETS = {
-    "TRADFRI on/off switch": ("1:on", "1:off", "1:up_hold", "1:down_hold", "1:stop"),
-}
+E1743_GESTURES = ("1:on", "1:off", "1:up_hold", "1:down_hold", "1:stop")
+ZIGBEE_PRESETS = {"TRADFRI on/off switch": E1743_GESTURES, "E1743": E1743_GESTURES}
 ONOFF_CLUSTER = 0x0006
 ZIGBEE_KEY = re.compile(r"\d{1,3}:[a-z0-9_]{1,40}")
 
@@ -373,6 +372,14 @@ class RemoteService:
         changed = False
         for node_id, node in nodes.items():
             if is_zigbee(node_id):
+                existing = self.find(node_id)
+                if existing is not None:
+                    # Pierwszy gest mógł przyjść przed odczytem modelu.
+                    for key in ZIGBEE_PRESETS.get(_product(node), ()):
+                        if key not in existing.seen and len(existing.seen) < MAX_SEEN:
+                            existing.seen.append(key)
+                            changed = True
+                    continue
                 remote = self._zigbee_sync(node_id, node)
                 if remote is not None:
                     added.append(remote)
@@ -405,11 +412,11 @@ class RemoteService:
     def _zigbee_sync(self, node_id: int, node: dict[str, Any]) -> Remote | None:
         """Pilot Zigbee widoczny w panelu od razu po sparowaniu (bez czekania na pierwsze naciśnięcie)."""
         attributes = node.get("attributes") or {}
-        if self.find(node_id) is not None or node_id in self.ignored or len(self.remotes) >= MAX_REMOTES:
-            return None
-        if not zigbee_controller(attributes):
+        if node_id in self.ignored or len(self.remotes) >= MAX_REMOTES:
             return None
         name = _product(node)
+        if name not in ZIGBEE_PRESETS and not zigbee_controller(attributes):
+            return None
         remote = Remote(node_id, ZIGBEE, name=name, seen=list(ZIGBEE_PRESETS.get(name, ())))
         self.remotes.append(remote)
         self.log.add("pilot", f"nowy pilot Zigbee: {remote.name or node_id}")
@@ -621,7 +628,7 @@ class RemoteService:
                 self._fire(remote, key, (count - base) * actions.WHEEL_STEP, False, note=False)
             state.rot_base[epi] = 0 if event == EV_MULTI_COMPLETE else count
 
-    def zigbee_event(self, node_id: int, data: Any, name: str = "") -> None:
+    def zigbee_event(self, node_id: int, data: Any, name: str = "", model: str = "") -> None:
         """`zha_event` urządzenia Zigbee: komenda pilota -> gest; nowy pilot dopisuje się sam przy pierwszym naciśnięciu."""
         if not isinstance(data, dict):
             return
@@ -629,14 +636,17 @@ class RemoteService:
         if key is None:
             return
         remote = self.find(node_id)
+        new = remote is None
         if remote is None:
             if node_id in self.ignored or len(self.remotes) >= MAX_REMOTES:
                 return
-            remote = Remote(node_id, ZIGBEE, name=name[:MAX_NAME])
+            remote = Remote(node_id, ZIGBEE, name=name[:MAX_NAME], seen=list(ZIGBEE_PRESETS.get(model, ())))
             self.remotes.append(remote)
             self.log.add("pilot", f"nowy pilot Zigbee: {remote.name or node_id}")
         if key not in remote.seen:
             remote.seen = [*remote.seen, key][-MAX_SEEN:]
+            new = True
+        if new:
             try:
                 self._save()
             except OSError as err:
@@ -655,6 +665,9 @@ class RemoteService:
 
     def _note(self, remote: Remote, key: str) -> None:
         self._state_of(remote.node_id).last = (key, self._wall())
+        self._notify_gesture(remote, key)
+
+    def _notify_gesture(self, remote: Remote, key: str) -> None:
         for listener in list(self.gesture_listeners):
             try:
                 listener(remote.node_id, key)
@@ -706,7 +719,8 @@ class RemoteService:
         remote = self._get(node_id)
         if key not in remote.bindings:
             raise ValueError("ten gest nie ma przypisanej akcji")
-        self._fire(remote, key, actions.BUTTON_STEP, True)
+        self._notify_gesture(remote, key)
+        self._fire(remote, key, actions.BUTTON_STEP, True, note=False)
 
     # --- panel --------------------------------------------------------------
 
@@ -724,6 +738,7 @@ class RemoteService:
                     "node_id": str(remote.node_id),
                     "transport": "zigbee" if is_zigbee(remote.node_id) else "matter",
                     "name": remote.name,
+                    "model_label": "IKEA E1743" if remote.layout == ZIGBEE and _product(node or {}) in ZIGBEE_PRESETS else "",
                     "layout": remote.layout,
                     "layout_label": LAYOUT_LABELS[remote.layout] + (f" ({len(remote.endpoints)})" if remote.layout == BUTTONS else ""),
                     "online": bool(node and node.get("available")),
