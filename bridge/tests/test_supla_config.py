@@ -310,3 +310,41 @@ def test_new_subdevice_does_not_reuse_id_lost_by_older_generator(tmp_path):
     write_supla_config(cfg(plug, meter, switch, dev("new", 3)), out, "s", "m")
     groups = yaml.safe_load(out.read_text(encoding="utf-8"))["m2s"]["subdevices"]
     assert groups == [{"id": 4, "name": "Urządzenie", "channels": [3]}]
+
+
+@pytest.mark.parametrize("detached_legacy", [False, True])
+def test_new_output_follows_active_subdevice_after_replacement(tmp_path, detached_legacy):
+    out = tmp_path / "supla-device.yaml"
+    active_number = 2 if detached_legacy else 0
+    detached_number = 0 if detached_legacy else 1
+    active = dev("active", active_number, node=8)
+    original_channels = (
+        dev("original_first", detached_number, node=9),
+        dev("original_second", detached_number + 1, node=9, endpoint=2),
+    )
+    if detached_legacy:
+        legacy = build_supla_config(cfg(*original_channels), "s", "m")
+        out.write_text(yaml.safe_dump(legacy), encoding="utf-8")
+    write_supla_config(cfg(active, *original_channels), out, "s", "m")
+    active_id = load_lock(out).channels[active_number]["subdevice_id"]
+    detached_channels = [
+        {
+            "name": channel["name"], "type": "onoff", "supla_channel": channel["supla_channel"],
+            "detached": True, "former_node_id": 9, "former_endpoint": channel["endpoint"],
+        }
+        for channel in original_channels
+    ]
+    detached_id = load_lock(out).channels[detached_number].get("subdevice_id")
+    replacement = {**active, "node_id": 9}
+    write_supla_config(cfg(replacement, *detached_channels), out, "s", "m")
+
+    new_output = dev("new_output", 3, node=9, endpoint=2)
+    write_supla_config(cfg(replacement, *detached_channels, new_output), out, "s", "m")
+    groups = {
+        group["id"]: group["channels"]
+        for group in yaml.safe_load(out.read_text(encoding="utf-8"))["m2s"]["subdevices"]
+    }
+    expected = {active_id: [active_number, 3]}
+    if detached_id is not None:
+        expected[detached_id] = [detached_number, detached_number + 1]
+    assert groups == expected

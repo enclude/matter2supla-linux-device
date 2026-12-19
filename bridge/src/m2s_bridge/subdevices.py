@@ -75,16 +75,21 @@ def update(
     can_identify: Callable[[Device], bool] | None,
 ) -> None:
     """Zachowuje przypisanie podurządzenia przy zamianie węzła i dopisuje tylko nieużywane kanały."""
-    identifiers = {
-        node: lock.channels[dev.supla_channel]["subdevice_id"]
-        for dev in devices
-        if (node := _physical_node(dev)) is not None
-        and "subdevice_id" in lock.channels[dev.supla_channel]
-    }
-    legacy_nodes = {
-        _physical_node(dev) for dev in devices
-        if dev.supla_channel in existing_numbers and "subdevice_id" not in lock.channels[dev.supla_channel]
-    }
+    active_nodes = {dev.node_id for dev in devices if dev.has_node and dev.supla_channel in existing_numbers}
+    identifiers: dict[int, int] = {}
+    legacy_nodes: set[int] = set()
+    for dev in devices:
+        node = _physical_node(dev)
+        if node is None or dev.supla_channel not in existing_numbers:
+            continue
+        # Po zamianie ten sam węzeł może figurować także w odłączonych kanałach innego podurządzenia.
+        if dev.detached and node in active_nodes:
+            continue
+        identifier = lock.channels[dev.supla_channel].get("subdevice_id")
+        if identifier is None:
+            legacy_nodes.add(node)
+        else:
+            identifiers[node] = identifier
     next_id = max(lock.subdevices, default=0) + 1
     members: dict[int, list[Device]] = {}
     for dev in devices:

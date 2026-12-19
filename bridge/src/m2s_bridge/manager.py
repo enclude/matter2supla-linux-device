@@ -50,7 +50,6 @@ from .replace import ReplaceError, Slot
 from .supla_config import (
     SUPLA_TYPES,
     ChannelConflictError,
-    channel_deletion_enabled,
     check_lock_file,
     forget_registration,
     load_lock,
@@ -1684,18 +1683,15 @@ class Manager:
                             or members != subdevice_channels):
                         raise ManagerError("Potwierdź wszystkie kanały podurządzenia SUPLA. Odśwież panel.")
                 numbers = set(members or [number])
-                last = not any(d.supla_channel >= 0 and d.supla_channel not in numbers for d in self.config.devices)
-                if last and self.supla_output:
-                    lock = load_lock(self.supla_output)
-                    if lock and not channel_deletion_enabled(default=lock.channel_deletion):
-                        raise ManagerError("Bez flag usuwania najpierw dodaj inny kanał. "
-                                           "Po wycofaniu ostatniego bramka nie zgłosi konfliktu w Cloud.")
+                # Cloud po usunięciu może wstrzymać nowe numery aż do udanej
+                # rejestracji z już znanymi kanałami. Pustej listy nie da się zgłosić.
+                lock = load_lock(self.supla_output) if self.supla_output else None
+                if not lock or not (lock.registered & set(lock.channels) - numbers - lock.held):
+                    raise ManagerError("Najpierw zarejestruj w SUPLA inny kanał poza usuwanymi. "
+                                       "Po usunięciu ostatniego serwer może zablokować dodawanie kanałów.")
                 await self._retire(numbers, "panel")
             except ChannelConflictError as err:
                 raise ManagerError(str(err)) from None
-        if last:
-            return ("Wycofano ostatnie kanały SUPLA. Usuń je też w SUPLA Cloud. "
-                    "Bramka połączy się z SUPLA po dodaniu nowego kanału.")
         if len(numbers) > 1:
             return (f"Wycofano kanały {', '.join(map(str, members))}. Usuń podurządzenie w SUPLA Cloud "
                     "na liście kanałów z oznaczeniem „Konflikt”. Do tego czasu bramka jest w SUPLA offline.")

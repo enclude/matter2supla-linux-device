@@ -289,15 +289,19 @@ async def test_cloud_removes_all_channels_in_group(manager, paths):
     assert channel_numbers(paths) == [2, 3, 4, 5, 6]
 
 
-async def test_last_subdevice_stops_registration_and_preserves_numbers(paths, monkeypatch):
-    config = parse_config({"devices": devices()[:2]})
+@pytest.mark.parametrize("flags", ["on", "off"])
+async def test_last_registered_subdevice_cannot_be_removed(paths, monkeypatch, flags):
+    from m2s_bridge.supla_config import mark_registered, set_hold_new
+
+    monkeypatch.setenv("M2S_CHANNEL_DELETION", flags)
+    config = parse_config({"devices": devices()[:3]})
     manager = Manager(config, paths[0], paths[1], "svr.example.org", "user@example.org")
     manager.regenerate_supla()
-    monkeypatch.setenv("M2S_CHANNEL_DELETION", "off")
-    with pytest.raises(ManagerError, match="ostatniego"):
-        await manager.remove_channel("plug", [0, 1])
-    assert paths[1].exists()
-    monkeypatch.setenv("M2S_CHANNEL_DELETION", "on")
-    await manager.remove_channel("plug", [0, 1])
-    assert not paths[1].exists()
-    assert set(load_lock(paths[1]).retired) == {0, 1}
+    mark_registered(paths[1], [0, 1])
+    for hold in (False, True):
+        if hold:
+            set_hold_new(paths[1])
+        with pytest.raises(ManagerError, match="ostatniego"):
+            await manager.remove_channel("plug", [0, 1])
+        assert paths[1].exists()
+        assert not load_lock(paths[1]).retired

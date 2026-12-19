@@ -3,6 +3,8 @@
 
 """Panel: usunięcie kanału z SUPLA (z potwierdzeniem) i stan kanałów SUPLA w /api/state."""
 
+from conftest import make_node
+from m2s_bridge.supla_config import mark_registered
 from test_web import make
 
 
@@ -14,8 +16,12 @@ async def test_remove_supla_channel_requires_confirmation(tmp_path):
         assert manager.config.devices[0].supla_channel == 0
         r = await client.post("/api/devices/grillplats_1/remove-supla", json={"confirm": True})
         body = await r.json()
-        assert r.status == 200 and "ostatnie" in body["message"]
-        assert not manager.supla_output.exists()
+        assert r.status == 400 and "ostatniego" in body["error"]
+        await manager.core.matter_connected(manager.matter_client, [make_node(on=False), make_node(node_id=2, on=True)])
+        await manager.auto_add()
+        mark_registered(manager.supla_output, [0, 1])
+        r = await client.post("/api/devices/grillplats_1/remove-supla", json={"confirm": True})
+        assert r.status == 200 and "Konflikt" in (await r.json())["message"]
         assert all(d.supla_channel != 0 for d in manager.config.devices)
         state = await (await client.get("/api/state")).json()
         retired = state["supla_channels"]["retired"]
