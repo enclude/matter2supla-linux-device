@@ -480,9 +480,11 @@ def check_lock(config: Config, locked: dict[str, dict[str, str]], retired: Itera
 
 def check_lock_file(config: Config, output: str | Path) -> None:
     """Kontrola konfiguracji z blokadą kanałów obok pliku SUPLA (przed zapisem devices.yaml).
-    Brak blokady = nic do sprawdzenia."""
+    Przy braku blokady sprawdza istniejący plik SUPLA."""
     lock = load_lock(output)
     if lock is None:
+        existing, _ = _existing_config(Path(output))
+        check_lock(config, {str(n): entry for n, entry in existing.items()})
         return
     check_lock(config, {str(n): e for n, e in lock.channels.items()}, lock.retired)
     _check_subdevice_channels(_ordered(config), lock)
@@ -528,7 +530,10 @@ def write_supla_config(
     if old is not None:
         existing_numbers = old.used_numbers()
     else:
-        existing_numbers, lock.channel_deletion = _existing_config(output)
+        existing, lock.channel_deletion = _existing_config(output)
+        if not force:
+            check_lock(config, {str(n): entry for n, entry in existing.items()})
+        existing_numbers = set(existing)
     subdevices.update(config, _ordered(config), lock, existing_numbers, nodes or {}, can_identify)
     document = build_supla_config(config, server, mail, exclude=lock.held,
                                   channel_deletion=channel_deletion_enabled(default=lock.channel_deletion), lock=lock)
@@ -544,10 +549,10 @@ def write_supla_config(
     return output
 
 
-def _existing_config(output: Path) -> tuple[set[int], bool | None]:
+def _existing_config(output: Path) -> tuple[dict[int, dict[str, Any]], bool | None]:
     """Zastana konfiguracja bez blokady: zachowaj samodzielne kanały i ustawienie flag usuwania."""
     if not output.exists():
-        return set(), None
+        return {}, None
     try:
         previous = yaml.safe_load(output.read_text(encoding="utf-8"))
     except yaml.YAMLError as err:
@@ -555,8 +560,9 @@ def _existing_config(output: Path) -> tuple[set[int], bool | None]:
             "nie można odczytać istniejącej konfiguracji SUPLA bez blokady. Przywróć pasującą kopię "
             f"{LOCK_FILE_NAME}"
         ) from err
-    previous = previous if isinstance(previous, dict) else {}
-    m2s = previous.get("m2s") or {}
+    if not isinstance(previous, dict):
+        raise ChannelConflictError("istniejąca konfiguracja SUPLA bez blokady nie jest mapą YAML")
+    m2s = previous.get("m2s", {})
     if not isinstance(m2s, dict):
         raise ChannelConflictError("nieprawidłowa sekcja m2s w istniejącej konfiguracji SUPLA bez blokady")
     if "subdevices" in m2s:
@@ -567,15 +573,21 @@ def _existing_config(output: Path) -> tuple[set[int], bool | None]:
     channel_deletion = m2s.get("channel_deletion", False)
     if not isinstance(channel_deletion, bool):
         raise ChannelConflictError("nieprawidłowe ustawienie flag usuwania kanałów w konfiguracji SUPLA")
-    channels = previous.get("channels", [])
+    channels = previous.get("channels")
     if not isinstance(channels, list):
         raise ChannelConflictError("nieprawidłowa lista kanałów w istniejącej konfiguracji SUPLA bez blokady")
-    numbers = {
-        _number(entry.get("channel_number", index), "konfiguracja SUPLA")
-        for index, entry in enumerate(channels)
-        if isinstance(entry, dict)
-    }
-    return numbers, channel_deletion
+    entries = {}
+    for index, entry in enumerate(channels):
+        if not isinstance(entry, dict) or not isinstance(entry.get("type"), str):
+            raise ChannelConflictError("brak typu kanału w istniejącej konfiguracji SUPLA bez blokady")
+        try:
+            number = _number(entry.get("channel_number", index), "konfiguracja SUPLA")
+        except ValueError as err:
+            raise ChannelConflictError(str(err)) from err
+        if number in entries:
+            raise ChannelConflictError(f"numer {number} powtarza się w istniejącej konfiguracji SUPLA bez blokady")
+        entries[number] = entry
+    return entries, channel_deletion
 
 
 def _load_lock_lenient(output: Path) -> ChannelLock | None:

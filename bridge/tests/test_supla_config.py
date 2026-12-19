@@ -222,6 +222,29 @@ def test_missing_lock_keeps_existing_deletion_setting(tmp_path, monkeypatch, old
     assert yaml.safe_load(out.read_text(encoding="utf-8"))["m2s"] == {"channel_deletion": bool(old_flag)}
 
 
+def test_missing_lock_checks_existing_channel_type_and_number(tmp_path):
+    out = tmp_path / "supla-device.yaml"
+    plug = dev("plug", 0)
+    meter = dev("meter", 1, node=1, type="meter", measurements=["power"])
+    config = cfg(plug, meter)
+    document = build_supla_config(config, "s", "m")
+    document["channels"][1]["type"] = "ElectricityMeterParsed"
+    before = yaml.safe_dump(document)
+    out.write_text(before, encoding="utf-8")
+
+    with pytest.raises(ChannelConflictError, match="zmienił typ"):
+        write_supla_config(cfg(plug, {**meter, "type": "thermo", "measurements": ["temperature"]}), out, "s", "m")
+    with pytest.raises(ChannelConflictError, match="został usunięty"):
+        check_lock_file(cfg(plug), out)
+    with pytest.raises(ChannelConflictError, match="został usunięty"):
+        write_supla_config(cfg(plug), out, "s", "m")
+    assert out.read_text(encoding="utf-8") == before
+    assert not (tmp_path / LOCK_FILE_NAME).exists()
+
+    write_supla_config(config, out, "s", "m")
+    assert load_lock(out).channels[1]["type"] == "MatterMeter"
+
+
 def test_cli_preserves_subdevices_and_requires_matching_lock(tmp_path, capsys):
     out = tmp_path / "supla-device.yaml"
     config_path = tmp_path / "devices.yaml"
