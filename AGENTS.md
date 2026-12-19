@@ -1,6 +1,6 @@
 # AGENTS.md - Matter2Supla Linux
 
-Wspólne instrukcje dla Fable, Astry i pozostałych agentów. Bramka łączy Matter (Thread i Wi-Fi) i Zigbee z kanałami jednego urządzenia SUPLA. Kod i testy opisują bieżące zachowanie. Rozbieżność z zasadami bezpieczeństwa lub decyzją właściciela zgłoś jako problem.
+Wspólne instrukcje dla Claude, Fable, Astry i pozostałych agentów. Bramka łączy Matter (Thread i Wi-Fi) i Zigbee z kanałami jednego urządzenia SUPLA. Kod i testy opisują bieżące zachowanie. Rozbieżność z zasadami bezpieczeństwa lub decyzją właściciela zgłoś jako problem.
 
 ## Organizacja pracy
 
@@ -10,6 +10,13 @@ Wspólne instrukcje dla Fable, Astry i pozostałych agentów. Bramka łączy Mat
 - Przed nową funkcją przeczytaj właściwe wiersze tabel „Stan realizacji” w [planie bramki](docs/dla-rozwijajacych/plan-esp-import-zigbee.md#stan-realizacji) i [planie koordynatora](docs/dla-rozwijajacych/plan-zigbee-koordynator-esp.md#stan-realizacji). Po zamknięciu punktu popraw odpowiednie tabele i `README.md`. Dokumentację aktualizuj razem z kodem.
 - Małe commity po polsku, bez stopek o AI lub współautorach. Dodawaj pliki po nazwie. Przed każdym commitem obejrzyj `git diff --cached` i sprawdź prywatność, także na zrzutach. Uwzględniaj wyłącznie swój zakres. Sesja główna robi push po większym kawałku pracy. **Tag i wydanie tylko na wyraźne polecenie właściciela.**
 - W raporcie rozdziel sprzęt (co, na czym i kiedy), testy z atrapami lub w kontenerze oraz rzeczy tylko napisane. Wymień istotne pominięcia. Historyczny test urządzenia nie potwierdza działania nowej wersji.
+
+## Lokalne notatki między sesjami
+
+- Po `git status -sb` odczytaj `.local-notes/status.md`, jeśli istnieje. Ścieżkę licz od katalogu głównego klonu. W dodatkowym drzewie pracy (`git worktree`) użyj tego samego pliku przy głównym drzewie z pierwszego wpisu `git worktree list --porcelain`. Jeżeli narzędzie nie wczytuje `AGENTS.md` automatycznie, wskaż mu oba pliki na początku sesji.
+- Gdy zmieni się stan pracy, uzupełnij `.local-notes/status.md`. Zapisz datę, decyzje właściciela, wyniki sprawdzeń i otwarte sprawy potrzebne kolejnej sesji. Przed zapisem przeczytaj plik ponownie i zachowaj bieżące wpisy innych agentów. Podaj gałąź lub commit, gdy wynik zależy od wersji. Jeśli pliku brakuje, utwórz go przy pierwszej aktualizacji.
+- `.local-notes/` jest ignorowany przez Git i dostępny w tym lokalnym klonie. Wspólne notatki zapisuj bez sekretów i z symbolami zamiast danych instalacji. Dane instalacji pozostają w oddzielnych prywatnych notatkach właściciela.
+- Trwałe informacje dla użytkowników i rozwijających zapisuj w `README.md` i `docs/`. Stan lokalnej instalacji oraz informacje do przekazania kolejnej sesji zapisuj w `.local-notes/`.
 
 ## Granice zmian
 

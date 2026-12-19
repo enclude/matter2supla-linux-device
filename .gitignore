@@ -9,6 +9,9 @@ pre-restore-*/
 # config/ należy do łącznika i nie ma w nim plików z repozytorium (wzory: devices.example.yaml, mosquitto/)
 /config/
 
+# Lokalne notatki między sesjami
+/.local-notes/
+
 # Python
 __pycache__/
 *.egg-info/
