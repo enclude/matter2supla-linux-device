@@ -2,6 +2,8 @@
 
 Nowe wersje bramki to obrazy kontenerów `bridge` i `supla-device` w GitHub Container Registry. Panel informuje o nowym wydaniu, a aktualizację uruchamiasz ręcznie: jednym poleceniem na hoście albo - po włączeniu na hoście - przyciskiem „Aktualizuj” w panelu ([niżej](#aktualizacja-z-panelu)); ustawienia, parowania i tożsamość SUPLA zostają.
 
+**Przejście z 0.8.0 lub 0.8.1 na [0.8.2](../wydania/v0.8.2.md).** Jeśli panel zgłasza „Host nie podjął zlecenia aktualizacji”, w konsoli hosta jako root wykonaj `cd /opt/matter2supla && ./host/update.sh 0.8.2`. Potwierdź aktualizację. Skrypt wykona kopię i odświeży jednostki systemd. W poprzednich wydaniach skrypt aktualizacji z panelu nie miał prawa wykonywania.
+
 **Przejście z 0.6.0 na [0.7.0](../wydania/v0.7.0.md).** Użyj zwykłej aktualizacji. Zachowaj kopię z plikiem `config/supla/channels.lock.json`. Dotychczasowe kanały zachowają numery i układ w Cloud. [Podurządzenia](kanaly.md#podurządzenia-supla) pojawią się przy dodawaniu nowych urządzeń. Do [importu Z2S](zigbee.md#kopia-z-z2s-zigbee2supla) potrzebujesz też firmware koordynatora Wi-Fi z obsługą importu. Aktualizacja hosta nie wgrywa go na radio.
 
 Na telefonie wybierz [„Menu”](panel.md#zakładki) → „Ustawienia”.

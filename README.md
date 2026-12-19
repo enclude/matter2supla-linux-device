@@ -2,6 +2,8 @@
 
 Bramka na Linuksie łączy urządzenia **Matter** (Thread i Wi-Fi) oraz **Zigbee** z SUPLA Cloud. Sterujesz nimi w aplikacji SUPLA i w lokalnym panelu WWW. Kanały należą do jednego urządzenia „Matter2Supla”.
 
+**[Wydanie 0.8.2](docs/wydania/v0.8.2.md)** naprawia uruchamianie aktualizacji i importu ESP z panelu. Z wersji 0.8.0 i 0.8.1 przejdź na 0.8.2 [z konsoli hosta](docs/instrukcja/aktualizacje.md).
+
 **[Wydanie 0.8.1](docs/wydania/v0.8.1.md)** pozwala [przenieść sieć Thread i sparowane urządzenia Matter](docs/instrukcja/import-z-esp.md#który-tryb-wybrać) także z ESP 0.1.39 i 0.1.40. Dodaje grupy świateł z samą regulacją jasności oraz wybór anteny na XIAO ESP32-C6 z odpowiednim firmware.
 
 Aktualizacja z 0.6.0 i 0.7.0 działa z panelu lub przez `sudo ./host/update.sh`. Starsza instalacja wymaga [jednorazowego przeniesienia danych z wersji 0.5.x i starszych](docs/instrukcja/aktualizacje.md#aktualizacja-z-wersji-05x-i-starszych). Samo `host/update.sh` nie wystarczy.
