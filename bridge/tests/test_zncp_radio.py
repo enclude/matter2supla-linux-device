@@ -185,11 +185,14 @@ async def test_coordinator_group_membership_goes_to_box_table(box, tmp_path):
     grup pudełka, a po restarcie łącznika (świeże pudełko) wrócić z bazy zigpy."""
     app = await _app(tmp_path)
     try:
-        await app._device.add_to_group(0x0000, name="Lightlink Group")
-        assert (0x0000, 1) in box.groups
-        assert 0x0000 in app.groups and app._device.endpoints[1].unique_id in app.groups[0x0000]
-        await app._device.endpoints[1].remove_from_group(0x0000)
-        assert (0x0000, 1) not in box.groups
+        await app._device.add_to_group(0x0385, name="Piloty")
+        assert (0x0385, 1) in box.groups
+        assert 0x0385 in app.groups and app._device.endpoints[1].unique_id in app.groups[0x0385]
+        await app._device.endpoints[1].remove_from_group(0x0385)
+        assert (0x0385, 1) not in box.groups
+        # Grupy 0 stos nie przyjmuje: odmowa bez udawania członkostwa (zha: grupa Lightlink pilota).
+        assert await app._device.endpoints[1].add_to_group(0x0000, name="Lightlink Group") != 0
+        assert (0x0000, 1) not in box.groups and 0x0000 not in app.groups
         await app._device.add_to_group(0x1234)
     finally:
         await app.shutdown()

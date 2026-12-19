@@ -567,3 +567,78 @@ def test_retry_cap_short_for_network_box():
     usb = zb.ZigbeeService(ZigbeeSettings(radio="znp", path="/dev/zigbee"), core=None)
     assert box.retry_max_sec() <= 15
     assert usb.retry_max_sec() == zb.RETRY_MAX_SEC
+
+
+class _RemoteZdo:
+    """ZDO pilota: śpi przez pierwsze `asleep` zapytań, potem odpowiada i trzyma tablicę powiązań."""
+
+    def __init__(self, ieee, coordinator, asleep=2):
+        from zigpy.zdo.types import Binding, MultiAddress
+
+        self.asleep = asleep
+        self.calls = []
+        self.table = [Binding(SrcAddress=ieee, SrcEndpoint=1, ClusterId=6,
+                              DstAddress=MultiAddress(addrmode=3, ieee=coordinator, endpoint=1))]
+
+    async def request(self, command, *args):
+        from zigpy.zdo.types import Binding, ZDOCmd
+
+        self.calls.append(command)
+        if self.asleep:
+            self.asleep -= 1
+            await asyncio.sleep(10)
+        if command == ZDOCmd.Mgmt_Bind_req:
+            return [0, len(self.table), args[0], self.table[args[0]:]]
+        src, ep, cluster, dst = args
+        entry = Binding(SrcAddress=src, SrcEndpoint=ep, ClusterId=cluster, DstAddress=dst)
+        if command == ZDOCmd.Bind_req:
+            self.table.append(entry)
+        else:
+            self.table = [e for e in self.table if e.serialize() != entry.serialize()]
+        return [0]
+
+
+async def test_remote_bound_to_coordinator_group(monkeypatch):
+    """Pilot IKEA: przyciski na grupę 0 nie dochodzą (stos jej nie przyjmuje) - klastry OnOff i LevelControl
+    wiązane z grupą 0x0385, koordynator w tej grupie, zdublowane powiązanie unicast usunięte."""
+    types = pytest.importorskip("zigpy.types")
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(zb, "REMOTE_BIND_TRY_SEC", 0.05)
+    coordinator, remote = types.EUI64.convert("00:12:4b:00:00:00:00:01"), types.EUI64.convert("00:12:4b:00:00:00:00:02")
+    groups = []
+
+    async def add_to_group(group, name=None):
+        groups.append(group)
+
+    app = SimpleNamespace(_device=SimpleNamespace(add_to_group=add_to_group),
+                          state=SimpleNamespace(node_info=SimpleNamespace(ieee=coordinator)))
+    zdo = _RemoteZdo(remote, coordinator)
+    zdev = SimpleNamespace(ieee=remote, zdo=zdo, endpoints={
+        0: SimpleNamespace(), 1: SimpleNamespace(in_clusters={0: None, 1: None}, out_clusters={3: None, 6: None, 8: None})})
+    assert zb.is_controller(zdev)
+    service = zb.ZigbeeService(ZigbeeSettings(radio="m2s-ncp", path="box:///config/radios.json"), core=None)
+    service.gateway = SimpleNamespace(application_controller=app)
+    lines = await service.bind_remote(zdev)
+    assert groups == [zb.REMOTE_GROUP]
+    targets = {(int(e.ClusterId), int(e.DstAddress.addrmode)) for e in zdo.table}
+    assert targets == {(6, 1), (8, 1)}  # obie na grupę, unicast do koordynatora usunięty
+    assert any("klaster 0x0006 -> grupa 0x0385: ok" in line for line in lines)
+    assert any("usunięte powiązanie" in line for line in lines)
+    # Pilot, który nie budzi się wcale: czytelna informacja zamiast wyjątku.
+    monkeypatch.setattr(zb, "REMOTE_BIND_WINDOW_SEC", 0.3)
+    zdev.zdo = _RemoteZdo(remote, coordinator, asleep=1000)
+    lines = await service.bind_remote(zdev)
+    assert any("brak odpowiedzi" in line for line in lines)
+
+
+def test_bind_results_shown_at_info(caplog):
+    import logging
+
+    zb.show_bind_results()
+    logger = logging.getLogger("zha.zigbee.cluster_config")
+    with caplog.at_level(logging.INFO):
+        logger.debug("[%s] Failed to bind cluster %s: %s", "aa", "on_off", "timeout")
+        logger.debug("[%s] Failed to read attributes %s from cluster %s: %s", "aa", [], "basic", "x")
+    assert "Failed to bind cluster on_off" in caplog.text and "Failed to read" not in caplog.text
+    assert all(r.levelname == "INFO" for r in caplog.records if "bind" in r.getMessage())

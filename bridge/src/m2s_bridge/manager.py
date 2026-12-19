@@ -2305,11 +2305,14 @@ class Manager:
         if not is_zigbee(node_id):
             raise ManagerError("ponowne rozpoznanie dotyczy urządzeń Zigbee")
         try:
-            await self._zigbee_service().reconfigure(node_id)
+            details = await self._zigbee_service().reconfigure(node_id)
         except ZigbeeError as err:
             raise ManagerError(f"ponowne rozpoznanie nie powiodło się: {err}") from None
         await self.auto_add()
-        return f"{node_text(node_id)}: ponowne rozpoznanie zakończone."
+        text = f"{node_text(node_id)}: ponowne rozpoznanie zakończone."
+        if details:
+            text += "\nPilot:\n- " + "\n- ".join(details)
+        return text
 
     async def zigbee_map_view(self, refresh: bool = False) -> dict[str, Any]:
         """Mapa sieci Zigbee (ten sam model co mapa Thread); `refresh` = skan tablic koordynatora i routerów."""

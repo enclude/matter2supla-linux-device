@@ -100,6 +100,11 @@ class M2sGroupEndpoint(zigpy.endpoint.Endpoint):
 
     async def add_to_group(self, grp_id: int, name: str | None = None) -> zcl_f.Status:
         app = self.device.application
+        if grp_id == 0:
+            # Stos w pudełku nie przyjmuje grupy 0 (zha dopisuje do niej koordynator dla pilotów Lightlink,
+            # które nie podały swoich grup) - piloty wiąże z grupą zigbee.REMOTE_GROUP ponowne rozpoznanie.
+            log.info("pudełko Zigbee: grupa 0x0000 nieobsługiwana przez stos - pilot zostanie powiązany z inną")
+            return zcl_f.Status.FAILURE
         await app._subscribe_to_multicast_group(t.Group(grp_id), self.endpoint_id)
         group = app.groups.add_group(grp_id, name)
         group.add_member(self)
@@ -216,6 +221,9 @@ class ControllerApplication(zigpy.application.ControllerApplication):
         for group_id, group in list(self.groups.items()):
             for endpoint in list(group.values()):
                 if endpoint.device.ieee != coordinator:
+                    continue
+                if group_id == 0:  # zapis sprzed obsługi grup (stos grupy 0 nie przyjmuje)
+                    group.remove_member(endpoint)
                     continue
                 try:
                     await self._subscribe_to_multicast_group(t.Group(group_id), endpoint.endpoint_id)

@@ -61,6 +61,14 @@ GROUP_PREFIX = "m2s:"  # nazwa natywnej grupy Zigbee dla grupy świateł łączn
 GROUP_ID_RANGE = (0x0100, 0xFEFF)  # jak w zha: poniżej 0x0100 przydzielają piloty touchlink
 TAKEOVER_NAME = "takeover.json"  # kopia z Zigbee2MQTT czekająca na zapis do radia (zawiera klucz sieci)
 ENERGY_SCAN_CHANNELS = zm.CHANNELS
+# Piloty: klastry wyjściowe (OnOff, LevelControl, Scenes) wiązane z grupą, w której jest koordynator - jak
+# `default_bind_group` 901 w Zigbee2MQTT. Piloty IKEA bez powiązania wysyłają przyciski na grupę 0x0000,
+# a stos w pudełku z koordynatorem grupy 0 nie przyjmuje; powiązań z urządzeniem (unicast) część pilotów
+# nie obsługuje. Pilot śpi, więc każde zapytanie ponawiamy, dopóki go nie obudzi naciśnięcie przycisku.
+REMOTE_GROUP = 0x0385
+REMOTE_BIND_CLUSTERS = (0x0006, 0x0008, 0x0005)
+REMOTE_BIND_WINDOW_SEC = 90.0
+REMOTE_BIND_TRY_SEC = 9.0
 
 # Dostępność urządzeń zasilanych z sieci. Biblioteka zha uznaje je za niedostępne dopiero po
 # `consider_unavailable_mains` ciszy i dwóch nieudanych pytaniach (co 30-45 s), czyli po 10 min z hakiem
@@ -312,6 +320,42 @@ def _controller_class(radio: str) -> Any:
     return RadioType[radio].controller
 
 
+class _BindResultsAtInfo(logging.Filter):
+    """Wyniki powiązań i raportowania z konfiguracji zha (u niej DEBUG) w dzienniku łącznika jako INFO."""
+
+    SHOWN = ("[%s] Bound cluster", "[%s] Failed to bind cluster", "[%s] Configured reporting",
+             "[%s] Failed to configure reporting", "[%s] async_configure_cluster")
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if str(record.msg).startswith(self.SHOWN):
+            if record.levelno < logging.INFO:
+                record.levelno, record.levelname = logging.INFO, "INFO"
+            return True
+        return record.levelno >= logging.INFO
+
+
+def show_bind_results() -> None:
+    logger = logging.getLogger("zha.zigbee.cluster_config")
+    if not any(isinstance(f, _BindResultsAtInfo) for f in logger.filters):
+        logger.addFilter(_BindResultsAtInfo())
+    if logger.getEffectiveLevel() > logging.DEBUG:
+        logger.setLevel(logging.DEBUG)
+
+
+def is_controller(zigpy_device: Any) -> bool:
+    """Pilot albo przycisk: wysyła OnOff (klaster wyjściowy), a sam nie ma OnOff do sterowania."""
+    endpoints = [ep for ep_id, ep in getattr(zigpy_device, "endpoints", {}).items()
+                 if ep_id not in zm.SKIPPED_ENDPOINTS and hasattr(ep, "out_clusters")]
+    sends = any(zm.ONOFF in ep.out_clusters for ep in endpoints)
+    return sends and not any(zm.ONOFF in getattr(ep, "in_clusters", {}) for ep in endpoints)
+
+
+def _binding_text(entry: Any) -> str:
+    dst = entry.DstAddress
+    target = f"grupa 0x{int(dst.nwk):04x}" if int(dst.addrmode) == 1 else f"{dst.ieee}:{int(dst.endpoint)}"
+    return f"ep {int(entry.SrcEndpoint)} klaster 0x{int(entry.ClusterId):04x} -> {target}"
+
+
 def _identify_done(task: asyncio.Task[Any]) -> None:
     if task.cancelled():
         return
@@ -346,6 +390,7 @@ async def create_gateway(settings: ZigbeeSettings, data_dir: Path, channel: int 
 
     gateway = await Gateway.async_from_config(build_zha_data(settings, data_dir, channel))
     quiet_identify_on_join(gateway)
+    show_bind_results()
     await gateway.async_initialize()
     await gateway.async_initialize_devices_and_entities()
     return gateway
@@ -838,8 +883,15 @@ class ZigbeeService:
             if str(device.ieee) == ieee:
                 self._watch(device)
                 await self._push(device)
+                if joined_now and is_controller(device.device):
+                    self._spawn(self._bind_new_remote(device.device), "powiązanie pilota")
         if self.on_ready is not None:
             await self.on_ready(zigbee_key(ieee), joined_now)
+
+    async def _bind_new_remote(self, zdev: Any) -> None:
+        """Świeżo sparowany pilot jeszcze nie śpi - od razu wiążemy go z grupą koordynatora."""
+        lines = await self.bind_remote(zdev)
+        log.info("Zigbee: pilot %s po sparowaniu: %s", zdev.ieee, "; ".join(lines) or "bez zmian")
 
     # --- dostępność urządzeń zasilanych z sieci ---------------------------------------------------
 
@@ -1291,7 +1343,7 @@ class ZigbeeService:
         used = set(self.gateway.application_controller.groups)
         for _ in range(100):
             candidate = random.randint(*GROUP_ID_RANGE)
-            if candidate not in used:
+            if candidate not in used and candidate != REMOTE_GROUP:
                 return candidate
         raise ZigbeeError("brak wolnego numeru grupy Zigbee")
 
@@ -1483,7 +1535,7 @@ class ZigbeeService:
             "endpoints": endpoints,
         }
 
-    async def reconfigure(self, node_id: int) -> None:
+    async def reconfigure(self, node_id: int) -> list[str]:
         """Ponowne rozpoznanie urządzenia (jak „Interview” / „Reconfigure” w Zigbee2MQTT i ZHA).
 
         Odczyt deskryptorów, powiązania i raportowanie atrybutów od nowa, potem odczyt atrybutów (także
@@ -1494,20 +1546,115 @@ class ZigbeeService:
         ieee = str(device.ieee)
         self._busy = f"ponowne rozpoznanie {ieee}"
         try:
-            async with asyncio.timeout(RECONFIGURE_TIMEOUT_SEC):
-                reinterview = getattr(self.gateway, "async_reinterview_device", None)
-                if reinterview is not None:
-                    await reinterview(device.ieee)
-                else:
-                    await device.async_configure()
-                    await device.async_initialize(from_cache=False)
-        except Exception as err:  # noqa: BLE001 - brak odpowiedzi, urządzenie uśpione, błąd radia
-            self._note_failure(f"{ieee} ponowne rozpoznanie", err)
-            raise ZigbeeError(_describe(err)) from None
+            try:
+                async with asyncio.timeout(RECONFIGURE_TIMEOUT_SEC):
+                    reinterview = getattr(self.gateway, "async_reinterview_device", None)
+                    if reinterview is not None:
+                        await reinterview(device.ieee)
+                    else:
+                        await device.async_configure()
+                        await device.async_initialize(from_cache=False)
+            except Exception as err:  # noqa: BLE001 - brak odpowiedzi, urządzenie uśpione, błąd radia
+                self._note_failure(f"{ieee} ponowne rozpoznanie", err)
+                raise ZigbeeError(_describe(err)) from None
+            self._rewatch(ieee)
+            log.info("Zigbee: ponowne rozpoznanie %s zakończone", ieee)
+            device = self._device(node_id)
+            if not is_controller(device.device):
+                return []
+            # Pilot: przyciski mają dochodzić do koordynatora niezależnie od tego, co zha ustaliło wyżej.
+            self._busy = f"powiązanie pilota {ieee}"
+            return await self.bind_remote(device.device)
         finally:
             self._busy = None
-        self._rewatch(ieee)
-        log.info("Zigbee: ponowne rozpoznanie %s zakończone", ieee)
+
+    # --- piloty: powiązanie z grupą koordynatora ------------------------------------------------------
+
+    async def _zdo_retry(self, zdev: Any, command: Any, *args: Any, deadline: float) -> Any:
+        """Zapytanie ZDO do uśpionego urządzenia: ponawiane co REMOTE_BIND_TRY_SEC aż do `deadline`."""
+        last: BaseException | None = None
+        while time.monotonic() < deadline:
+            try:
+                async with asyncio.timeout(min(REMOTE_BIND_TRY_SEC, max(1.0, deadline - time.monotonic()))):
+                    return await zdev.zdo.request(command, *args)
+            except Exception as err:  # noqa: BLE001 - uśpione, poza zasięgiem, błąd nadania
+                last = err
+                await asyncio.sleep(0.5)
+        raise last if last is not None else TimeoutError()
+
+    async def _binding_table(self, zdev: Any, deadline: float) -> list[Any] | None:
+        from zigpy.zdo.types import ZDOCmd
+
+        entries: list[Any] = []
+        start = 0
+        try:
+            while True:
+                rsp = await self._zdo_retry(zdev, ZDOCmd.Mgmt_Bind_req, start, deadline=deadline)
+                status, total, _index, chunk = rsp[0], rsp[1], rsp[2], list(rsp[3] or [])
+                if int(status) != 0:
+                    log.info("Zigbee: %s - tablica powiązań: status %s", zdev.ieee, status)
+                    return None
+                entries.extend(chunk)
+                start += len(chunk)
+                if not chunk or start >= int(total):
+                    return entries
+        except Exception as err:  # noqa: BLE001
+            log.info("Zigbee: %s - odczyt tablicy powiązań nieudany: %s", zdev.ieee, _describe(err))
+            return None
+
+    async def bind_remote(self, zdev: Any) -> list[str]:
+        """Wiąże klastry wyjściowe pilota z grupą REMOTE_GROUP i dopisuje do niej koordynator.
+
+        Pilot musi być obudzony: w trakcie trzeba co 2-3 s naciskać jego przycisk. Zwraca opis dla panelu."""
+        from zigpy.zdo.types import MultiAddress, ZDOCmd
+
+        app = self.gateway.application_controller
+        ieee = str(zdev.ieee)
+        lines: list[str] = []
+        deadline = time.monotonic() + REMOTE_BIND_WINDOW_SEC
+        try:
+            await app._device.add_to_group(REMOTE_GROUP, name="Piloty")
+        except Exception as err:  # noqa: BLE001
+            lines.append(f"koordynator w grupie 0x{REMOTE_GROUP:04x}: błąd ({_describe(err)})")
+        group = MultiAddress(addrmode=1, nwk=REMOTE_GROUP)
+        bound: list[tuple[int, int]] = []
+        for ep_id, endpoint in sorted(zdev.endpoints.items()):
+            if ep_id in zm.SKIPPED_ENDPOINTS or not hasattr(endpoint, "out_clusters"):
+                continue
+            for cluster_id in REMOTE_BIND_CLUSTERS:
+                if cluster_id not in endpoint.out_clusters:
+                    continue
+                what = f"ep {ep_id} klaster 0x{cluster_id:04x} -> grupa 0x{REMOTE_GROUP:04x}"
+                try:
+                    rsp = await self._zdo_retry(zdev, ZDOCmd.Bind_req, zdev.ieee, ep_id, cluster_id, group,
+                                                deadline=deadline)
+                    status = rsp[0]
+                    ok = int(status) == 0
+                    lines.append(f"powiązanie {what}: {'ok' if ok else status}")
+                    if ok:
+                        bound.append((ep_id, cluster_id))
+                except Exception as err:  # noqa: BLE001
+                    lines.append(f"powiązanie {what}: brak odpowiedzi ({_describe(err)})")
+                log.info("Zigbee: %s - %s", ieee, lines[-1])
+        after = await self._binding_table(zdev, deadline) if bound else None
+        if after is not None:
+            log.info("Zigbee: %s - powiązania po: %s", ieee, [_binding_text(e) for e in after] or "brak")
+            lines.append("tablica powiązań pilota: " + ("; ".join(_binding_text(e) for e in after) or "pusta"))
+            # Powiązania unicast z koordynatorem dla tych samych klastrów dałyby każde naciśnięcie dwa razy.
+            coordinator = app.state.node_info.ieee
+            for entry in after:
+                key = (int(entry.SrcEndpoint), int(entry.ClusterId))
+                dst = entry.DstAddress
+                if key in bound and int(dst.addrmode) == 3 and dst.ieee == coordinator:
+                    try:
+                        await self._zdo_retry(zdev, ZDOCmd.Unbind_req, zdev.ieee, key[0], key[1], dst,
+                                              deadline=deadline)
+                        lines.append(f"usunięte powiązanie {_binding_text(entry)} (zdublowałoby naciśnięcia)")
+                    except Exception as err:  # noqa: BLE001
+                        lines.append(f"nie usunięto powiązania {_binding_text(entry)}: {_describe(err)}")
+        elif not bound:
+            lines.append("pilot nie odpowiadał - naciskaj jego przycisk co 2-3 s w trakcie")
+        return lines
 
     def _rewatch(self, ieee: str) -> None:
         """Po przebudowie urządzenia w zha (ponowne rozpoznanie) słuchamy zdarzeń nowych obiektów klastrów."""
