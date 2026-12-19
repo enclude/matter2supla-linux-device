@@ -6,7 +6,11 @@ Zakładka „Automatyzacje” (na telefonie „Akcje”) łączy urządzenia ze 
 
 ## Piloty
 
-![Pilot IKEA BILRESA z przypisanymi gestami (przykładowe dane)](../img/panel-akcje.png)
+![Piloty IKEA BILRESA i E1743 (przykładowe dane)](../img/panel-akcje.png)
+
+**Ostatnia akcja** pokazuje ostatni gest odebrany od pilota i czas według zegara przeglądarki. Widać go również bez przypisania do kanału i podczas edycji. „Próba” nie zmienia tego wpisu. Po restarcie łącznika pole czeka na kolejny gest.
+
+Po przeniesieniu sieci z Zigbee2MQTT naciśnij krótko przycisk, żeby wybudzić pilot. Sam adres w kopii koordynatora nie pozwala określić modelu. Po odczytaniu modelu IKEA E1743 bramka pokazuje pięć gestów, nawet jeśli nie odebrała jeszcze żadnego z nich.
 
 Pilot paruje się jak każde urządzenie - Matter (np. IKEA BILRESA) przez „Urządzenia”, Zigbee przez otwarcie sieci Zigbee. Pilot **nie dostaje kanału SUPLA**: w zakładce „Kanały” stoi na liście urządzeń bez kanału z dopiskiem „pilot” i odnośnikiem „Przypisz przyciski”.
 

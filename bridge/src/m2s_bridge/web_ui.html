@@ -358,7 +358,9 @@
   .act-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; }
   .act-card h3 { font-size: 15px; margin: 0 0 4px; display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
   .act-card .actions { justify-content: flex-start; flex-wrap: wrap; margin-top: 8px; }
-  .act-card.off { opacity: 0.6; }
+  .act-card.off { opacity: 0.75; }
+  .remote-last { margin: 6px 0; font-size: 14px; }
+  .remote-last strong { margin-right: 6px; }
   .bind { display: grid; grid-template-columns: minmax(150px, 1.1fr) minmax(150px, 1.4fr) minmax(130px, 1fr) 72px auto; gap: 6px 8px; align-items: center; padding: 4px 0; border-top: 1px solid var(--line); font-size: 13px; }
   .bind:first-of-type { border-top: 0; }
   .bind select, .bind input { padding: 5px 7px; font-size: 13px; }
@@ -711,7 +713,7 @@
   <section>
     <h2>Piloty <span class="count" id="remotes-count"></span></h2>
     <p class="lead">Przypisz działanie do przycisku pilota. Działa też bez internetu.</p>
-    <details class="more"><summary>Jak to działa?</summary><p>Pilot paruje się jak każde urządzenie (Matter albo Zigbee) i nie dostaje kanału SUPLA. Pilot Zigbee pojawia się tu po pierwszym naciśnięciu przycisku; każdy nowy przycisk dopisuje się do listy, gdy go naciśniesz.</p></details>
+    <details class="more"><summary>Jak to działa?</summary><p>Pilot paruje się jak każde urządzenie (Matter albo Zigbee) i nie dostaje kanału SUPLA. Po imporcie sieci wybudź pilot Zigbee krótkim naciśnięciem. Gdy bramka rozpozna model IKEA E1743, pokaże wszystkie pięć gestów. Ostatnia akcja pokazuje gest odebrany od pilota, także bez przypisania.</p></details>
     <div id="remotes-status"></div>
     <div id="remotes-list"><p class="empty">Wczytywanie…</p></div>
     <div id="remotes-ignored"></div>
@@ -5752,14 +5754,22 @@ function actionPicker(data, binding, onChange) {
 
 async function actionsLoad(force) {
   if ($("tab-akcje").hidden) return;
-  // Bez przebudowy w trakcie edycji: zmienione przypisania i otwarta lista wyboru by przepadły.
-  const focused = document.activeElement;
-  if (!force && (actionsUi.editing.size || ($("tab-akcje").contains(focused) && ["SELECT", "INPUT"].includes(focused.tagName)))) return;
   try {
     const response = await fetch("/api/actions");
     if (response.status === 401) { location.href = "/login"; return; }
     if (!response.ok) throw new Error("błąd " + response.status);
-    actionsUi.data = await response.json();
+    const data = await response.json();
+    // Edycja mogła się zacząć w trakcie pobierania. Zachowaj formularz i otwartą listę.
+    const focused = document.activeElement;
+    if (!force && (actionsUi.editing.size || ($("tab-akcje").contains(focused) && ["SELECT", "INPUT"].includes(focused.tagName)))) {
+      const byId = new Map(data.remotes.remotes.map(r => [r.node_id, r]));
+      for (const card of $("remotes-list").children) {
+        const remote = byId.get(card.dataset.remote);
+        if (remote) updateRemoteStatus(card, remote);
+      }
+      return;
+    }
+    actionsUi.data = data;
     actionsRender();
   } catch (err) {
     notice($("remotes-status"), "bad", "Nie udało się pobrać akcji: " + err.message);
@@ -5777,16 +5787,30 @@ async function actionsAct(fn, statusBox, editKey) {
   actionsLoad(true);
 }
 
+function updateRemoteStatus(card, r) {
+  card.classList.toggle("off", !r.online);
+  const state = r.online ? "dostępny" : r.known ? "niedostępny (śpi albo poza zasięgiem)"
+    : r.transport === "zigbee" ? "oczekuje na kontakt z pilotem" : "brak w kontrolerze";
+  const facts = [r.model_label || r.layout_label, nodeName(r.node_id), state];
+  if (r.battery != null) facts.push(`bateria ${r.battery}%`);
+  card.querySelector(".meta").textContent = facts.join(" · ");
+  card.querySelector(".remote-last span").textContent = r.last
+    ? `${r.last.label} · ${gwWhen(r.last.time)}` : "Brak gestów od uruchomienia łącznika";
+  for (const row of card.querySelectorAll("[data-gesture]")) {
+    row.classList.toggle("hot", !!r.last && row.dataset.gesture === r.last.key && Date.now() / 1000 - r.last.time < 5);
+  }
+}
+
 function remoteCard(r, data) {
   const key = "remote/" + r.node_id;
-  const card = el("div", "act-card" + (r.online ? "" : " off"));
+  const card = el("div", "act-card");
   const head = el("h3", null, r.name || (r.transport === "zigbee" ? "Pilot Zigbee" : "Pilot Matter"));
   head.append(...transportBadges(transportsOf(r)));
   card.append(head);
-  const facts = [r.layout_label, nodeName(r.node_id), r.online ? "dostępny" : (r.known ? "niedostępny (śpi albo poza zasięgiem)" : "brak w kontrolerze")];
-  if (r.battery != null) facts.push(`bateria ${r.battery}%`);
-  if (r.last) facts.push(`ostatnio: ${r.last.label}, ${timeAgo(r.last.time)}`);
-  card.append(el("div", "meta", facts.join(" · ")));
+  card.dataset.remote = r.node_id;
+  const last = el("div", "remote-last");
+  last.append(el("strong", null, "Ostatnia akcja "), el("span"));
+  card.append(el("div", "meta"), last);
   const details = el("details");
   details.open = actionsUi.open.has(key);
   details.ontoggle = () => { if (details.open) actionsUi.open.add(key); else actionsUi.open.delete(key); };
@@ -5802,7 +5826,8 @@ function remoteCard(r, data) {
     inner.append(headRow);
   }
   for (const g of r.gestures) {
-    const row = el("div", "bind" + (r.last && r.last.key === g.key && Date.now() / 1000 - r.last.time < 5 ? " hot" : ""));
+    const row = el("div", "bind");
+    row.dataset.gesture = g.key;
     const picker = actionPicker(data, g.binding, () => actionsUi.editing.add(key));
     pickers.push([g.key, picker]);
     const test = el("button", null, "Próba");
@@ -5856,6 +5881,7 @@ function remoteCard(r, data) {
   };
   tools.append(remove);
   card.append(tools);
+  updateRemoteStatus(card, r);
   return card;
 }
 

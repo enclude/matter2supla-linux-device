@@ -399,7 +399,11 @@ async def actions_demo() -> tuple[object, Path]:
         {"node_id": 25, "available": True, "attributes": {"1/6/0": True, "1/8/0": 200, "1/768/7": 370}},
         {"node_id": 26, "available": True, "attributes": bilresa},
     ])
+    from m2s_bridge.config import zigbee_key
+    pilot = zigbee_key("00:11:22:33:44:55:66:77")
+    demo.core.nodes[pilot] = {"node_id": pilot, "available": True, "attributes": {"0/40/3": "TRADFRI on/off switch"}}
     demo.remotes.sync(demo.core.nodes)
+    demo.remotes.zigbee_event(pilot, {"endpoint_id": 1, "cluster_id": 6, "command": "on"})
     demo.remote_call("rename", 26, "Pilot - salon")
     demo.remote_call("set_bindings", 26, {
         "I:short": {"target": 6, "action": "on"}, "O:short": {"target": 6, "action": "off"},

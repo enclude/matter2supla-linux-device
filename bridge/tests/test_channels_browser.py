@@ -471,3 +471,38 @@ async def test_manual_grillplats_pair_and_dual_relay_choice(tmp_path):
     finally:
         await listener.close()
         await runner.cleanup()
+
+
+async def test_remote_last_gesture_while_editing(tmp_path):
+    from m2s_bridge.config import zigbee_key
+
+    manager, _, runner, listener = await panel(tmp_path, PANEL_PASSWORD, auto_add=False)
+    try:
+        key = zigbee_key("00:11:22:33:44:55:66:77")
+        manager.core.nodes[key] = {"node_id": key, "available": True, "attributes": {"0/40/3": "TRADFRI on/off switch"}}
+        await manager.auto_add()
+        async with playwright_api.async_playwright() as p:
+            browser = await browser_or_skip(p)
+            page = await browser.new_page(viewport={"width": 412, "height": 915})
+            base = f"http://127.0.0.1:{listener.ports[0]}"
+            await page.goto(base + "/login")
+            await page.fill("#password", PANEL_PASSWORD)
+            await page.click("button")
+            await page.wait_for_url(base + "/")
+            await page.goto(base + "/#akcje")
+            card = page.locator("#remotes-list .act-card", has_text="IKEA E1743")
+            await card.wait_for(timeout=5000)
+            assert "Brak gestów" in await card.locator(".remote-last").inner_text()
+            await card.locator("summary").click()
+            picker = card.locator(".bind select").first
+            await picker.focus()
+            handle = await picker.element_handle()
+            manager.remotes.zigbee_event(key, {"endpoint_id": 1, "cluster_id": 6, "command": "on"})
+            await card.locator(".remote-last", has_text="włącz (I)").wait_for(timeout=6000)
+            assert await handle.evaluate("e => e === document.activeElement")
+            assert await card.locator(".bind.hot").count() == 1
+            assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            await browser.close()
+    finally:
+        await listener.close()
+        await runner.cleanup()
