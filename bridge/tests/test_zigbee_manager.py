@@ -124,6 +124,38 @@ async def test_local_plug_control_does_not_turn_meter_into_switch(tmp_path):
         await finish(task)
 
 
+async def test_tongou_ts0011_has_mains_label_and_local_onoff(tmp_path):
+    switch = {
+        **plug_snapshot(),
+        "manufacturer": "_TZ3000_gzvniqjb",
+        "model": "TS0011",
+        "logical_type": "EndDevice",
+        "power_source": "Battery",
+        "endpoints": {"1": {"profile": 260, "device_type": 0x0100,
+                            "in": {"0": {"0": 3, "7": 3}, "3": {}, "4": {}, "5": {}, "6": {"0": 0}},
+                            "out": [10, 25]}},
+    }
+    gateway = FakeGateway([switch])
+    manager, _, task = await make(tmp_path, gateway, auto_add=False)
+    client = await web_client(manager)
+    try:
+        device, = (await (await client.get("/api/zigbee/devices")).json())["devices"]
+        assert device["logical_type"] == "EndDevice" and device["power_source"] == "Mains"
+        assert not device["pinged"] and device["channels"] == []
+        assert device["no_channel_reason"].startswith("obsługiwane, kanał jeszcze niedodany")
+        candidate, = (await (await client.get("/api/state")).json())["candidates"]
+        assert candidate["supported"] and candidate["type"] == "onoff" and candidate["endpoint"] == 1
+        control = candidate["control"]
+        assert control["device_info"]["power_source"] == "Mains"
+        response = await client.post(f"/api/devices/{control['name']}/command", json={"command": "on"})
+        assert response.status == 200
+        assert gateway.devices[PLUG_IEEE].cluster(1, 6).calls[-1][0] == "on"
+        assert not manager.config.devices
+    finally:
+        await client.close()
+        await finish(task)
+
+
 async def test_join_with_channel_and_name(tmp_path):
     gateway = FakeGateway([])
     manager, _, task = await make(tmp_path, gateway)

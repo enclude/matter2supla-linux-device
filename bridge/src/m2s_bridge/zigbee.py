@@ -155,6 +155,15 @@ def _enum_name(value: Any) -> str | None:
     return None if value is None else str(getattr(value, "name", value))
 
 
+def _power_source(device: Any) -> str:
+    # TO-Q-SY1-ZT ma zasilanie sieciowe mimo flagi w deskryptorze używanej przez zha.
+    # Sprawdzanie dostępności nadal korzysta z flagi zha.
+    if getattr(device, "manufacturer", None) == "_TZ3000_gzvniqjb" and getattr(device, "model", None) == "TS0011":
+        return "Mains"
+    mains = getattr(device, "is_mains_powered", None)
+    return "Mains" if mains else "Battery" if mains is False else "Unknown"
+
+
 def snapshot_of(device: Any) -> dict[str, Any]:
     """Zrzut urządzenia zha (format opisany w zigbee_model.py)."""
     zigpy_device = device.device
@@ -170,7 +179,6 @@ def snapshot_of(device: Any) -> dict[str, Any]:
         }
     node_desc = getattr(zigpy_device, "node_desc", None)
     logical = _enum_name(getattr(node_desc, "logical_type", None)) if node_desc is not None else None
-    mains = getattr(device, "is_mains_powered", None)
     status = getattr(device, "status", None)
     return {
         "ieee": str(device.ieee),
@@ -179,7 +187,7 @@ def snapshot_of(device: Any) -> dict[str, Any]:
         "model": getattr(device, "model", None),
         "firmware": getattr(device, "firmware_version", None),
         "quirk": getattr(device, "quirk_class", None),
-        "power_source": "Mains" if mains else "Battery" if mains is False else "Unknown",
+        "power_source": _power_source(device),
         "logical_type": logical,
         "available": bool(getattr(device, "available", False)),
         "initialized": _enum_name(status) == "INITIALIZED",
@@ -1885,7 +1893,6 @@ class ZigbeeService:
                 "in": [_cluster_label(cid, cluster) for cid, cluster in sorted(endpoint.in_clusters.items())],
                 "out": [_cluster_label(cid, cluster) for cid, cluster in sorted(getattr(endpoint, "out_clusters", {}).items())],
             })
-        mains = getattr(device, "is_mains_powered", None)
         nwk = _jsonable(getattr(device, "nwk", None))
         return {
             "ieee": str(device.ieee),
@@ -1895,7 +1902,7 @@ class ZigbeeService:
             "manufacturer_code": _jsonable(getattr(device, "manufacturer_code", None)),
             "firmware": getattr(device, "firmware_version", None),
             "quirk": getattr(device, "quirk_class", None),
-            "power_source": "Mains" if mains else "Battery" if mains is False else "Unknown",
+            "power_source": _power_source(device),
             "logical_type": _enum_name(getattr(node_desc, "logical_type", None)) if node_desc is not None else None,
             "available": bool(getattr(device, "available", False)) and not self._down(str(device.ieee)),
             "last_seen": getattr(device, "last_seen", None),

@@ -327,3 +327,7 @@ Zmienne w `.env` (dodatki compose ustawiają radio i ścieżkę same):
 ## Licencje bibliotek Zigbee
 
 Obraz łącznika zawiera biblioteki `zha`, `zha-quirks` i `zigpy-ziggurat` (Apache-2.0) oraz `zigpy`, `zigpy-znp` i `bellows` (GPL-3.0). Obraz jako całość podlega więc w praktyce GPL-3.0; pliki tego projektu zostają na licencji GPL-2.0-or-later. Serwer Ziggurat (Apache-2.0) jest osobnym, niezmienionym obrazem.
+
+## Przekaźnik Tongou TO-Q-SY1-ZT
+
+Model Zigbee `TS0011` o identyfikatorze producenta `_TZ3000_gzvniqjb` ma zasilanie sieciowe. Panel pokazuje je prawidłowo mimo flagi urządzenia sugerującej baterię. W sieci Zigbee urządzenie pozostaje węzłem końcowym (`EndDevice`), a bramka ustala jego dostępność na podstawie odebranych komunikatów. Przekaźnik można włączać i wyłączać z zakładki **Kanały** w sekcji **Urządzenia bez kanału**. [Instrukcja producenta](https://www.tongou.com/de/wp-content/uploads/2024/07/SY1-SY2-Din-Rail-Smart-Switch-Operating-Manual-1.pdf#page=3), [identyfikatory Zigbee modelu](https://dresden-elektronik.github.io/deconz-rest-doc/devices/tuya/_TZ3000_gzvniqjb_din_rail_switch/).
