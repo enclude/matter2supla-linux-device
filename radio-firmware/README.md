@@ -144,7 +144,7 @@ W kolejnej próbie na XIAO ESP32-C6 sprawdzono OTA, import przez Wi-Fi i powrót
 
 ### Import sieci z Z2S przez Wi-Fi
 
-Wersja rozwojowa `zigbee-ncp` po 0.6.0. [Procedura w panelu](../docs/instrukcja/zigbee.md#kopia-z-z2s-zigbee2supla) obejmuje też kopię dotychczasowej sieci po stronie łącznika. Samo radio takiej kopii nie wykonuje.
+Dostępne od `zigbee-ncp` 0.7.0. [Procedura w panelu](../docs/instrukcja/zigbee.md#kopia-z-z2s-zigbee2supla) obejmuje też kopię dotychczasowej sieci po stronie łącznika. Samo radio takiej kopii nie wykonuje.
 
 Uwierzytelniony `POST /api/zigbee/import-z2s` przez HTTPS przyjmuje dokładnie 16 397 bajtów (`application/octet-stream`).
 

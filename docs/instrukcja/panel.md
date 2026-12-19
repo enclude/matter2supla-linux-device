@@ -2,11 +2,11 @@
 
 Panel jest częścią łącznika (`bridge`). Służy do wpisania konta SUPLA, parowania urządzeń, sterowania i podglądu kanałów, pobierania diagnostyki i kopii zapasowych. Odświeża się sam co 2 sekundy.
 
-**Stan sprawdzenia.** Na Raspberry Pi 4B po wdrożeniu `014243d` (2026-12-19) potwierdzono działanie usług, rejestrację SUPLA bez konfliktu kanałów i dostęp do formularza logowania. Nowy układ po zalogowaniu sprawdzono lokalnie w Chromium na atrapach. We wcześniejszym układzie na RPi sprawdzono też zapis konta, parowanie kodem i zdjęciem QR, sterowanie oraz kopie.
+**Stan sprawdzenia.** Na Raspberry Pi 4B po wdrożeniu `cd993b2` (2026-12-19) potwierdzono działanie usług, rejestrację 17 kanałów SUPLA bez konfliktu, odpowiedź HTTPS i odczyt stanu po zalogowaniu. Nowy układ po zalogowaniu sprawdzono lokalnie w Chromium na atrapach. We wcześniejszym układzie na RPi sprawdzono też zapis konta, parowanie kodem i zdjęciem QR, sterowanie oraz kopie.
 
 ![Panel Matter2Supla - widok całości](../img/panel.png)
 
-Zrzuty pokazują układ panelu z wersji 0.6.0 na [przykładowych danych](../dla-rozwijajacych/dokumentacja.md#zrzuty-panelu). W starszych wydaniach nazwy i położenie zakładek mogą się różnić.
+Zrzuty pokazują panel z wersji 0.6.0 i zmiany w kanałach z 0.7.0 na [przykładowych danych](../dla-rozwijajacych/dokumentacja.md#zrzuty-panelu). W starszych wydaniach nazwy i położenie zakładek mogą się różnić.
 
 ## Zakładki
 
@@ -191,7 +191,7 @@ Gdy działa sieć Zigbee, poniżej pojawia się [lista urządzeń Zigbee](zigbee
 
 ## Parowanie urządzenia
 
-W „Kanałach” wybierz „Dodaj urządzenie”. Domyślnie zobaczysz formularz Matter. Jeśli bramka obsługuje też Zigbee, możesz wybrać „Zigbee” i [otworzyć sieć](zigbee.md#parowanie).
+W „Kanałach” wybierz „Dodaj urządzenie”. Domyślnie zobaczysz formularz Matter. Jeśli bramka obsługuje też Zigbee, możesz wybrać „Zigbee” i [otworzyć sieć](zigbee.md#parowanie). Okno Zigbee możesz również otworzyć [z SUPLA Cloud](zigbee.md#parowanie-z-supla-cloud).
 
 ![Dodawanie urządzenia Matter](../img/panel-parowanie.png)
 
@@ -199,13 +199,13 @@ Formularz przyjmuje kod `MT:…` albo kod numeryczny. Kod jest widoczny w polu (
 
 Pola „Nazwa”, „Po sparowaniu” i „Urządzenie jest już w sieci…” są w zwiniętej części „Opcje” - jej nagłówek pokazuje bieżący wybór, więc na telefonie kod, przyciski aparatu i „Sparuj” mieszczą się na jednym ekranie. Pod „Opcje” panel pokazuje, czyj Bluetooth posłuży do parowania („Bluetooth: serwer” albo „Bluetooth: ten telefon”).
 
-Pole „Nazwa” (opcjonalne, do 100 znaków) nadaje nowym kanałom nazwę lokalną, która jest też ich nazwą początkową w SUPLA: gniazdko dostaje samą nazwę, licznik tę nazwę z dopiskiem „licznik”, kolejne przekaźniki numer, czujniki kilku rodzajów dopisek rodzaju; światło dodawane do grupy albo urządzenie bez kanału dostaje ją jako nazwę w panelu. Puste pole - nazwa z modelu urządzenia. Szczegóły: [Parowanie](../pierwsze-kroki/parowanie.md#pole-nazwa).
+Pole „Nazwa” (opcjonalne, do 100 znaków) nadaje urządzeniu nazwę w panelu. Dla nowego [podurządzenia SUPLA](kanaly.md#podurządzenia-supla) pojawia się ona w nagłówku wraz z producentem i modelem, jeśli bramka je zna. Kanały pod wspólnym nagłówkiem dostają krótkie podpisy funkcji, np. „Przełącznik” i „Licznik energii”. Jeśli zostawisz pole puste, bramka użyje dostępnych danych urządzenia.
 
 Pole wyboru „Urządzenie jest już w sieci…” przełącza na parowanie bez Bluetootha. Jeśli kontroler nie ma Bluetootha, panel zaznacza je sam i wyświetla o tym informację.
 
 Lista „Po sparowaniu” decyduje, co stanie się z nowym urządzeniem:
 
-- **Osobny kanał SUPLA** (domyślnie) - urządzenie dostaje własny kanał, jak dotąd;
+- **Osobny kanał SUPLA** (domyślnie) - urządzenie dostaje kanały swoich funkcji, np. przełącznik i licznik energii;
 - **Do grupy: …** - światło trafia do wybranej [grupy świateł](kanaly.md#grupy-świateł) i nie dostaje własnego kanału;
 - **Roleta na dwóch przekaźnikach (góra/dół)** - dwa przekaźniki urządzenia (np. podwójny przekaźnik sterujący silnikiem rolety) dostają jeden kanał rolety zamiast dwóch kanałów przekaźników: niższy endpoint = góra, następny = dół; kolejne przekaźniki i licznik dostają kanały jak zwykle. Urządzenie bez dwóch przekaźników zostaje bez kanału, a panel pokazuje błąd ([opis rolety](../informacje/urzadzenia.md#roleta-na-dwóch-przekaźnikach));
 - **Bez kanału SUPLA** - urządzenie jest tylko sparowane; kanał można dodać później przyciskiem „Dodaj kanał”;

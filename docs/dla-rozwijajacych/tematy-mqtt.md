@@ -22,6 +22,10 @@ Oba tematy są stałe, niezależne od `mqtt.topic_prefix`. Wiadomości mają QoS
 
 Zapis konfiguracji nowych kanałów powoduje restart `supla-device`. Przed zapisem łącznik czeka na `received` najwyżej sekundę, aby rozszerzenie zdążyło wysłać wynik do SUPLA. Potwierdzenie dotyczy obsługi przez rozszerzenie, bez gwarancji dostarczenia do Cloud.
 
+## Identyfikacja podurządzenia
+
+Na stały temat `m2s/bridge/subdevice/identify` rozszerzenie wysyła lokalny numer kanału zapisany dziesiętnie w ASCII (QoS 0, bez retain). Łącznik przyjmuje polecenia tylko na lokalnym brokerze. Pomija zapamiętane wiadomości i sprawdza numer, nazwę, przypisanie do podurządzenia, obsługę identyfikacji i aktualne powiązanie ze sprzętem. Wykonuje tę samą operację co „Znajdź” w panelu.
+
 ## Przekaźnik i gniazdko
 
 Dla gniazdka (typ `onoff`); `m2s` to domyślny `mqtt.topic_prefix`:

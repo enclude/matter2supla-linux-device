@@ -118,7 +118,9 @@ Przy pierwszym starcie łącznik nie uruchamia radia, tylko czeka na wybór w pa
 
 ### Kopia z Z2S (Zigbee2Supla)
 
-**Funkcja eksperymentalna w wersji rozwojowej.** Potrzebujesz łącznika i firmware `zigbee-ncp` z obsługą importu oraz koordynatora podłączonego przez Wi-Fi. Wydanie 0.6.0 nie ma tej funkcji. Na XIAO ESP32-C6 sprawdzono import próbki Espressifa przez Wi-Fi i przywracanie poprzedniej sieci. Nie sprawdzono jeszcze prawdziwej kopii Z2S z urządzeniami.
+**Funkcja eksperymentalna dostępna od wersji 0.7.0.** Potrzebujesz łącznika i firmware `zigbee-ncp` z obsługą importu oraz koordynatora podłączonego przez Wi-Fi.
+
+**Stan sprawdzenia na sprzęcie (2026-12-19).** Na ESP32-C5 zaimportowano rzeczywistą kopię partycji `zb_storage` 16 KiB z Z2S 1.9.8 na XIAO ESP32-C6 (4 MB). Sieć wróciła na kanale 20. Po odświeżeniu mapy w Matter2Supla pojawiła się dostępna żarówka IKEA TRADFRI bulb E27 WW 806lm bez otwierania okna parowania. SUPLA potwierdziła kanał żarówki. Sterowania w tej próbie nie sprawdzano. W osobnej próbie na XIAO ESP32-C6 sprawdzono import próbki Espressifa przez Wi-Fi i przywracanie poprzedniej sieci.
 
 **Import zastąpi całą sieć Zigbee.** Na jednym koordynatorze działa jedna sieć. Urządzenia należące do dotychczasowej sieci bramki stracą z nią łączność. Jeśli chcesz mieć je w sieci Z2S, trzeba będzie je do niej dołączyć. Import nie zmienia Matter ani Thread. Nie przenosi z Z2S konta SUPLA, kanałów, nazw, grup ani akcji.
 
@@ -127,7 +129,7 @@ Przy pierwszym starcie łącznik nie uruchamia radia, tylko czeka na wybór w pa
 3. Zakończ parowanie i aktualizacje Zigbee. Zaloguj się do panelu przez HTTPS. Wybierz „Sieć” → „Zigbee” → „Import sieci z Z2S (eksperymentalny)”.
 4. Wskaż obraz `zb_storage` o rozmiarze dokładnie **16 384 bajtów**. Wariant 64 KiB jest nieobsługiwany. Nie skracaj pliku. Wpisz dawny adres IEEE jako 16 cyfr szesnastkowych bez separatorów i potwierdź wyłączenie Z2S.
 5. Jeśli masz już sieć, wpisz `ZASTĄP`. Wybierz „Importuj sieć Z2S”. Bramka przed zmianą automatycznie zapisze kopię dotychczasowej sieci i lokalnej bazy Zigbee. Zaczekaj na restart radia i wynik w panelu.
-6. Wybudź urządzenia bateryjne. Sprawdź odczyty czujników, przyciski pilotów i sterowanie. Uruchomienie sieci nie gwarantuje powrotu wszystkich urządzeń. Część może wymagać ponownego parowania.
+6. Odśwież mapę Zigbee i sprawdź listę urządzeń. Wybudź urządzenia bateryjne. Sprawdź odczyty czujników, przyciski pilotów i sterowanie. Uruchomienie sieci nie gwarantuje powrotu wszystkich urządzeń. Część może wymagać ponownego parowania.
 
 ![Import Z2S na bramce z działającą siecią Zigbee (przykładowe dane)](../img/panel-zigbee-z2s.png)
 
@@ -187,6 +189,8 @@ Jeśli bramka ma włączony dodatek Zigbee i jest już zarejestrowana w SUPLA, o
 Bramka otwiera wyłącznie sieć Zigbee. **Matter** nadal parujesz z panelu bramki. Jeśli chcesz nadać nazwę, wskazać grupę, zastąpić urządzenie lub pominąć tworzenie kanału, rozpocznij parowanie w panelu. Polecenie z Cloud nie zmienia opcji trwającego parowania.
 
 Cloud dostaje wynik po rozpoznaniu pierwszego nowego urządzenia Zigbee. Sieć pozostaje otwarta do końca odliczania. Możesz zamknąć ją wcześniej przyciskiem „Zamknij sieć” w panelu. Jeśli po udanym parowaniu nie widzisz kanału, sprawdź [listę urządzeń Zigbee](#lista-urządzeń-zigbee). Nie każdy model udostępnia funkcję obsługiwaną przez SUPLA.
+
+Obsługiwane funkcje nowego urządzenia są widoczne w SUPLA pod [wspólnym nagłówkiem podurządzenia](kanaly.md#podurządzenia-supla). Na Raspberry Pi 4B (2026-12-19) potwierdzono rejestrację bramki z flagą parowania. Przebieg parowania z SUPLA Cloud sprawdzono z lokalną atrapą serwera SUPLA i radia.
 
 ## Szczegóły urządzenia Zigbee
 

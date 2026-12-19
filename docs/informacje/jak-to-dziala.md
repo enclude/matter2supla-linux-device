@@ -61,7 +61,9 @@ Odrzucona rejestracja nie restartuje `supla-device`: ponawia on ją sam co 1, 5,
 
 Format blokady (`channels.lock.json`, wersja 2): `channels` - aktywne kanały (ten sam kształt co w starszym formacie, który wczytuje się bez zmian), `retired` - numery usunięte (kiedy, w Cloud czy w panelu), `registered` - numery przyjęte przez serwer, `new` - numery jeszcze nieprzyjęte, `hold_new`, `awaiting_cloud` - usunięte w panelu, czekające na usunięcie w Cloud, `channel_deletion` - domyślne wysyłanie flag, gdy `.env` go nie ustala (`false` dla instalacji sprzed flag). Kanały ze starszego formatu mają nieznany stan rejestracji, dopóki bramka raz nie zarejestruje się po aktualizacji - do tego czasu łącznik niczego nie wycofuje sam.
 
-Pod-urządzenia SUPLA (`SubDeviceId`, Cloud usuwa razem kanały jednego pod-urządzenia, np. gniazdko z licznikiem) celowo nie są używane: serwer zapisuje je tylko dla nowo tworzonych kanałów, więc istniejące kanały zostałyby bez grupowania, a Cloud pokazałby część kanałów pod nagłówkami „Urządzenie podwykonawcze #N”.
+Od 0.7.0 [podurządzenie SUPLA](../instrukcja/kanaly.md#podurządzenia-supla) łączy kanały nowego urządzenia fizycznego. Cloud zapisuje `SubDeviceId` przy tworzeniu kanału. Kanały zastane i kolejne funkcje tych urządzeń pozostają samodzielne. Blokada przechowuje opis w `subdevices` i przypisanie `subdevice_id` przy numerze kanału. Jeśli plik YAML zawiera podurządzenia, a brakuje blokady, przywróć pasującą kopię.
+
+Cloud usuwa wszystkie kanały podurządzenia razem. Panel wymaga potwierdzenia aktualnej listy numerów. Poza nimi musi zostać przynajmniej jeden zarejestrowany kanał, żeby bramka mogła ponownie się zarejestrować bez dodawania nowych numerów.
 
 Reset blokady - **wyłącznie po świadomym usunięciu całego urządzenia z SUPLA Cloud**:
 

@@ -3,7 +3,7 @@
 Kanały SUPLA bramki w zakładkach „Kanały” i „Grupy” panelu: sterowanie i szczegóły urządzeń, nazwy, grupy świateł, kanały wirtualne, urządzenia bez kanału, usuwanie kanału oraz wymiana urządzenia bez utraty kanału. Jakie urządzenia dostają jaki kanał: [Obsługiwane urządzenia](../informacje/urzadzenia.md).
 
 !!! warning "Typ kanału SUPLA jest trwały"
-    **Typu kanału nie da się zmienić.** Kanał można natomiast usunąć - pojedynczo, razem z jego historią ([Usuwanie kanału](#usuwanie-kanału)). Nowy kanał dostaje zawsze kolejny numer, a urządzenie za kanałem można wymienić bez utraty kanału. Wyjaśnienie: [Trwałość kanałów SUPLA](../informacje/jak-to-dziala.md#trwałość-kanałów-supla).
+    **Typu kanału nie da się zmienić.** Usunięcie kanału usuwa też jego historię. Kanały podurządzenia SUPLA usuwa się razem ([Usuwanie kanału](#usuwanie-kanału)). Nowy kanał dostaje zawsze kolejny numer, a urządzenie za kanałem można wymienić bez utraty kanału. Wyjaśnienie w [Trwałości kanałów SUPLA](../informacje/jak-to-dziala.md#trwałość-kanałów-supla).
 
 ## Lista kanałów
 
@@ -34,6 +34,18 @@ Bez hasła panelu przełączniki, suwaki i przyciski są wyłączone (panel tylk
 
 Nowo sparowane urządzenie obsługiwanego typu pojawia się tu **samo** jako kolejny kanał, a `supla-device` restartuje się z nową konfiguracją. Automat można wyłączyć (`auto_add: false` w `config/devices.yaml`) - wtedy kanał dodaje się przyciskiem „Dodaj kanał” na liście urządzeń bez kanału.
 
+## Podurządzenia SUPLA
+
+Od wersji 0.7.0 nowe urządzenie Matter lub Zigbee z kanałem dostaje w SUPLA własne podurządzenie. Gniazdko i jego licznik energii mają osobne numery kanałów pod wspólnym nagłówkiem. Bramka przesyła nazwę podurządzenia i wersję oprogramowania, jeśli urządzenie ją podało. Numery seryjne pozostają poza SUPLA.
+
+Zastane samodzielne kanały zachowują numery, nazwy w SUPLA i historię. Nowe funkcje dopisane do takiego urządzenia również dostają samodzielne kanały. Grupy świateł i kanały wirtualne mają własne kanały poza podurządzeniami.
+
+Jeśli urządzenie obsługuje identyfikację, polecenie identyfikacji z SUPLA Cloud trafia do kanału, który ją obsługuje. Przykładowo żarówka może na chwilę zamigać. Po odłączeniu lub zamianie sprzętu na model bez tej funkcji przycisk w Cloud może pozostać widoczny. Bramka wtedy pomija polecenie. Nazwę podurządzenia możesz zmienić z panelu. Bramka przekaże ją przy rejestracji, a podpisy istniejących kanałów możesz nadal zmieniać w SUPLA.
+
+![Szczegóły kanału światła należącego do podurządzenia](../img/panel-podurzadzenie.png)
+
+**Stan sprawdzenia.** Rejestrację, metadane i przekazanie polecenia Identify sprawdzono w kontenerze z atrapą SUPLA i lokalnym MQTT. Widok szczegółów sprawdzono w Chromium na przykładowych danych.
+
 ## Ustawienia w urządzeniu
 
 W szczegółach kanału, w bloku **Ustawienia w urządzeniu**, są ustawienia zapisywane w samym urządzeniu (nie w SUPLA ani w bramce) - tak samo dla Matter i Zigbee. Panel pokazuje tylko te, które urządzenie ma (Matter - z listy atrybutów klastra, Zigbee - z odczytu), z bieżącą wartością:
@@ -58,7 +70,7 @@ W szczegółach kanału, w bloku **Ustawienia w urządzeniu**, są ustawienia za
 
 ## Nazwy kanałów
 
-**Zmień nazwę** (w szczegółach kanału) - nazwa lokalna, widoczna w panelu; nie jest wysyłana do SUPLA Cloud i jej zmiana niczego w SUPLA nie rusza. Kanał dostaje ją w SUPLA tylko przy pierwszej rejestracji, czyli także po zmianie konta lub serwera - dzięki temu urządzenia od razu nazywają się tam tak jak w panelu. Nazwać można też urządzenie bez kanału (światło należące tylko do grupy, urządzenie nieobsługiwane); gdy dostanie kanał, nazwa przejdzie na ten kanał.
+**Zmień nazwę** (w szczegółach kanału) zapisuje nazwę lokalną w panelu. Samodzielny kanał dostaje tę nazwę w SUPLA przy pierwszej rejestracji, np. po zmianie konta lub serwera. Dla podurządzenia bramka aktualizuje również wspólny nagłówek w SUPLA podczas rejestracji. Nazwać możesz też urządzenie bez kanału. Po dodaniu kanału bramka wykorzysta tę nazwę.
 
 Nazwę można nadać już przy parowaniu (pole „Nazwa”, [Parowanie](../pierwsze-kroki/parowanie.md#pole-nazwa)). Nazwa zmieniona w SUPLA Cloud albo w aplikacji nie wraca do panelu.
 
@@ -123,15 +135,20 @@ Kanał dla typu nieobsługiwanego powstaje dopiero po dodaniu obsługi danego ty
 
 ## Usuwanie kanału
 
-Każdy kanał bramki można usunąć z SUPLA pojedynczo, bez usuwania całego urządzenia. Historia, sceny i harmonogramy usuniętego kanału przepadają. Żeby kanał tylko schować, wyłącz w SUPLA Cloud przy kanale „Pokaż w urządzeniach klienckich”.
+!!! warning "Pozostaw przynajmniej jeden zarejestrowany kanał"
+    Zanim usuniesz ostatnie podurządzenie lub ostatni kanał, dodaj inny kanał i poczekaj na jego rejestrację. Panel sprawdza ten warunek. Przy usuwaniu bezpośrednio w SUPLA Cloud sprawdź go samodzielnie. Po usunięciu ostatniego kanału serwer może zablokować dodawanie kolejnych.
 
-**Zalecana kolejność: najpierw SUPLA Cloud.** W SUPLA Cloud: urządzenie bramki, kanał, przycisk „Usuń”, potwierdzenie. Serwer rozłącza bramkę i przy ponownym połączeniu odrzuca rejestrację z raportem kanałów. Łącznik rozpoznaje w raporcie usunięty numer, zapisuje konfigurację bez niego, a `supla-device` łączy się ponownie - po kilkunastu sekundach bramka jest znowu online. Urządzenie zostaje sparowane i trafia na listę urządzeń bez kanału (samo nie dostanie nowego kanału; „Dodaj kanał” nada mu nowy numer).
+Kanał samodzielny usuwa się pojedynczo. Dla podurządzenia SUPLA usunięcie obejmuje wszystkie jego kanały. Historia, sceny i harmonogramy usuniętych kanałów przepadają. Żeby kanał tylko schować, wyłącz w SUPLA Cloud przy kanale „Pokaż w urządzeniach klienckich”.
 
-**Z panelu:** w szczegółach kanału „Usuń z SUPLA…”. Bramka przestaje wysyłać ten kanał, ale serwer nadal go ma, więc **odrzuca rejestrację - bramka jest w SUPLA offline**, dopóki nie usuniesz kanału także w SUPLA Cloud. Nad listą kanałów panel pokazuje, który numer usunąć. W SUPLA Cloud ten kanał ma czerwony napis „Konflikt: Tego kanału brakuje na urządzeniu” i przycisk „Usuń”.
+**Najpierw usuń w SUPLA Cloud.** Otwórz urządzenie bramki, wybierz kanał lub podurządzenie, kliknij „Usuń” i potwierdź. Przy kolejnym połączeniu serwer zgłasza brak usuniętych numerów. Łącznik aktualizuje konfigurację i bramka rejestruje się ponownie. Urządzenie zostaje sparowane. Jeśli nie ma już kanałów, trafia na listę urządzeń bez kanału. Aby ponownie udostępnić jego funkcje, wybierz „Dodaj kanał”.
+
+**Z panelu.** W szczegółach kanału wybierz „Usuń z SUPLA…”. Dla podurządzenia potwierdzenie wymienia wszystkie numery, które zostaną wycofane. Gdy zatwierdzisz, bramka przestanie je wysyłać. **Bramka będzie w SUPLA offline**, dopóki nie usuniesz odpowiedniego kanału albo całego podurządzenia także w SUPLA Cloud. W Cloud przy brakującym kanale zobaczysz „Konflikt: Tego kanału brakuje na urządzeniu”.
+
+![Potwierdzenie usunięcia obu kanałów podurządzenia](../img/panel-usun-podurzadzenie.png)
 
 Co dzieje się z urządzeniem za kanałem:
 
-- gniazdko i jego licznik to dwa kanały - usuwa się je osobno; usunięcie jednego nie rusza drugiego;
+- gniazdko i jego licznik w tym samym podurządzeniu znikają razem. Jeśli zostały wcześniej zarejestrowane jako samodzielne kanały, możesz usunąć jeden z nich;
 - grupa świateł znika, a jej światła trafiają na listę bez kanału;
 - kanał wirtualny i kanał odłączonego urządzenia po prostu znikają;
 - roleta na dwóch przekaźnikach: oba przekaźniki trafiają na listę bez kanału.
@@ -153,7 +170,7 @@ Urządzenie za kanałem można wymienić (np. gniazdko po awarii) albo odłączy
 - **Odłącz urządzenie** - wszystkie kanały urządzenia (gniazdko razem z licznikiem) zostają w SUPLA jako offline, a światło wychodzi z grup. Drugie pytanie: „Usunąć też to urządzenie z kontrolera Matter?” - „Anuluj” zostawia je sparowane na liście urządzeń bez kanału (gotowe do ponownego podłączenia), „OK” je rozparowuje.
 - **Odłączony kanał** ma na liście znacznik „odłączony”, stan „odłączony - offline w SUPLA”, zachowaną nazwę (można ją zmienić) i numer węzła, który go obsługiwał („był: węzeł N”). Nie ma przełącznika.
 - **Zamień urządzenie / Podłącz urządzenie** - lista sparowanych urządzeń bez kanału, które pasują rodzajem (przekaźnik za przekaźnik, światło za takie samo światło, czujnik za taki sam czujnik); pozostałe są wymienione pod listą jako „nie pasują rodzajem”. Przy odłączonym kanale na liście jest też „to samo urządzenie”, jeśli nadal jest sparowane - to ponowne podłączenie. Wybrane urządzenie przejmuje wszystkie kanały i miejsca w grupach dotychczasowego; licznik energii przechodzi, gdy nowe urządzenie go ma, a inaczej zostaje odłączony. Dotychczasowe urządzenie trafia na listę bez kanału. Nowe urządzenie można też sparować od razu na miejsce starego: w zakładce „Urządzenia” wybierz „Po sparowaniu: zastąp urządzenie w kanale N” ([Parowanie](../pierwsze-kroki/parowanie.md#zamiana-urządzenia-i-ponowne-parowanie)).
-- **Zamień w grupę** (kanał pojedynczego światła) - kanał staje się grupą świateł z tym światłem; numer, typ, nazwa i historia w SUPLA zostają, a do grupy można potem dołączać kolejne światła. Zmiana jest jednokierunkowa.
+- **Zamień w grupę** (samodzielny kanał pojedynczego światła) - kanał staje się grupą świateł z tym światłem. Numer, typ, nazwa i historia w SUPLA zostają. Do grupy można potem dołączać kolejne światła. Zmiana jest jednokierunkowa. Dla światła w podurządzeniu utwórz osobną grupę w zakładce „Grupy”.
 - **Po resecie i ponownym parowaniu** (informacja w szczegółach) - czy łącznik zna już certyfikat urządzenia. Jeśli tak, urządzenie zresetowane i sparowane ponownie samo wraca do swoich kanałów, nazw i grup.
 
 **Stan sprawdzenia panelu:** napisane, sprawdzone testami jednostkowymi i wyrenderowaniem panelu z atrapą kontrolera (lista, szczegóły, ponowne podłączenie przyciskiem); na prawdziwych urządzeniach i w SUPLA niesprawdzone.

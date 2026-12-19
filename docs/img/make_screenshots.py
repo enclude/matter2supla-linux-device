@@ -86,12 +86,14 @@ STATE = {
     "supla_error": None,
     "devices": [
         {"name": "grillplats_plug_2", "caption": "Gniazdko - biurko", "node_id": "2", "endpoint": 1,
-         "type": "onoff", "supla_channel": 0, "state": "on", "caption_linked": False, **PLUG},
+         "type": "onoff", "supla_channel": 0, "state": "on", "caption_linked": False,
+         "subdevice_id": 1, "subdevice_channels": [0, 2], **PLUG},
         {"name": "kajplats_e27_3", "caption": "Lampa - salon", "node_id": "3", "endpoint": 1,
          "type": "light_cct", "supla_channel": 1, "state": "on", "caption_linked": False,
          "brightness": 65, "temperature": 30, **BULB_E27},
         {"name": "grillplats_plug_2_meter", "caption": "Gniazdko - biurko - licznik", "node_id": "2",
          "endpoint": 2, "type": "meter", "supla_channel": 2, "state": "measuring", "caption_linked": True,
+         "subdevice_id": 1, "subdevice_channels": [0, 2],
          "meter": {"voltage": 236.8, "current": 0.104, "power": 14.6, "energy": 1.273},
          "can_command": False, **{**PLUG, "can_identify": False}},
         {"name": "grupa_1", "caption": "Żyrandol - jadalnia", "node_id": "0", "endpoint": 0,
@@ -113,6 +115,7 @@ STATE = {
          **{**PLUG, "last_seen": NOW - 3 * 3600, "can_identify": False}},
         {"name": "kajplats_e27_cws_globe_1055lm_14", "caption": "Lampa - sypialnia", "node_id": "14", "endpoint": 1,
          "type": "light_rgb", "supla_channel": 5, "state": "on", "caption_linked": False,
+         "can_group": True, "subdevice_id": 2, "subdevice_channels": [5],
          "brightness": 70, "temperature": 40, "mode": "color", "color": "#ff5a1e", "startup": "previous",
          **{**COMMON, "product": "KAJPLATS E27 CWS globe 1055lm", "firmware": "1.2.0"}},
         {"name": "klippbok_water_leak_sensor_15_leak", "caption": "Czujnik zalania - łazienka", "node_id": "15",
@@ -560,8 +563,13 @@ async def main() -> None:
             await target.locator(selector).screenshot(path=OUT / f"{name}.png")
 
         await open_tab(page, "kanaly")
+        if wanted("kanaly") or wanted("podurzadzenie"):
+            lamp = page.locator("#devices .item", has_text="Lampa - sypialnia")
+            await lamp.locator("button.more").click()
+            await lamp.get_by_text("Kanał należy do podurządzenia SUPLA.", exact=False).wait_for()
+            if wanted("podurzadzenie"):
+                await shot("kanaly", "#devices .item:has-text('Lampa - sypialnia')", "panel-podurzadzenie")
         if wanted("kanaly"):
-            await page.locator("#devices .item", has_text="Lampa - sypialnia").locator("button.more").click()
             await page.locator("#devices details.members summary").first.click()
             await page.wait_for_timeout(400)
             await shot("kanaly", "#tab-kanaly section >> nth=0", "panel-kanaly")

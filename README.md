@@ -2,7 +2,9 @@
 
 Bramka na Linuksie łączy urządzenia **Matter** (Thread i Wi-Fi) oraz **Zigbee** z SUPLA Cloud. Sterujesz nimi w aplikacji SUPLA i w lokalnym panelu WWW. Kanały należą do jednego urządzenia „Matter2Supla”.
 
-**[Wydanie 0.6.0](docs/wydania/v0.6.0.md)** wymaga [jednorazowego przeniesienia danych z wersji 0.5.x i starszych](docs/instrukcja/aktualizacje.md#aktualizacja-z-wersji-05x-i-starszych). Samo `host/update.sh` nie wystarczy.
+**[Wydanie 0.7.0](docs/wydania/v0.7.0.md)** grupuje kanały nowych urządzeń w SUPLA Cloud. W Cloud można też otworzyć parowanie Zigbee. Matter nadal parujesz w panelu.
+
+Aktualizacja z 0.6.0 działa z panelu lub przez `sudo ./host/update.sh`. Starsza instalacja wymaga [jednorazowego przeniesienia danych z wersji 0.5.x i starszych](docs/instrukcja/aktualizacje.md#aktualizacja-z-wersji-05x-i-starszych). Samo `host/update.sh` nie wystarczy.
 
 ```text
 GRILLPLATS / KAJPLATS / czujniki
@@ -94,7 +96,8 @@ Co obsługuje łącznik:
 | Zamiana i odłączanie urządzeń: odłączenie (kanały offline, opcjonalnie usunięcie z kontrolera), zamiana i ponowne podłączenie z kontrolą rodzaju, światło w grupę na tym samym kanale, rozpoznanie urządzenia sparowanego ponownie po certyfikacie DAC ([opis](docs/instrukcja/kanaly.md#zamiana-i-odłączanie-urządzeń)) | rozpoznanie po DAC działa na sprzęcie (2026-12-17: ponownie sparowany MYGGSPRAY przejął swój kanał SUPLA i nazwę, bez nowego kanału); odłączenie i zamiana na inne urządzenie - napisane i sprawdzone testami, na sprzęcie niesprawdzone |
 | [Parowanie Zigbee z SUPLA Cloud](docs/instrukcja/zigbee.md#parowanie-z-supla-cloud) | 5 min, bez dodatkowego kanału. Matter pozostaje w panelu. Testy z atrapą radia, do sprawdzenia na koncie SUPLA. |
 | [Zigbee](docs/instrukcja/zigbee.md) - koordynator `zigbee-ncp` przez Wi-Fi lub USB, dongle Sonoff, ESP z Ziggurat | Na RPi sprawdzono ESP z Ziggurat oraz przejęcie sieci przez ESP32-C5 z `zigbee-ncp` przez Wi-Fi, żarówkę Adeo i aktualizację pudełka (2026-12-18). Na XIAO ESP32-C6 sprawdzono USB, Wi-Fi z TLS i [migrację próbki Espressifa](docs/dla-rozwijajacych/zigbee-koordynator-na-esp.md#8-import-z-kopii-z2s) (2026-12-19). Przejęcie z Zigbee2MQTT i dongle Sonoff pozostają do sprawdzenia na sprzęcie. |
-| [Eksperymentalny import sieci Z2S](docs/instrukcja/zigbee.md#kopia-z-z2s-zigbee2supla) na jednym koordynatorze Wi-Fi | Wersja rozwojowa po 0.6.0. Na XIAO ESP32-C6 sprawdzono import próbki Espressifa 16 KiB przez Wi-Fi i powrót do poprzedniej sieci. Brak próby z rzeczywistą kopią Z2S. |
+| [Eksperymentalny import sieci Z2S](docs/instrukcja/zigbee.md#kopia-z-z2s-zigbee2supla) na jednym koordynatorze Wi-Fi | 2026-12-19. Na ESP32-C5 przez Wi-Fi odtworzono kopię Z2S 1.9.8 z XIAO ESP32-C6. Po odświeżeniu mapy żarówka IKEA TRÅDFRI wróciła bez parowania. SUPLA przyjęła kanał. Sterowania nie sprawdzano. |
+| [Podurządzenia SUPLA](docs/instrukcja/kanaly.md#podurządzenia-supla), identyfikacja i parowanie Zigbee z Cloud | Na RPi 4B (2026-12-19) potwierdzono rejestrację z flagą parowania i zachowanie wszystkich 17 kanałów. Grupowanie, identyfikację i otwieranie sieci sprawdzono z atrapą serwera SUPLA. |
 | Grupy świateł mieszające Matter i Zigbee, z natywną grupą Zigbee dla członków Zigbee; mapa sieci Zigbee w zakładce „Sieć” → „Mapa sieci” | napisane i sprawdzone testami jednostkowymi oraz wyrenderowaniem panelu; na sprzęcie niesprawdzone |
 | Ściemniacz bez regulacji bieli (Matter i Zigbee) jako kanał SUPLA „ściemniacz” (`MatterDimmer`) | napisane i sprawdzone testami jednostkowymi; na sprzęcie niesprawdzone; bez rodzaju grupy |
 | [Pudełko Thread](docs/pierwsze-kroki/pudelko-radiowe.md) - router graniczny na ESP32 w sieci Wi-Fi | Na RPi z ESP32-C6 sprawdzono wykrycie, przejęcie, przeniesienie sieci bez ponownego parowania i aktualizację firmware. |

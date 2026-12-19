@@ -159,7 +159,7 @@ Rozstrzygnięte przy budowie (2026-12-18, szczegóły w [opisie firmware](https:
 
 ## 8. Import z kopii Z2S
 
-**Stan na 2026-12-19.** W wersji 0.6.0 nie można wczytać kopii Z2S. W wersji rozwojowej jest [eksperymentalny import przez Wi-Fi](../instrukcja/zigbee.md#kopia-z-z2s-zigbee2supla). Próba na osobnym koordynatorze powiodła się dla przykładowego obrazu Espressifa. Nie wiadomo jeszcze, ile urządzeń wróci samodzielnie. Przegląd obejmuje [Z2S_Library 1.9.8 (9454a15)](https://github.com/lsroka76/Z2S_Library/tree/9454a153108a8e13322deb570b146e1c0b044740), nasz tag `v0.6.0` i nagłówek `esp_zigbee.h` z używanej biblioteki 2.0.5. Nie testowaliśmy kopii z działającej bramki Z2S.
+**Stan na 2026-12-19.** Od wersji 0.7.0 działa [eksperymentalny import przez Wi-Fi](../instrukcja/zigbee.md#kopia-z-z2s-zigbee2supla). Sprawdzono [Z2S_Library 1.9.8](https://github.com/lsroka76/Z2S_Library/tree/9454a153108a8e13322deb570b146e1c0b044740) i esp-zigbee-lib 2.0.5.
 
 Przeniesienie zachowuje jedną sieć. Urządzenia z dwóch niezależnych sieci nie zaczną działać razem po dopisaniu ich adresów do bazy. Przejęcie Z2S na używanym koordynatorze zastępuje jego dotychczasową sieć. Import tożsamości SUPLA, numerów kanałów, grup i akcji pozostaje poza zakresem.
 
@@ -185,7 +185,7 @@ W Z2S wybierz **Gateway Update Center → Partition Backup → Backup All Partit
 
 Sprawdzono obie tabele `partitions-zigbee-ncp-esp32c5.csv` i `partitions-zigbee-ncp-esp32c6.csv` z [wydania 0.6.0](https://github.com/enclude/matter2supla-linux-device/releases/tag/v0.6.0). Między końcem `phy_init` a początkiem `ota_0` jest dokładnie **16 KiB** bez przypisanej partycji (od `0x1c000` do `0x20000` bez ostatniego adresu). W [ESP-IDF 5.5](https://github.com/espressif/esp-idf/blob/release/v5.5/components/esp_partition/partition.c) można zarejestrować obszar w czasie pracy przez `esp_partition_register_external()`. [Przykład Espressifa](https://github.com/espressif/esp-zigbee-sdk/blob/9787e9b2727afbc67923f6f55d407a441cc45e29/examples/nvram_migration/main/main.c#L164-L175) używa tej funkcji dla partycji docelowej. Na XIAO migrator przyjął tak zarejestrowane **źródło**. Obie partycje aplikacji OTA zachowały rozmiar i położenie.
 
-### Implementacja w wersji rozwojowej
+### Implementacja od wersji 0.7.0
 
 Łącznik identyfikuje aktywne radio po identyfikatorze i przypiętym certyfikacie. Przed zastąpieniem sieci pobiera z radia świeżą kopię Open Coordinator Backup (OCB), zatrzymuje obsługę Zigbee i archiwizuje pliki bazy oraz konfiguracji Zigbee. Plik `z2s-state.json` wiąże archiwum z radiem. Przy przerwanej operacji łącznik czeka na ręczne przywrócenie. Przy udanym imporcie uruchamia sieć z radia bez ponownego `FORM`. Kolejny import zastępuje punkt powrotu.
 
@@ -205,9 +205,11 @@ W kolejnym teście wgrano firmware przez OTA. Osobna instancja łącznika na Ras
 
 Przy niskim priorytecie 802.15.4 tworzenie sieci na XIAO zatrzymało się na kanałach 20 i 25. Odroczenie do czasu połączenia z Wi-Fi nie pomogło. Na kanale 25 pomogło przyznanie 802.15.4 wysokiego priorytetu na maksymalnie 5 s przy tworzeniu sieci. Zmiana dotyczy tylko C6.
 
-**Granica wyniku.** Do sprawdzenia pozostają migracja rzeczywistej kopii Z2S, klucze urządzeń, raporty i odtworzenie listy w łączniku.
+### Próba z rzeczywistą kopią Z2S (2026-12-19)
 
-### Plan próby z kopią Z2S
+Na ESP32-C5 przez Wi-Fi odtworzono kopię Z2S 1.9.8 z XIAO ESP32-C6. Po odświeżeniu mapy żarówka IKEA TRÅDFRI wróciła bez parowania. SUPLA przyjęła kanał. Sterowania nie sprawdzano. Przed importem wyłączono źródłowy koordynator. Potwierdzono zgodność tożsamości koordynatora i parametrów sieci. Wynik dotyczy jednej żarówki. Do sprawdzenia pozostały indywidualne klucze łącza, raporty i urządzenia na baterie.
+
+### Plan dalszych prób z kopią Z2S
 
 1. **Osobna płytka i testowa sieć Z2S.** Zacząć od C6 z kopią 16 KiB, żarówką lub gniazdkiem, czujnikiem IAS i pilotem na baterii. Zrobić świeżą kopię po ostatnich zmianach, wyłączyć stary koordynator przed uruchomieniem nowego. Nie uruchamiać obu z tą samą tożsamością. Cofnięcie liczników ramek może uniemożliwić także powrót do starej bramki.
 2. **Próbny firmware.** Powtórzyć próbę na kopii testowej Z2S. Użyć obszaru opisanego wyżej. Nie zapisywać surowego pliku w `zb_nvs`. Do testu użyć wyłącznie lokalnych plików. Nie wysyłać kopii do zewnętrznej usługi.
