@@ -6,7 +6,8 @@ import json
 import pytest
 import yaml
 
-from m2s_bridge.config import parse_config
+from m2s_bridge.cli import main
+from m2s_bridge.config import parse_config, save_config
 from m2s_bridge.supla_config import (
     LOCK_FILE_NAME,
     ChannelConflictError,
@@ -201,3 +202,48 @@ def test_held_channel_does_not_expose_identify_until_registered(tmp_path):
     subdevice = yaml.safe_load(out.read_text(encoding="utf-8"))["m2s"]["subdevices"][0]
     assert subdevice == {"id": 1, "name": "Pralka", "channels": [0, 1, 2],
                          "identify": True, "identify_channel": 2}
+
+
+@pytest.mark.parametrize("old_flag", [None, False, True])
+def test_missing_lock_keeps_existing_deletion_setting(tmp_path, monkeypatch, old_flag):
+    out = tmp_path / "supla-device.yaml"
+    config = cfg(dev("plug", 0))
+    old = build_supla_config(config, "s", "m")
+    if old_flag is None:
+        old.pop("m2s")
+    else:
+        old["m2s"]["channel_deletion"] = old_flag
+    out.write_text(yaml.safe_dump(old), encoding="utf-8")
+    monkeypatch.delenv("M2S_CHANNEL_DELETION", raising=False)
+
+    write_supla_config(config, out, "s", "m")
+    assert load_lock(out).channel_deletion is bool(old_flag)
+    assert yaml.safe_load(out.read_text(encoding="utf-8"))["m2s"] == {"channel_deletion": bool(old_flag)}
+
+
+def test_cli_preserves_subdevices_and_requires_matching_lock(tmp_path, capsys):
+    out = tmp_path / "supla-device.yaml"
+    config_path = tmp_path / "devices.yaml"
+    config = cfg(dev("plug", 0, caption="Pralka"))
+    save_config(config, config_path)
+    args = ["--config", str(config_path), "gen-supla-config", "--output", str(out), "--server", "s", "--mail", "m"]
+    assert main(args) == 0
+    before = out.read_bytes()
+    assert yaml.safe_load(before)["m2s"]["subdevices"] == [{"id": 1, "name": "Pralka", "channels": [0]}]
+    assert main(args) == 0
+    assert out.read_bytes() == before
+
+    lock_path = tmp_path / LOCK_FILE_NAME
+    lock_path.unlink()
+    assert main(args) == 2
+    assert "Przywróć pasującą kopię" in capsys.readouterr().err
+    assert not lock_path.exists()
+    assert out.read_bytes() == before
+
+    lock_path.write_text("{", encoding="utf-8")
+    assert main(args) == 2
+    assert "nie można odczytać" in capsys.readouterr().err
+    assert main([*args, "--force"]) == 2
+    assert "Przywróć pasującą kopię" in capsys.readouterr().err
+    assert lock_path.read_text(encoding="utf-8") == "{"
+    assert out.read_bytes() == before

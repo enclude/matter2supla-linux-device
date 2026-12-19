@@ -514,12 +514,7 @@ def write_supla_config(
     if old is not None:
         existing_numbers = old.used_numbers()
     else:
-        try:
-            existing_numbers = _existing_channels(output)
-        except ValueError:
-            if not force:
-                raise
-            existing_numbers = set()
+        existing_numbers, lock.channel_deletion = _existing_config(output)
     subdevices.update(config, _ordered(config), lock, existing_numbers, nodes or {}, can_identify)
     document = build_supla_config(config, server, mail, exclude=lock.held,
                                   channel_deletion=channel_deletion_enabled(default=lock.channel_deletion), lock=lock)
@@ -535,22 +530,38 @@ def write_supla_config(
     return output
 
 
-def _existing_channels(output: Path) -> set[int]:
-    """Zastana konfiguracja bez blokady: zachowaj dotychczasowe samodzielne kanały."""
+def _existing_config(output: Path) -> tuple[set[int], bool | None]:
+    """Zastana konfiguracja bez blokady: zachowaj samodzielne kanały i ustawienie flag usuwania."""
     if not output.exists():
-        return set()
+        return set(), None
     try:
         previous = yaml.safe_load(output.read_text(encoding="utf-8"))
     except yaml.YAMLError as err:
-        raise ChannelConflictError("nie można odczytać istniejącej konfiguracji SUPLA bez blokady") from err
-    channels = previous.get("channels", []) if isinstance(previous, dict) else []
+        raise ChannelConflictError(
+            "nie można odczytać istniejącej konfiguracji SUPLA bez blokady. Przywróć pasującą kopię "
+            f"{LOCK_FILE_NAME}"
+        ) from err
+    previous = previous if isinstance(previous, dict) else {}
+    m2s = previous.get("m2s") or {}
+    if not isinstance(m2s, dict):
+        raise ChannelConflictError("nieprawidłowa sekcja m2s w istniejącej konfiguracji SUPLA bez blokady")
+    if "subdevices" in m2s:
+        raise ChannelConflictError(
+            "istniejąca konfiguracja SUPLA zawiera podurządzenia. Przywróć pasującą kopię "
+            f"{LOCK_FILE_NAME}, aby zachować ich identyfikatory"
+        )
+    channel_deletion = m2s.get("channel_deletion", False)
+    if not isinstance(channel_deletion, bool):
+        raise ChannelConflictError("nieprawidłowe ustawienie flag usuwania kanałów w konfiguracji SUPLA")
+    channels = previous.get("channels", [])
     if not isinstance(channels, list):
         raise ChannelConflictError("nieprawidłowa lista kanałów w istniejącej konfiguracji SUPLA bez blokady")
-    return {
+    numbers = {
         _number(entry.get("channel_number", index), "konfiguracja SUPLA")
         for index, entry in enumerate(channels)
         if isinstance(entry, dict)
     }
+    return numbers, channel_deletion
 
 
 def _load_lock_lenient(output: Path) -> ChannelLock | None:
