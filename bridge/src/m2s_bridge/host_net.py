@@ -99,8 +99,8 @@ FIX_NETWORKD = (
 )
 FIX_KERNEL = (
     "Sam kernel (bez NetworkManagera i networkd, także w kontenerze LXC): net.ipv6.conf.<interfejs>.accept_ra = 2 "
-    "i net.ipv6.conf.<interfejs>.accept_ra_rt_info_max_plen = 64 w /etc/sysctl.d/, potem sudo sysctl --system "
-    "(robi to sudo ./host/setup-host.sh <interfejs>)"
+    "i net.ipv6.conf.<interfejs>.accept_ra_rt_info_max_plen = 64 w /etc/sysctl.d/60-otbr.conf "
+    "(robi to sudo ./host/setup-host.sh --box <interfejs>)"
 )
 
 

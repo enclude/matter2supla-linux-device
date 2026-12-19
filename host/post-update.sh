@@ -49,7 +49,12 @@ done
 mkdir -p data/bridge data/zigbee && chown -h 1000:1000 data/bridge data/zigbee
 # shellcheck source=host/lib-thread-mode.sh
 . host/lib-thread-mode.sh
-ensure_thread_profile >/dev/null
+MODE="$(ensure_thread_profile)"
+# Starsze kontenery PVE mogły utracić trasę po restarcie. Inne instalacje zachowują ustawienia.
+if [ "$MODE" = box ] && [ "$(systemd-detect-virt --container 2>/dev/null || true)" = lxc ]; then
+  IFACE="$(sed -n 's/^INFRA_IF=//p' .env | tail -1)"
+  bash host/setup-host.sh --box "$IFACE" || echo "UWAGA: sprawdź trasę Thread w zakładce Radia." >&2
+fi
 m2s_backup_dir "$DIR/backups"
 if compgen -G "$DIR/backups/m2s-upload-*.tar.gz" >/dev/null; then
   m2s_root_only_dir "$DIR/backups-upload"

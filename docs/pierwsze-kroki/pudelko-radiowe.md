@@ -153,7 +153,8 @@ To najczęstsza przeszkoda. Pudełko ogłasza w sieci lokalnej trasę do sieci T
 Uwagi:
 
 - W trybie pudełka serwer **nie potrzebuje przekazywania pakietów** (`forwarding`); `setup-host.sh --box` go nie ustawia. Jeśli był włączony dla dongla, wyłączy się po ponownym uruchomieniu systemu.
-- Kontener LXC na Proxmoxie: ustawienia `net.ipv6.conf.*` są w przestrzeni sieciowej kontenera i trzeba je ustawić w nim samym (`setup-host.sh --box` w kontenerze), z adresem IPv6 `auto`/SLAAC i zaporą Proxmoxa przepuszczającą mDNS. Sprawdzone tylko w dokumentacji, nie na Proxmoxie.
+- **Kontener LXC na Proxmoxie.** W wersji rozwojowej po 0.8.2 instalacja i aktualizacja w trybie pudełka ustawiają trasę wewnątrz kontenera. Skrypt wczytuje tylko `/etc/sysctl.d/60-otbr.conf`. Gdy aktywny profil `/etc/systemd/network/<interfejs>.network` ma `IPv6AcceptRA=false`, skrypt dodaje obok niego plik `<interfejs>.network.d/90-matter2supla-thread.conf`. Do restartu ogłoszenia przyjmuje jądro. Po restarcie obsłuży je networkd bez pobierania bramy domyślnej i DNS z ogłoszeń. Skrypt nie restartuje sieci. Zapora i sieć lokalna muszą przepuszczać ogłoszenia IPv6 i mDNS.
+- Na PCT właściciela (2026-12-19) po ręcznym ustawieniu parametrów jądra pojawiła się trasa do radia i wróciła pierwsza żarówka Thread. Automatyczną konfigurację sprawdzono z atrapami. Po restarcie PCT trzeba jeszcze potwierdzić trasę w zakładce „Radia”.
 - Na sprzęcie (2026-12-17): Raspberry Pi OS / Debian 13 z NetworkManagerem 1.52 przyjął trasę od pudełka bez żadnej poprawki (w jądrze `accept_ra=0`, trasę dodaje NetworkManager). Polecenia dla systemd-networkd i samego jądra sprawdzone tylko w źródłach i dokumentacji.
 
 ## Inne routery graniczne Thread w domu

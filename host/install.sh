@@ -161,7 +161,7 @@ if [ -z "$THREAD" ]; then
 fi
 if [ "$THREAD" = box ]; then
   echo "Radio Thread: pudełko radiowe w sieci (bez dongla USB i bez otbr)."
-  ./host/setup-host.sh --box "$IFACE" >/dev/null && echo "Przyjmowanie tras do sieci Thread włączone (/etc/sysctl.d/60-otbr.conf)."
+  ./host/setup-host.sh --box "$IFACE" || echo "UWAGA: sprawdź trasę Thread w zakładce Radia." >&2
 else
   echo "Radio Thread: dongle USB z otbr."
   ./host/setup-host.sh "$IFACE" >/dev/null && echo "Przekazywanie pakietów włączone (/etc/sysctl.d/60-otbr.conf)."
