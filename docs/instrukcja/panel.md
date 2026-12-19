@@ -216,7 +216,7 @@ Pole wyboru „Urządzenie jest już w sieci…” przełącza na parowanie bez 
 Lista „Po sparowaniu” decyduje, co stanie się z nowym urządzeniem:
 
 - **Osobny kanał SUPLA** (domyślnie) - urządzenie dostaje kanały swoich funkcji, np. przełącznik i licznik energii;
-- **Do grupy: …** - światło trafia do wybranej [grupy świateł](kanaly.md#grupy-świateł) i nie dostaje własnego kanału;
+- **Do grupy: …** - światło trafia do wybranej grupy bez własnego kanału SUPLA, jeśli obsługuje jej zakres regulacji i urządzenie nie należy do innej grupy ([zgodność świateł z grupami](kanaly.md#grupy-świateł));
 - **Roleta na dwóch przekaźnikach (góra/dół)** - dwa przekaźniki urządzenia (np. podwójny przekaźnik sterujący silnikiem rolety) dostają jeden kanał rolety zamiast dwóch kanałów przekaźników: niższy endpoint = góra, następny = dół; kolejne przekaźniki i licznik dostają kanały jak zwykle. Urządzenie bez dwóch przekaźników zostaje bez kanału, a panel pokazuje błąd ([opis rolety](../informacje/urzadzenia.md#roleta-na-dwóch-przekaźnikach));
 - **Bez kanału SUPLA** - urządzenie jest tylko sparowane; kanał można dodać później przyciskiem „Dodaj kanał”;
 - **Zastąp urządzenie w kanale…** / **Podłącz do odłączonego kanału…** - nowe urządzenie przejmuje kanały wskazanego urządzenia ([Zamiana i odłączanie urządzeń](kanaly.md#zamiana-i-odłączanie-urządzeń)).

@@ -76,27 +76,31 @@ Nazwę można nadać już przy parowaniu (pole „Nazwa”, [Parowanie](../pierw
 
 ## Grupy świateł
 
-Przy tworzeniu grupy wybierz rodzaj światła i rozwiń „Pasujące światła”. Sprawdzisz nazwy dostępnych i niedostępnych lamp przed utworzeniem grupy. Sam podgląd niczego nie zapisuje.
+Przy tworzeniu grupy wybierz zakres wspólnego sterowania i rozwiń „Pasujące światła”. Podgląd pokazuje pasujące lampy, których urządzenia nie należą jeszcze do żadnej grupy, także gdy chwilowo są offline. Sam podgląd niczego nie zapisuje.
 
 ![Sekcja „Grupy świateł”](../img/panel-grupy.png)
 
 Grupa to **jeden kanał SUPLA** dla kilku świateł. Może łączyć Matter i Zigbee. Światło może zachować własny kanał lub należeć do grupy bez osobnego kanału.
 
 - **Utwórz grupę** - tworzy pustą grupę, jeszcze bez kanału SUPLA. Kanał powstaje dopiero po dodaniu pierwszego światła (zaznaczeniem w składzie albo parowaniem z wyborem „Do grupy”), więc grupa utworzona na próbę niczego w SUPLA nie zajmuje. Raz nadany kanał zostaje, także gdy grupa znów będzie pusta.
-- **Skład** - po rozwinięciu grupy zaznacza się światła i zapisuje przyciskiem „Zapisz skład”. Skład można zmieniać dowolnie; numer kanału się nie zmienia.
-- Światło wyjęte z grupy nie dostaje kanału samo - trafia na listę urządzeń bez kanału.
+- **Skład** - po rozwinięciu grupy zaznacza się światła i zapisuje przyciskiem „Zapisz skład”. Lista składu pokazuje obecnych członków oraz pasujące lampy z urządzeń, które nie należą do innej grupy.
+- Światło bez własnego kanału po wyjęciu z grupy trafia na listę urządzeń bez kanału.
 
-Do grupy należą tylko światła tego samego rodzaju. Rodzaj grupy wybierasz przy tworzeniu i pozostaje on stały. Na liście składu pojawiają się tylko pasujące światła.
+W gałęzi rozwojowej po 0.8.4 w grupie mogą być światła o różnych możliwościach. Każde musi obsługiwać pełny zakres regulacji grupy. Ta sama zasada obowiązuje przy zmianie składu i parowaniu z wyborem „Do grupy”, dla Matter i Zigbee. Urządzenie może należeć do jednej grupy. Jeśli ma kilka świateł, wszystkie przypisane endpointy muszą należeć do tej samej grupy.
 
-| Światła w grupie | Kanał SUPLA | Regulacja |
-| --- | --- | --- |
-| Z regulacją bieli (np. KAJPLATS WS) | ściemniacz CCT | jasność i temperatura bieli |
-| Kolorowe (np. KAJPLATS CWS) | ściemniacz CCT + RGB | jasność, temperatura bieli i kolor |
-| Ściemniacze bez regulacji bieli (`light_dimmer`) | ściemniacz (`MatterDimmer`) | jasność |
+Jeśli urządzenie już należy do kilku grup z wcześniejszej wersji, bramka zachowuje te przypisania. W edycji składu usuń je ręcznie z pozostałych grup. Aby przenieść urządzenie, usuń z dotychczasowej grupy wszystkie jego światła, a potem dodaj wybrane światła w nowej grupie.
+
+| Rodzaj grupy | Pasujące światła | Kanał SUPLA | Wspólna regulacja |
+| --- | --- | --- | --- |
+| Sama jasność | WW, WS, CWS | ściemniacz (`MatterDimmer`) | jasność |
+| Regulacja bieli (WS) | WS, CWS | ściemniacz CCT | jasność i temperatura bieli |
+| Kolorowa (CWS) | CWS | ściemniacz CCT + RGB | jasność, temperatura bieli i kolor |
+
+WW oznacza światło o stałej barwie bieli ze ściemnianiem. WS pozwala regulować temperaturę bieli, a CWS dodatkowo kolor. Rodzaj grupy wybierasz przy tworzeniu. Przy zmianie składu grupa zachowuje numer i typ kanału SUPLA, a światło zachowuje swój typ oraz wszystkie funkcje przy sterowaniu indywidualnym.
 
 Zachowanie grupy:
 
-- polecenie z SUPLA albo z panelu trafia do wszystkich dostępnych świateł grupy;
+- polecenie z SUPLA albo z panelu trafia do wszystkich dostępnych świateł grupy i obejmuje tylko funkcje wspólne dla tego rodzaju grupy;
 - grupa jest „włączona”, gdy świeci którekolwiek światło. Jasność i pozostałe wartości właściwe dla rodzaju grupy pochodzą z pierwszego świecącego światła;
 - grupa jest „niedostępna” dopiero wtedy, gdy nie odpowiada żadne światło.
 
@@ -135,7 +139,7 @@ Na liście mogą się też pojawić
 
 - kilka czujników na jednym endpoincie (ALPSTUGA: temperatura i wilgotność, CO2, PM2.5): przy ręcznym dodawaniu przycisk dodaje ten kanał, na którym go naciśnięto, ale zdejmuje też blokadę „bez kanału” z całego endpointu, więc pozostałe czujniki dopiszą się wtedy same;
 - typy jeszcze nieobsługiwane (np. zamki, termostaty) - można je sparować i pobrać diagnostykę, na podstawie której dopisuje się obsługę;
-- światła z regulacją bieli przy `lights_as_channels: false` ([ustawienia](../informacje/jak-to-dziala.md#plik-configdevicesyaml)) - bez kanału SUPLA, ale z przełącznikiem oraz suwakami jasności i bieli w wierszu. Domyślnie takie światło dostaje kanał „ściemniacz CCT” i te same suwaki są w sekcji kanałów. Światło kolorowe (KAJPLATS CWS) dostaje kanał „ściemniacz CCT + RGB”, a w szczegółach ma dodatkowo selektor koloru: koło barwy i nasycenia (kąt to barwa, odległość od środka to nasycenie, środek jest biały), osiem gotowych kolorów i pole `#rrggbb` z podglądem. Kolor trafia do żarówki po puszczeniu myszy lub palca (w trakcie przeciągania widać tylko podgląd, a odświeżanie listy jest wstrzymane), a jasność reguluje suwak w wierszu. Wybór koloru przełącza żarówkę na tryb koloru, suwak bieli z powrotem na biel. Światła kolorowe mogą należeć tylko do grup świateł kolorowych. Żarówka kolorowa sparowana przed tą funkcją jest rozpoznawana jako światło z regulacją bieli bez kanału; po aktualizacji łącznika zmienia rodzaj na „światło kolorowe” i kanał można jej dodać przyciskiem „Dodaj kanał”.
+- światła z regulacją bieli przy `lights_as_channels: false` ([ustawienia](../informacje/jak-to-dziala.md#plik-configdevicesyaml)) - bez kanału SUPLA, ale z przełącznikiem oraz suwakami jasności i bieli w wierszu. Domyślnie takie światło dostaje kanał „ściemniacz CCT” i te same suwaki są w sekcji kanałów. Światło kolorowe (KAJPLATS CWS) dostaje kanał „ściemniacz CCT + RGB”, a w szczegółach ma dodatkowo selektor koloru: koło barwy i nasycenia (kąt to barwa, odległość od środka to nasycenie, środek jest biały), osiem gotowych kolorów i pole `#rrggbb` z podglądem. Kolor trafia do żarówki po puszczeniu myszy lub palca (w trakcie przeciągania widać tylko podgląd, a odświeżanie listy jest wstrzymane), a jasność reguluje suwak w wierszu. Wybór koloru przełącza żarówkę na tryb koloru, suwak bieli z powrotem na biel. Żarówka kolorowa sparowana przed tą funkcją jest rozpoznawana jako światło z regulacją bieli bez kanału; po aktualizacji łącznika zmienia rodzaj na „światło kolorowe” i kanał można jej dodać przyciskiem „Dodaj kanał”.
 - urządzenia sparowane z wyborem „Bez kanału SUPLA” - mają przycisk „Dodaj kanał”, a światła także suwaki w wierszu;
 - dwa przekaźniki jednego urządzenia, z których żaden nie ma kanału - oprócz wierszy obu przekaźników jest wiersz „dwa przekaźniki jako roleta” z przyciskiem „Dodaj jako roletę” (jeden kanał rolety zamiast dwóch kanałów przekaźników). Ten wiersz nie liczy się do `+N` przy zakładce.
 
@@ -143,7 +147,7 @@ Pod urządzeniem Matter jest wiersz „Kod parowania” - zapisany kod z naklejk
 
 Przycisk **Usuń z kontrolera** rozparowuje urządzenie bez kanału (kontroler wysyła do niego RemoveFabric, a gdy nie odpowiada - usuwa je tylko u siebie). Żeby użyć go ponownie, trzeba je zresetować i sparować od nowa. Przy urządzeniu Zigbee ten sam przycisk nazywa się **Usuń z sieci Zigbee** i wysyła polecenie opuszczenia sieci ([Zigbee](zigbee.md#parowanie)). Urządzenia z kanałem albo w grupie najpierw się odłącza.
 
-Aby sterować pojedynczym światłem bez własnego kanału, rozwiń „Żarówki w grupie” pod kanałem grupy. Jeśli filtr ukryje wszystkie grupy tego światła, znajdziesz je w „Urządzeniach bez kanału”.
+Aby sterować pojedynczym światłem bez własnego kanału, rozwiń „Żarówki w grupie” pod kanałem grupy. W jego wierszu są przełącznik i suwaki odpowiednie dla tego światła. Kolor żarówki CWS ustawisz w jej „Szczegółach”, także w grupie z samą jasnością. Jeśli filtr ukryje grupę, znajdziesz światło w „Urządzeniach bez kanału”.
 
 Kanał dla typu nieobsługiwanego powstaje dopiero po dodaniu obsługi danego typu, właśnie dlatego, że później nie da się go zmienić.
 

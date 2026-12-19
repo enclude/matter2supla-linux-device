@@ -147,6 +147,8 @@ STATE = {
          "can_identify": False, "groups": []},
     ],
     "lights": [
+        {"node_id": "14", "endpoint": 1, "kind": "light_rgb_group", "label": "Lampa - sypialnia", "available": True,
+         "supla_channel": 5, "compatible_groups": ["light_group", "light_rgb_group", "light_dimmer_group"]},
         {"node_id": "3", "endpoint": 1, "kind": "light_group", "label": "Lampa - salon", "available": True, "supla_channel": 1},
         {"node_id": "5", "endpoint": 1, "kind": "light_group", "label": "KAJPLATS GU10 WS 575lm", "available": True, "supla_channel": None},
         {"node_id": "6", "endpoint": 1, "kind": "light_group", "label": "KAJPLATS GU10 WS 575lm", "available": True, "supla_channel": None},

@@ -11,7 +11,7 @@ Przed zmianą obsługi urządzenia sprawdź zachowanie jego protokołu, sposób 
 - Własne typy, bo standardowe nie wystarczają: `MatterLight` / `MatterRgbLight` / `MatterDimmer` (`RgbCctParsed` na Linuksie to atrapa; do światła idą tylko polecenia z serwera, stan wraca z 3-sekundowym wstrzymaniem), `MatterMeter` (jednofazowy, offline przy nieważnych danych - `ElectricityMeterParsed` nie przechodzi w offline), `MatterCover`, `MatterRelayCover`. Kanały czujników `...Parsed` bez danych tracą pomiar, ale nie przechodzą w offline.
 - Offline kanału: łącznik publikuje `{"state": -1}`; stan wygasa po 120 s bez publikacji. Tematy: [tematy-mqtt.md](tematy-mqtt.md).
 - Nazwy kanałów są lokalne (`devices.yaml`); do SUPLA idą tylko jako `initial_caption` przy pierwszej rejestracji kanału. Licznik ma nazwę „<gniazdko> - licznik”.
-- Grupy świateł są jednorodne (jeden rodzaj kanału na grupę, mieszanie odrzuca `_check_members`), mogą łączyć Matter i Zigbee; dla członków Zigbee łącznik zakłada natywną grupę Zigbee `m2s:<nazwa>`. Natywnych grup Matter nie używamy. Kanał grupy powstaje z pierwszym członkiem.
+- Rodzaj grupy świateł wyznacza typ jej kanału i zakres wspólnego sterowania. W gałęzi rozwojowej po 0.8.4 członkowie Matter i Zigbee mogą mieć różne typy, o ile zapewniają funkcje wymagane przez [rodzaj grupy](../instrukcja/kanaly.md#grupy-świateł); dla członków Zigbee łącznik zakłada natywną grupę Zigbee `m2s:<nazwa>`. Natywnych grup Matter nie używamy. Kanał grupy powstaje z pierwszym członkiem. Przypisanie do jednej grupy obowiązuje dla całego urządzenia (`node_id`), także gdy członkostwo opisuje konkretny endpoint. Wcześniejsze wielokrotne przypisania można usunąć ręcznie z edycji składu.
 
 ## Matter (`matterjs-server`)
 

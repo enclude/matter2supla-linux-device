@@ -10,7 +10,7 @@ Typ urządzenia łącznik rozpoznaje sam po parowaniu: czyta listę klastrów ka
 | ElectricalPowerMeasurement (0x0090), ElectricalEnergyMeasurement (0x0091) | `meter` | licznik energii, jedna faza (`MatterMeter`); V, A, W, kWh | na sprzęcie (GRILLPLATS); licznik z samą energią oddaną (`CumulativeEnergyExported`, np. Sonoff S61) tylko testami |
 | OnOff + LevelControl + ColorControl (temperatura barwowa) | `light_cct` | ściemniacz CCT (`MatterLight`) | na sprzęcie (KAJPLATS WS GU10 i E27); wymaga protokołu SUPLA 28 na serwerze |
 | jak wyżej + barwa i nasycenie (ColorCapabilities, bit HS) | `light_rgb` | ściemniacz CCT + RGB (`MatterRgbLight`) | na sprzęcie (KAJPLATS CWS) |
-| grupa świateł z regulacją bieli albo kolorowych | `light_group`, `light_rgb_group` | jak pojedyncze światło | grupę WS sprawdzono na czterech KAJPLATS GU10. Sterowanie grupą z aplikacji SUPLA pozostaje do potwierdzenia. |
+| grupa z regulacją bieli albo grupa kolorowa | `light_group`, `light_rgb_group` | ściemniacz CCT albo ściemniacz CCT + RGB | grupę WS sprawdzono na czterech KAJPLATS GU10. Sterowanie grupą z aplikacji SUPLA pozostaje do potwierdzenia. |
 | grupa świateł z samą jasnością | `light_dimmer_group` | ściemniacz (`MatterDimmer`) | na sprzęcie niesprawdzone |
 | BooleanState (0x0045) na endpoincie typu „czujnik zalania” (0x0043) | `leak` | czujnik binarny (`BinaryParsed`), funkcję „czujnik zalania” ustawia się w Cloud | na sprzęcie (KLIPPBOK) |
 | TemperatureMeasurement (0x0402) z RelativeHumidityMeasurement (0x0405) | `climate` | termometr z higrometrem (`ThermHygroMeterParsed`) | na sprzęcie (TIMMERFLOTTE, ALPSTUGA) |
@@ -50,7 +50,7 @@ Gdy kontroler zgłosi nowy węzeł, łącznik szuka endpointów z klastrem OnOff
 
 - OnOff bez LevelControl → typ `onoff`, kanał SUPLA `CustomRelay`; przy `auto_add: true` dopisywany od razu z kolejnym numerem;
 - OnOff + LevelControl + temperatura bieli → typ `light_cct`, kanał SUPLA `MatterLight` (ściemniacz CCT, własne rozszerzenie `supla-device`); przy `lights_as_channels: false` bez kanału, sterowanie tylko z panelu;
-- OnOff + LevelControl + temperatura bieli + barwa i nasycenie (ColorCapabilities, bit HS) → typ `light_rgb`, kanał SUPLA `MatterRgbLight`; mogą należeć do grup typu `light_rgb_group`, ale nie do `light_group` (grupa obejmuje światła jednego rodzaju);
+- OnOff + LevelControl + temperatura bieli + barwa i nasycenie (ColorCapabilities, bit HS) → typ `light_rgb`, kanał SUPLA `MatterRgbLight`;
 - OnOff + LevelControl bez regulacji bieli na endpoincie typu „ściemniane światło” (0x0101) → typ `light_dimmer`, kanał SUPLA `MatterDimmer` (ściemniacz, sama jasność); inne światła → bez kanału, jeszcze nieobsługiwane;
 - endpoint z pomiarem mocy lub energii → typ `meter`, kanał SUPLA `MatterMeter` (jednofazowy licznik energii, własne rozszerzenie `supla-device`); w panelu stoi pod swoim gniazdkiem, a jego nazwa wynika z nazwy gniazdka;
 - czujnik zalania (BooleanState na endpoincie typu 0x0043) → typ `leak`, kanał SUPLA `BinaryParsed`; dopisywany od razu jak gniazdko (przy `auto_add: true`);
@@ -62,6 +62,8 @@ Gdy kontroler zgłosi nowy węzeł, łącznik szuka endpointów z klastrem OnOff
 - pozostałe czujniki i węzły bez obsługiwanego klastra → lista „bez kanału”, tylko diagnostyka.
 
 Wyjątki od automatu: endpointy z listy `no_channel` w `devices.yaml` (parowanie z wyborem „Bez kanału SUPLA”, światło wyjęte z grupy) oraz światła sparowane od razu do grupy.
+
+W gałęzi rozwojowej po 0.8.4 typ grupy określa wspólny zakres sterowania. Grupa z samą jasnością przyjmuje światła `light_dimmer`, `light_cct` i `light_rgb`, grupa z regulacją bieli przyjmuje `light_cct` i `light_rgb`, a grupa kolorowa przyjmuje tylko `light_rgb`. Zasady są takie same dla Matter i Zigbee. [Grupy świateł](../instrukcja/kanaly.md#grupy-świateł).
 
 Nazwa urządzenia powstaje z nazwy produktu i numeru węzła, np. `grillplats_plug_2`.
 

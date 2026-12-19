@@ -247,9 +247,9 @@ Zachowanie po powrocie zasilania, jasność po włączeniu i czas włączania us
 
 ## Grupy świateł
 
-Grupa świateł może łączyć żarówki Matter i Zigbee tego samego rodzaju (np. z regulacją bieli). Dla członków Zigbee łącznik zakłada dodatkowo **natywną grupę Zigbee** (nazwa `m2s:<nazwa grupy>`), więc gdy w grupie są co najmniej dwie żarówki Zigbee, dostają jedną ramkę grupową i reagują razem. Żarówki Matter dostają polecenie osobno, jak dotąd. Opis grup: [Grupy świateł](kanaly.md#grupy-świateł).
+Grupa świateł może łączyć żarówki Matter i Zigbee. W gałęzi rozwojowej po 0.8.4 grupa z samą jasnością przyjmuje światła WW, WS i CWS, grupa z regulacją bieli przyjmuje WS i CWS, a grupa kolorowa tylko CWS. Dla członków Zigbee łącznik zakłada dodatkowo **natywną grupę Zigbee** (nazwa `m2s:<nazwa grupy>`), więc gdy w grupie są co najmniej dwie żarówki Zigbee, dostają jedną ramkę grupową i reagują razem. Żarówki Matter dostają polecenie osobno. Opis grup: [Grupy świateł](kanaly.md#grupy-świateł).
 
-Ściemniacze Zigbee bez regulacji bieli (`light_dimmer`) mogą należeć do grupy z samą jasnością (`light_dimmer_group`). W takiej grupie mogą też być ściemniacze Matter tego samego rodzaju. Grupa dostaje w SUPLA kanał „ściemniacz” (`MatterDimmer`). Działanie tej grupy na sprzęcie pozostaje do sprawdzenia.
+Grupa steruje wspólnymi funkcjami świateł. Przy sterowaniu pojedynczą żarówką dostępne są wszystkie jej funkcje. Grupy z członkami Zigbee pozostają do sprawdzenia na sprzęcie.
 
 ## Kanał radiowy i zakłócenia
 
