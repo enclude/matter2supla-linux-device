@@ -163,5 +163,7 @@ def render(devices: Iterable[Device], lock: ChannelLock) -> tuple[list[dict[str,
         function = FUNCTION_NAMES[dev.type]
         key = (identifier, function)
         counts[key] = count = counts.get(key, 0) + 1
-        captions[number] = f"{function} {count}" if count > 1 else function
+        # Nagłówek podurządzenia i podpis kanału są w Cloud niezależne.
+        caption = _text(dev.caption) if dev.type == "onoff" else ""
+        captions[number] = caption or (f"{function} {count}" if count > 1 else function)
     return [entries[key] for key in sorted(entries)], captions

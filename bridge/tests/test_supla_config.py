@@ -121,6 +121,18 @@ def test_changed_channel_type_is_refused(tmp_path):
         write_supla_config(cfg(dev("a", 0)), out, "s", "m")
 
 
+def test_plug_captions_are_independent_of_subdevice_headers(tmp_path):
+    out = tmp_path / "supla-device.yaml"
+    plugs = cfg(dev("first", 0, caption="Gniazdo #1"), dev("second", 1, caption="Gniazdo #2"), dev("third", 2))
+    nodes = {n: {"attributes": {"0/40/3": "Smart Plug"}} for n in (1, 2, 3)}
+    write_supla_config(plugs, out, "s", "m", nodes=nodes)
+    document = yaml.safe_load(out.read_text(encoding="utf-8"))
+    assert [c["initial_caption"] for c in document["channels"]] == ["Gniazdo #1", "Gniazdo #2", "Przełącznik"]
+    assert [s["name"] for s in document["m2s"]["subdevices"]] == [
+        "Gniazdo #1 (Smart Plug)", "Gniazdo #2 (Smart Plug)", "Smart Plug",
+    ]
+
+
 def test_subdevices_keep_assignment_after_restart_and_replacement(tmp_path):
     out = tmp_path / "supla-device.yaml"
     plug = dev("plug", 0, node=8, caption="Pralka")
@@ -144,7 +156,7 @@ def test_subdevices_keep_assignment_after_restart_and_replacement(tmp_path):
         {"id": 3, "name": "IKEA Lamp", "channels": [2]},
     ]
     assert [channel["initial_caption"] for channel in document["channels"]] == [
-        "Przełącznik", "Licznik energii", "Ściemniacz", "Symulacja", "Salon",
+        "Pralka", "Licznik energii", "Ściemniacz", "Symulacja", "Salon",
     ]
     write_supla_config(config, out, "s", "m")
     assert out.read_text(encoding="utf-8") == before
@@ -178,7 +190,7 @@ def test_existing_device_and_new_functions_stay_loose(tmp_path, old_source):
     document = yaml.safe_load(out.read_text(encoding="utf-8"))
     assert document["m2s"]["subdevices"] == [{"id": 3, "name": "Pralka", "channels": [2]}]
     assert [channel["initial_caption"] for channel in document["channels"]] == [
-        "Gniazdo", "Gniazdo - licznik", "Przełącznik",
+        "Gniazdo", "Gniazdo - licznik", "Pralka",
     ]
 
 
