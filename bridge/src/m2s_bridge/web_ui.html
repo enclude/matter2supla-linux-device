@@ -598,6 +598,18 @@
   <section>
     <h2>Grupy świateł</h2>
     <div id="groups"></div>
+    <dialog class="confirm" id="group-rename" aria-labelledby="group-rename-label">
+      <form>
+        <label id="group-rename-label" for="group-rename-caption">Nazwa grupy</label>
+        <input id="group-rename-caption" type="text" maxlength="100" required autocomplete="off" autofocus>
+        <p class="hint">Nazwa zmieni się w panelu bramki. Nazwę już zarejestrowanego kanału zmienisz w SUPLA Cloud.</p>
+        <div id="group-rename-status" role="alert"></div>
+        <div class="actions">
+          <button type="button" id="group-rename-cancel">Anuluj</button>
+          <button class="primary">Zapisz nazwę</button>
+        </div>
+      </form>
+    </dialog>
     <form id="group-form">
       <div class="field">
         <label for="group-caption">Nowa grupa</label>
@@ -2923,15 +2935,42 @@ function fitsGroup(light, kind) {
   return (light.compatible_groups ?? [light.kind]).includes(kind);
 }
 
+function renameGroup(group) {
+  const dialog = $("group-rename"), field = $("group-rename-caption"), status = $("group-rename-status");
+  field.value = group.caption || group.name;
+  status.replaceChildren();
+  $("group-rename-cancel").onclick = () => dialog.close();
+  dialog.querySelector("form").onsubmit = (event) => {
+    event.preventDefault();
+    const caption = field.value.trim();
+    if (!caption) { notice(status, "bad", "Podaj nazwę grupy."); field.focus(); return; }
+    if (caption === group.caption) { dialog.close(); return; }
+    act(async () => {
+      await post(`/api/devices/${encodeURIComponent(group.name)}/caption`, { caption });
+      dialog.close();
+    }, status);
+  };
+  dialog.showModal();
+  field.select();
+}
+
 function renderGroups(state) {
   // Skład grup i lista wyboru przy parowaniu; bez przebudowy co 2 s, żeby nie gubić zaznaczeń.
   const groups = state.devices.filter(isGroup);
   const lights = state.lights || [];
   const replaceable = state.devices.filter((d) => d.replace_options);
-  const key = JSON.stringify([groups.map((g) => [g.name, g.caption, g.members]), lights, replaceable.map((d) => [d.name, d.caption, d.detached])]);
-  if (key === shownGroups || groupsDirty) return;
+  const key = JSON.stringify([groupsDirty, groups.map((g) => [g.name, g.caption, g.members]), lights, replaceable.map((d) => [d.name, d.caption, d.detached])]);
+  if (key === shownGroups) return;
   shownGroups = key;
-  groupPreview(lights, groups);
+  // Przy zmianie nazwy zachowaj niezapisane zaznaczenia w każdej grupie.
+  if (groupsDirty) {
+    for (const row of $("groups").querySelectorAll("details")) {
+      const current = groups.find(g => g.name === row.dataset.group);
+      if (current) row.querySelector("summary span").textContent = current.caption || current.name;
+    }
+  } else {
+    groupPreview(lights, groups);
+  }
 
   const select = $("commission-target");
   const chosen = select.value;
@@ -2945,11 +2984,17 @@ function renderGroups(state) {
   zbSelect.replaceChildren(...select.cloneNode(true).children);
   zbSelect.value = options.some(([value]) => value === zbChosen) ? zbChosen : "channel";
 
+  if (groupsDirty) return;
   const box = $("groups");
   if (!groups.length) { box.replaceChildren(el("p", "empty", "Brak grup.")); return; }
+  const expanded = new Set([...box.querySelectorAll("details[open]")].map(row => row.dataset.group));
   box.replaceChildren(...groups.map((group) => {
     const details = el("details");
-    details.append(el("summary", null, `${group.caption || group.name} · ${TYPE_LABEL[group.type]} · ${group.supla_channel < 0 ? "jeszcze bez kanału" : "kanał " + group.supla_channel} · świateł: ${group.members.length}`));
+    details.dataset.group = group.name;
+    details.open = expanded.has(group.name);
+    const summary = el("summary");
+    summary.append(el("span", null, group.caption || group.name), ` · ${TYPE_LABEL[group.type]} · ${group.supla_channel < 0 ? "jeszcze bez kanału" : "kanał " + group.supla_channel} · świateł: ${group.members.length}`);
+    details.append(summary);
     const inner = el("div");
     const member = (l) => group.members.some((m) => m.node_id === l.node_id && m.endpoint === l.endpoint);
     const occupied = groupMemberNodes(groups.filter(g => g !== group));
@@ -2971,7 +3016,10 @@ function renderGroups(state) {
       await post(`/api/groups/${encodeURIComponent(group.name)}/members`, { members });
       groupsDirty = false;
     }, status);
-    inner.append(...boxes, save, status, el("p", "hint", "Aby przenieść urządzenie, odznacz wszystkie jego światła i zapisz skład. Osobne kanały pozostaną bez zmian."));
+    const rename = el("button", null, "Zmień nazwę");
+    rename.disabled = readOnly();
+    rename.onclick = () => renameGroup(lastState.devices.find(d => d.name === group.name) || group);
+    inner.append(rename, ...boxes, save, status, el("p", "hint", "Aby przenieść urządzenie, odznacz wszystkie jego światła i zapisz skład. Osobne kanały pozostaną bez zmian."));
     details.append(inner);
     return details;
   }));

@@ -85,7 +85,7 @@ async def test_group_compatible_lights(tmp_path, kind, accepted):
                 await box.check()
             page.once("dialog", lambda dialog: dialog.accept())
             await details.get_by_role("button", name="Zapisz skład").click()
-            await details.locator("summary", has_text="kanał 1").click()
+            await details.locator("summary", has_text="kanał 1").wait_for()
             assert requests == [
                 {"caption": group["caption"], "members": [], "kind": kind},
                 {"members": [
@@ -106,6 +106,42 @@ async def test_group_compatible_lights(tmp_path, kind, accepted):
                 row = page.locator(f'.item[data-key="{group["name"]}"]')
                 assert await row.locator(".ctls label").all_inner_texts() == ["Jasność"]
                 assert await row.get_by_role("switch").is_enabled()
+            await browser.close()
+    finally:
+        await listener.close()
+        await runner.cleanup()
+
+
+async def test_rename_group_keeps_unsaved_selection(tmp_path):
+    manager, _, runner, listener = await panel(tmp_path, PANEL_PASSWORD, auto_add=False)
+    try:
+        group = await manager.create_group("Salon", [])
+        async with playwright_api.async_playwright() as p:
+            browser = await browser_or_skip(p)
+            page = await browser.new_page(viewport={"width": 412, "height": 915})
+            page.set_default_timeout(5000)
+            base = f"http://127.0.0.1:{listener.ports[0]}"
+            await page.goto(base + "/login")
+            await page.fill("#password", PANEL_PASSWORD)
+            await page.click("button")
+            await page.wait_for_url(base + "/")
+            await page.goto(base + "/#grupy")
+            row = page.locator("#groups details")
+            await row.locator("summary").click()
+            await row.get_by_role("checkbox").check()
+            await row.get_by_text("Zmień nazwę").click()
+            await page.fill("#group-rename-caption", "  ")
+            await page.click("#group-rename .primary")
+            assert await page.is_visible("#group-rename-status")
+            await page.fill("#group-rename-caption", "  Stół  ")
+            await page.click("#group-rename .primary")
+            await row.locator("summary", has_text="Stół").wait_for()
+            assert await row.get_by_role("checkbox").is_checked()
+            assert manager.groups()[0].members == () and manager.groups()[0].supla_channel == -1
+            for select in ("#commission-target", "#zb-join-target"):
+                assert "Stół" in await page.locator(f'{select} option[value="group:{group.name}"]').inner_text()
+            await page.reload()
+            await row.locator("summary", has_text="Stół").wait_for()
             await browser.close()
     finally:
         await listener.close()

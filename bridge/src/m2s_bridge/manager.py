@@ -1141,6 +1141,8 @@ class Manager:
             ):
                 raise ManagerError("nazwa licznika wynika z nazwy gniazdka - zmień nazwę gniazdka")
             caption = caption.strip()[:MAX_CAPTION_LEN]
+            if target.type in GROUP_TYPES and not caption:
+                raise ManagerError("podaj nazwę grupy")
             devices = [
                 dataclasses.replace(d, caption=caption or None) if d is target else d
                 for d in self.config.devices

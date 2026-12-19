@@ -93,6 +93,7 @@ Przy tworzeniu grupy wybierz zakres wspólnego sterowania i rozwiń „Pasujące
 Grupa to **jeden kanał SUPLA** dla kilku świateł. Może łączyć Matter i Zigbee. Światło może zachować własny kanał lub należeć do grupy bez osobnego kanału.
 
 - **Utwórz grupę** - tworzy pustą grupę, jeszcze bez kanału SUPLA. Kanał powstaje dopiero po dodaniu pierwszego światła (zaznaczeniem w składzie albo parowaniem z wyborem „Do grupy”), więc grupa utworzona na próbę niczego w SUPLA nie zajmuje. Raz nadany kanał zostaje, także gdy grupa znów będzie pusta.
+- **Zmień nazwę** - rozwiń grupę w zakładce „Grupy”, wpisz nową nazwę i wybierz **Zapisz nazwę**. Działa również dla pustej grupy. Zmiana zachowuje skład i numer kanału. Podpis już zarejestrowanego kanału zmienisz oddzielnie w SUPLA Cloud.
 - **Skład** - po rozwinięciu grupy zaznacza się światła i zapisuje przyciskiem „Zapisz skład”. Lista składu pokazuje obecnych członków oraz pasujące lampy z urządzeń, które nie należą do innej grupy.
 - Światło bez własnego kanału po wyjęciu z grupy trafia na listę urządzeń bez kanału.
 
