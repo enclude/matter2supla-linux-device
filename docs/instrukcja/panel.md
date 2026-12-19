@@ -167,7 +167,9 @@ Ten przykład nie był uruchamiany; `<twoja-domena>` i `<wtyczka-dostawcy>` to m
 
 Znaczniki „MQTT” i „Matter · wersja” pokazują połączenie łącznika z brokerem i kontrolerem. Żółty komunikat u góry informuje o problemie z konfiguracją SUPLA (np. brak konta albo konflikt kanałów).
 
-W stopce widać wersję łącznika - nazwa z wersją jest odnośnikiem do repozytorium na GitHubie, a skrót rewizji w nawiasie do konkretnego commita. Gdy na GitHubie jest nowsze wydanie, u góry pojawia się komunikat „Dostępna wersja X” z odnośnikiem do opisu wydania. Panel niczego sam nie aktualizuje: aktualizację uruchamia się poleceniem `sudo ./host/update.sh` na hoście albo - gdy host ma włączone `M2S_PANEL_UPDATE=1` - przyciskiem „Aktualizuj…” w komunikacie i w zakładce „Ustawienia” → „Aktualizacje” (po zalogowaniu hasłem, z potwierdzeniem; [Aktualizacja z panelu](aktualizacje.md#aktualizacja-z-panelu)). Sprawdzanie można wyłączyć (`update_check: false`); szczegóły: [Aktualizacje](aktualizacje.md).
+W stopce widać wersję łącznika - nazwa z wersją jest odnośnikiem do repozytorium na GitHubie, a skrót rewizji w nawiasie do konkretnego commita. Gdy na GitHubie jest nowsze wydanie, u góry pojawia się komunikat „Dostępna wersja X” z odnośnikiem do opisu wydania. Przycisk „Aktualizuj…” w komunikacie i w zakładce „Ustawienia” → „Aktualizacje” wymaga zalogowania, potwierdzenia i ustawienia `M2S_PANEL_UPDATE=1` na hoście. Ręczną aktualizację możesz też uruchomić poleceniem `sudo ./host/update.sh`. [Aktualizacja z panelu](aktualizacje.md#aktualizacja-z-panelu).
+
+W „Ustawienia” → „Aktualizacje” → „Wersja bramki” znajdziesz przełącznik „Automatycznie aktualizuj bramkę”. Domyślnie host sprawdza i instaluje nowsze wydanie w pierwszą środę miesiąca między 04:15 a 04:45. Informację o nowych wydaniach w panelu wyłączysz osobno przez `update_check: false`. [Automatyczna aktualizacja bramki](aktualizacje.md#automatyczna-aktualizacja-bramki).
 
 ### Gdzie są dawne zakładki?
 

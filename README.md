@@ -53,7 +53,7 @@ Skrót dla Raspberry Pi; wersja krok po kroku, z wyjaśnieniami: [docs/pierwsze-
 
 4. **Kopia zapasowa** powstaje codziennie o 03:30; pobierz jedną od razu po pierwszym parowaniu i trzymaj poza urządzeniem: [docs/instrukcja/kopia-zapasowa.md](docs/instrukcja/kopia-zapasowa.md).
 
-5. **Aktualizacja** - panel informuje o nowym wydaniu; aktualizuje się ręcznie: `sudo ./host/update.sh` ([docs/instrukcja/aktualizacje.md](docs/instrukcja/aktualizacje.md)). Z wersji 0.5.x i starszych - raz przez przeniesienie danych do nowego klonu ([opis](docs/instrukcja/aktualizacje.md#aktualizacja-z-wersji-05x-i-starszych)).
+5. **Aktualizacja.** Host domyślnie instaluje nowsze oficjalne wydania w pierwszą środę miesiąca między 04:15 a 04:45, po wykonaniu kopii. Harmonogram możesz wyłączyć w panelu. Ręczna aktualizacja jest dostępna przez `sudo ./host/update.sh`. [Instrukcja aktualizacji](docs/instrukcja/aktualizacje.md#automatyczna-aktualizacja-bramki). Z wersji 0.5.x i starszych - raz przez przeniesienie danych do nowego klonu ([opis](docs/instrukcja/aktualizacje.md#aktualizacja-z-wersji-05x-i-starszych)).
 
 ## Najważniejsze ostrzeżenia
 
@@ -77,6 +77,7 @@ Co obsługuje łącznik:
 | Parowanie przez Bluetooth telefonu (Chrome na Androidzie, kontroler w trybie pośrednika) zamiast adaptera serwera ([opis](docs/pierwsze-kroki/parowanie.md#bluetooth-telefonu-zamiast-serwera)) | działa na sprzęcie (2026-12-17): IKEA MYGGSPRAY sparowany za pierwszym razem w 86 s, na stronie z klikniętym ostrzeżeniem certyfikatu, bez instalowania urzędu |
 | Skanowanie kodu QR na żywo aparatem w zakładce „Urządzenia” (panel po HTTPS) ([opis](docs/pierwsze-kroki/parowanie.md#skanowanie-kodu-qr-aparatem)) | napisane i sprawdzone testami (Chromium z atrapą aparatu); na telefonie niesprawdzone |
 | Wersjonowane wydania i ręczna aktualizacja `host/update.sh` z kopią i wycofaniem | działa na sprzęcie; wycofanie sprawdzone tylko na atrapach |
+| [Miesięczna aktualizacja bramki](docs/instrukcja/aktualizacje.md#automatyczna-aktualizacja-bramki) i [wtorkowy restart łącznika](docs/instrukcja/aktualizacje.md#cotygodniowy-restart-łącznika) | Jednostki hosta i ustawienie w panelu sprawdzone z atrapami i w Chromium. Bez próby na sprzęcie. |
 | [Aktualizacje urządzeń Matter](docs/instrukcja/aktualizacje.md#firmware-urządzeń-matter) i [Zigbee](docs/instrukcja/aktualizacje.md#firmware-urządzeń-zigbee) | Na RPi sprawdzono wyszukiwanie aktualizacji Matter (2026-12-17). Instalacja firmware urządzeń i obsługa OTA Zigbee sprawdzone na atrapach. |
 | Odtworzenie kopii i stan początkowy z panelu (kontrola archiwum, zlecenie dla hosta, kopia przed zmianą), ochrona tożsamości SUPLA przed cichym utworzeniem nowego urządzenia ([opis](docs/instrukcja/kopia-zapasowa.md#odtworzenie-z-panelu)) | napisane i sprawdzone testami (także złośliwe archiwa), skryptami w katalogu tymczasowym z atrapą Dockera i próbą kontenera `supla` z lokalnym brokerem; na prawdziwym hoście nieuruchomione |
 | Światła z regulacją bieli (KAJPLATS) jako kanał SUPLA „ściemniacz CCT”: jasność i temperatura bieli | działa na sprzęcie (GU10 i E27, w tym E27 G60 clear 470 lm jako osobny kanał - reaguje na polecenia, potwierdzone przez użytkownika); wymaga protokołu SUPLA 28 na serwerze |

@@ -1,6 +1,6 @@
 # Aktualizacje
 
-Nowe wersje bramki to obrazy kontenerów `bridge` i `supla-device` w GitHub Container Registry. Panel informuje o nowym wydaniu, a aktualizację uruchamiasz ręcznie: jednym poleceniem na hoście albo - po włączeniu na hoście - przyciskiem „Aktualizuj” w panelu ([niżej](#aktualizacja-z-panelu)); ustawienia, parowania i tożsamość SUPLA zostają.
+Nowe wersje bramki to obrazy kontenerów `bridge` i `supla-device` w GitHub Container Registry. Host może instalować je [automatycznie raz w miesiącu](#automatyczna-aktualizacja-bramki). Możesz też uruchomić aktualizację poleceniem `sudo ./host/update.sh` lub [z panelu](#aktualizacja-z-panelu).
 
 **Przejście z 0.8.0 lub 0.8.1 na [0.8.3](../wydania/v0.8.3.md).** Jeśli panel zgłasza „Host nie podjął zlecenia aktualizacji”, w konsoli hosta jako root wykonaj `cd /opt/matter2supla && ./host/update.sh 0.8.3`. Potwierdź aktualizację. Skrypt wykona kopię i odświeży jednostki systemd. W poprzednich wydaniach skrypt aktualizacji z panelu nie miał prawa wykonywania.
 
@@ -12,7 +12,30 @@ Na telefonie wybierz [„Menu”](panel.md#zakładki) → „Ustawienia”.
 
 **Wcześniejsze próby na Raspberry Pi 4B.** Pipeline wydał `v0.2.0` (obrazy `0.2.0` i `latest`, wydanie w GitHubie), a `sudo ./host/update.sh --yes` zaktualizował działającą instalację z obrazów zbudowanych lokalnie (katalog bez repozytorium git) w ok. 1,5 minuty - kopia trafiła do `backups-update/`, `.env` zmienił się tylko o linię `M2S_VERSION`, `config/`, tożsamość urządzenia SUPLA i sieć Thread zostały bez zmian, kanały wróciły same, panel pokazuje wersję. Po wydaniu `v0.2.1` panel na wersji 0.2.0 zgłosił dostępną aktualizację, a drugie uruchomienie skryptu przeniosło instalację z 0.2.0 na 0.2.1 z tym samym wynikiem. Bieżący skrypt (2026-12-17) sprawdzony w kontenerze testowym z systemd i prawdziwym Dockerem, z lokalnym rejestrem obrazów i lokalnym repozytorium w miejsce GitHuba: aktualizacja repozytorium git należącego do roota 0.6.0 -> 0.7.0 z uruchomieniem `host/post-update.sh` oraz wycofanie, gdy łącznik nowej wersji restartuje się w kółko (pliki, `.env` i obrazy wróciły, usługi działają w poprzedniej wersji). Przejście z wersji 0.5.x: [niżej](#aktualizacja-z-wersji-05x-i-starszych).
 
-Zasada: **nic nie aktualizuje się samo.** Panel WWW informuje, że jest nowsze wydanie; aktualizację uruchamia użytkownik - poleceniem na hoście albo przyciskiem w panelu, zawsze z potwierdzeniem. Nie ma timera ani aktualizacji w tle.
+## Automatyczna aktualizacja bramki
+
+Host domyślnie włącza miesięczną aktualizację zarówno przy nowej instalacji, jak i po przejściu na wersję bramki z obsługą harmonogramu. Timer działa także przy wyłączonych kopiach okresowych. W pierwszą środę miesiąca między 04:15 a 04:45 czasu lokalnego hosta sprawdza najnowsze oficjalne wydanie. Jeśli jest nowsze od zainstalowanego, host najpierw tworzy kopię stanu, a potem instaluje wydanie. Przy błędzie próbuje wycofać zmiany. Przez część aktualizacji bramka jest niedostępna.
+
+Harmonogram dotyczy instalacji z wydania. Wersje `edge` i `dev` aktualizuj z konsoli. Gdy host wykonuje już inną operację pod blokadą `logs/host.lock`, timer pomija tę próbę. Pominiętego uruchomienia z czasu wyłączenia hosta systemd nie nadrabia po starcie.
+
+Aby wyłączyć automatyczną aktualizację, zaloguj się do panelu i przejdź do „Ustawienia” → „Aktualizacje” → „Wersja bramki”. Wyłącz „Automatycznie aktualizuj bramkę”. Zmiana zapisuje się po przełączeniu pola. Możesz też wyłączyć harmonogram na hoście. W pliku `.env` ustaw `M2S_AUTO_UPDATE=0`, a potem uruchom poniższe polecenie w katalogu projektu.
+
+```bash
+sudo ./host/install-backup-timer.sh --refresh
+```
+
+Wyłączenie w panelu przetrwa odtworzenie kopii i przywrócenie stanu początkowego tej bramki. Ustawienie `M2S_AUTO_UPDATE=0` blokuje zmianę w panelu. Harmonogram działa niezależnie od przycisku „Aktualizuj” (`M2S_PANEL_UPDATE`) i od [sprawdzania wersji w panelu](#powiadomienie-w-panelu). Firmware [urządzeń Matter](#firmware-urządzeń-matter), [urządzeń Zigbee](#firmware-urządzeń-zigbee) i [pudełek radiowych](../pierwsze-kroki/pudelko-radiowe.md) aktualizujesz osobno na żądanie.
+
+## Cotygodniowy restart łącznika
+
+Host restartuje działający kontener `bridge` we wtorek o losowej porze między 02:30 a 04:00 czasu lokalnego. Jeśli kontener jest zatrzymany, pozostaje zatrzymany. Przy zajętej blokadzie `logs/host.lock` host pomija restart. Systemd nie nadrabia restartu pominiętego podczas wyłączenia hosta.
+
+Poniższe polecenia pokazują na hoście godziny następnych uruchomień i dzienniki.
+
+```bash
+systemctl list-timers m2s-auto-update.timer m2s-bridge-restart.timer
+journalctl -u m2s-auto-update.service -u m2s-bridge-restart.service
+```
 
 ## Wersje i tagi obrazów
 
@@ -52,7 +75,7 @@ Wyłączenie sprawdzania - w `config/devices.yaml` (edytuj przy zatrzymanym łą
 update_check: false
 ```
 
-Po `docker compose up -d bridge` łącznik nie wysyła już żadnych zapytań o wersję. Przycisk „Sprawdź teraz” w zakładce „Ustawienia” → „Aktualizacje” pyta GitHuba jednorazowo także przy wyłączonym sprawdzaniu (najwyżej raz na minutę).
+Po `docker compose up -d bridge` łącznik przestaje okresowo odpytywać o wydania. Host nadal sprawdza wydanie w terminie [automatycznej aktualizacji](#automatyczna-aktualizacja-bramki), jeśli jest włączona. Przycisk „Sprawdź teraz” w zakładce „Ustawienia” → „Aktualizacje” pyta GitHuba jednorazowo także przy wyłączonym sprawdzaniu (najwyżej raz na minutę).
 
 ## Aktualizacja z panelu
 
@@ -64,7 +87,7 @@ Zakładka „Ustawienia” → „Aktualizacje”, sekcja **„Wersja bramki”*
 
 ### Włączenie
 
-Domyślnie wyłączone - także w instalacjach, które dostaną tę wersję przez aktualizację (aktualizacja niczego nie włącza sama). Kreator nowej instalacji (`host/wizard.sh`) proponuje włączenie ([Instalacja](../pierwsze-kroki/instalacja.md)). Na hoście, w katalogu projektu:
+Ręczne zlecanie aktualizacji z panelu jest domyślnie wyłączone także po aktualizacji istniejącej instalacji. Kreator nowej instalacji (`host/wizard.sh`) proponuje włączenie ([Instalacja](../pierwsze-kroki/instalacja.md)). Na hoście, w katalogu projektu:
 
 ```bash
 echo 'M2S_PANEL_UPDATE=1' | sudo tee -a .env > /dev/null
@@ -113,11 +136,9 @@ sudo ./host/update.sh --without-backup   # tylko gdy kopia stanu się nie udaje,
 sudo ./host/update.sh --skip-backup
 ```
 
-W kroku 3/6 skrypt pomija kopię danych i konfiguracji oraz trwałe archiwum projektu. Przy błędzie nadal próbuje przywrócić kod, plik `.env` i obrazy. W instalacji z archiwum przechowuje tymczasową kopię kodu do końca próby. **Do odtworzenia danych potrzebujesz wcześniejszej kopii.** Panel zawsze zleca aktualizację z kopią.
+W kroku 3/6 skrypt pomija kopię danych i konfiguracji oraz trwałe archiwum projektu. Przy błędzie nadal próbuje przywrócić kod, plik `.env` i obrazy. W instalacji z archiwum przechowuje tymczasową kopię kodu do końca próby. **Do odtworzenia danych potrzebujesz wcześniejszej kopii.** Aktualizacja z panelu i aktualizacja automatyczna zawsze tworzą kopię.
 
 Gdy kopia stanu przed aktualizacją się nie uda, skrypt kończy pracę, niczego nie zmieniając. `--without-backup` pozwala mimo to zaktualizować (głośne ostrzeżenie; kopia plików projektu i tak powstaje, więc kod i obrazy da się wycofać). Aktualizacja nie zmienia `data/` ani `config/`: w repozytorium nie ma plików w `config/`, a na czas zmiany wersji `git` dostaje odsunięty `config/` i ustawienia wyłączające wszystko, co mogłoby uruchomić polecenie.
-
-Skrypt uruchamia wyłącznie użytkownik - z konsoli albo przyciskiem w panelu ([wyżej](#aktualizacja-z-panelu)); nie ma timera.
 
 !!! note "Instalacje sprzed wersji 0.2.0"
     Nie mają jeszcze tego skryptu. Jednorazowo trzeba go dograć ręcznie: skopiować `host/update.sh` z repozytorium do katalogu `host/` na urządzeniu i nadać prawo wykonywania (`chmod +x host/update.sh`); w repozytorium git wystarczy `git pull`.

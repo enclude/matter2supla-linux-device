@@ -74,7 +74,8 @@ STATE = {
     "auto_add": True,
     "virtual": {"count": 0, "limit": 16},
     "gateway_update": {"current": "0.5.0", "latest": "0.5.1", "available": True,
-                       "supported": True, "can_update": True, "release": True},
+                       "supported": True, "can_update": True, "release": True,
+                       "auto_update": {"enabled": True, "can_change": True, "reason": None}},
     "version": {
         "current": "0.5.0",
         "revision": "4f1c2d7a9b3e5f60718293a4b5c6d7e8f9012345",

@@ -198,6 +198,12 @@ Host niczego od łącznika nie przyjmuje na wiarę:
 
 Jednostki systemd bramki działają z `UMask=0077`, `NoNewPrivileges=yes` i `PrivateTmp=yes`. `ProtectHome` nie jest włączone, bo polecenie `docker` korzysta z `/root/.docker`. Usługi uruchamiane przez jednostki `.path` nie mają limitu startów (`StartLimitIntervalSec=0`), więc seria zleceń nie wyłączy jednostki `.path` na stałe.
 
+## Automatyczna aktualizacja i restart łącznika
+
+Jednostka `m2s-auto-update.timer` uruchamia miesięczną aktualizację na hoście. Host sam ustala najnowsze oficjalne wydanie. Do instalacji dochodzi tylko z wydania na nowsze wydanie i po udanej kopii stanu. Panel pozwala zmieniać ustawienie harmonogramu. Tryb ręcznego zlecania z panelu ma własny wyłącznik `M2S_PANEL_UPDATE`. Ustawienie `M2S_AUTO_UPDATE=0` w pliku `.env` hosta ma pierwszeństwo przed ustawieniem z panelu. [Automatyczna aktualizacja bramki](../instrukcja/aktualizacje.md#automatyczna-aktualizacja-bramki).
+
+Miesięczna aktualizacja i wtorkowy restart łącznika współdzielą blokadę `logs/host.lock` z pozostałymi operacjami hosta. Gdy blokada jest zajęta, pomijają dane uruchomienie. [Cotygodniowy restart łącznika](../instrukcja/aktualizacje.md#cotygodniowy-restart-łącznika).
+
 ## Aktualizacja z panelu
 
 Przycisk „Aktualizuj” ([Aktualizacje](../instrukcja/aktualizacje.md#aktualizacja-z-panelu)) to druga ścieżka od panelu do roota: łącznik zapisuje `config/update-request`, jednostka `m2s-update.path` uruchamia `host/panel-update.sh`, a ten `host/update.sh`. **Domyślnie wyłączona** (`M2S_PANEL_UPDATE=1` w `.env`, potem `sudo ./host/install-backup-timer.sh --refresh`); aktualizacja istniejącej instalacji jej nie włącza, kreator nowej instalacji ją proponuje.

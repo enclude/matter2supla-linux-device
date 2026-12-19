@@ -78,7 +78,9 @@ Odświeżenie jednostek bez zmiany harmonogramu i liczby kopii (np. po aktualiza
 sudo ./host/install-backup-timer.sh --refresh    # albo: sudo ./host/post-update.sh
 ```
 
-Od tej wersji `host/update.sh` po udanej aktualizacji sam uruchamia `host/post-update.sh`, więc kolejne wersje dostaną nowe jednostki bez ręcznego kroku. Aktualizacja **do** tej wersji wykonuje się jeszcze starym skryptem - wtedy raz trzeba uruchomić `sudo ./host/post-update.sh` ręcznie (panel pokazuje to polecenie zamiast przycisków). Ponowne `sudo ./host/install.sh` też instaluje jednostki, ale z domyślnym harmonogramem.
+Po udanej aktualizacji `host/update.sh` uruchamia `host/post-update.sh` z nowej wersji. Skrypt odświeża jednostki, zachowując harmonogram kopii. Jeśli po aktualizacji starszej instalacji panel prosi o odświeżenie jednostek, wykonaj `sudo ./host/post-update.sh`. Ponowne `sudo ./host/install.sh` też instaluje jednostki z domyślnym harmonogramem kopii.
+
+Kopię możesz wykonać z konsoli także przy wyłączonych kopiach okresowych. Host nadal wykonuje kopię przed każdą [automatyczną aktualizacją bramki](aktualizacje.md#automatyczna-aktualizacja-bramki).
 
 ## Wyniesienie kopii poza urządzenie
 
