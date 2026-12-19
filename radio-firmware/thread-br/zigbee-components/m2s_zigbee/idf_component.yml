@@ -1,5 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Stos Zigbee Espressifa: biblioteka binarna, licencja Apache-2.0 (README: „Licencje”). Wersja przypięta.
+# 2.0.5, nie 2.1.x: od 2.1.0 centrum zaufania pomija powtórne skojarzenie i urządzenia na baterii (pilot IKEA
+# E1743) nie dołączają (esp-zigbee-sdk #951). Kod kompiluje się z obiema (radio-firmware/README.md).
 dependencies:
-  espressif/esp-zigbee-lib: "==2.1.1"
+  espressif/esp-zigbee-lib: "==2.0.5"
