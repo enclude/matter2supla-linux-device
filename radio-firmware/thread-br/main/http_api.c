@@ -28,6 +28,10 @@
 #include "m2s_net.h"
 #include "m2s_util.h"
 #include "sdkconfig.h"
+#if CONFIG_M2S_BOX_ZIGBEE_NCP
+#include "mbedtls/platform_util.h"
+#include "zncp_z2s.h"
+#endif
 
 #define TAG "m2s_http"
 #define BODY_MAX 1024  // największa treść JSON (PUT dataset, POST form); więcej = 413 body_too_large
@@ -36,6 +40,9 @@
 
 static httpd_handle_t s_server;
 static volatile bool s_running;
+#if CONFIG_M2S_BOX_ZIGBEE_NCP
+static bool s_reboot_queued;
+#endif
 
 bool http_api_running(void)
 {
@@ -291,6 +298,16 @@ static esp_err_t h_status(httpd_req_t *req)
     static const char *const k_net[] = {"none", "forming", "up"};
     cJSON_AddStringToObject(z, "network", zs.net_state < 3 ? k_net[zs.net_state] : "unknown");
     cJSON_AddNumberToObject(z, "permit_s", zs.permit_left);
+    uint32_t z2s_id;
+    const char *z2s = zncp_z2s_status(&z2s_id);
+    if (z2s) {
+        cJSON_AddStringToObject(z, "z2s", z2s);
+        if (z2s_id) {
+            char id[9];
+            snprintf(id, sizeof(id), "%08lx", (unsigned long)z2s_id);
+            cJSON_AddStringToObject(z, "z2s_id", id);
+        }
+    }
     if (zn_ok && zn.state == 2) {
         cJSON_AddNumberToObject(z, "channel", zn.channel);
         cJSON_AddNumberToObject(z, "panid", zn.pan_id);
@@ -577,12 +594,86 @@ static esp_err_t h_diag(httpd_req_t *req)
 }
 #endif
 
+#if CONFIG_M2S_BOX_ZIGBEE_NCP
+static bool valid_z2s_bytes(const uint8_t *bytes, size_t len)
+{
+    uint8_t any_set = 0, any_clear = 0;
+    for (size_t i = 0; i < len; ++i) {
+        any_set |= bytes[i];
+        any_clear |= (uint8_t)~bytes[i];
+    }
+    return any_set && any_clear;
+}
+
+static esp_err_t h_z2s_import(httpd_req_t *req)
+{
+    CHECK_HOST(req);
+    if (!require_auth(req)) {
+        return ESP_OK;
+    }
+    enum { HEADER_LEN = 4 + 1 + 8, BODY_LEN = HEADER_LEN + Z2S_IMAGE_LEN };
+    if (req->content_len != BODY_LEN) {
+        return send_error(req, "400 Bad Request", "invalid_length");
+    }
+    const esp_partition_t *running = esp_ota_get_running_partition();
+    const esp_partition_t *boot = esp_ota_get_boot_partition();
+    esp_ota_img_states_t state;
+    if (s_reboot_queued || zncp_z2s_busy() || !running || !boot || running->address != boot->address ||
+        (esp_ota_get_state_partition(running, &state) == ESP_OK &&
+         (state == ESP_OTA_IMG_NEW || state == ESP_OTA_IMG_PENDING_VERIFY))) {
+        return send_error(req, "409 Conflict", "busy");
+    }
+    uint8_t *body = malloc(BODY_LEN + 1);
+    if (!body) {
+        return send_error(req, "503 Service Unavailable", "no_memory");
+    }
+    int received = read_body(req, (char *)body, BODY_LEN + 1);
+    if (received != BODY_LEN) {
+        mbedtls_platform_zeroize(body, BODY_LEN + 1);
+        free(body);
+        send_error(req, "400 Bad Request", "receive_failed");
+        return ESP_FAIL;
+    }
+    uint32_t id = (uint32_t)body[0] << 24 | (uint32_t)body[1] << 16 | (uint32_t)body[2] << 8 | body[3];
+    const uint8_t *ieee = body + 5;
+    const uint8_t *image = body + HEADER_LEN;
+    esp_err_t e = ESP_ERR_INVALID_ARG;
+    if (id && body[4] <= 1 && valid_z2s_bytes(ieee, 8) && valid_z2s_bytes(image, Z2S_IMAGE_LEN)) {
+        e = zncp_stage_z2s(id, body[4] == 1, ieee, image);
+    }
+    mbedtls_platform_zeroize(body, BODY_LEN + 1);
+    free(body);
+    switch (e) {
+    case ESP_OK:
+        s_reboot_queued = true;
+        e = send_json(req, "200 OK", "{\"ok\":true}");
+        ota_schedule_reboot(1000);
+        return e;
+    case ESP_ERR_INVALID_ARG:
+        return send_error(req, "400 Bad Request", "invalid_backup");
+    case ESP_ERR_INVALID_STATE:
+        return send_error(req, "409 Conflict", "network_exists");
+    case ESP_ERR_NOT_SUPPORTED:
+        return send_error(req, "409 Conflict", "unsupported_layout");
+    case ESP_ERR_TIMEOUT:
+        return send_error(req, "409 Conflict", "busy");
+    default:
+        return send_error(req, "500 Internal Server Error", "storage_failed");
+    }
+}
+#endif
+
 static esp_err_t h_ota(httpd_req_t *req)
 {
     CHECK_HOST(req);
     if (!require_auth(req)) {
         return ESP_OK;
     }
+#if CONFIG_M2S_BOX_ZIGBEE_NCP
+    if (s_reboot_queued || zncp_z2s_busy()) {
+        return send_error(req, "409 Conflict", "busy");
+    }
+#endif
     char version[33] = {0};
     const char *err = NULL;
     esp_err_t e = ota_handle_upload(req, version, sizeof(version), &err);
@@ -592,6 +683,9 @@ static esp_err_t h_ota(httpd_req_t *req)
     cJSON *o = cJSON_CreateObject();
     cJSON_AddStringToObject(o, "version", version);
     cJSON_AddBoolToObject(o, "rebooting", true);
+#if CONFIG_M2S_BOX_ZIGBEE_NCP
+    s_reboot_queued = true;
+#endif
     send_cjson(req, "200 OK", o);
     ota_schedule_reboot(1500);
     return ESP_OK;
@@ -603,6 +697,12 @@ static esp_err_t h_reboot(httpd_req_t *req)
     if (!require_auth(req)) {
         return ESP_OK;
     }
+#if CONFIG_M2S_BOX_ZIGBEE_NCP
+    if (s_reboot_queued || zncp_z2s_busy()) {
+        return send_error(req, "409 Conflict", "busy");
+    }
+    s_reboot_queued = true;
+#endif
     send_json(req, "200 OK", "{\"rebooting\":true}");
     ota_schedule_reboot(1000);
     return ESP_OK;
@@ -725,6 +825,9 @@ esp_err_t http_api_start(void)
         {.uri = "/api/thread/dataset", .method = HTTP_PUT, .handler = h_dataset_put},
         {.uri = "/api/thread/form", .method = HTTP_POST, .handler = h_form},
         {.uri = "/api/thread/diagnostics", .method = HTTP_GET, .handler = h_diag},
+#endif
+#if CONFIG_M2S_BOX_ZIGBEE_NCP
+        {.uri = "/api/zigbee/import-z2s", .method = HTTP_POST, .handler = h_z2s_import},
 #endif
         {.uri = "/api/ota", .method = HTTP_POST, .handler = h_ota},
         {.uri = "/api/reboot", .method = HTTP_POST, .handler = h_reboot},

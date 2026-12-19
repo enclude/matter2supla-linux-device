@@ -12,7 +12,7 @@ set(srcs "main.c" "box.c" "auth.c" "wifi.c" "mdns_svc.c" "http_api.c" "ota.c" "s
 if(CONFIG_M2S_BOX_ZIGBEE_RCP)
     list(APPEND srcs "rcp.c")
 elseif(CONFIG_M2S_BOX_ZIGBEE_NCP)
-    list(APPEND srcs "zncp.c")
+    list(APPEND srcs "zncp.c" "zncp_z2s.c")
 else()
     list(APPEND srcs "thread.c")
 endif()

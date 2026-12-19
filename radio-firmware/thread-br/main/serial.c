@@ -364,12 +364,16 @@ static void cmd_status(void)
 
 static void factory_reset(void)
 {
-    printf("Kasowanie ustawień i restart...\n");
 #if CONFIG_M2S_BOX_ZIGBEE_NCP
-    zncp_erase_network();  // sieć Zigbee (osobna partycja); blokada stosu zostaje zajęta
+    // Najpierw Zigbee. W trakcie importu zachowujemy dziennik i źródło do dokończenia operacji.
+    if (zncp_erase_network() != ESP_OK) {
+        printf("Nie udało się skasować sieci Zigbee. Spróbuj ponownie.\n");
+        return;
+    }
 #else
     esp_openthread_lock_acquire(portMAX_DELAY);  // OpenThread nie pisze do NVS w trakcie kasowania
 #endif
+    printf("Kasowanie ustawień i restart...\n");
     const esp_partition_t *p = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_NVS, "nvs");
     if (p) {
         esp_partition_erase_range(p, 0, p->size);

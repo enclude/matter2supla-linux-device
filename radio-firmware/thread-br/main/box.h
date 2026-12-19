@@ -202,6 +202,10 @@ bool zncp_lock_probe(int timeout_ms);
 void zncp_drop_session(const char *why);
 /** Kasuje sieć Zigbee (klucz) i ustawienia koordynatora; blokada stosu zostaje zajęta - zrestartować. */
 esp_err_t zncp_erase_network(void);
+/** Legacy Z2S: zapisuje obraz 16 KiB, konwersja następuje po restarcie. */
+esp_err_t zncp_stage_z2s(uint32_t id, bool replace, const uint8_t ieee[8], const uint8_t *image);
+bool zncp_z2s_busy(void);
+const char *zncp_z2s_status(uint32_t *id);
 /** Bajt z portu konsoli: true = należy do ramki protokołu (konsola go nie widzi). */
 bool zncp_serial_byte(uint8_t b, bool at_line_start);
 void zncp_serial_reset(void);

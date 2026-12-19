@@ -72,15 +72,17 @@ extern ezb_err_t aps_group_table_remove(uint16_t group_addr, uint8_t endpoint);
 #include "mbedtls/error.h"
 #include "mbedtls/net_sockets.h"
 #include "mbedtls/pk.h"
+#include "mbedtls/platform_util.h"
 #include "mbedtls/ssl.h"
 #include "mbedtls/x509_crt.h"
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "sdkconfig.h"
+#include "zncp_z2s.h"
 
 #define TAG "m2s_zncp"
-#define NVS_NS "m2s_zncp"
-#define ZB_PARTITION "zb_nvs"
+#define NVS_NS ZNCP_NVS_NS
+#define ZB_PARTITION ZNCP_ZB_PARTITION
 #define COORD_EP 1
 #define MAX_PENDING 16          // nadania czekające na potwierdzenie APS
 #define SEND_TIMEOUT_MS 30000   // stos zawsze potwierdza; to tylko zabezpieczenie
@@ -126,6 +128,7 @@ typedef struct {
 } session_t;
 
 static SemaphoreHandle_t s_lock;
+static SemaphoreHandle_t s_network_change;
 static QueueHandle_t s_req_q;
 static int s_efd = -1;
 static m2s_evq_t s_evq;
@@ -145,6 +148,9 @@ static const char *s_drop_why;
 
 // Stan sieci (zadanie stosu pisze, inni czytają pod s_lock).
 static volatile uint8_t s_net_state;  // 0 brak sieci, 1 uruchamianie/tworzenie, 2 działa
+static bool s_network_ready;         // pierwszy odczyt stanu, pod blokadą stosu
+static bool s_stack_disabled;
+static volatile bool s_z2s_bad_start;
 static uint8_t s_permit_left;
 static bool s_form_pending;
 // PAN ID sieci z kopii: stos przy tworzeniu sieci losuje własny (nie ma ustawienia „użyj tego PAN ID”),
@@ -567,6 +573,33 @@ static void set_net_state(uint8_t st)
     emit_event(M2S_ZNCP_EV_NET, &st, 1);
 }
 
+static bool z2s_network_check(void)
+{
+    uint8_t channel = ezb_nwk_get_current_channel();
+    ezb_extpanid_t pan;
+    ezb_nwk_get_extended_panid(&pan);
+    uint8_t key[16] = {0};
+    bool key_ok = ezb_secur_get_network_key(key) == EZB_ERR_NONE;
+    uint8_t any_set = 0, any_clear = 0;
+    for (size_t i = 0; i < sizeof(key); ++i) {
+        any_set |= key[i];
+        any_clear |= (uint8_t)~key[i];
+    }
+    mbedtls_platform_zeroize(key, sizeof(key));
+    if (ezb_bdb_is_factory_new() || ezb_nwk_get_short_address() != 0 || ezb_nwk_get_panid() == 0xffff ||
+        pan.u64 == 0 || pan.u64 == UINT64_MAX || channel < 11 || channel > 26 ||
+        !key_ok || !any_set || !any_clear || ezb_nwk_get_frame_counter() > UINT32_MAX - FC_MARGIN) {
+        return false;
+    }
+    ezb_extaddr_t ieee;
+    ezb_nwk_get_extended_address(&ieee);
+    apply_fc(0);
+    if (!s_fc_known || ezb_bdb_close_network() != EZB_ERR_NONE || z2s_confirm(ieee.u8) != ESP_OK) {
+        return false;
+    }
+    return true;
+}
+
 static bool app_signal(const ezb_app_signal_t *sig)
 {
     ezb_app_signal_type_t type = ezb_app_signal_get_type(sig);
@@ -581,11 +614,22 @@ static bool app_signal(const ezb_app_signal_t *sig)
     case EZB_BDB_SIGNAL_DEVICE_FIRST_START:
     case EZB_BDB_SIGNAL_DEVICE_REBOOT: {
         uint8_t status = *(const uint8_t *)params;
+        if (z2s_checking()) {
+            if (status == EZB_BDB_STATUS_SUCCESS && z2s_network_check()) {
+                log_network("sieć Zigbee po imporcie Z2S");
+                s_network_ready = true;
+                set_net_state(2);
+            } else {
+                s_z2s_bad_start = true;
+            }
+            break;
+        }
         if (status != EZB_BDB_STATUS_SUCCESS) {
             ESP_LOGW(TAG, "start stosu nieudany (0x%02x) - ponowna próba", status);
             ezb_bdb_start_top_level_commissioning(EZB_BDB_MODE_INITIALIZATION);
             break;
         }
+        s_network_ready = true;
         if (!ezb_bdb_is_factory_new()) {
             apply_pan();
             apply_fc(0);
@@ -1066,7 +1110,16 @@ static void handle_request(req_t *r)
 {
     if (r->cmd == M2S_ZNCP_FORM || r->cmd == M2S_ZNCP_RESET) {
         // Bez blokady stosu: kasowanie zbiorów i restart (esp_zigbee_factory_reset bierze ją sam).
-        r->cmd == M2S_ZNCP_FORM ? do_form(r) : do_reset(r);
+        if (xSemaphoreTake(s_network_change, 0) != pdTRUE) {
+            respond_status(r->link, r->cmd, r->id, M2S_ZNCP_E_BUSY);
+            return;
+        }
+        if (zncp_z2s_busy()) {
+            respond_status(r->link, r->cmd, r->id, M2S_ZNCP_E_BUSY);
+        } else {
+            r->cmd == M2S_ZNCP_FORM ? do_form(r) : do_reset(r);
+        }
+        xSemaphoreGive(s_network_change);
         return;
     }
     if (r->cmd == M2S_ZNCP_PING) {
@@ -1168,7 +1221,12 @@ static int64_t s_fc_check_ms;
 
 static void request_task(void *arg)
 {
+    const int64_t trial_until = box_now_ms() + 15000;
     for (;;) {
+        if (z2s_checking() && (s_z2s_bad_start || box_now_ms() >= trial_until)) {
+            ESP_LOGW(TAG, "sieć po imporcie Z2S nie wystartowała - restart");
+            esp_restart();
+        }
         req_t *r = NULL;
         if (xQueueReceive(s_req_q, &r, pdMS_TO_TICKS(1000)) == pdTRUE && r) {
             handle_request(r);
@@ -1219,7 +1277,7 @@ static m2s_zncp_dec_t s_sdec;
 bool zncp_serial_byte(uint8_t b, bool at_line_start)
 {
     if (s_slen == 0) {
-        if (b != M2S_ZNCP_SYNC0 || !at_line_start || !s_req_q) {
+        if (b != M2S_ZNCP_SYNC0 || !at_line_start || !s_req_q || s_stack_disabled) {
             return false;
         }
         s_sbuf[s_slen++] = b;
@@ -1786,6 +1844,7 @@ static void stack_task(void *arg)
 void zncp_init(void)
 {
     s_lock = xSemaphoreCreateMutex();
+    s_network_change = xSemaphoreCreateMutex();
     s_req_q = xQueueCreate(REQ_QUEUE_LEN, sizeof(req_t *));
     s_boot_id = esp_random() | 1;
     // Kolejka zdarzeń: w PSRAM, jeśli jest (ESP32-C5 z PSRAM - 64 KB), inaczej 16 KB w SRAM.
@@ -1795,7 +1854,7 @@ void zncp_init(void)
         s_evq_size = 16384;
         s_evq_buf = malloc(s_evq_size);
     }
-    ESP_ERROR_CHECK(s_lock && s_req_q && s_evq_buf ? ESP_OK : ESP_ERR_NO_MEM);
+    ESP_ERROR_CHECK(s_lock && s_network_change && s_req_q && s_evq_buf ? ESP_OK : ESP_ERR_NO_MEM);
     m2s_evq_init(&s_evq, s_evq_buf, s_evq_size);
     for (int l = LINK_SERIAL; l <= LINK_TLS; l++) {
         s_tx_buf[l] = malloc(TX_RING_SIZE);
@@ -1805,7 +1864,15 @@ void zncp_init(void)
     s_st.last_end = "";
     s_st.event_buffer = (uint32_t)s_evq_size;
 
-    esp_err_t e = nvs_flash_init_partition(ZB_PARTITION);
+    esp_err_t e = z2s_boot();
+    if (e != ESP_OK) {
+        // Dziennik pozostaje do następnej próby przy restarcie. Nie pozwalamy uruchomić
+        // stosu z częściowo zmienioną siecią ani otworzyć portu protokołu.
+        ESP_LOGE(TAG, "nie można zakończyć importu Z2S: %s", esp_err_to_name(e));
+        s_stack_disabled = true;
+        return;
+    }
+    e = nvs_flash_init_partition(ZB_PARTITION);
     if (e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         ESP_LOGW(TAG, "pamięć stosu Zigbee w nieznanym formacie - kasowanie");
         nvs_flash_erase_partition(ZB_PARTITION);
@@ -1813,6 +1880,9 @@ void zncp_init(void)
     }
     ESP_ERROR_CHECK(e);
     load_form_params();
+    if (z2s_checking()) {
+        s_net_state = 1;
+    }
 
     s_efd = eventfd(0, 0);
     ESP_ERROR_CHECK(s_efd >= 0 ? ESP_OK : ESP_FAIL);
@@ -1848,7 +1918,7 @@ bool zncp_get_network(zncp_network_t *n)
 {
     memset(n, 0, sizeof(*n));
     n->state = s_net_state;
-    if (!esp_zigbee_lock_acquire(pdMS_TO_TICKS(STACK_LOCK_MS))) {
+    if (s_stack_disabled || !esp_zigbee_lock_acquire(pdMS_TO_TICKS(STACK_LOCK_MS))) {
         return false;
     }
     if (s_net_state == 2) {
@@ -1872,6 +1942,9 @@ bool zncp_get_network(zncp_network_t *n)
 
 bool zncp_lock_probe(int timeout_ms)
 {
+    if (s_stack_disabled) {
+        return true;  // API i konsola działają, stos celowo wyłączony po błędzie pamięci
+    }
     if (!esp_zigbee_lock_acquire(pdMS_TO_TICKS(timeout_ms))) {
         return false;
     }
@@ -1893,6 +1966,13 @@ void zncp_drop_session(const char *why)
 
 esp_err_t zncp_erase_network(void)
 {
+    if (s_stack_disabled || xSemaphoreTake(s_network_change, 0) != pdTRUE) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (zncp_z2s_busy() || !esp_zigbee_lock_acquire(pdMS_TO_TICKS(STACK_LOCK_MS))) {
+        xSemaphoreGive(s_network_change);
+        return ESP_ERR_TIMEOUT;
+    }
     // Zwolnienie pudełka: sieć z kluczem znika (jak sieć Thread w pudełku thread-br).
     zncp_drop_session("pudełko zwolnione");
     nvs_form_clear();
@@ -1902,11 +1982,29 @@ esp_err_t zncp_erase_network(void)
         nvs_commit(h);
         nvs_close(h);
     }
-    if (!esp_zigbee_lock_acquire(pdMS_TO_TICKS(STACK_LOCK_MS))) {
+    // Blokada zostaje zajęta - stos nie zapisze nic w trakcie kasowania; wołający restartuje.
+    esp_err_t e = nvs_flash_erase_partition(ZB_PARTITION);
+    if (e != ESP_OK) {
+        esp_zigbee_lock_release();
+        xSemaphoreGive(s_network_change);
+    }
+    return e;
+}
+
+esp_err_t zncp_stage_z2s(uint32_t id, bool replace, const uint8_t ieee[8], const uint8_t *image)
+{
+    if (s_stack_disabled || xSemaphoreTake(s_network_change, 0) != pdTRUE) {
         return ESP_ERR_TIMEOUT;
     }
-    // Blokada zostaje zajęta - stos nie zapisze nic w trakcie kasowania; wołający restartuje.
-    return nvs_flash_erase_partition(ZB_PARTITION);
+    esp_err_t e = ESP_ERR_TIMEOUT;
+    if (!zncp_z2s_busy() && esp_zigbee_lock_acquire(pdMS_TO_TICKS(STACK_LOCK_MS))) {
+        if (s_network_ready && s_net_state != 1) {
+            e = s_net_state == 2 && !replace ? ESP_ERR_INVALID_STATE : z2s_stage(id, ieee, image);
+        }
+        esp_zigbee_lock_release();
+    }
+    xSemaphoreGive(s_network_change);
+    return e;
 }
 
 bool zncp_set_coex(int idle, int txrx, int txrx_at)
