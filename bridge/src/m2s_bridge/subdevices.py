@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
-from .config import GROUP_TYPES, VIRTUAL_TYPES, Config, Device
+from .config import DTSU, DTSU_TYPE, GROUP_TYPES, VIRTUAL_TYPES, Config, Device
 
 if TYPE_CHECKING:
     from .supla_config import ChannelLock
@@ -23,6 +23,7 @@ FUNCTION_NAMES = {
     "light_rgb": "Światło RGB",
     "light_dimmer": "Ściemniacz",
     "meter": "Licznik energii",
+    DTSU_TYPE: "Licznik trójfazowy",
     "midea_ac": "Termostat",
     "midea_temp": "Temperatura w pokoju",
     "leak": "Zalanie",
@@ -49,6 +50,8 @@ def _text(value: Any, limit: int = NAME_BYTES) -> str:
 
 
 def _physical_node(dev: Device) -> int | str | None:
+    if dev.type == DTSU_TYPE:
+        return DTSU
     if dev.midea_id:
         return dev.midea_id
     if dev.type in GROUP_TYPES or dev.type in VIRTUAL_TYPES:
@@ -127,6 +130,9 @@ def update(
         primary = next((dev for dev in grouped if dev.has_node or dev.type == "midea_ac"), grouped[0])
         node = _physical_node(primary)
         saved = lock.subdevices.setdefault(identifier, {})
+        if primary.type == DTSU_TYPE:
+            saved.update(name=_text(primary.caption) or "Licznik DTSU", product="DTSU666CT")
+            continue
         if primary.midea_id:
             base = _text(primary.caption)
             if primary.type == "midea_temp":

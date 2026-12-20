@@ -22,7 +22,7 @@ import aiomqtt
 
 from . import actions, cover, device_updates, energy, identity, light, logs, meter, notify, pairing_codes, radios, relay_cover, remotes, rules, sensor, supla_identity, supla_status, thread_map, virtual, wifi
 from . import device_settings as ds
-from . import midea, z2s
+from . import dtsu, midea, z2s
 from . import replace as replacing
 from .config import (
     GROUP_LIGHT_TYPES,
@@ -263,6 +263,10 @@ class Manager:
         self.midea = midea.MideaService(config_path.parent / midea.FILE_NAME if config_path else None,
                                        self._midea_changed, self._save_midea_name)
         self.core.midea = self.midea
+        self.dtsu = dtsu.DtsuService(config_path.parent / dtsu.FILE_NAME if config_path else None,
+                                     self._dtsu_changed)
+        self.core.dtsu = self.dtsu
+        self._last_dtsu_sample: dtsu.Reading | None = None
         self.matter_client: Any = None
         self.server_info: dict[str, Any] = {}
         self.supla_error: str | None = None
@@ -397,6 +401,32 @@ class Manager:
         if mqtt is None:
             raise aiomqtt.MqttError("brak połączenia z brokerem MQTT")
         await mqtt.publish(topic, payload, qos=1, retain=retain)
+
+    async def _dtsu_changed(self) -> None:
+        if self.mqtt is not None:
+            try:
+                await self.core.publish_dtsu()
+            except aiomqtt.MqttError:
+                log.debug("DTSU: broker niedostępny, czekam na kolejny pomiar")
+
+    def _dtsu_channel(self) -> int | None:
+        return next((d.supla_channel for d in self.config.devices if d.type == dtsu.METER_TYPE), None)
+
+    async def add_dtsu_channel(self) -> None:
+        """Jedna jawna decyzja po uruchomieniu odczytów, niezależnie od auto_add."""
+        async with self._change_lock:
+            if self._dtsu_channel() is not None:
+                return
+            if self.dtsu.reading() is None:
+                raise ManagerError("Zapisz ustawienia licznika DTSU i poczekaj na świeży pomiar.")
+            devices = list(self.config.devices)
+            number = self._next_channel(devices)
+            name = dtsu.SOURCE_ID
+            while any(d.name == name for d in devices):
+                name += f"_{number}"
+            devices.append(Device(name=name, node_id=0, endpoint=0, type=dtsu.METER_TYPE,
+                                  supla_channel=number, caption="Licznik DTSU"))
+            await self._apply(devices)
 
     async def _midea_changed(self, id_: str) -> None:
         if self.mqtt is not None:
@@ -1306,7 +1336,7 @@ class Manager:
     def _old_of(dev: Device) -> tuple[int | None, Device | None]:
         """Stary węzeł kanału urządzenia Matter i - dla kanału odłączonego bez zapisanego węzła - sam kanał."""
         if (dev.supla_channel == NO_CHANNEL or dev.type in GROUP_TYPES
-                or dev.type in virtual.VIRTUAL_TYPES or dev.midea_id):
+                or dev.type in virtual.VIRTUAL_TYPES or dev.midea_id or dev.type == dtsu.METER_TYPE):
             raise ManagerError("zamienić można tylko urządzenie Matter lub Zigbee za kanałem SUPLA")
         if dev.has_node:
             return dev.node_id, None
@@ -2596,11 +2626,19 @@ class Manager:
 
     def meter_devices(self) -> list[Device]:
         """Kanały liczników energii (także odłączone - ich historia zostaje pod kanałem)."""
-        return [d for d in self.config.devices if d.type == "meter" and d.supla_channel != NO_CHANNEL]
+        return [d for d in self.config.devices if d.type in ("meter", dtsu.METER_TYPE)
+                and d.supla_channel != NO_CHANNEL]
 
     def record_energy(self, now: float | None = None) -> None:
         """Bieżące pomiary wszystkich liczników do historii (wołane co energy.SAMPLE_SEC)."""
         for dev in self.meter_devices():
+            if dev.type == dtsu.METER_TYPE:
+                reading = self.dtsu.reading()
+                if reading is not None and reading is not self._last_dtsu_sample:
+                    source = f"{dtsu.SOURCE_ID}:{self.dtsu.source_revision}"
+                    self.energy.sample_dtsu(dev.supla_channel, source, reading, self.dtsu.last_seen)
+                    self._last_dtsu_sample = reading
+                continue
             if dev.detached or not dev.has_node:
                 continue
             self.energy.sample(dev.supla_channel, f"{dev.node_id}/{dev.endpoint}", self.core.meter_state(dev), now)
@@ -2609,7 +2647,19 @@ class Manager:
         """Lista liczników dla zakładki „Energia”: bieżące pomiary i sumy."""
         meters = []
         for dev in self.meter_devices():
-            values = None if dev.detached else self.core.meter_state(dev)
+            bidirectional = dev.type == dtsu.METER_TYPE
+            totals = self.energy.summary(dev.supla_channel, bidirectional=bidirectional)
+            if bidirectional:
+                sample = self.dtsu.reading()
+                # Historia może jeszcze zawierać stan poprzedniego źródła.
+                totals.update(counter_kwh=sample.import_kwh if sample else None,
+                              counter_export_kwh=sample.export_kwh if sample else None)
+                values = None if sample is None else {
+                    "power": sample.power, "frequency": sample.frequency,
+                    "energy": sample.import_kwh, "export_energy": sample.export_kwh,
+                }
+            else:
+                values = None if dev.detached else self.core.meter_state(dev)
             meters.append({
                 "channel": dev.supla_channel,
                 "name": dev.name,
@@ -2617,7 +2667,7 @@ class Manager:
                 "detached": dev.detached,
                 "available": values is not None,
                 "values": values,
-                **self.energy.summary(dev.supla_channel),
+                **totals,
             })
         return {
             "meters": meters,
@@ -2631,7 +2681,7 @@ class Manager:
         dev = next((d for d in self.meter_devices() if d.supla_channel == channel), None)
         if dev is None:
             raise ManagerError(f"kanał {channel} nie jest licznikiem energii")
-        data = self.energy.view(channel, view, anchor or None)
+        data = self.energy.view(channel, view, anchor or None, bidirectional=dev.type == dtsu.METER_TYPE)
         data["caption"] = dev.caption or dev.name
         return data
 
@@ -2710,6 +2760,17 @@ class Manager:
         return view
 
     def _plain_view(self, dev: Device) -> dict[str, Any]:
+        if dev.type == dtsu.METER_TYPE:
+            meter_view = self.dtsu.view()
+            return {
+                "name": dev.name, "caption": dev.caption or "", "transport": dev.transport,
+                "type": dev.type, "node_id": dtsu.SOURCE_ID, "endpoint": 0, "ieee": None,
+                "vendor": "DTSU666CT", "supla_channel": dev.supla_channel,
+                "state": "sensor" if meter_view["online"] else "unavailable",
+                "last_seen": meter_view["last_seen"], "detached": False, "virtual": False,
+                "can_identify": False, "can_command": False, "can_detach": False, "can_group": False,
+                "settings": {}, "groups": [], "energy": self.energy.summary(dev.supla_channel, bidirectional=True),
+            }
         if dev.midea_id:
             return self._midea_view(dev, dev.midea_id)
         state = self.core.state_of(dev)
@@ -3079,6 +3140,7 @@ class Manager:
             },
             "wifi": self.wifi_view(),
             "midea": self.midea.view(self.config.devices),
+            "dtsu": {**self.dtsu.view(), "channel": self._dtsu_channel()},
             "auto_add": self.config.auto_add,
             "version": self.updates.info(),
             "supla": {"server": self._supla_server, "mail": self._supla_mail},

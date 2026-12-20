@@ -61,7 +61,7 @@ import logging
 import time
 from typing import Any, Awaitable, Callable, Protocol
 
-from . import cover, light, meter, midea, relay_cover, sensor, virtual
+from . import cover, dtsu, light, meter, midea, relay_cover, sensor, virtual
 from . import device_settings as ds
 from .config import DIMMER_GROUP_TYPE, GROUP_MEMBER_TYPE, GROUP_TYPES, NO_CHANNEL, RGB_GROUP_TYPE, Config, Device, is_zigbee, node_text
 from .matter_client import MatterConnectionError, MatterError
@@ -154,6 +154,7 @@ class BridgeCore:
         self._offline = False
         self._prefix = config.mqtt.topic_prefix
         self.midea: midea.MideaService | None = None
+        self.dtsu: dtsu.DtsuService | None = None
         self._matter: CommandSender | None = None
         self._zigbee: CommandSender | None = None
         self._zigbee_drop: asyncio.Task[None] | None = None  # odłożone „offline” po utracie radia (zigbee_disconnected)
@@ -416,6 +417,9 @@ class BridgeCore:
         return dict(values)
 
     def state_payload(self, dev: Device) -> str:
+        if dev.type == dtsu.METER_TYPE:
+            sample = self.dtsu.reading() if self.dtsu is not None and not self._offline else None
+            return sample.payload() if sample is not None else '{"online":false}'
         if dev.midea_id:
             if self._offline or self.midea is None:
                 return "-1"
@@ -452,21 +456,27 @@ class BridgeCore:
     async def publish_midea(self, id_: str) -> None:
         """Tylko nowy odczyt z klimatyzatora może odnowić ważność stanu w supla-device."""
         devices = [d for d in self._devices if d.midea_id == id_]
-        await self._publish_devices(devices, force=True, fresh_midea=True)
+        await self._publish_devices(devices, force=True, fresh_lan=True)
+
+    async def publish_dtsu(self) -> None:
+        devices = [d for d in self._devices if d.type == dtsu.METER_TYPE]
+        await self._publish_devices(devices, force=True, fresh_lan=True)
 
     async def _publish_devices(
-        self, devices: list[Device] | tuple[Device, ...], force: bool, *, fresh_midea: bool = False,
+        self, devices: list[Device] | tuple[Device, ...], force: bool, *, fresh_lan: bool = False,
     ) -> None:
         async with self._lock:
             for dev in devices:
-                if dev.midea_id and not (fresh_midea or self._offline):
+                local_meter = dev.type == dtsu.METER_TYPE
+                lan = dev.midea_id is not None or local_meter
+                if lan and not (fresh_lan or self._offline):
                     continue  # start, heartbeat ani zmiana węzła nie zastępują odczytu LAN
                 topic = state_topic(self._prefix, dev)
                 payload = self.state_payload(dev)
                 if not force and self._published.get(topic) == payload:
                     continue
-                await self._publish(topic, payload, dev.midea_id is None)
-                if self._published.get(topic) != payload:
+                await self._publish(topic, payload, not lan)
+                if not local_meter and self._published.get(topic) != payload:
                     log.info("%s: %s", dev.name, payload or "(niedostępne)")
                 self._published[topic] = payload
 
@@ -894,7 +904,8 @@ class BridgeCore:
     @staticmethod
     def accepts_commands(dev: Device) -> bool:
         """Ogólne komendy włącz/wyłącz. Termostat przyjmuje osobne polecenia HVAC."""
-        return dev.type != "meter" and dev.type not in sensor.SENSOR_TYPES and dev.type not in midea.TYPES
+        return (dev.type not in ("meter", dtsu.METER_TYPE) and dev.type not in sensor.SENSOR_TYPES
+                and dev.type not in midea.TYPES)
 
     def can_identify(self, dev: Device) -> bool:
         """Czy urządzenie (albo któreś światło grupy) ma klaster Identify; licznik i czujniki nie przyjmują komend."""

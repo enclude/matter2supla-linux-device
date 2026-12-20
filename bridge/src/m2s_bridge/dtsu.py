@@ -21,9 +21,9 @@ from typing import Any
 import aiohttp
 import ifaddr
 
+from .config import DTSU as SOURCE_ID, DTSU_TYPE as METER_TYPE
+
 FILE_NAME = "dtsu.json"
-SOURCE_ID = "dtsu"
-METER_TYPE = "dtsu_meter"
 DEFAULT_PATH = "/public"
 DEFAULT_ORDER = "ABC"
 ORDERS = ("ABC", "ACB", "BAC", "BCA", "CAB", "CBA")
@@ -406,6 +406,10 @@ class DtsuService:
         finally:
             self._live = _Live()
             self._wake.set()
+
+    @property
+    def last_seen(self) -> float | None:
+        return self._live.last_seen
 
     def reading(self) -> Reading | None:
         return self._live.current() if self.enabled and self._live.confirmed else None

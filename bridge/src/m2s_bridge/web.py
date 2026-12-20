@@ -26,7 +26,7 @@ from urllib.parse import unquote, urlsplit
 
 from aiohttp import web
 
-from . import dev_report, logs, midea
+from . import dev_report, dtsu, logs, midea
 from .ble_phone import HEARTBEAT_SEC, BlePhoneRelay, PairingCodeError, ble_url, parse_pairing_code
 from . import esp_upload
 from . import gateway_update as gu
@@ -640,7 +640,7 @@ def create_app(
             # Zmiana sieci Thread wymaga potwierdzenia: panel pyta i ponawia z `force`.
             return web.json_response({"error": str(err), "confirm": True}, status=409)
         except (ManagerError, QrError, RadioError, mt.MaintenanceError, gu.UpdateError, PairingCodeError,
-                midea.MideaError) as err:
+                midea.MideaError, dtsu.DtsuError) as err:
             return web.json_response({"error": str(err)}, status=400)
         except (ConfigError, ValueError, KeyError, TypeError) as err:
             return web.json_response({"error": f"błędne dane: {err}"}, status=400)
@@ -940,6 +940,27 @@ def create_app(
         await body(request)
         await manager.clear_wifi()
         return web.json_response({"ok": True, "wifi": manager.wifi_view()})
+
+    async def dtsu_action(request: web.Request) -> web.Response:
+        service = manager.dtsu
+        action = request.match_info["action"]
+        data = await body(request)
+        result: dict[str, Any] = {"ok": True}
+        if action == "settings":
+            await service.settings(data.get("enabled"))
+        elif action == "channel":
+            if data.get("confirm") is not True:
+                raise dtsu.DtsuError("Potwierdź dodanie kanału licznika DTSU w SUPLA.")
+            await manager.add_dtsu_channel()
+        else:
+            ip = data.get("ip")
+            path = data.get("path", dtsu.DEFAULT_PATH)
+            order = data.get("order", dtsu.DEFAULT_ORDER)
+            if action == "check":
+                result["preview"] = await service.check(ip, path, order)
+            else:
+                await service.save(ip, path, order)
+        return web.json_response(result, headers={"Cache-Control": "no-store"})
 
     async def midea_action(request: web.Request) -> web.Response:
         service = manager.midea
@@ -1950,6 +1971,7 @@ def create_app(
             web.post("/api/thread-dataset", thread_dataset),
             web.post("/api/wifi", wifi_set),
             web.post("/api/wifi/remove", wifi_remove),
+            web.post("/api/dtsu/{action:settings|check|save|channel}", dtsu_action),
             web.post("/api/midea/{action:settings|discover|pair|refresh|command|rename|forget|channels}", midea_action),
             web.post("/api/devices", add_device),
             web.post("/api/groups", group_create),

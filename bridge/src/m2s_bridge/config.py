@@ -19,12 +19,13 @@ from .virtual import MAX_VIRTUAL, VIRTUAL_TYPES
 # Midea ma własną tożsamość w LAN, bez numeru węzła kontrolera i adresu Zigbee.
 MIDEA_TYPES = ("midea_ac", "midea_temp")
 MIDEA_EXPIRE_SEC = 45
+DTSU_TYPE = "dtsu_meter"
 
 # Typy urządzeń obsługiwane przez łącznik (`cover` - roleta Matter, patrz cover.py; `cover_relays` -
 # roleta na dwóch przekaźnikach, patrz relay_cover.py; `virtual_*` - kanały wirtualne, patrz virtual.py).
 DEVICE_TYPES = (
     "onoff", "light_cct", "light_rgb", "light_dimmer", "meter", "light_group", "light_rgb_group", "light_dimmer_group", "cover", "cover_relays", *SENSOR_TYPES,
-    *VIRTUAL_TYPES, *MIDEA_TYPES,
+    *VIRTUAL_TYPES, *MIDEA_TYPES, DTSU_TYPE,
 )
 # Roleta na dwóch przekaźnikach: `endpoint` to przekaźnik "góra", `endpoint_down` - "dół" (ten sam węzeł).
 RELAY_COVER_TYPE = "cover_relays"
@@ -54,8 +55,8 @@ MAX_SUPLA_CHANNEL = 127  # zakres `channel_number` w supla-device
 _NAME_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 # Matter i Zigbee korzystają ze wspólnej przestrzeni numerów węzłów. Midea ma osobne midea_id.
-MATTER, ZIGBEE, MIDEA = "matter", "zigbee", "midea"
-TRANSPORTS = (MATTER, ZIGBEE, MIDEA)
+MATTER, ZIGBEE, MIDEA, DTSU = "matter", "zigbee", "midea", "dtsu"
+TRANSPORTS = (MATTER, ZIGBEE, MIDEA, DTSU)
 # Wewnątrz łącznika urządzenie Zigbee ma klucz węzła 2**64 + adres IEEE: identyfikatory węzłów Matter są
 # 64-bitowe, więc klucze obu transportów się nie pokrywają, a cała logika kanałów, grup, zamiany i nazw
 # działa na jednym rodzaju klucza. W devices.yaml klucz się nie pojawia - tam jest `ieee`.
@@ -159,13 +160,15 @@ class Device:
     def has_node(self) -> bool:
         """Czy za wpisem stoi węzeł Matter albo urządzenie Zigbee (nie: grupa, kanał wirtualny, kanał bez źródła)."""
         return (not self.detached and self.type not in GROUP_TYPES and self.type not in VIRTUAL_TYPES
-                and self.type not in MIDEA_TYPES)
+                and self.type not in MIDEA_TYPES and self.type != DTSU_TYPE)
 
     @property
     def transport(self) -> str:
         """Transport urządzenia, także po odłączeniu źródła kanału."""
         if self.type in MIDEA_TYPES:
             return MIDEA
+        if self.type == DTSU_TYPE:
+            return DTSU
         return ZIGBEE if is_zigbee(self.node_id) or is_zigbee(self.former_node_id) else MATTER
 
     @property
@@ -375,7 +378,12 @@ def parse_config(raw: Any) -> Config:
             raise ConfigError(f"{where}: kanał Midea wymaga transportu midea i pola midea_id")
         if is_midea and (detached or any(k in item for k in ("key", "token", "password", "account"))):
             raise ConfigError(f"{where}: klimatyzator dodaj lub usuń w zakładce Midea")
-        nodeless = is_group or detached or is_midea or item.get("type") in VIRTUAL_TYPES
+        is_dtsu = item.get("type") == DTSU_TYPE
+        if (transport == DTSU) != is_dtsu:
+            raise ConfigError(f"{where}: licznik DTSU wymaga typu {DTSU_TYPE} i transportu dtsu")
+        if is_dtsu and (detached or any(k in item for k in ("ip", "path", "order", "url"))):
+            raise ConfigError(f"{where}: źródło licznika DTSU ustaw w zakładce System")
+        nodeless = is_group or detached or is_midea or is_dtsu or item.get("type") in VIRTUAL_TYPES
         # Grupa bez `supla_channel` jeszcze nie ma kanału: dostaje go z pierwszym światłem.
         required = ("name", "type") if is_group else (
             ("name", "type", "supla_channel") if nodeless else ("name", "node_id", "endpoint", "type", "supla_channel")
@@ -399,7 +407,9 @@ def parse_config(raw: Any) -> Config:
         if nodeless and not is_group:
             extra = [k for k in ("node_id", "endpoint", "endpoint_down") if item.get(k) is not None]
             if extra:
-                what = "kanał Midea" if is_midea else "kanał wirtualny" if dev_type in VIRTUAL_TYPES else "kanał bez źródła (detached)"
+                what = {MIDEA: "kanał Midea", DTSU: "licznik DTSU"}.get(
+                    transport, "kanał wirtualny" if dev_type in VIRTUAL_TYPES else "kanał bez źródła (detached)"
+                )
                 raise ConfigError(f"{where}: {what} nie ma węzła - usuń pola: {', '.join(extra)}")
         if not is_group and item.get("members"):
             raise ConfigError(f"{where}.members: pole dotyczy tylko grup świateł")
@@ -494,8 +504,8 @@ def config_to_raw(config: Config) -> dict[str, Any]:
                 item["supla_channel"] = dev.supla_channel
             item["members"] = _targets_to_raw(dev.members)
         elif not dev.has_node:
-            if dev.transport == ZIGBEE:
-                item["transport"] = ZIGBEE
+            if dev.transport in (ZIGBEE, DTSU):
+                item["transport"] = dev.transport
             elif dev.transport == MIDEA:
                 item.update(transport=MIDEA, midea_id=dev.midea_id)
             item.update(type=dev.type, supla_channel=dev.supla_channel)
@@ -559,6 +569,8 @@ def save_config(config: Config, path: str | Path) -> None:
 
 
 def _check_unique(devices: list[Device]) -> None:
+    if sum(d.type == DTSU_TYPE for d in devices) > 1:
+        raise ConfigError("licznik DTSU może mieć tylko jeden kanał")
     active_virtual = sum(1 for d in devices if d.type in VIRTUAL_TYPES and not d.detached)
     if active_virtual > MAX_VIRTUAL:
         raise ConfigError(f"za dużo kanałów wirtualnych: {active_virtual} (najwyżej {MAX_VIRTUAL})")

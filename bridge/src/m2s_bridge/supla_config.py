@@ -49,7 +49,7 @@ from typing import Any
 
 import yaml
 
-from . import subdevices
+from . import dtsu, subdevices
 from .config import GROUP_TYPES, MAX_SUPLA_CHANNEL, MIDEA_EXPIRE_SEC, MIDEA_TYPES, VIRTUAL_TYPES, Config, Device
 from .topics import command_topic, position_topic, set_topic, state_topic
 
@@ -71,6 +71,7 @@ SUPLA_TYPES = {
     "light_dimmer": "MatterDimmer",
     "light_dimmer_group": "MatterDimmer",
     "meter": "MatterMeter",
+    dtsu.METER_TYPE: "DtsuMeter",
     "midea_ac": "MideaThermostat",
     "midea_temp": "MideaThermometer",
     "light_group": "MatterLight",
@@ -203,6 +204,15 @@ def _sensor_channel(config: Config, dev: Device) -> dict[str, Any]:
 
 
 def _channel(config: Config, dev: Device) -> dict[str, Any]:
+    if dev.type == dtsu.METER_TYPE:
+        channel = {
+            "type": SUPLA_TYPES[dev.type], "name": dev.name, "channel_number": dev.supla_channel,
+            "source": {"type": "MQTT", "state_topic": state_topic(config.mqtt.topic_prefix, dev),
+                       "expiration_time_sec": dtsu.EXPIRE_SEC},
+        }
+        if dev.caption:
+            channel["initial_caption"] = dev.caption
+        return channel
     if dev.type in SENSOR_PARAMETERS:
         return _sensor_channel(config, dev)
     if dev.type in LIGHT_TYPES or dev.type in ("cover", "cover_relays", *MIDEA_TYPES):

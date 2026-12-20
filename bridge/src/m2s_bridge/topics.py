@@ -5,11 +5,13 @@
 
 from __future__ import annotations
 
-from .config import GROUP_TYPES, Device, ieee_of, is_zigbee
+from .config import DTSU, DTSU_TYPE, GROUP_TYPES, Device, ieee_of, is_zigbee
 from .virtual import VIRTUAL_TYPES
 
 
 def _base(prefix: str, dev: Device) -> str:
+    if dev.type == DTSU_TYPE:
+        return f"{prefix}/{DTSU}"
     if dev.midea_id:
         return f"{prefix}/midea/{dev.midea_id}/{dev.type}"
     if dev.type in GROUP_TYPES:
