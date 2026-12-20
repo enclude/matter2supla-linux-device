@@ -104,6 +104,8 @@
   .tr-dot.zigbee { background: var(--zigbee-violet); }
   .badge.midea { background: #146680; color: #fff; border-color: #146680; }
   .tr-dot.midea { background: #146680; }
+  .badge.dtsu { color: var(--accent); border-color: var(--accent); }
+  .tr-dot.dtsu { background: var(--accent); }
   .join-list { margin: 8px 0 0; padding-left: 18px; font-size: 13px; }
   .channels { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 4px; margin: 8px 0; }
   .channels div { border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; font-size: 12px; text-align: center; }
@@ -511,8 +513,20 @@
   #first-start { max-width: 1060px; }
   #first-start-form > details { padding: 16px; }
   #first-start-steps [aria-current=step] { font-weight: 700; }
-  .midea-switch, .midea-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-  .midea-switch > label:last-child { margin: 0; }
+  .midea-switch, .dtsu-switch, .midea-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+  .midea-switch > label:last-child, .dtsu-switch > label:last-child { margin: 0; }
+  #dtsu-form { margin-top: 12px; }
+  .dtsu-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 0 12px; }
+  .dtsu-fields input, .dtsu-fields select { width: 100%; }
+  .dtsu-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 275px), 1fr)); gap: 12px; }
+  .dtsu-results .data { width: 100%; font-variant-numeric: tabular-nums; }
+  .dtsu-results .data th, .dtsu-results .data td { padding-inline: 4px; white-space: normal; }
+  .dtsu-results .facts th, .dtsu-results .facts td { overflow-wrap: anywhere; }
+  .dtsu-results .facts { margin-top: 0; }
+  .dtsu-card { padding: 12px; margin-top: 8px; border: 1px solid var(--line); border-radius: 12px; }
+  .dtsu-card h3 { margin: 0 0 6px; }
+  .dtsu-card .actions, #dtsu-form .actions { justify-content: flex-start; }
+  .dtsu-link { align-self: center; font-size: 13px; font-weight: 600; }
   .midea-settings-link { display: inline-block; margin-top: 8px; }
   #tab-midea { max-width: 1060px; }
   #tab-midea .actions { justify-content: flex-start; }
@@ -650,6 +664,15 @@
     <p class="notice warn" id="candidates-thread" hidden></p>
     <p class="hint" id="candidates-hint-waiting" hidden>Po imporcie Matter odczyt funkcji może potrwać kilka minut. Nie paruj urządzeń ponownie.<span id="candidates-hint-offline" hidden> Sprawdź zasilanie urządzeń offline. Dla Thread sprawdź też radio i trasę IPv6 w zakładce <a href="#radia">Radia</a>.</span></p>
     <input type="text" id="candidate-filter" placeholder="Szukaj po nazwie, modelu lub adresie…" aria-label="Filtr urządzeń bez kanału" autocomplete="off" hidden>
+    <article id="dtsu-candidate" class="dtsu-card" aria-labelledby="dtsu-candidate-heading" hidden>
+      <h3 id="dtsu-candidate-heading">Licznik trójfazowy DTSU</h3>
+      <p class="meta" id="dtsu-candidate-state"></p>
+      <div class="actions">
+        <button type="button" class="primary" id="dtsu-add-channel">Dodaj kanał SUPLA</button>
+        <a class="dtsu-link" id="dtsu-candidate-link" href="#system">Ustawienia licznika</a>
+      </div>
+      <div id="dtsu-channel-status" role="status"></div>
+    </article>
     <div id="candidates"></div>
     <dialog class="confirm" id="lamp-group" aria-labelledby="lamp-group-title">
       <form>
@@ -732,6 +755,7 @@
       <div class="tiles" id="energy-tiles"></div>
       <div class="chart" id="energy-power"></div>
       <div class="chart" id="energy-bars"></div>
+      <div class="chart" id="energy-export-bars" hidden></div>
       <details id="energy-table-box">
         <summary>Tabela</summary>
         <div><table class="data" id="energy-table"></table></div>
@@ -1264,6 +1288,54 @@
   </div>
 
   <div class="tab" id="tab-system" hidden>
+  <section id="dtsu-settings" aria-labelledby="dtsu-heading" hidden tabindex="-1">
+    <h2 id="dtsu-heading">Licznik trójfazowy DTSU</h2>
+    <div class="dtsu-switch">
+      <label class="switch"><input type="checkbox" role="switch" id="dtsu-enabled" aria-labelledby="dtsu-enabled-label" disabled><span class="knob"></span></label>
+      <label id="dtsu-enabled-label" for="dtsu-enabled">Włącz licznik trójfazowy DTSU</label>
+    </div>
+    <p class="meta err" id="dtsu-config-error" hidden></p>
+    <div id="dtsu-settings-status" role="status"></div>
+    <form id="dtsu-form" autocomplete="off" hidden>
+      <div class="dtsu-fields">
+        <div class="field">
+          <label for="dtsu-ip">Adres IPv4 w sieci lokalnej</label>
+          <input type="text" id="dtsu-ip" inputmode="decimal" autocapitalize="none" spellcheck="false" maxlength="15" required>
+        </div>
+        <div class="field">
+          <label for="dtsu-path">Ścieżka HTTP</label>
+          <input type="text" id="dtsu-path" value="/public" autocapitalize="none" spellcheck="false" maxlength="256" required>
+        </div>
+        <div class="field">
+          <label for="dtsu-order">Profil faz (L1, L2, L3)</label>
+          <select id="dtsu-order">
+            <option value="ABC">A, B, C</option>
+            <option value="ACB">A, C, B (starszy YAML)</option>
+            <option value="BAC">B, A, C</option>
+            <option value="BCA">B, C, A</option>
+            <option value="CAB">C, A, B</option>
+            <option value="CBA">C, B, A</option>
+          </select>
+        </div>
+      </div>
+      <div class="actions">
+        <button type="button" id="dtsu-check">Sprawdź połączenie</button>
+        <button type="submit" class="primary" id="dtsu-save">Zapisz</button>
+      </div>
+      <p class="hint">Sprawdzenie wykonuje jeden odczyt. Po zapisie bramka odczytuje licznik co 5 s, także po zamknięciu panelu.</p>
+      <div id="dtsu-form-status" role="status"></div>
+    </form>
+    <div id="dtsu-preview" class="dtsu-card" hidden>
+      <h3>Podgląd próbnego odczytu</h3>
+      <div id="dtsu-preview-reading" class="dtsu-results"></div>
+    </div>
+    <div id="dtsu-live" class="dtsu-card" hidden>
+      <h3>Zapisany licznik</h3>
+      <p class="meta" id="dtsu-live-state"></p>
+      <div id="dtsu-live-reading" class="dtsu-results"></div>
+      <a class="dtsu-link" id="dtsu-saved-channel" href="#kanaly" hidden></a>
+    </div>
+  </section>
   <section id="midea-settings" hidden>
     <h2>Klimatyzatory Midea</h2>
     <div class="midea-switch">
@@ -1863,7 +1935,7 @@ function ieeeOf(nodeId) {
   if (key < ZIGBEE_BASE) return null;
   return (key - ZIGBEE_BASE).toString(16).padStart(16, "0").match(/../g).join(":");
 }
-const TRANSPORTS = [["matter", "Matter"], ["zigbee", "Zigbee"], ["midea", "Midea"]];
+const TRANSPORTS = [["matter", "Matter"], ["zigbee", "Zigbee"], ["midea", "Midea"], ["dtsu", "DTSU"]];
 function transportsOf(dev) {
   // Grupa ma transporty swoich świateł, a kanał wirtualny nie ma transportu.
   if (dev.virtual) return [];
@@ -2021,7 +2093,7 @@ const GROUP_LABEL = {
   light_dimmer_group: "grupa WW z regulacją jasności",
 };
 const TYPE_LABEL = { onoff: "gniazdko / przekaźnik", light_cct: "światło z regulacją bieli", light_dimmer: "ściemniacz (sama jasność)", light_rgb: "światło kolorowe (RGB + biel)", meter: "licznik energii", leak: "czujnik zalania", climate: "czujnik temperatury i wilgotności", co2: "czujnik CO2", pm25: "czujnik pyłu PM2.5", thermo: "czujnik temperatury", motion: "czujnik ruchu", contact: "czujnik otwarcia", cover: "roleta", cover_relays: "roleta (2 przekaźniki)", virtual_switch: "przełącznik wirtualny", virtual_dimmer: "ściemniacz wirtualny", virtual_cct: "żarówka wirtualna z regulacją bieli", virtual_rgb: "żarówka wirtualna RGB" };
-Object.assign(TYPE_LABEL, GROUP_LABEL, { midea_ac: "termostat klimatyzatora", midea_temp: "termometr pokojowy" });
+Object.assign(TYPE_LABEL, GROUP_LABEL, { midea_ac: "termostat klimatyzatora", midea_temp: "termometr pokojowy", dtsu_meter: "licznik trójfazowy" });
 const VIRTUAL_REMOVE_CONFIRM = "Usunąć kanał wirtualny? Kanał zostanie w SUPLA jako wolny (offline) i przejmie go następny kanał wirtualny tego rodzaju (SUPLA zachowa nazwę nadaną w Cloud). Żeby usunąć kanał z SUPLA całkiem, użyj „Usuń z SUPLA…”.";
 const RENAME_PROMPT = "Podaj nazwę w panelu. Kanał otrzymuje nazwę w SUPLA przy pierwszej rejestracji, np. po zmianie konta lub serwera.";
 const RENAME_SUBDEVICE_PROMPT = " Podczas rejestracji Cloud aktualizuje też nagłówek podurządzenia.";
@@ -2322,6 +2394,10 @@ function lightColor(dev) {
 
 function richState(dev, hasSliders) {
   // Wartości widoczne na suwakach pomijamy w opisie stanu.
+  if (dev.type === "dtsu_meter") {
+    const meter = lastState.dtsu;
+    return meter?.online ? { text: powerText(meter.reading?.power) } : { text: dtsuAvailability(meter), cls: "bad" };
+  }
   if (dev.detached && !dev.virtual) return { text: "odłączony - offline w SUPLA", cls: "bad" };
   if (dev.state === "free") return { text: STATE_LABEL.free, cls: "bad" };
   if (dev.state === "unavailable") return { text: "offline", cls: "bad" };
@@ -2351,12 +2427,23 @@ function richState(dev, hasSliders) {
 function searchText(dev) {
   return [dev.caption, dev.name, dev.product, dev.vendor, TYPE_LABEL[dev.type], STATE_LABEL[dev.state],
     dev.virtual ? "wirtualny" : "", dev.detached ? (dev.virtual ? "wolny" : "odłączony") : "",
-    isGroup(dev) || dev.virtual || dev.detached || dev.transport === "midea" ? "" : nodeName(dev.node_id), ...transportsOf(dev), dev.supla_channel >= 0 ? `kanał ${dev.supla_channel}` : "bez kanału",
+    isGroup(dev) || dev.virtual || dev.detached || ["midea", "dtsu"].includes(dev.transport) ? "" : nodeName(dev.node_id), ...transportsOf(dev), dev.supla_channel >= 0 ? `kanał ${dev.supla_channel}` : "bez kanału",
     ...(dev.groups || [])].filter(Boolean).join(" ").toLowerCase();
 }
 
 function detailsBox(dev, options) {
   const box = el("div", "details");
+  if (dev.type === "dtsu_meter") {
+    const left = el("div", "controls");
+    const facts = factsTable();
+    addFact(facts, "Rodzaj", TYPE_LABEL[dev.type]);
+    addFact(facts, "Kanał SUPLA", String(dev.supla_channel));
+    addFact(facts, "Stan", dtsuAvailability(lastState.dtsu));
+    if (lastState.dtsu?.last_seen) addFact(facts, "Ostatni odczyt", timeAgo(lastState.dtsu.last_seen));
+    left.append(facts, el("p", "hint", "SUPLA otrzymuje napięcie, prąd, moc faz, współczynnik mocy i częstotliwość. Sumy pobranej i oddanej energii są dostępne w panelu."));
+    box.append(left);
+    return box;
+  }
   const left = el("div", "controls");
   const midea = dev.transport === "midea";
   // Światła z własnym kanałem mają już suwaki w osobnym wierszu.
@@ -2779,9 +2866,15 @@ function deviceItem(dev, options = {}) {
     };
     actions.append(link);
   }
-  const find = dev.transport !== "midea" && findButton(dev);
+  if (dev.transport === "dtsu") {
+    const link = el("a", "dtsu-link", "Ustawienia licznika");
+    link.href = "#system";
+    link.onclick = openDtsuSettings;
+    actions.append(link);
+  }
+  const find = !["midea", "dtsu"].includes(dev.transport) && findButton(dev);
   if (find) actions.append(find);
-  if (dev.type === "meter" && dev.supla_channel >= 0) {
+  if (["meter", "dtsu_meter"].includes(dev.type) && dev.supla_channel >= 0) {
     const chart = el("button", "more", "Wykres");
     chart.type = "button";
     chart.title = "Moc i zużycie energii w zakładce Energia";
@@ -2851,7 +2944,7 @@ function membersBox(group, children, force) {
 
 // Pigułki filtrów nad listą (wybór zapamiętany w przeglądarce); „Offline” obejmuje też kanały bez urządzenia.
 const CHIPS = [["all", "Wszystkie"], ["lights", "Światła"], ["relays", "Gniazdka i przekaźniki"], ["covers", "Rolety"],
-  ["sensors", "Czujniki"], ["virtual", "Wirtualne"], ["matter", "Matter"], ["zigbee", "Zigbee"], ["midea", "Midea"], ["offline", "Offline"]];
+  ["sensors", "Czujniki"], ["virtual", "Wirtualne"], ["matter", "Matter"], ["zigbee", "Zigbee"], ["midea", "Midea"], ["dtsu", "DTSU"], ["offline", "Offline"]];
 let chosenChip = (() => { try { return localStorage.getItem("m2s-chip") || "all"; } catch (err) { return "all"; } })();
 const isOffline = (dev) => dev.state === "unavailable" || dev.state === "free" || Boolean(dev.detached);
 function chipMatch(dev, chip) {
@@ -2912,8 +3005,8 @@ function renderChannelRows(state, members) {
   $("device-filter").hidden = state.devices.length < 4;
   renderChips(top);
   if (!state.devices.length) {
-    box.replaceChildren(el("p", "empty", state.candidates.length
-      ? "Brak kanałów. Sprawdź sparowane urządzenia na liście poniżej."
+    box.replaceChildren(el("p", "empty", state.candidates.length || dtsuWithoutChannel(state.dtsu)
+      ? "Brak kanałów. Sprawdź urządzenia na liście poniżej."
       : state.auto_add
       ? "Brak kanałów. Sparuj urządzenie - pojawi się tu samo."
       : "Brak kanałów. Sparuj urządzenie i dodaj je z listy poniżej."));
@@ -2976,11 +3069,13 @@ function renderCandidates(state, members) {
   const paired = new Set(rows.filter(c => c.type === "onoff" && c.with_meter && (c.supported || c.manual))
     .map(c => c.node_id));
   const candidates = rows.filter(c => !(c.type === "meter" && c.endpoint === 2 && paired.has(c.node_id)));
-  $("candidates-section").hidden = !candidates.length;
+  const dtsu = state.dtsu;
+  const dtsuPending = dtsuWithoutChannel(dtsu);
+  $("candidates-section").hidden = !candidates.length && !dtsuPending;
   const count = (rows) => new Set(rows.map((c) => c.node_id)).size;
   const online = candidates.filter((c) => c.available);
   const controllable = online.filter((c) => c.control && c.control.state !== "unavailable");
-  $("candidates-summary").textContent = `Online: ${count(online)} z ${count(candidates)}. Sterowanie bez kanału: ${count(controllable)}.`;
+  $("candidates-summary").textContent = `Online: ${count(online) + Number(dtsuPending && dtsu.online)} z ${count(candidates) + Number(dtsuPending)}. Sterowanie bez kanału: ${count(controllable)}.`;
   const thread = $("candidates-thread");
   const pending = state.radios?.esp_network;
   const noRoute = state.radios?.route?.level === "bad" && candidates.some((c) => c.transport === "matter" && !c.available);
@@ -2994,13 +3089,21 @@ function renderCandidates(state, members) {
   $("candidates-hint-offline").hidden = !thread.hidden || !candidates.some((c) => c.awaiting_details && !c.available);
   $("candidates-hint-unsupported").hidden = !candidates.some((c) => !c.awaiting_details && !c.supported && !c.manual && !c.remote && !c.control);
   const filter = $("candidate-filter");
-  filter.hidden = candidates.length < 4;
+  filter.hidden = candidates.length + Number(dtsuPending) < 4;
   const needle = filter.hidden ? "" : filter.value.trim().toLowerCase();
+  const dtsuVisible = dtsuPending && (!needle || ["licznik trójfazowy dtsu", dtsu.reading?.model, dtsu.ip]
+    .filter(Boolean).join(" ").toLowerCase().includes(needle));
+  $("dtsu-candidate").hidden = !dtsuVisible;
+  if (dtsuVisible) {
+    const status = [dtsu.reading?.model, dtsuAvailability(dtsu), dtsu.online ? powerText(dtsu.reading?.power) : null];
+    $("dtsu-candidate-state").textContent = status.filter(Boolean).join(" · ");
+    $("dtsu-add-channel").disabled = !canAddDtsuChannel(dtsu);
+  }
   const visible = needle ? candidates.filter(c =>
     [c.caption, c.product, c.vendor, c.transport, nodeName(c.node_id), c.control && searchText(c.control)]
       .filter(Boolean).join(" ").toLowerCase().includes(needle)) : candidates;
   if (!visible.length) {
-    $("candidates").replaceChildren(el("p", "empty", "Brak pasujących urządzeń."));
+    $("candidates").replaceChildren(...(dtsuVisible ? [] : [el("p", "empty", "Brak pasujących urządzeń.")]));
     return;
   }
   const codeShown = new Set();   // kod parowania raz na urządzenie (urządzenie może mieć kilka endpointów)
@@ -3299,7 +3402,7 @@ function showChannel(name) {
 function renderCounts(state) {
   const groups = state.devices.filter(isGroup).length;
   // Wiersz „dwa przekaźniki jako roleta” to tylko inny wybór dla tych samych przekaźników - nie liczymy go.
-  const waiting = state.candidates.filter((c) => !c.in_group && !c.remote && c.type !== "cover_relays").length;
+  const waiting = state.candidates.filter((c) => !c.in_group && !c.remote && c.type !== "cover_relays").length + Number(dtsuWithoutChannel(state.dtsu));
   $("count-kanaly").textContent = state.devices.length - groups + (waiting ? ` +${waiting}` : "");
   $("count-kanaly").className = "count" + (waiting ? " alert" : "");
   $("count-kanaly").title = waiting ? `urządzenia bez kanału: ${waiting}` : "";
@@ -3746,9 +3849,10 @@ $("matter-dev-filter").addEventListener("input", () => renderMatterDevices(lastS
 
 function render(state) {
   lastState = state;
+  renderDtsu(state.dtsu);
   renderMidea(state.midea);
   // Odłączony licznik nadal ma kanał i historię pomiarów.
-  const hasMeter = state.devices.some(d => d.type === "meter" && d.supla_channel >= 0);
+  const hasMeter = state.devices.some(d => ["meter", "dtsu_meter"].includes(d.type) && d.supla_channel >= 0);
   $("nav-energy").hidden = !hasMeter;
   if (firstState && location.hash === "#energia") showTab(hasMeter ? "energia" : "kanaly", true);
   else if (!hasMeter && !$("tab-energia").hidden) showTab("kanaly", true);
@@ -5654,26 +5758,35 @@ function energyRender() {
   const d = energyUi.data;
   if (!d) return;
   const meter = energyUi.meters.meters.find((m) => m.channel === d.channel) || {};
+  const dtsu = lastState.devices.some((dev) => dev.type === "dtsu_meter" && dev.supla_channel === d.channel);
   for (const b of $("energy-views").querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.view === d.view));
   $("energy-period").textContent = energyPeriodLabel(d);
   $("energy-prev").disabled = !d.prev;
   $("energy-next").disabled = !d.next;
   $("energy-prev").hidden = $("energy-next").hidden = d.view === "24h";
   const periodName = { "24h": "W ciągu 24 h", day: "Ten dzień", month: "Ten miesiąc", year: "Ten rok" }[d.view];
+  const showPeriodTotal = !((d.view === "day" || d.view === "month") && !d.next);
+  const counterText = (kwh) => kwh == null ? "-" : `${NUM(kwh, 3)} kWh`;
+  const energyValue = (importWh, exportWh) => dtsu
+    ? `${energyText(importWh)} pobrana · ${energyText(exportWh)} oddana` : energyText(importWh);
   const tiles = [
-    ["Moc teraz", meter.available ? powerText(meter.values.power) : (meter.detached ? "odłączony" : "niedostępny")],
-    ["Dziś", energyText(meter.today_wh)],
-    ["W tym miesiącu", energyText(meter.month_wh)],
+    ["Moc teraz", meter.available ? powerText(meter.values?.power) : (meter.detached ? "odłączony" : "niedostępny")],
+    ["Dziś", energyValue(meter.today_wh, meter.today_export_wh)],
+    ["W tym miesiącu", energyValue(meter.month_wh, meter.month_export_wh)],
   ];
   // Bieżący dzień i miesiąc są już w kafelkach „Dziś” i „W tym miesiącu”.
-  if (!((d.view === "day" || d.view === "month") && !d.next)) tiles.push([periodName, energyText(d.total_wh)]);
-  tiles.push(["Licznik urządzenia", meter.counter_kwh == null ? "-" : `${NUM(meter.counter_kwh, 3)} kWh`]);
+  if (showPeriodTotal) tiles.push([periodName, energyValue(d.total_wh, d.total_export_wh)]);
+  tiles.push(["Licznik urządzenia", dtsu
+    ? `${counterText(meter.counter_kwh)} pobrana · ${counterText(meter.counter_export_kwh)} oddana`
+    : counterText(meter.counter_kwh)]);
   $("energy-tiles").replaceChildren(...tiles.map(([k, v]) => { const t = el("div", "tile"); t.append(el("div", "k", k), el("div", "v", v)); return t; }));
   const power = $("energy-power");
   power.hidden = !d.power;
-  if (d.power) drawPowerChart(power, d);
-  drawEnergyBars($("energy-bars"), d);
-  energyTable(d);
+  if (d.power) drawPowerChart(power, d, dtsu);
+  drawEnergyBars($("energy-bars"), d, dtsu ? "Energia pobrana" : "Energia");
+  $("energy-export-bars").hidden = !dtsu;
+  if (dtsu) drawEnergyBars($("energy-export-bars"), d, "Energia oddana", "export_wh");
+  energyTable(d, dtsu);
 }
 
 function chartBox(container, title, ariaLabel, height) {
@@ -5713,7 +5826,7 @@ function timeFormat(tz, opts) {
   catch (err) { return new Intl.DateTimeFormat("pl-PL", opts); }
 }
 
-function drawPowerChart(container, d) {
+function drawPowerChart(container, d, signed = false) {
   const step = d.power.step;
   const box = chartBox(container, step === 300 ? "Moc (średnia co 5 minut)" : "Moc (średnia co godzinę)",
     `Wykres mocy: ${energyPeriodLabel(d)}`, 220);
@@ -5721,12 +5834,20 @@ function drawPowerChart(container, d) {
   const x0 = d.view === "24h" ? d.now - 86400 : d.start, x1 = d.view === "24h" ? d.now : d.end;
   const points = d.power.points.filter((p) => p[0] >= x0 - step && p[0] < x1);
   const maxW = Math.max(...points.map((p) => p[1]), 0);
-  const kilo = maxW >= 1000;
-  const ticks = niceTicks(Math.max(maxW, kilo ? 1000 : 10));
+  const minW = signed ? Math.min(...points.map((p) => p[1]), 0) : 0;
+  const magnitude = Math.max(maxW, -minW);
+  const kilo = magnitude >= 1000;
+  let ticks = niceTicks(Math.max(magnitude, kilo ? 1000 : 10));
+  if (minW < 0) {
+    const upper = ticks.findIndex((value) => value >= maxW);
+    const lower = ticks.findIndex((value) => value >= -minW);
+    ticks = [...ticks.slice(1, lower + 1).reverse().map((value) => -value), ...ticks.slice(0, upper + 1)];
+  }
+  const bottom = ticks[0];
   const top = ticks[ticks.length - 1];
   const sx = (t) => m.left + ((t - x0) / (x1 - x0)) * iw;
-  const sy = (w) => m.top + ih - (w / top) * ih;
-  yAxis(box, ticks, sy, (t) => (kilo ? `${NUM(t / 1000, top >= 10000 ? 0 : 1)} kW` : `${NUM(t, 0)} W`));
+  const sy = (w) => m.top + ih - ((w - bottom) / (top - bottom)) * ih;
+  yAxis(box, ticks, sy, (t) => (kilo ? `${NUM(t / 1000, Math.max(top, -bottom) >= 10000 ? 0 : 1)} kW` : `${NUM(t, 0)} W`));
   // Oś czasu: pełne godziny co 3 (na wąskim ekranie co 6) w strefie czasowej łącznika.
   const hourFmt = timeFormat(d.tz, { hour: "2-digit", minute: "2-digit" });
   const every = box.narrow ? 6 : 3;
@@ -5782,10 +5903,11 @@ function drawPowerChart(container, d) {
   hit.addEventListener("pointerleave", leave);
 }
 
-function drawEnergyBars(container, d) {
-  const slots = d.bars.slots;
+function drawEnergyBars(container, d, heading, key = "wh") {
+  const slots = key === "wh" ? d.bars.slots : d.bars.slots.map((slot) => ({ ...slot, wh: slot[key] }));
   const unitName = { hour: "na godzinę", day: "na dzień", month: "na miesiąc" }[d.bars.step];
-  const box = chartBox(container, `Energia ${unitName}`, `Wykres energii ${unitName}: ${energyPeriodLabel(d)}`, 220);
+  const label = heading === "Energia" ? "Wykres energii" : heading;
+  const box = chartBox(container, `${heading} ${unitName}`, `${label} ${unitName}: ${energyPeriodLabel(d)}`, 220);
   const { svg, m, iw, ih } = box;
   const maxWh = Math.max(...slots.map((s) => s.wh || 0), 0);
   const kilo = maxWh >= 1000;
@@ -5836,17 +5958,24 @@ function drawEnergyBars(container, d) {
   hit.addEventListener("pointerleave", () => { if (hovered) hovered.classList.remove("hover"); box.tip.hidden = true; });
 }
 
-function energyTable(d) {
+function energyTable(d, dtsu) {
   const table = $("energy-table");
   const head = el("tr");
-  head.append(el("th", null, { hour: "Godzina", day: "Dzień", month: "Miesiąc" }[d.bars.step]), el("th", null, "Energia"), el("th", null, "Maks. moc"));
-  const rows = d.bars.slots.filter((s) => s.wh != null).map((s) => {
+  head.append(el("th", null, { hour: "Godzina", day: "Dzień", month: "Miesiąc" }[d.bars.step]),
+    el("th", null, dtsu ? "Energia pobrana" : "Energia"));
+  if (dtsu) head.append(el("th", null, "Energia oddana"));
+  head.append(el("th", null, "Maks. moc"));
+  const rows = d.bars.slots.filter((s) => s.wh != null || (dtsu && s.export_wh != null)).map((s) => {
     const tr = el("tr");
-    tr.append(el("td", null, s.title), el("td", "num", energyText(s.wh)), el("td", "num", powerText(s.max_w)));
+    tr.append(el("td", null, s.title), el("td", "num", energyText(s.wh)));
+    if (dtsu) tr.append(el("td", "num", energyText(s.export_wh)));
+    tr.append(el("td", "num", powerText(s.max_w)));
     return tr;
   });
   const total = el("tr");
-  total.append(el("th", null, "Razem"), el("th", "num", energyText(d.total_wh)), el("th"));
+  total.append(el("th", null, "Razem"), el("th", "num", energyText(d.total_wh)));
+  if (dtsu) total.append(el("th", "num", energyText(d.total_export_wh)));
+  total.append(el("th"));
   table.replaceChildren();
   table.createTHead().append(head);
   table.createTBody().append(...rows);
@@ -6759,6 +6888,184 @@ function renderActionsLog(entries) {
     return row;
   }));
 }
+
+// --- Licznik DTSU -------------------------------------------------------------------------------
+const dtsuUi = { busy: false, dirty: false, preview: null, previewAt: 0 };
+
+function dtsuAvailability(data) {
+  if (!data) return "Licznik niedostępny";
+  if (!data.enabled) return "Licznik wyłączony";
+  if (data.online) return "Online";
+  return data.error ? "Offline" : "Oczekiwanie na świeży odczyt";
+}
+
+function dtsuWithoutChannel(data) {
+  return !!data?.configured && data.channel == null;
+}
+
+function canAddDtsuChannel(data) {
+  return dtsuWithoutChannel(data) && data.enabled && data.online && !!data.reading && !dtsuUi.busy && !readOnly();
+}
+
+function openDtsuSettings(event) {
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  showTab("system", true);
+  const section = $("dtsu-settings");
+  section.focus({ preventScroll: true });
+  section.scrollIntoView({ block: "start" });
+}
+$("dtsu-candidate-link").onclick = openDtsuSettings;
+
+function dtsuReading(data, age) {
+  const r = data.reading;
+  if (!r && age == null && data.total_errors == null) return [];
+  const number = (value, digits, unit = "") => Number.isFinite(value) ? NUM(value, digits) + unit : "-";
+  const facts = factsTable();
+  const measurements = r ? [
+    ["Moc łączna", number(r.power, 0, " W")], ["Częstotliwość", number(r.frequency, 2, " Hz")],
+    ["Energia pobrana (lokalnie)", number(r.import_kwh, 3, " kWh")],
+    ["Energia oddana (lokalnie)", number(r.export_kwh, 3, " kWh")],
+  ] : [];
+  if (r) {
+    addFact(facts, "Model", r.model);
+    addFact(facts, "Stan licznika", r.status);
+    addFact(facts, "Czas odczytu licznika", r.read_time);
+  }
+  addFact(facts, "Wiek próbki", number(age, 0, " s"));
+  for (const [label, value] of measurements) addFact(facts, label, value);
+  addFact(facts, "Zapytania licznika", number(data.queries ?? r?.queries, 0));
+  addFact(facts, "Błędy licznika", number(data.total_errors ?? r?.total_errors, 0));
+  if (data.error_increase > 0) addFact(facts, "Wzrost liczby błędów", "+" + data.error_increase);
+  if (!r) return [facts];
+
+  const phases = factsTable(["Faza", "V", "A", "W", "PF"]);
+  phases.classList.replace("facts", "data");
+  const caption = phases.createCaption();
+  caption.textContent = "Pomiary faz";
+  for (const [i, phase] of r.phases.entries()) {
+    const row = phases.tBodies[0].insertRow();
+    const header = el("th", null, `L${i + 1} · ${phase.letter}`);
+    header.scope = "row";
+    row.append(header);
+    for (const value of [
+      number(phase.voltage, 1), number(phase.current, 2), number(phase.power, 0), number(phase.power_factor, 2),
+    ]) row.append(el("td", "num", value));
+  }
+  const table = el("div");
+  table.append(phases);
+  return [facts, table];
+}
+
+function renderDtsu(data) {
+  $("dtsu-settings").hidden = !data;
+  const enabled = !!data?.enabled;
+  const locked = !enabled || dtsuUi.busy || readOnly();
+  $("dtsu-enabled").checked = enabled;
+  $("dtsu-enabled").disabled = !data || dtsuUi.busy || readOnly();
+  $("dtsu-form").hidden = !enabled;
+  const configError = !enabled ? data?.error : null;
+  $("dtsu-config-error").hidden = !configError;
+  $("dtsu-config-error").textContent = configError || "";
+  for (const id of ["dtsu-ip", "dtsu-path", "dtsu-order", "dtsu-check", "dtsu-save"]) $(id).disabled = locked;
+  if (!dtsuUi.dirty) {
+    for (const [id, value] of [["dtsu-ip", data?.ip || ""], ["dtsu-path", data?.path || "/public"], ["dtsu-order", data?.order || "ABC"]]) {
+      if ($(id).value !== value) $(id).value = value;
+    }
+  }
+
+  const preview = dtsuUi.preview;
+  $("dtsu-preview").hidden = !enabled || !preview?.reading;
+  if (!$("dtsu-preview").hidden) {
+    const age = (preview.age_sec ?? 0) + (performance.now() - dtsuUi.previewAt) / 1000;
+    $("dtsu-preview-reading").replaceChildren(...dtsuReading(preview, Math.floor(age)));
+  }
+
+  const channel = data?.channel;
+  $("dtsu-live").hidden = !data || (!enabled && channel == null);
+  if (data) {
+    const readingAge = data.age_sec == null ? null : Math.floor(data.age_sec);
+    let status = enabled && !data.configured ? "Podaj adres licznika i zapisz ustawienia." : dtsuAvailability(data);
+    if (enabled && data.error) status += " · " + data.error;
+    if (enabled && !data.online && data.last_seen) status += " · ostatni odczyt: " + timeAgo(data.last_seen);
+    $("dtsu-live-state").textContent = status;
+    $("dtsu-live-reading").replaceChildren(...(enabled ? dtsuReading(data, readingAge) : []));
+  }
+  $("dtsu-saved-channel").hidden = channel == null;
+  if (channel != null) $("dtsu-saved-channel").textContent = `Otwórz kanał SUPLA ${channel}`;
+  $("dtsu-add-channel").disabled = !canAddDtsuChannel(data);
+}
+
+async function dtsuPost(path, payload, output, success) {
+  if (dtsuUi.busy || readOnly()) return;
+  dtsuUi.busy = true;
+  renderDtsu(lastState.dtsu);
+  notice(output, "warn", path === "check" ? "Sprawdzanie połączenia…" : "Trwa zapisywanie…");
+  try {
+    const result = await post("/api/dtsu/" + path, payload);
+    if (path === "check") {
+      dtsuUi.preview = result.preview;
+      dtsuUi.previewAt = performance.now();
+    } else {
+      if (path === "save") dtsuUi.dirty = false;
+      if (path === "save" || path === "settings") dtsuUi.preview = null;
+      await refresh();
+    }
+    notice(output, "ok", success);
+  } catch (err) {
+    notice(output, "bad", err.message);
+  } finally {
+    dtsuUi.busy = false;
+    renderDtsu(lastState.dtsu);
+  }
+}
+
+$("dtsu-enabled").onchange = () => {
+  const enabled = $("dtsu-enabled").checked;
+  dtsuPost("settings", { enabled }, $("dtsu-settings-status"), enabled ? "Włączono licznik." : "Wyłączono licznik.");
+};
+$("dtsu-form").oninput = () => {
+  dtsuUi.dirty = true;
+  dtsuUi.preview = null;
+  $("dtsu-preview").hidden = true;
+  notice($("dtsu-form-status"), "ok", "");
+};
+function dtsuSubmit(path, success) {
+  if (readOnly() || !lastState.dtsu?.enabled || !$("dtsu-form").reportValidity()) return;
+  dtsuUi.preview = null;
+  return dtsuPost(path, {
+    ip: $("dtsu-ip").value.trim(),
+    path: $("dtsu-path").value.trim(),
+    order: $("dtsu-order").value,
+  }, $("dtsu-form-status"), success);
+}
+$("dtsu-check").onclick = () => dtsuSubmit("check", "Odebrano odczyt próbny.");
+$("dtsu-form").onsubmit = (event) => {
+  event.preventDefault();
+  dtsuSubmit("save", "Zapisano ustawienia licznika.");
+};
+$("dtsu-add-channel").onclick = async () => {
+  if (!canAddDtsuChannel(lastState.dtsu) || $("confirm-dialog").open) return;
+  const answer = await confirmDialog({
+    title: "Dodać kanał licznika DTSU do SUPLA?",
+    body: [
+      textBlock("Bramka przydzieli stały numer jednemu trójfazowemu licznikowi energii."),
+      textBlock("SUPLA otrzyma napięcie, prąd, moc faz, współczynnik mocy i częstotliwość. Sumy pobranej i oddanej energii pozostaną w panelu."),
+    ],
+    okLabel: "Dodaj kanał SUPLA",
+  });
+  if (answer && canAddDtsuChannel(lastState.dtsu)) {
+    dtsuPost("channel", { confirm: true }, $("dtsu-channel-status"), "Dodano kanał SUPLA.");
+  }
+};
+$("dtsu-saved-channel").onclick = (event) => {
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  const dev = lastState.devices.find(d => d.type === "dtsu_meter");
+  if (dev) {
+    event.preventDefault();
+    showChannel(dev.name);
+  }
+};
 
 // --- Klimatyzatory Midea -------------------------------------------------------------------------
 const MIDEA_MODES = {
