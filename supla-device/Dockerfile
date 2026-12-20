@@ -19,10 +19,12 @@ RUN git init -q supla-device && cd supla-device \
 # (w tym samym rozszerzeniu MatterRgbLight i MatterDimmer - sam ściemniacz), MatterMeter - jednofazowy licznik energii, MatterCover - roleta Matter, MatterRelayCover - roleta
 # na dwóch przekaźnikach (silnik czasowy RollerShutter z supla-device); m2s_device - flagi usuwania kanałów
 # w SUPLA Cloud, raport konfliktu kanałów, stan rejestracji i parowanie Zigbee przez lokalny MQTT.
+# midea_ac - termostat i termometr klimatyzatora Midea.
 COPY extensions /src/m2s-extensions
+RUN git -C /src/supla-device apply /src/m2s-extensions/midea_ac/mqtt-retained.patch
 WORKDIR /src/supla-device/extras/examples/linux/build
 RUN cmake -DCMAKE_BUILD_TYPE=Release \
-          "-DSUPLA_LINUX_EXTENSION_DIRS=/src/m2s-extensions/matter_light;/src/m2s-extensions/matter_meter;/src/m2s-extensions/matter_cover;/src/m2s-extensions/matter_relay_cover;/src/m2s-extensions/m2s_device" .. \
+          "-DSUPLA_LINUX_EXTENSION_DIRS=/src/m2s-extensions/matter_light;/src/m2s-extensions/matter_meter;/src/m2s-extensions/matter_cover;/src/m2s-extensions/matter_relay_cover;/src/m2s-extensions/m2s_device;/src/m2s-extensions/midea_ac" .. \
     && make -j"$(nproc)" \
     && ./supla-device-linux --version
 

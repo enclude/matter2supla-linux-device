@@ -1,0 +1,444 @@
+// SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include <supla-common/proto.h>
+#include <supla/channel_element.h>
+#include <supla/control/hvac_base.h>
+#include <supla/log_wrapper.h>
+#include <supla/time.h>
+
+#include <charconv>
+#include <cstring>
+#include <exception>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "linux_channel_factory.h"
+#include "linux_mqtt_client.h"
+#include "linux_yaml_config.h"
+
+namespace {
+
+constexpr uint32_t kPollMs = 100;
+constexpr int kExpirationSec = 45;
+constexpr int kSetpointMin = 1600;
+constexpr int kSetpointMax = 3000;
+constexpr int kSetpointStep = 50;
+constexpr int kHvacFunction = SUPLA_CHANNELFNC_HVAC_THERMOSTAT_HEAT_COOL;
+
+using Supla::Control::HvacBase;
+
+struct Mode {
+  uint8_t supla;
+  std::string_view bridge;
+};
+
+constexpr Mode kModes[] = {
+    {SUPLA_HVAC_MODE_OFF, "OFF"},
+    {SUPLA_HVAC_MODE_HEAT, "HEAT"},
+    {SUPLA_HVAC_MODE_COOL, "COOL"},
+    {SUPLA_HVAC_MODE_HEAT_COOL, "AUTO"},
+    {SUPLA_HVAC_MODE_FAN_ONLY, "FAN"},
+    {SUPLA_HVAC_MODE_DRY, "DRY"},
+};
+
+bool hasSetpoint(uint8_t mode) {
+  return mode == SUPLA_HVAC_MODE_HEAT || mode == SUPLA_HVAC_MODE_COOL ||
+         mode == SUPLA_HVAC_MODE_HEAT_COOL;
+}
+
+std::optional<int> parseTemperature(std::string_view value, int min, int max) {
+  if (value.empty()) {
+    return std::nullopt;
+  }
+  int result = 0;
+  auto end = value.data() + value.size();
+  auto parsed = std::from_chars(value.data(), end, result);
+  if (parsed.ec != std::errc{} || parsed.ptr != end || result < min ||
+      result > max) {
+    return std::nullopt;
+  }
+  return result;
+}
+
+class MideaChannel : public Supla::ChannelElement {
+ public:
+  MideaChannel(std::string stateTopic, uint32_t expirationSec)
+      : stateTopics{std::move(stateTopic)}, expirationMs(expirationSec * 1000) {
+    channel.setStateOffline();
+  }
+
+  void iterateAlways() override {
+    auto now = millis();
+    if (now - lastPollMs >= kPollMs) {
+      lastPollMs = now;
+      refreshState();
+    }
+  }
+
+ protected:
+  bool refreshState() {
+    auto &client = Supla::LinuxMqttClient::getInstance();
+    const auto messages = client->getMessages(stateTopics);
+    const auto &message = messages.front();
+    // Broker może się połączyć ponownie, zanim łącznik opublikuje nowe dane.
+    if (!client->isConnected()) {
+      disconnectedRevision = message.revision;
+    }
+    const auto now = millis();
+    if (!message.received || message.retained ||
+        message.revision == disconnectedRevision ||
+        (now == 0 ? 1 : now) - message.updatedMs >= expirationMs) {
+      channel.setStateOffline();
+      return false;
+    }
+    if (message.revision != lastRevision) {
+      lastRevision = message.revision;
+      if (applyState(message.content)) {
+        channel.setStateOnline();
+      } else {
+        channel.setStateOffline();
+      }
+    }
+    return channel.isStateOnline();
+  }
+
+  virtual bool applyState(std::string_view state) = 0;
+
+ private:
+  const std::vector<std::string> stateTopics;
+  const uint32_t expirationMs;
+  uint32_t lastPollMs = 0;
+  uint32_t lastRevision = 0;
+  uint32_t disconnectedRevision = 0;
+};
+
+class MideaThermometer : public MideaChannel {
+ public:
+  MideaThermometer(std::string stateTopic, uint32_t expirationSec)
+      : MideaChannel(std::move(stateTopic), expirationSec) {
+    channel.setType(SUPLA_CHANNELTYPE_THERMOMETER);
+    channel.setDefaultFunction(SUPLA_CHANNELFNC_THERMOMETER);
+  }
+
+ private:
+  bool applyState(std::string_view state) override {
+    if (state.substr(0, 2) != "1 ") {
+      return false;
+    }
+    const auto temperature = parseTemperature(state.substr(2), -5000, 10000);
+    if (!temperature) {
+      return false;
+    }
+    channel.setNewValue(*temperature / 100.0);
+    return true;
+  }
+};
+
+class MideaThermostat : public MideaChannel {
+ public:
+  MideaThermostat(std::string stateTopic, std::string setTopic,
+                  uint32_t expirationSec, int thermometerChannel)
+      : MideaChannel(std::move(stateTopic), expirationSec),
+        setTopic(std::move(setTopic)),
+        thermometerChannel(thermometerChannel) {
+    channel.setType(SUPLA_CHANNELTYPE_HVAC);
+    channel.setFuncList(SUPLA_BIT_FUNC_HVAC_THERMOSTAT_HEAT_COOL);
+    channel.setDefaultFunction(kHvacFunction);
+    channel.setFlag(SUPLA_CHANNEL_FLAG_RUNTIME_CHANNEL_CONFIG_UPDATE);
+    usedConfigTypes.set(SUPLA_CONFIG_TYPE_DEFAULT);
+  }
+
+  void onInit() override {
+    auto ownNumber = getChannelNumber();
+    auto element = getElementByChannelNumber(thermometerChannel);
+    auto thermometer =
+        element ? element->getChannelByChannelNumber(thermometerChannel) : nullptr;
+    const bool thermometerAvailable =
+        thermometer && thermometer->getChannelType() == SUPLA_CHANNELTYPE_THERMOMETER;
+    hvacConfig.MainThermometerChannelNo =
+        thermometerAvailable ? thermometerChannel : ownNumber;
+    hvacConfig.AuxThermometerChannelNo = ownNumber;
+    hvacConfig.BinarySensorChannelNo = ownNumber;
+
+    auto &flags = hvacConfig.ParameterFlags;
+    flags.MainThermometerChannelNoReadonly = true;
+    flags.MainThermometerChannelNoHidden = !thermometerAvailable;
+    flags.AuxThermometerChannelNoHidden = true;
+    flags.BinarySensorChannelNoHidden = true;
+    flags.AuxThermometerTypeHidden = true;
+    flags.AntiFreezeAndOverheatProtectionEnabledHidden = true;
+    flags.UsedAlgorithmHidden = true;
+    flags.MinOnTimeSHidden = true;
+    flags.MinOffTimeSHidden = true;
+    flags.OutputValueOnErrorHidden = true;
+    flags.TemperatureSetpointChangeSwitchesToManualModeHidden = true;
+    flags.AuxMinMaxSetpointEnabledHidden = true;
+    flags.UseSeparateHeatCoolOutputsHidden = true;
+    flags.TemperaturesFreezeProtectionHidden = true;
+    flags.TemperaturesEcoHidden = true;
+    flags.TemperaturesComfortHidden = true;
+    flags.TemperaturesBoostHidden = true;
+    flags.TemperaturesHeatProtectionHidden = true;
+    flags.TemperaturesHisteresisHidden = true;
+    flags.TemperaturesBelowAlarmHidden = true;
+    flags.TemperaturesAboveAlarmHidden = true;
+    flags.TemperaturesAuxMinSetpointHidden = true;
+    flags.TemperaturesAuxMaxSetpointHidden = true;
+    flags.MasterThermostatChannelNoHidden = true;
+    flags.HeatOrColdSourceSwitchHidden = true;
+    flags.PumpSwitchHidden = true;
+    flags.TemperaturesAuxHisteresisHidden = true;
+
+    auto *temperatures = &hvacConfig.Temperatures;
+    HvacBase::setTemperatureInStruct(temperatures, TEMPERATURE_ROOM_MIN,
+                                    kSetpointMin);
+    HvacBase::setTemperatureInStruct(temperatures, TEMPERATURE_ROOM_MAX,
+                                    kSetpointMax);
+    HvacBase::setTemperatureInStruct(temperatures,
+                                    TEMPERATURE_HEAT_COOL_OFFSET_MIN, 0);
+    HvacBase::setTemperatureInStruct(temperatures,
+                                    TEMPERATURE_HEAT_COOL_OFFSET_MAX,
+                                    kSetpointMax - kSetpointMin);
+  }
+
+  uint8_t handleChannelConfig(TSD_ChannelConfig *config, bool local) override {
+    if (!config) {
+      return SUPLA_CONFIG_RESULT_DATA_ERROR;
+    }
+    if (config->Func != 0 && config->Func != kHvacFunction) {
+      return SUPLA_CONFIG_RESULT_FUNCTION_NOT_SUPPORTED;
+    }
+    return MideaChannel::handleChannelConfig(config, local);
+  }
+
+  int32_t handleNewValueFromServer(TSD_SuplaChannelNewValue *request) override {
+    if (!request || request->DurationSec != 0 ||
+        channel.getDefaultFunction() != kHvacFunction || !refreshState()) {
+      return 0;
+    }
+    THVACValue value{};
+    static_assert(sizeof(value) == sizeof(request->value));
+    std::memcpy(&value, request->value, sizeof(value));
+    const auto command = getCommand(value);
+    if (command.empty()) {
+      return 0;
+    }
+
+    auto &client = Supla::LinuxMqttClient::getInstance();
+    // QoS 0 bez retain. Potwierdzeniem stanu jest osobna próbka z urządzenia.
+    if (client->publish(setTopic, command, MQTT_PUBLISH_QOS_0) != MQTT_OK) {
+      SUPLA_LOG_WARNING("MideaThermostat[%d] MQTT publish failed",
+                        getChannelNumber());
+      return 0;
+    }
+    return 1;
+  }
+
+ private:
+  Supla::ApplyConfigResult applyChannelConfig(TSD_ChannelConfig *config,
+                                            bool) override {
+    // Sprzęt sam reguluje temperaturę. Możliwości oraz wiązanie termometru
+    // wynikają z konfiguracji bramki.
+    if (config->ConfigSize == 0) {
+      return Supla::ApplyConfigResult::SetChannelConfigNeeded;
+    }
+    if (config->ConfigSize != sizeof(hvacConfig)) {
+      return Supla::ApplyConfigResult::DataError;
+    }
+    if (std::memcmp(config->Config, &hvacConfig, sizeof(hvacConfig)) != 0) {
+      return Supla::ApplyConfigResult::SetChannelConfigNeeded;
+    }
+    return Supla::ApplyConfigResult::Success;
+  }
+
+  void fillChannelConfig(void *config, int *size, uint8_t type) override {
+    *size = type == SUPLA_CONFIG_TYPE_DEFAULT ? sizeof(hvacConfig) : 0;
+    if (*size != 0) {
+      std::memcpy(config, &hvacConfig, sizeof(hvacConfig));
+    }
+  }
+
+  bool applyState(std::string_view state) override {
+    if (state.substr(0, 2) != "1 ") {
+      return false;
+    }
+    state.remove_prefix(2);
+    const auto separator = state.find(' ');
+    if (separator == std::string_view::npos) {
+      return false;
+    }
+    const auto target = parseTemperature(state.substr(separator + 1),
+                                         kSetpointMin, kSetpointMax);
+    if (!target || *target % kSetpointStep != 0) {
+      return false;
+    }
+    for (const auto &mode : kModes) {
+      if (state.substr(0, separator) == mode.bridge) {
+        reportState(mode.supla, *target);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void reportState(uint8_t mode, int target) {
+    confirmedMode = mode;
+    confirmedTarget = target;
+    THVACValue value{};
+    value.IsOn = mode != SUPLA_HVAC_MODE_OFF;
+    value.Mode = mode;
+    if (mode == SUPLA_HVAC_MODE_OFF || mode == SUPLA_HVAC_MODE_HEAT ||
+        mode == SUPLA_HVAC_MODE_HEAT_COOL) {
+      Supla::Channel::setHvacSetpointTemperatureHeat(&value, target);
+    }
+    if (mode == SUPLA_HVAC_MODE_OFF || mode == SUPLA_HVAC_MODE_COOL ||
+        mode == SUPLA_HVAC_MODE_HEAT_COOL) {
+      Supla::Channel::setHvacSetpointTemperatureCool(&value, target);
+    }
+    if (mode == SUPLA_HVAC_MODE_FAN_ONLY) {
+      value.Flags |= SUPLA_HVAC_VALUE_FLAG_FAN_ENABLED;
+    }
+    channel.setNewValue(reinterpret_cast<const char *>(&value));
+  }
+
+  std::string getCommand(const THVACValue &value) const {
+    if (value.Mode == SUPLA_HVAC_MODE_CMD_TURN_ON) {
+      return "ON";
+    }
+    const bool temperatureOnly = value.Mode == SUPLA_HVAC_MODE_NOT_SET;
+    const auto requestedMode = temperatureOnly ? confirmedMode : value.Mode;
+    for (const auto &mode : kModes) {
+      if (mode.supla != requestedMode) {
+        continue;
+      }
+      const auto target = getRequestedTemperature(value, requestedMode);
+      if (!target) {
+        return temperatureOnly ? "" : std::string(mode.bridge);
+      }
+      if (*target < kSetpointMin || *target > kSetpointMax) {
+        return "";
+      }
+      const auto quantized = quantize(*target);
+      const auto command = temperatureOnly ? "TEMP" : mode.bridge;
+      return std::string(command) + " " + std::to_string(quantized);
+    }
+    return "";
+  }
+
+  static std::optional<int> getRequestedTemperature(const THVACValue &value,
+                                                    uint8_t mode) {
+    if (!hasSetpoint(mode)) {
+      return std::nullopt;
+    }
+    const bool heat = mode != SUPLA_HVAC_MODE_COOL &&
+        Supla::Channel::isHvacFlagSetpointTemperatureHeatSet(&value);
+    const bool cool = mode != SUPLA_HVAC_MODE_HEAT &&
+        Supla::Channel::isHvacFlagSetpointTemperatureCoolSet(&value);
+    if (heat && cool) {
+      const auto min = value.SetpointTemperatureHeat;
+      const auto max = value.SetpointTemperatureCool;
+      if (min < kSetpointMin || min > kSetpointMax ||
+          max < kSetpointMin || max > kSetpointMax) {
+        return SUPLA_TEMPERATURE_INVALID_INT16;
+      }
+      return (min + max + 1) / 2;
+    }
+    if (heat) {
+      return value.SetpointTemperatureHeat;
+    }
+    if (cool) {
+      return value.SetpointTemperatureCool;
+    }
+    return std::nullopt;
+  }
+
+  int quantize(int target) const {
+    // Umożliwiamy zmianę nastawy także z aplikacji ustawiającej co 0,1°C.
+    if (target > confirmedTarget) {
+      return (target + kSetpointStep - 1) / kSetpointStep * kSetpointStep;
+    }
+    return target / kSetpointStep * kSetpointStep;
+  }
+
+  const std::string setTopic;
+  const int thermometerChannel;
+  TChannelConfig_HVAC hvacConfig{};
+  uint8_t confirmedMode = SUPLA_HVAC_MODE_OFF;
+  int confirmedTarget = 0;
+};
+
+bool validTopic(const std::string &topic) {
+  return !topic.empty() && topic.find_first_of("+#") == std::string::npos &&
+         topic.find('\0') == std::string::npos;
+}
+
+template <bool thermostat>
+bool AddMideaChannel(const Supla::Linux::ChannelFactoryContext &context) {
+  const auto &ch = context.channel;
+  auto &config = context.config;
+  auto stateParameter = config.getAndMarkChannelParameter(ch, "state_topic");
+  if (!stateParameter || !validTopic(stateParameter.as<std::string>())) {
+    SUPLA_LOG_ERROR("Channel[%d] config: invalid Midea state_topic",
+                    context.channelNumber);
+    return false;
+  }
+  const auto stateTopic = stateParameter.as<std::string>();
+  int expirationSec = kExpirationSec;
+  if (auto parameter =
+          config.getAndMarkChannelParameter(ch, "expiration_time_sec")) {
+    expirationSec = parameter.as<int>();
+    if (expirationSec < 1 || expirationSec > 86400) {
+      SUPLA_LOG_ERROR("Channel[%d] config: Midea expiration outside 1..86400 s",
+                      context.channelNumber);
+      return false;
+    }
+  }
+  try {
+    Supla::LinuxMqttClient::getInstance(config)->subscribeTopic(stateTopic);
+  } catch (const std::exception &) {
+    SUPLA_LOG_ERROR("Channel[%d] config: Midea requires a valid mqtt section",
+                    context.channelNumber);
+    return false;
+  }
+  if constexpr (thermostat) {
+    auto setParameter = config.getAndMarkChannelParameter(ch, "set_topic");
+    if (!setParameter || !validTopic(setParameter.as<std::string>()) ||
+        setParameter.as<std::string>() == stateTopic) {
+      SUPLA_LOG_ERROR("Channel[%d] config: invalid Midea set_topic",
+                      context.channelNumber);
+      return false;
+    }
+    int thermometerChannel = -1;
+    if (auto parameter =
+            config.getAndMarkChannelParameter(ch, "thermometer_channel")) {
+      thermometerChannel = parameter.as<int>();
+      if (thermometerChannel < 0 || thermometerChannel >= SUPLA_CHANNELMAXCOUNT) {
+        SUPLA_LOG_ERROR("Channel[%d] config: invalid Midea thermometer_channel",
+                        context.channelNumber);
+        return false;
+      }
+    }
+    return config.addCommonChannelParameters(
+        ch, new MideaThermostat(stateTopic, setParameter.as<std::string>(),
+                                expirationSec, thermometerChannel));
+  } else {
+    return config.addCommonChannelParameters(
+        ch, new MideaThermometer(stateTopic, expirationSec));
+  }
+}
+
+}  // namespace
+
+namespace Supla::Linux {
+
+void initMideaAcExtension() {
+  auto &registry = ChannelFactoryRegistry::instance();
+  registry.registerFactory("midea_ac", "MideaThermostat", AddMideaChannel<true>);
+  registry.registerFactory("midea_ac", "MideaThermometer", AddMideaChannel<false>);
+}
+
+}  // namespace Supla::Linux

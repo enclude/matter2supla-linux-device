@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Udostępnij flagę retain odbiorcom wiadomości. Kanały Midea czekają po
+# uruchomieniu i powrocie brokera na bieżący odczyt z klimatyzatora.
+
+diff --git a/extras/porting/linux/linux_mqtt_client.cpp b/extras/porting/linux/linux_mqtt_client.cpp
+--- a/extras/porting/linux/linux_mqtt_client.cpp
++++ b/extras/porting/linux/linux_mqtt_client.cpp
+@@ -148,6 +148,7 @@ void Supla::LinuxMqttClient::publishCallback(void**,
+     auto& message = topics[topic_name_string];
+     message.content = application_message_string;
+     message.received = true;
++    message.retained = published->retain_flag != 0;
+     message.updatedMs = millis();
+     if (message.updatedMs == 0) message.updatedMs = 1;
+     if (++messageRevision == 0) ++messageRevision;
+diff --git a/extras/porting/linux/linux_mqtt_client.h b/extras/porting/linux/linux_mqtt_client.h
+--- a/extras/porting/linux/linux_mqtt_client.h
++++ b/extras/porting/linux/linux_mqtt_client.h
+@@ -39,6 +39,7 @@ class LinuxMqttClient {
+     bool received = false;
+     uint32_t updatedMs = 0;
+     uint32_t revision = 0;
++    bool retained = false;
+   };
+   // Copies all requested topics under one lock; parsing happens after return.
+   std::vector<Message> getMessages(
