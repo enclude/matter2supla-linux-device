@@ -3,10 +3,12 @@
 """Wgranie z kreatora. Jedna sesja z ROM od identyfikacji układu do weryfikacji zapisu."""
 import fcntl
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
 import runpy
+import socket
 import subprocess
 import sys
 import termios
@@ -66,7 +68,21 @@ def check_port(port, identity, stream=None):
     radio.check_free(port)
 
 
-def program(tool, esp, port, identity, native, kind):
+def confirm_write(port, chip, size, blank, name, tag, web_fd=None):
+    if web_fd is None:
+        return input("Wpisz WGRYWAJ, aby kontynuować (Enter anuluje): ") == "WGRYWAJ"
+    # Prywatne gniazdo lokalne od rodzica. Dane pochodzą z bieżącej sesji ROM.
+    # Utrata połączenia, anulowanie i przekroczenie czasu zawsze oznaczają odmowę.
+    with socket.socket(fileno=web_fd) as channel:
+        if channel.family != socket.AF_UNIX or channel.type != socket.SOCK_SEQPACKET:
+            raise ValueError("nieprawidłowy kanał potwierdzenia")
+        channel.settimeout(310)
+        channel.sendall(json.dumps(dict(port=port, chip=chip, size=size, blank=blank,
+                                        image=name, version=tag)).encode())
+        return channel.recv(16) == b"WGRYWAJ"
+
+
+def program(tool, esp, port, identity, native, kind, web_fd=None):
     chip = esp.CHIP_NAME.lower().replace("-", "")
     name = image_name(chip, kind, native)
     if esp.secure_download_mode or esp.get_secure_boot_enabled() or esp.get_flash_encryption_enabled():
@@ -89,7 +105,7 @@ def program(tool, esp, port, identity, native, kind):
     if len(image) > mb * block:
         raise ValueError("obraz nie mieści się w pamięci")
     print(f"Wgranie {name} ({tag}) skasuje całą pamięć płytki, w tym sieć i parowania.")
-    if input("Wpisz WGRYWAJ, aby kontynuować (Enter anuluje): ") != "WGRYWAJ":
+    if not confirm_write(port, esp.CHIP_NAME, size, blank, name, tag, web_fd):
         raise SystemExit(4)
     check_port(port, identity, esp._port)
     tool.write_flash(esp, [(0, image)], erase_all=True)
@@ -100,8 +116,13 @@ def main():
     import esptool
     import serial
 
-    port, kind, identity = sys.argv[1:]
-    if not sys.stdin.isatty() or kind not in ("ot_rcp", "zigbee-ncp", "thread-br"):
+    port, kind, identity, *extra = sys.argv[1:]
+    web_fd = None
+    if extra:
+        if len(extra) != 2 or extra[0] != "--web-fd" or not extra[1].isdigit():
+            raise ValueError("nieprawidłowe źródło potwierdzenia")
+        web_fd = int(extra[1])
+    if (web_fd is None and not sys.stdin.isatty()) or kind not in ("ot_rcp", "zigbee-ncp", "thread-br"):
         raise ValueError("wymagany terminal i poprawny rodzaj firmware")
     check_port(port, identity)
     native = radio.usb_info(Path(port).resolve().name)["vid"] == "303a"
@@ -111,7 +132,7 @@ def main():
         try:
             esp = esptool.detect_chip(stream)
             try:
-                program(esptool, esp, port, identity, native, kind)
+                program(esptool, esp, port, identity, native, kind, web_fd)
             finally:
                 esptool.reset_chip(esp)
         finally:
