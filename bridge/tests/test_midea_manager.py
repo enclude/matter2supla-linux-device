@@ -70,7 +70,6 @@ async def test_local_only_then_add_and_rename(manager):
     assert second["temperature"] == 21.5 and second["caption_linked"]
     assert first["subdevice_channels"] == second["subdevice_channels"] == [0, 1]
     await manager.midea.rename(V3.id, "Sypialnia")
-    await manager.sync_midea_captions(V3.id)
     assert [d.caption for d in manager.config.devices] == ["Sypialnia", "Sypialnia - temperatura"]
     assert yaml.safe_load(manager.supla_output.read_text()) == doc
     with pytest.raises(ManagerError):
@@ -81,6 +80,35 @@ async def test_local_only_then_add_and_rename(manager):
         await manager.detach(ac.name)
     with pytest.raises(ManagerError):
         manager._old_of(ac)
+
+
+async def test_name_save_failure_preserves_both_files(manager, monkeypatch):
+    await pair(manager.midea)
+    await manager.add_midea_channels(V3.id, thermostat=True, thermometer=True)
+    config = manager.config
+    before = manager.midea.path.read_bytes()
+    original = manager.midea.get(V3.id)
+    lock = manager.supla_output.parent / "channels.lock.json"
+    previous_lock = lock.read_bytes()
+    lock.write_text("{", encoding="utf-8")
+    with pytest.raises(ManagerError, match="odrzucona"):
+        await manager.midea.rename(V3.id, "Inna nazwa")
+    with pytest.raises(ManagerError, match="odrzucona"):
+        await manager.midea.pair(V3.id, "Nowa nazwa", "manual", token=KEYS.token, key=KEYS.key)
+    assert manager.midea.get(V3.id) == original
+    assert manager.midea.path.read_bytes() == before
+    assert load_config(manager.config_path) == manager.config == config
+    lock.write_bytes(previous_lock)
+
+    def failed_save(*args):
+        raise OSError("zapis niedostępny")
+
+    monkeypatch.setattr(manager.midea, "_save", failed_save)
+    with pytest.raises(OSError):
+        await manager.midea.rename(V3.id, "Inna nazwa")
+    assert manager.midea.path.read_bytes() == before
+    assert load_config(manager.config_path) == manager.config == config
+    assert manager.core.devices == config.devices
 
 
 async def test_channel_files_and_retry_after_lost_subscription(manager):

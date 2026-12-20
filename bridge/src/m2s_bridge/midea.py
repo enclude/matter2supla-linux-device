@@ -81,9 +81,11 @@ class Live:
 
 
 class MideaService:
-    def __init__(self, path: Path | None, changed: Callable[[str], Awaitable[None]]):
+    def __init__(self, path: Path | None, changed: Callable[[str], Awaitable[None]],
+                 save_named: Callable[[str, str, Callable[[], None]], Awaitable[None]] | None = None):
         self.path = path
         self.changed = changed
+        self._save_named = save_named
         self.enabled = False
         self.error: str | None = None
         self.saved: dict[str, Saved] = {}
@@ -135,6 +137,16 @@ class MideaService:
         self.saved = saved
         self.enabled = enabled
         self._wake.set()
+
+    async def _remember(self, item: Saved) -> None:
+        """Zapis pod blokadą kanałów. Dane dostępowe pozostają w tej klasie."""
+        def commit() -> None:
+            self._save(True, {**self.saved, item.unit.id: item})
+
+        if self._save_named is None:
+            commit()
+        else:
+            await self._save_named(item.unit.id, item.name, commit)
 
     def _require_enabled(self) -> None:
         if not self.enabled:
@@ -201,7 +213,7 @@ class MideaService:
                     except Exception:
                         continue
                     else:
-                        self._save(True, {**self.saved, id_: Saved(unit, name, keys)})
+                        await self._remember(Saved(unit, name, keys))
                         self.live[id_] = live
                         live.accept(connection, state)
                         break
@@ -218,7 +230,7 @@ class MideaService:
     async def rename(self, id_: str, name: str) -> None:
         async with self._setup:
             item = dataclasses.replace(self.get(id_), name=_name(name))
-            self._save(True, {**self.saved, id_: item})
+            await self._remember(item)
 
     async def forget(self, id_: str) -> None:
         async with self._setup:

@@ -960,10 +960,8 @@ def create_app(
                 await service.pair(id_, data.get("name"), data.get("method"),
                                    account=data.get("account", ""), password=data.get("password", ""),
                                    token=data.get("token", ""), key=data.get("key", ""))
-                await manager.sync_midea_captions(id_)
             elif action == "rename":
                 await service.rename(id_, data.get("name"))
-                await manager.sync_midea_captions(id_)
             elif action == "refresh":
                 await service.exchange(id_)
             elif action == "command":

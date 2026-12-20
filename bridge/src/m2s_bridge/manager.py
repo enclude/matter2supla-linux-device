@@ -261,7 +261,7 @@ class Manager:
         self.mqtt: aiomqtt.Client | None = None
         self._pending_subscriptions: set[str] = set()
         self.midea = midea.MideaService(config_path.parent / midea.FILE_NAME if config_path else None,
-                                       self._midea_changed)
+                                       self._midea_changed, self._save_midea_name)
         self.core.midea = self.midea
         self.matter_client: Any = None
         self.server_info: dict[str, Any] = {}
@@ -410,16 +410,27 @@ class Manager:
     def _midea_caption(name: str, kind: str) -> str:
         return name if kind == midea.AC_TYPE else name + " - temperatura"
 
-    async def sync_midea_captions(self, id_: str) -> None:
-        """Aktualizuje podpisy także po ponownej autoryzacji, bez restartu supla-device."""
+    async def _save_midea_name(self, id_: str, name: str, save_access: Callable[[], None]) -> None:
+        """Sprawdź blokadę przed zmianą nazwy. Nie rozdzielaj zapisów oczekiwaniem na sieć."""
         async with self._change_lock:
-            item = self.midea.get(id_)
-            devices = [
-                dataclasses.replace(d, caption=self._midea_caption(item.name, d.type))
+            devices = tuple(
+                dataclasses.replace(d, caption=self._midea_caption(name, d.type))
                 if d.midea_id == id_ else d for d in self.config.devices
-            ]
-            if tuple(devices) != self.config.devices:
-                await self._apply(devices, regenerate=False)
+            )
+            if devices == self.config.devices:
+                save_access()
+                return
+            check_devices(devices)
+            updated = dataclasses.replace(self.config, devices=devices)
+            self._save_checked_config(updated)
+            try:
+                save_access()
+            except Exception:
+                if self.config_path is not None:
+                    save_config(self.config, self.config_path)
+                raise
+            self.config = updated
+            self.core.set_devices(devices + self._extras)
 
     async def add_midea_channels(self, id_: str, *, thermostat: bool, thermometer: bool) -> None:
         """Tylko na żądanie. Sprawdza oba numery przed zapisem któregokolwiek kanału."""
@@ -739,15 +750,7 @@ class Manager:
         new_config = dataclasses.replace(new_config, names=tuple(kept))
         if no_channel is not None:
             new_config = dataclasses.replace(new_config, no_channel=tuple(dict.fromkeys(no_channel)))
-        if self.supla_output is not None:
-            # Przed zapisem devices.yaml: zmiana, której nie przyjęłaby blokada kanałów SUPLA, nie trafia
-            # na dysk (inaczej plik byłby niezgodny z blokadą, a konfiguracja SUPLA nie dałaby się wygenerować).
-            try:
-                check_lock_file(new_config, self.supla_output)
-            except ChannelConflictError as err:
-                raise ManagerError(f"zmiana odrzucona: {err}") from err
-        if self.config_path is not None:
-            save_config(new_config, self.config_path)  # najpierw plik: nieudany zapis niczego nie zmienia
+        self._save_checked_config(new_config)
         self.config = new_config
         # Konfiguracja SUPLA i blokada kanałów muszą powstać także przy zerwaniu MQTT.
         if regenerate:
@@ -756,6 +759,16 @@ class Manager:
             await self.refresh_runtime(config_changed=True)
         except aiomqtt.MqttError:
             log.warning("MQTT: przerwana synchronizacja zapisanych kanałów, ponowię przy odświeżaniu")
+
+    def _save_checked_config(self, new_config: Config) -> None:
+        # Zmiana odrzucona przez blokadę SUPLA nie może trafić do devices.yaml.
+        if self.supla_output is not None:
+            try:
+                check_lock_file(new_config, self.supla_output)
+            except ChannelConflictError as err:
+                raise ManagerError(f"zmiana odrzucona: {err}") from err
+        if self.config_path is not None:
+            save_config(new_config, self.config_path)
 
     async def auto_add(self) -> list[Device]:
         """Dopisuje jako kanały wszystkie obsługiwane, niezmapowane endpointy."""
