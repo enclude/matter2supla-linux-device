@@ -24,7 +24,7 @@ from conftest import PANEL_PASSWORD, make_node, wait_js
 from test_channels_browser import browser_or_skip
 from test_manager import FakeClient
 from test_zigbee_manager import finish, join, make
-from zigbee_fakes import BULB2_IEEE, BULB_IEEE, FakeGateway, PLUG_IEEE, bulb_snapshot, contact_snapshot, plug_snapshot
+from zigbee_fakes import BULB2_IEEE, BULB_IEEE, FakeGateway, Info, PLUG_IEEE, bulb_snapshot, contact_snapshot, plug_snapshot
 
 FRESH_IEEE = "00:11:22:33:44:55:66:09"
 
@@ -76,6 +76,16 @@ async def test_zigbee_device_list(tmp_path):
             await page.click("#pair-zigbee")
             assert await page.is_hidden("#commission-form")
             assert "Sieć otwarta jeszcze" in await page.locator("#zb-join-button").inner_text()
+            service = manager.zigbee
+            service._join_entry(FRESH_IEEE, "joining")
+            service.gateway.application_controller.radio_listeners[0].device_init_failure(
+                Info(ieee=FRESH_IEEE, node_desc=None)
+            )
+            await page.evaluate("refresh()")
+            status = page.locator("#zb-joining li", has_text=FRESH_IEEE)
+            assert "nie udało się odczytać opisu urządzenia" in await status.inner_text()
+            assert "wybudź" in await status.inner_text()
+            service.joining.pop(FRESH_IEEE)
             await page.click("#zb-join-stop")
             await page.locator("#zb-join-button:enabled").wait_for(timeout=5000)
             assert await page.locator("#zb-join-button").inner_text() == "Otwórz sieć na 5 min"

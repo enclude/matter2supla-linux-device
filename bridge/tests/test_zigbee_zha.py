@@ -109,6 +109,22 @@ def test_gateway_configuration_object(tmp_path):
     CONFIG_SCHEMA({**zb._zigpy_config(settings, tmp_path, 15), "device": {"path": "/dev/null"}})
 
 
+async def test_zigpy_descriptor_timeout_reaches_pairing_panel(tmp_path):
+    import zigpy.util
+
+    app = zigpy.util.ListenableMixin()
+    app.register_callback_listener = mock.MagicMock()
+    app.request_priority = mock.MagicMock()
+    service = zb.ZigbeeService(zm.ZigbeeSettings(), mock.Mock(), tmp_path)
+    service._listen_radio(app)
+    device = zigpy.device.Device(app, t.EUI64.convert("00:11:22:33:44:55:66:07"), 0x1234)
+    service._join_entry(str(device.ieee), "joining")
+    with mock.patch.object(device, "get_node_descriptor", side_effect=TimeoutError) as get_descriptor:
+        await device.initialize()
+    get_descriptor.assert_awaited_once()
+    assert service.status()["joining"][0]["status"] == "no_descriptor"
+
+
 def synthetic_device():
     app = mock.MagicMock()
     device = zigpy.device.Device(app, t.EUI64.convert("00:11:22:33:44:55:66:07"), 0x1234)

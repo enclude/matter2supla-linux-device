@@ -62,6 +62,8 @@ COMMAND_TIMEOUT_SEC = 10.0
 RECONFIGURE_TIMEOUT_SEC = 120.0  # ponowne rozpoznanie: deskryptory, powiązania, raportowanie, odczyt atrybutów
 TX_FAILURES_KEPT = 20
 JOIN_LIST_KEPT = 20
+JOIN_SLOW_SEC = 45
+JOIN_HISTORY_SEC = 600
 GROUP_PREFIX = "m2s:"  # nazwa natywnej grupy Zigbee dla grupy świateł łącznika
 GROUP_ID_RANGE = (0x0100, 0xFEFF)  # jak w zha: poniżej 0x0100 przydzielają piloty touchlink
 TAKEOVER_NAME = "takeover.json"  # kopia z Zigbee2MQTT czekająca na zapis do radia (zawiera klucz sieci)
@@ -271,6 +273,16 @@ class _RadioListener:
 
     def __init__(self, service: "ZigbeeService") -> None:
         self._service = service
+
+    def device_init_failure(self, device: Any) -> None:
+        """zigpy zgłasza tu również nieudaną próbę odczytu pierwszego deskryptora."""
+        ieee = str(device.ieee)
+        entry = self._service.joining.get(ieee)
+        if entry is None or entry["status"] not in ("joining", "interview"):
+            return
+        missing = getattr(device, "node_desc", None) is None
+        entry["_failure"] = "no_descriptor" if missing else "incomplete"
+        log.warning("Zigbee: %s - %s", ieee, "brak Node Descriptor" if missing else "rozpoznanie nieukończone")
 
     def handle_message(self, sender: Any, profile: int, cluster: int, src_ep: int, dst_ep: int, message: bytes) -> None:
         try:
@@ -853,7 +865,10 @@ class ZigbeeService:
             "preferred_channels": list(zm.PREFERRED_CHANNELS),
             "setup": self.setup_choice(),
             "permit_left": max(0, round(self.permit_until - time.monotonic())) if self.running else 0,
-            "joining": list(self.joining.values()),
+            "joining": [
+                {"ieee": item["ieee"], "manufacturer": item["manufacturer"], "model": item["model"], "at": item["at"], "status": status}
+                for item in self.joining.values() if (status := self._join_status(item)) is not None
+            ],
             "tx_failures": list(self.tx_failures),
             "energy": self.energy,
             "busy": self._busy,
@@ -1207,12 +1222,28 @@ class ZigbeeService:
         for key in [k for k in self._pushed if k not in present]:
             del self._pushed[key]
             await self.core.zigbee_node(key, None)
-        stale = time.monotonic() - 600
+        stale = time.monotonic() - JOIN_HISTORY_SEC
         for ieee in [i for i, item in self.joining.items() if item.get("_t", 0) < stale and item["status"] != "joining"]:
             self.joining.pop(ieee, None)
 
+    @staticmethod
+    def _join_status(item: dict[str, Any] | None) -> str | None:
+        # Ukrycie starego wpisu w panelu nie zmienia obsługi spóźnionego
+        # device_fully_initialized, m.in. wiązania wybudzonego pilota.
+        if not item:
+            return None
+        age = time.monotonic() - item["_t"]
+        if age >= JOIN_HISTORY_SEC:
+            return None
+        if item.get("_failure"):
+            return item["_failure"]
+        if age >= JOIN_SLOW_SEC and item["status"] in ("joining", "interview"):
+            return "waiting"
+        return item["status"]
+
     def _join_entry(self, ieee: str, status: str, **extra: Any) -> None:
         entry = self.joining.pop(ieee, {"ieee": ieee, "model": None, "manufacturer": None})
+        entry.pop("_failure", None)
         entry.update(status=status, at=time.time(), _t=time.monotonic(), **{k: v for k, v in extra.items() if v})
         self.joining[ieee] = entry
         while len(self.joining) > JOIN_LIST_KEPT:
@@ -1876,7 +1907,7 @@ class ZigbeeService:
                     "failures": health.failures, "offline": health.offline, "returning": health.returning},
                 "pinged": self.settings.ping_sec > 0 and self._pingable(device),
                 "transmission": transmission.get(ieee),
-                "join_status": joining["status"] if joining else None,
+                "join_status": self._join_status(joining),
             })
         return result
 

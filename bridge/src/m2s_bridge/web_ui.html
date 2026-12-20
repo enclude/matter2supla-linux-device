@@ -4197,7 +4197,12 @@ function renderRadios(data) {
 
 // --- Zigbee: stan sieci, kreator pierwszego uruchomienia, parowanie, kanał -----------------------------
 const ZB_STATE = { setup: "czeka na wybór sieci", starting: "uruchamianie radia…", running: "działa", error: "błąd radia - ponowna próba w tle", stopped: "zatrzymana" };
-const ZB_JOIN = { joining: "dołącza…", interview: "rozpoznawanie (interview)…", ready: "gotowe", configured: "dołączyło, rozpoznanie niepełne", removed: "usunięte" };
+const ZB_JOIN = {
+  joining: "dołącza…", interview: "rozpoznawanie…", ready: "gotowe", configured: "dołączyło, rozpoznanie niepełne", removed: "usunięte",
+  waiting: "po 45 s nadal brak potwierdzenia rozpoznania",
+  no_descriptor: "nie udało się odczytać opisu urządzenia",
+  incomplete: "nie udało się zakończyć rozpoznawania",
+};
 let zbChannelsFilled = false;
 let zbFactsOpen = false;
 
@@ -4335,6 +4340,8 @@ function renderZigbee(z) {
   $("zb-join-stop").hidden = !open;
   const rows = (z.joining || []).map((j) => {
     const li = el("li", null, `${[j.manufacturer, j.model].filter(Boolean).join(" ") || "urządzenie"} · ${j.ieee} · ${ZB_JOIN[j.status] || j.status}`);
+    if (["waiting", "no_descriptor", "incomplete"].includes(j.status))
+      li.append(el("div", "meta", "Jeśli urządzenie jest na baterii, wybudź je krótkim naciśnięciem przycisku. Sprawdź, czy pojawiło się na liście urządzeń."));
     const msg = z.join && z.join.messages.find((m) => m.ieee === j.ieee);
     if (msg) li.append(el("div", "meta", msg.message));
     return li;
@@ -4366,7 +4373,7 @@ function renderZigbee(z) {
 // --- Zigbee: lista wszystkich urządzeń w sieci (GET /api/zigbee/devices) ------------------------------
 const zbDev = { data: null, busy: false, error: null };
 const zbOpen = new Set();   // rozwinięte wiersze (lista jest przebudowywana co 2 s)
-const ZB_INTERVIEW = { joining: "dołącza", interview: "trwa rozpoznawanie (interview)", configured: "dołączyło, rozpoznanie niepełne", ready: "rozpoznane" };
+const ZB_INTERVIEW = { ...ZB_JOIN, joining: "dołącza", interview: "trwa rozpoznawanie", ready: "rozpoznane" };
 
 function zbDevicesLoad(z) {
   // Pobierane tylko przy widocznej zakładce Urządzenia i działającej sieci (przy każdym odświeżeniu stanu).

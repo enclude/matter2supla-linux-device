@@ -246,6 +246,43 @@ async def test_startup_write(data_dir):
     await stop(task)
 
 
+async def test_join_without_node_descriptor_and_late_success(data_dir):
+    core, _ = make_core()
+    gateway = FakeGateway([])
+    service = zb.ZigbeeService(SETTINGS, core, data_dir, factory_for(gateway))
+    task = await started(service)
+    try:
+        listener = gateway.application_controller.radio_listeners[0]
+        device = Info(ieee=BULB_IEEE, node_desc=None)
+        listener.device_init_failure(device)
+        assert service.status()["joining"] == []
+        gateway.emit(Event("device_joined", device_info=device))
+        entry = service.joining[BULB_IEEE]
+        entry["_t"] -= zb.JOIN_SLOW_SEC + 1
+        assert service.status()["joining"][0]["status"] == "waiting"
+        listener.device_init_failure(device)
+        result = service.status()["joining"][0]
+        assert result["status"] == "no_descriptor"
+        assert set(result) == {"ieee", "model", "manufacturer", "at", "status"}
+        assert entry["status"] == "joining"  # informacja w panelu nie zmienia obsługi dołączenia
+        gateway.emit(Event("device_joined", device_info=device))
+        assert service.status()["joining"][0]["status"] == "joining"
+        listener.device_init_failure(Info(ieee=BULB_IEEE, node_desc=object()))
+        assert service.status()["joining"][0]["status"] == "incomplete"
+        service.joining[BULB_IEEE]["_t"] -= zb.JOIN_HISTORY_SEC + 1
+        await service.reconcile()
+        assert service.status()["joining"] == []
+        assert not service.permit_open
+        gateway.add(bulb_snapshot())
+        gateway.emit(Event("device_fully_initialized", device_info=Info(
+            ieee=BULB_IEEE, model="Bulb WS", pairing_status=Info(name="INITIALIZED"))))
+        listener.device_init_failure(device)
+        assert service.status()["joining"][0]["status"] == "ready"
+        assert service.devices_overview()[0]["join_status"] == "ready"
+    finally:
+        await stop(task)
+
+
 async def test_join_flow_and_ready_callback(data_dir):
     core, _ = make_core()
     gateway = FakeGateway([])
