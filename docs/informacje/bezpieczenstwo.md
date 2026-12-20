@@ -112,6 +112,14 @@ Dziennik zleceń z panelu jest w `logs/maintenance.log` (katalog tylko dla roota
 - **Skanowanie kodu QR na żywo** (`/api/qr/frame`, `/api/qr/check`): zalogowana sesja jak każda zmiana; klatka najwyżej 1,5 MB i 4 Mpx (sprawdzane przed rozpakowaniem), najwyżej jedna klatka na 0,2 s z jednej sesji i dwie dekodowane naraz (w wątkach, poza pętlą zdarzeń), reszta dostaje 429. Zdjęcie kodu (`/api/qr`): najwyżej 30 MB i 50 Mpx (sprawdzane przed rozpakowaniem), dekodowane w wątku, gdy trwa inne - 429. Klatki nie są zapisywane, a odczytany kod nie trafia do dziennika. Panel nie wysyła nagłówka `Permissions-Policy`, więc dostęp do aparatu dla własnej strony rozstrzyga zgoda użytkownika w przeglądarce.
 - **Zapisane kody parowania** (`config/pairing-codes.json`, prawa 0600, [Parowanie](../pierwsze-kroki/parowanie.md#zapisane-kody-parowania)): kody nie trafiają do `/api/state` (tam tylko nazwa urządzenia i data zapisu) ani do dziennika (tylko numer wpisu). Kod, obraz kodu QR i lista do pobrania są dostępne wyłącznie przez żądania POST (hasło panelu, zalogowana sesja, zgodny `Origin`, JSON, odpowiedź `no-store`); panel bez hasła ich nie daje. Obraz QR generuje łącznik, bez usług zewnętrznych. Plik jest w każdej kopii zapasowej i zostaje po stanie początkowym. Sam kod nie daje kontroli nad sparowanym urządzeniem - działa tylko w trybie parowania (po resecie fabrycznym albo w oknie parowania), ale kto ma kod i fizyczny dostęp do urządzenia, może je zresetować i przejąć, tak samo jak z naklejką. Plik pobrany z panelu przechowuj jak naklejki z kodami.
 
+### Dostęp do klimatyzatorów Midea
+
+Do przekazania hasła konta lub pary token i klucz użyj panelu przez HTTPS. Połączenie HTTP przy autoryzacji jest dopuszczalne tylko na pętli zwrotnej. Przy logowaniu do aplikacji producenta łącznik sprawdza, czy wybrany klimatyzator należy do tego konta. Odczyty i polecenia wykonuje w LAN. Nie zapisuje loginu ani hasła do aplikacji.
+
+Plik `config/midea.json` (prawa `0600`) zawiera adresy IP i identyfikatory urządzeń, a dla V3 także tokeny i klucze LAN. Kto ma te dane i dostęp do sieci, może sterować klimatyzatorem. „Zapomnij klimatyzator…” usuwa wpis z bieżącej konfiguracji. Stare [kopie zapasowe](../instrukcja/kopia-zapasowa.md) wciąż mogą go zawierać.
+
+Wyszukiwanie działa przez UDP. Przed otwarciem połączenia TCP łącznik sprawdza, czy pod danym adresem zgłasza się zapamiętany klimatyzator. To pomaga po zmianie adresów przez DHCP. Odpowiedzi UDP można podrobić, dlatego używaj integracji w zaufanej sieci domowej.
+
 ## Czego bramka nie chroni
 
 - Urządzeń w sieci lokalnej, które podsłuchują ruch do panelu, gdy HTTPS jest wyłączone (`M2S_WEB_TLS=off`) albo gdy ktoś klika ostrzeżenie o certyfikacie, nie sprawdzając odcisku (aktywny atak w sieci).
@@ -148,10 +156,11 @@ Ten sam token pozwala wgrać pudełku firmware (bez podpisu obrazów - dowolny),
 
 ## Połączenia z internetem i firmware urządzeń
 
-Łącznik sam z siebie łączy się z internetem tylko w trzech sprawach, każda po HTTPS i każdą da się wyłączyć:
+Łącznik i kontroler Matter używają HTTPS w poniższych sytuacjach. Automatyczne sprawdzanie aktualizacji można wyłączyć.
 
 | Po co | Dokąd | Domyślnie | Wyłącznik |
 | --- | --- | --- | --- |
+| dostęp do [klimatyzatora Midea V3](../instrukcja/midea.md) | serwery SmartHome lub NetHome Plus w domenach `appsmb.com`, `smartmidea.net` i `midea.com` | **wyłączone**, tylko przy łączeniu przez własne konto | wybierz „Token i klucz (lokalnie)” |
 | informacja o nowym wydaniu bramki | `api.github.com` | raz na dobę | `update_check: false` |
 | firmware urządzeń Matter | rejestr DCL organizacji CSA (pyta kontroler `matterjs-server`, nie łącznik) | raz na dobę i przy „Sprawdź” | `update_check: false` (codzienne sprawdzanie) |
 | firmware urządzeń Zigbee | wybrane w panelu: serwery IKEA, Ledvance, Sonoff; `raw.githubusercontent.com` i `github.com` (indeksy zigpy-ota i Koenkk/zigbee-OTA oraz ich pliki) | **wyłączone** | przełącznik „Sprawdzaj aktualizacje urządzeń Zigbee” (`config/zigbee-updates.json`); codzienne sprawdzanie także `update_check: false` |

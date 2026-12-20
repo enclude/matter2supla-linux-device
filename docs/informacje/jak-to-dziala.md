@@ -9,7 +9,7 @@ Bramka to usługi w kontenerach Dockera na jednym hoście. Liczba usług zależy
 | `otbr` | `openthread/border-router` | border router Thread tylko w profilu `usb-thread`; rozmawia z donglem przez port szeregowy. Przy pudełku Thread router działa na płytce |
 | `matter-server` | `ghcr.io/matter-js/matterjs-server:stable` | kontroler Matter z API WebSocket |
 | `mqtt` | `eclipse-mosquitto:2` | broker dla lokalnych usług stosu |
-| `bridge` | budowany z `bridge/` | łącznik Matter i Zigbee ⇄ MQTT, generator konfiguracji SUPLA, panel WWW |
+| `bridge` | budowany z `bridge/` | łącznik Matter, Zigbee i Midea ⇄ MQTT, generator konfiguracji SUPLA, panel WWW |
 | `supla` | budowany z `supla-device/` | `supla-device` dla Linuksa - wirtualne urządzenie w SUPLA Cloud |
 | `zigbee-serial`, `ziggurat` | obraz łącznika, `ghcr.io/zigpy/ziggurat-addon` | tylko z dodatkiem `docker-compose.zigbee-esp.yml`: port płytki ESP jako gniazdo TCP i stos radiowy Zigbee nad nim ([Zigbee](../instrukcja/zigbee.md)) |
 
@@ -32,9 +32,13 @@ Restart `supla-device` nie wyłącza włączonego gniazdka (potwierdzone na GRIL
 
 Kanały czujników (`...Parsed`) zachowują się inaczej: przy braku danych pomiar jest niedostępny, ale sam kanał nie przechodzi w offline. Licznik energii (`MatterMeter`) przechodzi w offline przy nieważnych danych. Szczegóły dla każdego rodzaju: [Tematy MQTT](../dla-rozwijajacych/tematy-mqtt.md).
 
+Łącznik odczytuje stan klimatyzatora Midea niezależnie od kontrolera Matter, co około 15 s. Gdy odczyt się nie uda, zgłasza niedostępność. Przy utracie połączenia z łącznikiem stan termostatu i termometru wygasa po 45 s. Brak samego pomiaru temperatury w pokoju wpływa tylko na termometr.
+
 ## Automatyczne kanały
 
 Gdy kontroler zgłosi nowy węzeł, łącznik rozpoznaje jego funkcje i przy `auto_add: true` od razu dopisuje kanały na końcu listy. Po dopisaniu zapisuje `config/devices.yaml` i generuje `config/supla/supla-device.yaml`; kontener `supla` wykrywa zmianę pliku (sprawdza co 2 s) i restartuje `supla-device`. Jakie funkcje dostają jaki kanał: [Obsługiwane urządzenia](urzadzenia.md#jak-łącznik-dobiera-kanał).
+
+W przypadku [Midea](../instrukcja/midea.md) nawet przy `auto_add: true` trzeba osobno potwierdzić dodanie kanałów. Samo połączenie klimatyzatora pozwala sterować nim z panelu.
 
 ## Trwałość kanałów SUPLA
 
@@ -104,6 +108,7 @@ Wpis na liście `devices`: `name` (litery, cyfry, `_`, `-`), opcjonalny `caption
 | `config/supla/channels.lock.json` | blokada kanałów: aktywne, usunięte i przyjęte przez serwer numery | nie |
 | `config/supla/supla-status.json`, `conflict-report.json` | stan rejestracji i raport konfliktu kanałów od `supla-device` | nie |
 | `config/radios.json` | przejęte pudełka, przypięte certyfikaty i tokeny dostępu | nie |
+| `config/midea.json` | ustawienie integracji, adresy i dane dostępu LAN klimatyzatorów | nie |
 | `config/wifi.json` | sieć Wi-Fi przekazywana urządzeniom Matter przy parowaniu | nie |
 | `config/pairing-codes.json` | zapisane kody parowania Matter, jeśli włączono ich zapamiętywanie | nie |
 | `config/virtual-state.json` | stan kanałów wirtualnych | nie |
@@ -127,5 +132,7 @@ Wszystkie usługi pracują w sieci hosta i domyślnie nasłuchują **tylko na `1
 | 8081, 8080 | REST i WWW border routera (z REST korzysta mapa sieci w panelu) |
 | 8099 | panel łącznika (z LAN dopiero po ustawieniu `web.host` i hasła) |
 | 6638, 9999 | tylko z dodatkiem Zigbee ESP: port płytki jako TCP (`zigbee-serial`) i WebSocket serwera Ziggurat |
+
+Opcjonalna integracja Midea wysyła zapytania do urządzeń w sieci lokalnej przez UDP na porty `6445` i `20086` oraz łączy się z klimatyzatorem przez TCP na porcie `6444`. Nie wymaga przekierowania portów na routerze.
 
 Żadnego z nich nie wystawiaj do Internetu. Dostęp zdalny do usług lokalnych: tunel SSH, np. `ssh -L 5580:127.0.0.1:5580 <użytkownik>@<adres-rpi>`.

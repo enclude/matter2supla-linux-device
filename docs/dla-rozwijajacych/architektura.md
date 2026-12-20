@@ -13,6 +13,7 @@ flowchart LR
   PB <-->|IPv6 przez LAN| MS
   W["Matter przez Wi-Fi"] <-->|IPv6 przez LAN| MS
   MS <-->|WebSocket| B["bridge i panel WWW"]
+  A["Klimatyzator Midea"] <-->|LAN| B
   PB <-->|HTTPS| B
   B <-->|MQTT| Q["mqtt"]
   Q <-->|MQTT| S["supla"]
@@ -29,6 +30,7 @@ Schemat pokazuje warianty. Dla każdej sieci wybierz jedno radio. Usługi Compos
 
 - **Thread.** [Pudełko Thread](../pierwsze-kroki/pudelko-radiowe.md) samo pełni rolę routera granicznego. Kontroler korzysta z ogłoszonej trasy IPv6, a łącznik wykrywa pudełko przez mDNS i zarządza nim przez HTTPS z przypiętym certyfikatem. Przy donglu USB profil `usb-thread` uruchamia kontener `otbr`.
 - **Zigbee.** Łącznik używa `zha` i `zigpy`. Koordynator `zigbee-ncp` prowadzi sieć na płytce. Protokół M2S-ZNCP działa przez TLS na porcie 6639 lub łącze szeregowe USB. Dla ESP z `ot_rcp` przy USB dodatek Compose uruchamia `zigbee-serial` i `ziggurat`. [Warianty Zigbee](../instrukcja/zigbee.md#radio).
+- **Midea.** [Integracja opcjonalna](../instrukcja/midea.md) komunikuje się bezpośrednio z klimatyzatorem. Po połączeniu panel działa również bez MQTT i bez kontrolera Matter. Bramka łączy się z usługą producenta tylko na żądanie przy autoryzacji V3 przez konto.
 - **Parowanie Matter.** Dodatki Compose dla Bluetooth serwera i [Bluetooth telefonu](ble-przez-telefon.md) wzajemnie się wykluczają. Przy udostępnianiu urządzenia już obecnego w sieci lokalnej można pominąć Bluetooth.
 
 Zobacz też [usługi, porty i pliki](../informacje/jak-to-dziala.md), [tematy MQTT](tematy-mqtt.md) i [kontrakt firmware](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md).
@@ -40,6 +42,8 @@ Zobacz też [usługi, porty i pliki](../informacje/jak-to-dziala.md), [tematy MQ
 | `cli.py` | wiersz poleceń ([Polecenia CLI](../informacje/cli.md)) |
 | `config.py` | wczytywanie, walidacja i zapis `devices.yaml`; urządzenia Zigbee mają `transport: zigbee` i `ieee`, a w pamięci klucz `2^64 + adres IEEE` (nie koliduje z numerami węzłów Matter) |
 | `core.py` | logika urządzenia ⇄ MQTT, niezależna od transportu: jeden słownik węzłów w postaci Matter (`endpoint/klaster/atrybut`), komendy wysyłane przez źródło węzła (`sender_of`: klient Matter albo usługa Zigbee); grupy z członkami Zigbee wysyłają im jedną ramkę natywnej grupy |
+| `midea_lan.py` | wykrywanie V2/V3, autoryzacja własnego urządzenia, odczyt i potwierdzanie poleceń w LAN |
+| `midea.py` | włączenie integracji, konfiguracja dostępu, osobne odczyty klimatyzatorów, formaty stanów i poleceń |
 | `matter_client.py` | cienki klient WebSocket kontrolera |
 | `manager.py` | lista urządzeń, automatyczne kanały, parowanie, dane dla panelu |
 | `runner.py` | połączenia z brokerem i kontrolerem, ponawianie |
@@ -91,6 +95,10 @@ Zobacz też [usługi, porty i pliki](../informacje/jak-to-dziala.md), [tematy MQ
 ## Rozszerzenia supla-device
 
 `supla-device/extensions/` zawiera własne typy kanałów dołączane przy budowie obrazu (`SUPLA_LINUX_EXTENSION_DIRS` w `supla-device/Dockerfile`). `matter_light` dodaje typ `MatterLight` - ściemniacz z regulacją bieli: przekazuje jasność i biel z SUPLA do łącznika i odbiera stan światła. Ten sam plik zawiera typ `MatterRgbLight` - żarówka kolorowa (ściemniacz CCT + RGB) z własnym formatem tematów (opis w [Tematy MQTT](tematy-mqtt.md#światła)). Wersja `supla-device` dla Linuksa ma dla świateł tylko klasę testową bez sterowania, stąd własne rozszerzenie.
+
+Rozszerzenie `midea_ac` rejestruje termostat HVAC i opcjonalny termometr pokojowy, oba pod tym samym identyfikatorem podurządzenia. [Polecenia i stany](tematy-mqtt.md#klimatyzatory-midea) mają osobne tematy. Łącznik używa [msmart-ng](https://github.com/mill1000/midea-msmart) do komunikacji z urządzeniem i [midea-local](https://github.com/midea-lan/midea-local) do jednorazowego logowania.
+
+Punkty odniesienia to [MDV2Supla](https://github.com/nonflammable/MDV2Supla) dla mapowania klimatyzatora na termostat SUPLA oraz [Midea Smart AC](https://github.com/mill1000/midea-ac-py) dla wyszukiwania i sterowania lokalnego. W Matter2Supla Linux użytkownik może wprowadzić posiadaną parę token i klucz lub zalogować się na własne konto producenta. Bramka nie ma wbudowanego konta.
 
 `subdevices.py` dobiera trwały identyfikator dla kanałów nowego urządzenia fizycznego. Zapisuje nazwę i opis w blokadzie. Generator przekazuje listę `m2s.subdevices` do rozszerzenia `m2s_device`, które rejestruje podurządzenia i obsługuje [identyfikację przez MQTT](tematy-mqtt.md#identyfikacja-podurządzenia).
 

@@ -83,6 +83,21 @@ Tabela opisuje zgodność od wersji 0.9.0. Typ grupy wyznacza format komunikató
 
 Łącznik rozsyła polecenie do dostępnych świateł grupy i składa z nich jeden stan. Zgodność typu dotyczy zarówno Matter, jak i Zigbee. Oba protokoły mogą występować w jednej grupie. Nowy endpoint można dodać, jeśli żaden endpoint tego urządzenia nie należy do innej grupy. Wcześniejsze wielokrotne przypisania pozostają w konfiguracji i można je usunąć przez edycję składu. Gdy są w niej co najmniej dwa dostępne światła Zigbee, dostają jedną ramkę natywnej grupy Zigbee (`m2s:<nazwa>`). Światła Matter dostają polecenia pojedynczo. Instrukcja obsługi w panelu jest w rozdziale [Grupy świateł](../instrukcja/kanaly.md#grupy-świateł).
 
+## Klimatyzatory Midea
+
+`<id>` to stały skrót identyfikatora urządzenia (12 znaków szesnastkowych). [Połączenie z klimatyzatorem](../instrukcja/midea.md) działa także bez kanałów. Dopiero po potwierdzeniu dodania kanałów łącznik używa poniższych tematów. Temperatury w komunikatach to setne części stopnia Celsjusza.
+
+| Temat | Typ w `supla-device` | Kierunek i przykład |
+| --- | --- | --- |
+| `m2s/midea/<id>/midea_ac/state` | `MideaThermostat` | Z łącznika. `1 COOL 2350` oznacza chłodzenie z nastawą 23,5°C. Przy wyłączonym klimatyzatorze np. `1 OFF 2200`. |
+| `m2s/midea/<id>/midea_ac/set` | `MideaThermostat` | Do łącznika. `ON`, `OFF`, `FAN`, `DRY`, `HEAT`, `COOL` lub `AUTO`. Ostatnie trzy tryby przyjmują też nastawę, np. `HEAT 2150`. Sama zmiana nastawy to `TEMP 2150`. |
+| `m2s/midea/<id>/midea_temp/state` | `MideaThermometer` | Z łącznika. `1 2250` oznacza temperaturę 22,5°C w pokoju. |
+
+- Stan `-1` oznacza brak odczytu. Brak temperatury pokojowej unieważnia wyłącznie stan termometru. Odczyty co około 15 s, ważność 45 s. Okresowe publikowanie stanów pozostałych kanałów nie przedłuża ważności pomiaru Midea.
+- Obie strony odrzucają zapamiętane wiadomości z flagą `retain`. Łącznik publikuje stan po odczycie z urządzenia (QoS 1). Rozszerzenie wysyła polecenie jednokrotnie (QoS 0). Nie zapisuj danych dostępu w brokerze.
+- Polecenia ustawienia temperatury wymagają trybu z nastawą i kroku 0,5°C w zakresie 16-30°C ograniczonym do możliwości modułu. Stan może zawierać inną nastawę z pilota. W trybie AUTO dwa progi z SUPLA dają jedną nastawę po uśrednieniu i zaokrągleniu.
+- Po dodaniu termometru `thermometer_channel` w konfiguracji termostatu zawiera jego numer. Usunięcie powiązania nie zmienia numeru termostatu. Procedurę testu MQTT i SRPC opisuje [instrukcja testów rozszerzeń](https://github.com/enclude/matter2supla-linux-device/blob/main/supla-device/tests/README.md).
+
 ## Licznik energii
 
 Licznik energii (`meter`) publikuje na `m2s/<node>/<endpoint>/meter/state` (retained) JSON z pomiarami, np. `{"voltage": 230.0, "current": 8.002, "power": 1840.5, "energy": 2.5}` (V, A, W, kWh), albo pusty komunikat, gdy urządzenie jest niedostępne. Licznik nie ma tematu komend.
