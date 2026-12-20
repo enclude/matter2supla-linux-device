@@ -359,6 +359,11 @@
   .fixes { margin: 6px 0 0; padding-left: 20px; font-size: 13px; }
   .fixes li { margin-bottom: 4px; }
   /* Akcje lokalne */
+  .actions-jumps { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 0 0 12px; }
+  .actions-jumps a { display: inline-flex; align-items: center; border-color: var(--field-line); font-weight: 600; }
+  #tab-akcje h2:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 3px; }
+  #tab-akcje [hidden] { display: none; }
+  #tab-akcje .actions { justify-content: flex-start; }
   .act-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; }
   .act-card h3 { font-size: 15px; margin: 0 0 4px; display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
   .act-card .actions { justify-content: flex-start; flex-wrap: wrap; margin-top: 8px; }
@@ -793,41 +798,48 @@
   </div>
 
   <div class="tab" id="tab-akcje" hidden>
-  <section>
-    <h2>Piloty <span class="count" id="remotes-count"></span></h2>
-    <p class="lead">Przypisz działanie do przycisku pilota. Działa też bez internetu.</p>
-    <details class="more"><summary>Jak to działa?</summary><p>Pilot paruje się jak każde urządzenie (Matter albo Zigbee) i nie dostaje kanału SUPLA. Po imporcie sieci wybudź pilot Zigbee krótkim naciśnięciem. Gdy bramka rozpozna model IKEA E1743, pokaże wszystkie pięć gestów. Ostatnia akcja pokazuje gest odebrany od pilota, także bez przypisania.</p></details>
-    <div id="remotes-status"></div>
+  <nav class="actions-jumps" aria-label="Sekcje automatyzacji">
+    <a class="button" href="#akcje-piloty">Piloty</a>
+    <a class="button" href="#akcje-stan">Zmiana stanu</a>
+    <a class="button" href="#akcje-progi">Progi pomiaru</a>
+    <a class="button" href="#akcje-powiadomienia">Powiadomienia</a>
+    <a class="button" href="#akcje-zdarzenia">Ostatnie zdarzenia</a>
+  </nav>
+  <div id="actions-fetch-status" role="status"></div>
+  <section id="akcje-piloty" aria-labelledby="actions-remotes-heading">
+    <h2 id="actions-remotes-heading" tabindex="-1">Piloty <span class="count" id="remotes-count"></span></h2>
+    <p class="lead">Przypisz działanie do gestu pilota. Akcje działają lokalnie.</p>
+    <details class="more"><summary>Parowanie i wybudzanie</summary><p>Dodaj pilot Matter lub Zigbee w zakładce Urządzenia. Pilot nie otrzymuje kanału SUPLA. Po imporcie sieci Zigbee naciśnij przycisk pilota, aby bramka go rozpoznała.</p></details>
+    <div id="remotes-status" role="status"></div>
     <div id="remotes-list"><p class="empty">Wczytywanie…</p></div>
     <div id="remotes-ignored"></div>
   </section>
-  <section>
-    <h2>Zmiana stanu kanału <span class="count" id="rules-count"></span></h2>
-    <p class="lead">Np. gdy czujnik wykryje ruch, włącz światło.</p>
-    <details class="more"><summary>Jak to działa?</summary><p>Źródłem może być czujnik zalania, ruchu, otwarcia, kanał wirtualny, przekaźnik albo światło. Pierwszy stan po starcie bramki jest tylko punktem odniesienia. Warunek „tylko gdy” i okno godzinowe są sprawdzane w chwili zdarzenia - poza nimi akcja przepada. Nieudana akcja jest ponawiana co 5 s przez 2 minuty.</p></details>
+  <section id="akcje-stan" aria-labelledby="actions-rules-heading">
+    <h2 id="actions-rules-heading" tabindex="-1">Zmiana stanu kanału <span class="count" id="rules-count"></span></h2>
+    <p class="lead">Gdy czujnik wykryje ruch, włącz światło.</p>
+    <div id="rules-status" role="status"></div>
     <div id="rules-list"></div>
-    <details id="rule-form-box"><summary>Dodaj regułę</summary><div id="rule-form"></div></details>
+    <details class="rule-editor" id="rule-form-box"><summary>Dodaj regułę</summary><div id="rule-form"></div></details>
   </section>
-  <section>
-    <h2>Reguły progowe <span class="count" id="level-rules-count"></span></h2>
-    <p class="lead">Np. włącz wentylator, gdy temperatura przekroczy 25 °C.</p>
-    <details class="more"><summary>Jak to działa?</summary><p>Akcja wykona się raz, od razu lub po ustawionym czasie. Następne zadziałanie po powrocie wartości za histerezę (np. 0,5 °C dla temperatury, 5% progu dla mocy). Przekroczenie trwające już przy starcie bramki nie wyzwala akcji.</p></details>
+  <section id="akcje-progi" aria-labelledby="actions-level-heading">
+    <h2 id="actions-level-heading" tabindex="-1">Reguły progowe <span class="count" id="level-rules-count"></span></h2>
+    <p class="lead">Włącz wentylator po przekroczeniu 25 °C lub gdy temperatura utrzyma się powyżej progu.</p>
+    <div id="level-status" role="status"></div>
     <div id="level-rules-list"></div>
-    <details id="level-form-box"><summary>Nowa reguła progowa</summary><div id="level-form"></div></details>
+    <details class="rule-editor" id="level-form-box"><summary>Dodaj regułę progową</summary><div id="level-form"></div></details>
   </section>
-  <section>
-    <h2>Powiadomienia</h2>
+  <section id="akcje-powiadomienia" aria-labelledby="actions-notify-heading">
+    <h2 id="actions-notify-heading" tabindex="-1">Powiadomienia</h2>
     <p class="lead">Wiadomości na telefon przez <a href="https://pushover.net" target="_blank" rel="noopener">Pushover</a>.</p>
-    <details class="more"><summary>Jak to działa?</summary><p>Aplikacja Pushover jest płatna jednorazowo, klucz aplikacji tworzy się na jej stronie. Klucze są zapisane na bramce w osobnym pliku, panel pokazuje tylko 4 ostatnie znaki. Wiadomości idą wyłącznie do api.pushover.net i tylko wtedy, gdy klucze są wpisane.</p></details>
-    <div id="notify-status"></div>
-    <details id="notify-account-box"><summary>Klucze Pushover <span class="meta" id="notify-account-summary"></span></summary><div id="notify-account"></div></details>
-    <details id="notify-settings-box"><summary>Zdarzenia bramki i godziny ciszy</summary><div id="notify-settings"></div></details>
+    <div id="notify-status" role="status"></div>
+    <details class="rule-editor" id="notify-account-box"><summary>Klucze Pushover <span class="meta" id="notify-account-summary"></span></summary><div id="notify-account"></div></details>
+    <details class="rule-editor" id="notify-settings-box"><summary>Zdarzenia bramki i godziny ciszy</summary><div id="notify-settings"></div></details>
     <h3>Reguły powiadomień <span class="count" id="notify-rules-count"></span></h3>
     <div id="notify-rules"></div>
-    <details id="notify-form-box"><summary>Nowa reguła powiadomienia</summary><div id="notify-form"></div></details>
+    <details class="rule-editor" id="notify-form-box"><summary>Dodaj regułę powiadomienia</summary><div id="notify-form"></div></details>
   </section>
-  <section>
-    <h2>Ostatnie zdarzenia</h2>
+  <section id="akcje-zdarzenia" aria-labelledby="actions-log-heading">
+    <h2 id="actions-log-heading" tabindex="-1">Ostatnie zdarzenia</h2>
     <div id="actions-log"><p class="empty">Brak zdarzeń od startu łącznika.</p></div>
   </section>
   </div>
@@ -3222,7 +3234,7 @@ function showTab(name, remember) {
   if (!TABS.includes(name)) name = TABS[0];
   if (name !== "midea" && document.body.dataset.tab === "midea") mideaClosePair();
   for (const tab of TABS) $("tab-" + tab).hidden = tab !== name;
-  if (document.body.dataset.tab !== name) window.scrollTo(0, 0);
+  if (document.body.dataset.tab !== name || (name === "akcje" && remember)) window.scrollTo(0, 0);
   document.body.dataset.tab = name;
   const active = document.querySelector('.subnav button[data-tab="' + name + '"]')
     || document.querySelector('#main-nav button[data-tab="' + name + '"]');
@@ -7443,7 +7455,14 @@ function renderMidea(data) {
 for (const button of document.querySelectorAll(".tabs button[data-tab]")) button.onclick = () => showTab(button.dataset.tab, true);
 function showPanelHash() {
   renderFirstStart(firstState ? null : lastState);
-  if (!firstStartTypes()) showTab(location.hash.slice(1));
+  if (firstStartTypes()) return;
+  const fragment = location.hash.slice(1);
+  const target = $(fragment);
+  if (target?.matches("#tab-akcje > section[id]")) {
+    showTab("akcje");
+    target.querySelector("h2").focus({ preventScroll: true });
+    target.scrollIntoView({ block: "start" });
+  } else showTab(fragment);
 }
 window.addEventListener("hashchange", showPanelHash);
 $("first-start-exit").onclick = () => { location.hash = "#kanaly"; };
