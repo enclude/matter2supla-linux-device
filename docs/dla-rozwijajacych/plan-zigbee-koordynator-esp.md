@@ -85,7 +85,7 @@ Decyzje właściciela do realizacji (2026-12-18): płytka ESP32-C5 z bramki test
 
 | Punkt | Stan |
 | --- | --- |
-| Diagnostyka APS na C5 | 2026-12-20. Sprawdzono OTA wariantu 2.1.1 z Wi-Fi 5 GHz, powrót sieci oraz odczyt liczników radia i statystyk poszczególnych urządzeń w łączniku. Dla radaru Tuya łącznik rozróżnia raporty i identyczne powtórzenia. |
+| Diagnostyka APS na C5 | [Pomiar priorytetów na C5](#priorytet-zigbee-na-c5). 2026-12-20. Sprawdzono OTA wariantu 2.1.1 z Wi-Fi 5 GHz, powrót sieci oraz odczyt liczników radia i statystyk poszczególnych urządzeń w łączniku. Dla radaru Tuya łącznik rozróżnia raporty i identyczne powtórzenia. |
 | [Antena XIAO ESP32-C6](../pierwsze-kroki/pudelko-radiowe.md#antena-xiao-esp32-c6) | Po 0.8.0. Na XIAO z `zigbee-ncp` sprawdzono 2026-12-19 zmianę w obie strony przez HTTPS i powrót po 30 s bez potwierdzenia. Panel sprawdzono w Chromium z atrapą. Zasięgu Zigbee nie mierzono. |
 | [Układ panelu](../instrukcja/panel.md#zakładki) | 2026-12-19. Parowanie Zigbee w „Urządzeniach”, konfiguracja sieci w „Sieć” → „Zigbee”. Na RPi 4B po wdrożeniu `014243d` sprawdzono usługi, rejestrację SUPLA i stronę logowania. Formularz z widocznym wyborem kanału i tabele parametrów sprawdzono w Chromium na danych przykładowych. W 0.8.4 na Proxmox LXC potwierdzono nazwy z Zigbee2MQTT na liście bez kanału i w grupach oraz opis zasilania sieciowego dla TS0011 `_TZ3000_gzvniqjb`. Bez zmiany kanałów. [Zrzuty na danych przykładowych](dokumentacja.md#zrzuty-panelu). |
 | Etap 0 | pominięty (decyzja właściciela) |
@@ -107,3 +107,16 @@ Decyzje właściciela do realizacji (2026-12-18): płytka ESP32-C5 z bramki test
 | [Grupy świateł](../instrukcja/zigbee.md#grupy-świateł) | Od wersji 0.9.0 grupa z samą jasnością (kanał SUPLA `MatterDimmer`) przyjmuje WW, WS i CWS, grupa z regulacją bieli przyjmuje WS i CWS, a grupa kolorowa tylko CWS. Ta sama zgodność dotyczy Matter i Zigbee. Przypisanie do jednej grupy obowiązuje dla wszystkich endpointów urządzenia. Łącznik korzysta z natywnej grupy Zigbee dla członków Zigbee. Na sprzęcie niesprawdzone. W wersji 0.9.1 zmianę nazwy grupy i przypisanie sterownika do grupy WW bez osobnego kanału sprawdzono w Chromium z atrapami. |
 | Okno parowania | 5 min (otwarcie 254 s i jedno przedłużenie na resztę; wcześniej pod koniec okna łącznik otwierał sieć co sekundę), skanowanie kodu QR Matter na żywo 5 min, sesja Bluetooth telefonu 15 min, parowanie Matter 300 s |
 
+## Priorytet Zigbee na C5
+
+20 grudnia 2026 r. sprawdzono na ESP32-C5 wariant Zigbee NCP z esp-zigbee-lib 2.1.1, kluczami z Zigbee2MQTT i Wi-Fi 5 GHz. W czasie pracy po Wi-Fi odczytywano przez konsolę USB liczniki `radio-stat`. Otwarcie portu CH340 resetowało tę płytkę. Wszystkie trzy próby wykonano w jednej sesji po ponownym połączeniu, bez przełączania świateł na potrzeby testu.
+
+| Priorytet TX/RX | Próby nadawania przerwane przez koegzystencję | Błędy APS / wysyłki | Urządzenia dostępne na końcu |
+| --- | ---: | ---: | ---: |
+| Niski | 427/717 (59,6%) | 4/105 | 31/32 |
+| Średni | 6/215 (2,8%) | 3/95 | 31/32 |
+| Niski po automatycznym powrocie | 380/614 (61,9%) | 6/99 | 31/32 |
+
+Każdy pomiar trwał około dwóch minut. Użyto różnic liczników `tx_coex_break` i `TX` oraz niezależnie `send_failed` i `aps_tx`. Odczyty z konsoli i przez HTTPS dzieliło kilka sekund. Polecenie `coex 4 2 3` działało przez 120 s. Połączenie Wi-Fi przetrwało próbę bez utraty sesji.
+
+Przy średnim priorytecie stos rzadziej przerywał nadawanie Zigbee. Wiele przerwanych prób kończy się powodzeniem po ponowieniu. Tak krótki pomiar przy zmiennym ruchu nie pozwala określić długoterminowej skuteczności dostarczania ani przypisać wszystkich błędów APS współdzieleniu radia. Przy dalszych próbach zachowaj niski priorytet podczas łączenia z Wi-Fi i sprawdź zachowanie po utracie połączenia.
