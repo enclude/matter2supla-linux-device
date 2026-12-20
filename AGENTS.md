@@ -35,6 +35,18 @@ Pełny [model bezpieczeństwa](docs/informacje/bezpieczenstwo.md) obowiązuje pr
 - REST OTBR, WebSocket kontrolera Matter i MQTT pozostają na `127.0.0.1`. Panel bez hasła tylko do podglądu, pierwsze hasło z pętli zwrotnej. Pudełka sieciowe wyłącznie przez HTTPS/TLS z przypiętym odciskiem certyfikatu.
 - Zlecenia hosta współdzielą `logs/host.lock`. Kopie działają zawsze. Odtworzenie, reset i import ESP z panelu wymagają `M2S_HOST_MAINTENANCE=1`, aktualizacja `M2S_PANEL_UPDATE=1` (tylko najnowsze wydanie, tylko w górę).
 
+## Pierwsza instalacja
+
+- Utrzymuj zgodność [kreatora WWW](docs/pierwsze-kroki/instalacja-www.md) i [terminala](docs/pierwsze-kroki/instalacja.md). Skrypt `install.sh` pobiera wersję, `host/wizard.sh` zbiera lub przyjmuje opcje, a `host/install.sh` konfiguruje host. Po zmianie pytań sprawdź też tryb `--yes`, ponowne uruchomienie na istniejącej instalacji i generatory zrzutów.
+- `--web` uruchamia tymczasowy instalator HTTPS tylko na świeżym hoście. Oddziel proces WWW bez uprawnień od wykonawcy. Wykonawca sprawdza sesję, opcje i tożsamość wykrytych portów. Nie przekazuj z przeglądarki poleceń, ścieżek, adresów obrazów ani dowolnych argumentów skryptu. Kod jednorazowy wyświetlaj tylko w terminalu, sekrety przekazuj potokiem.
+- Odczyt firmware wykonuj świadomie, tylko na wolnych portach. Po przygotowaniu obrazu w tej samej sesji ROM pokaż stan pamięci i wymagaj osobnego `WGRYWAJ` dla każdej płytki. Sprawdź odmowę, zmianę płytki i utratę połączenia. `--yes` nie programuje płytek.
+- Przy pierwszej instalacji pytaj niezależnie o Matter2Supla ESP i źródło Zigbee. Importuj najpierw `.m2s`, potem Z2S lub Zigbee2MQTT. Same nazwy z Zigbee mogą zablokować import ESP. Wybór źródła i otwarcie odnośnika `#start-…` nie stanowią zgody na import, odtwarzanie ani zmianę sieci. Pliki obsługują istniejące formularze zwykłego panelu.
+
+## Pomiary Zigbee
+
+- Przy porównaniu C5 zapisuj wersję i wariant firmware, czas od startu, liczbę sesji ZNCP, dostępność urządzeń i odpowiedzi HTTPS. Wykorzystaj zwykły ruch i porównywalne przedziały. Liczniki porównuj tylko w obrębie jednego uruchomienia. [Wyniki i definicje](docs/dla-rozwijajacych/plan-zigbee-koordynator-esp.md#priorytet-zigbee-na-c5).
+- Decyzja właściciela z 2026-12-20. Nie stosuj progu 1% APS jako kryterium powodzenia. Rozróżniaj przerwane próby radiowe, błędy APS, ponowienia i końcowy wynik polecenia. Jeśli liczniki nie potwierdzają wykonania polecenia, zaznacz to w raporcie. Wariant C5 z dynamicznym priorytetem TX i Wi-Fi 5 GHz jest eksperymentalny. Zwykłe wydanie nie przełącza na niego urządzeń.
+
 ## Gdzie czytać i jak sprawdzać
 
 Dobierz sprawdzenie do zmiany. Najpierw uruchom testy zmienianego obszaru. WSL2 nadaje się do kodu i atrap, a stos z radiem wymaga Linuksa w LAN.
@@ -44,8 +56,14 @@ Dobierz sprawdzenie do zmiany. Najpierw uruchom testy zmienianego obszaru. WSL2 
 | Łącznik i panel | [Mapa modułów](docs/dla-rozwijajacych/architektura.md), [pułapki integracji](docs/dla-rozwijajacych/pulapki.md), [tematy MQTT](docs/dla-rozwijajacych/tematy-mqtt.md). Python 3.11+, z Zigbee 3.12. Z `bridge/` uruchamiaj kolejno `/tmp/m2s-venv/bin/pytest` i `/tmp/m2s-venv-zigbee/bin/pytest`. Jedna sesja pytest naraz. [Chromium i broker](docs/dla-rozwijajacych/rozwoj.md). |
 | Dokumentacja | [Styl, budowa i zrzuty](docs/dla-rozwijajacych/dokumentacja.md). Po polsku, zwykłe łączniki `-` także w kodzie. Z `docs/` do plików poza nim pełny URL GitHuba. `NO_MKDOCS_2_WARNING=true /tmp/m2s-docs-venv/bin/mkdocs build --strict -d /tmp/m2s-site`. |
 | Host i Compose | Testy skryptów w drzewach w `/tmp` z atrapami, nigdy jako prawdziwy root na komputerze deweloperskim. `bridge/tests/test_host_scripts.py`, `test_wizard.py`. `INFRA_IF=eth0 docker compose config -q` dla bazy i dodatków z profilem i bez. |
+| Instalator WWW | `host/web-installer.*`, `host/lib-web-setup.py`, `host/flash-usb.py`. Z `bridge/` uruchom `pytest tests/test_web_installer.py tests/test_first_start_browser.py tests/test_flash_usb.py tests/test_wizard.py` z Playwright i Chromium. Sprawdź, czy testy przeglądarkowe się wykonały. Zrzuty obu kreatorów odświeżaj [na atrapach](docs/dla-rozwijajacych/dokumentacja.md#zrzuty-kreatora-instalacji), także w szerokości telefonu. |
 | SUPLA | `supla-device/extensions/` w lokalnym kontenerze z brokerem. Rejestracja wyłącznie na osobnym urządzeniu testowym, nigdy na produkcyjnym GUID. |
 | Firmware i wgrywanie | [Kontrakt radia](radio-firmware/README.md), [strona wgrywania](webflasher/README.md). `radio-firmware/thread-br/test/run-host-tests.sh`, `radio-firmware/build-docker.sh /tmp/m2s-firmware`. Pełna budowa i weryfikacja w [firmware.yml](.github/workflows/firmware.yml). |
+
+## Publikacja wydania
+
+- Po wyraźnym zleceniu wydania zastosuj [procedurę wydania](docs/dla-rozwijajacych/rozwoj.md#wydawanie-nowej-wersji). Uzgodnij numer w `bridge/pyproject.toml`, `bridge/src/m2s_bridge/__init__.py`, `docs/wydania/vX.Y.Z.md`, `mkdocs.yml` i odnośnikach w instrukcjach. W przykładach stabilnego instalatora stosuj `--web` bez `--edge`.
+- Po wypchnięciu sprawdź zgodność commitu i tagu, publikację GitHub Release, oba obrazy dla amd64 i arm64, zestaw firmware z `firmware.json` oraz działające odnośniki GitHub Pages. Wydanie projektu i wdrożenie na sprzęcie to osobne czynności.
 
 ## Wdrożenie
 
