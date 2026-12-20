@@ -28,7 +28,6 @@
 
 #include "box.h"
 #include "esp_coexist.h"
-#include <stdatomic.h>
 #include "esp_heap_caps.h"
 #include "esp_ieee802154.h"
 #include "esp_log.h"
@@ -271,15 +270,20 @@ static bool s_override;                      // ręczna zmiana z konsoli
 static esp_ieee802154_coex_config_t s_override_cfg;
 static bool s_permit_boost;                  // sieć otwarta
 static bool s_join_boost;                    // świeżo skojarzone urządzenie
-#if CONFIG_M2S_C5_5G_ONLY
-static atomic_bool s_medium;
-#endif
 static bool s_boost_on;                      // podwyższenie w tej chwili działa
 static uint8_t s_boost_txrx = IEEE802154_MIDDLE;
 static uint16_t s_boost_sec = 20;            // 0 = bez podwyższania
+#if CONFIG_M2S_C5_5G_ONLY
+static portMUX_TYPE s_coex_mux = portMUX_INITIALIZER_UNLOCKED;
+#endif
 
 static void coex_update(const char *why)
 {
+#if CONFIG_M2S_C5_5G_ONLY
+    // Na jednordzeniowym C5 zmień razem ustawienia IDF i rezerwację dla
+    // konsoli/parowania. W sekcji tylko odczyt stanu i zapis pól w RAM.
+    portENTER_CRITICAL(&s_coex_mux);
+#endif
     esp_ieee802154_coex_config_t c = COEX_DEFAULT;
     bool boost = false;
     if (s_override) {
@@ -287,13 +291,17 @@ static void coex_update(const char *why)
     } else if (s_boost_sec && wifi_is_connected() && (s_permit_boost || s_join_boost)) {
         c.txrx = s_boost_txrx;
         boost = true;
-#if CONFIG_M2S_C5_5G_ONLY
-    } else if (atomic_load(&s_medium) && wifi_is_connected()) {
-        c.txrx = IEEE802154_MIDDLE;
-#endif
     }
     esp_ieee802154_coex_config_t cur = esp_ieee802154_get_coex_config();
-    if (cur.idle == c.idle && cur.txrx == c.txrx && cur.txrx_at == c.txrx_at) {
+    bool changed = cur.idle != c.idle || cur.txrx != c.txrx || cur.txrx_at != c.txrx_at;
+    if (changed) {
+        esp_ieee802154_set_coex_config(c);
+    }
+#if CONFIG_M2S_C5_5G_ONLY
+    zncp_tx_reserve(s_override || boost);
+    portEXIT_CRITICAL(&s_coex_mux);
+#endif
+    if (!changed) {
         return;
     }
 #if CONFIG_IEEE802154_TXRX_STATISTIC
@@ -304,7 +312,6 @@ static void coex_update(const char *why)
     }
 #endif
     s_boost_on = boost;
-    esp_ieee802154_set_coex_config(c);
     ESP_LOGI(TAG, "koegzystencja 802.15.4: idle %d, txrx %d, txrx_at %d (%s)", c.idle, c.txrx, c.txrx_at, why);
 }
 
@@ -355,7 +362,7 @@ void zncp_wifi_down(void)
 {
 #if CONFIG_ESP_COEX_SW_COEXIST_ENABLE
 #if CONFIG_M2S_C5_5G_ONLY
-    atomic_store(&s_medium, false);
+    zncp_tx_set_link(false);
 #endif
     // Bez Wi-Fi zawsze domyślnie (średni priorytet 802.15.4 nie daje się połączyć); po odzyskaniu Wi-Fi
     // podwyższenie wraca z najbliższym otwarciem sieci albo dołączeniem.
@@ -821,6 +828,11 @@ static void do_hello(const req_t *r)
     uint32_t from = m2s_evq_resume_from(&s_evq, boot == s_boot_id ? last : 0, &resumed);
     link_t old = s_active;
     s_active = r->link;
+#if CONFIG_M2S_C5_5G_ONLY
+    if (s_active != LINK_TLS) {
+        zncp_tx_set_link(false);
+    }
+#endif
     s_next_send = from;
     if (old != r->link && s_tx_buf[r->link]) {
         m2s_ring_clear(&s_tx[r->link]);
@@ -1629,12 +1641,10 @@ static void session_end(session_t *s, const char *why)
         s_active = LINK_NONE;  // zdarzenia czekają w kolejce do następnego HELLO
     }
     m2s_ring_clear(&s_tx[LINK_TLS]);
-    xSemaphoreGive(s_lock);
 #if CONFIG_M2S_C5_5G_ONLY && CONFIG_ESP_COEX_SW_COEXIST_ENABLE
-    if (atomic_exchange(&s_medium, false)) {
-        coex_update("koniec połączenia TLS");
-    }
+    zncp_tx_set_link(false);
 #endif
+    xSemaphoreGive(s_lock);
     ESP_LOGW(TAG, "łącznik %s: %s (sieć Zigbee działa dalej)", s->peer, why);
     session_free(s, true);
 }
@@ -1676,19 +1686,18 @@ static void pump_task(void *arg)
         }
 
 #if CONFIG_M2S_C5_5G_ONLY && CONFIG_ESP_COEX_SW_COEXIST_ENABLE
-        // PING z łącznika co 30 s. Po dwóch opuszczonych okresach wróć do
-        // niskiego priorytetu, nawet gdy gniazdo TCP nadal jest otwarte.
+        // Dopuszczenie na przyszłe TX, bez podnoszenia priorytetu nasłuchu.
+        // Po dwóch pominiętych PING wyłącz je nawet przy otwartym gnieździe.
         int64_t now = box_now_ms();
         if (s && now >= next_check_ms) {
             next_check_ms = now + 1000;
+            int channel = wifi_channel();
             xSemaphoreTake(s_lock, portMAX_DELAY);
-            bool active_tls = s_active == LINK_TLS;
+            portENTER_CRITICAL(&s_coex_mux);
+            zncp_tx_set_link(wifi_is_connected() && m2s_zncp_medium_allowed(now - s_since_ms,
+                s->last_ping_ms ? now - s->last_ping_ms : -1, s_active == LINK_TLS, channel));
+            portEXIT_CRITICAL(&s_coex_mux);
             xSemaphoreGive(s_lock);
-            bool medium = m2s_zncp_medium_allowed(now - s_since_ms,
-                s->last_ping_ms ? now - s->last_ping_ms : -1, active_tls, wifi_channel());
-            if (atomic_exchange(&s_medium, medium) != medium) {
-                coex_update(medium ? "aktywna sesja TLS 5 GHz" : "brak PING lub sieci 5 GHz");
-            }
         }
 #endif
         drain_serial();
@@ -1975,7 +1984,10 @@ void zncp_get_status(zncp_status_t *out)
     xSemaphoreTake(s_lock, portMAX_DELAY);
     *out = s_st;
 #if CONFIG_M2S_C5_5G_ONLY && CONFIG_ESP_COEX_SW_COEXIST_ENABLE
-    out->coex_medium = atomic_load(&s_medium);
+    // Pomiędzy odczytami liczników nie może wejść kolejna ramka lub przerwanie.
+    portENTER_CRITICAL(&s_coex_mux);
+    out->coex = zncp_tx_status();
+    portEXIT_CRITICAL(&s_coex_mux);
 #endif
     out->connected_s = s_st.connected ? (box_now_ms() - s_since_ms) / 1000 : 0;
     out->link = s_active == LINK_TLS ? "tls" : s_active == LINK_SERIAL ? "serial" : "";
@@ -2087,8 +2099,14 @@ bool zncp_set_coex(int idle, int txrx, int txrx_at)
         return false;
     }
     esp_ieee802154_coex_config_t c = {.idle = idle, .txrx = txrx, .txrx_at = txrx_at};
+#if CONFIG_M2S_C5_5G_ONLY
+    portENTER_CRITICAL(&s_coex_mux);
+#endif
     s_override = !(c.idle == COEX_DEFAULT.idle && c.txrx == COEX_DEFAULT.txrx && c.txrx_at == COEX_DEFAULT.txrx_at);
     s_override_cfg = c;
+#if CONFIG_M2S_C5_5G_ONLY
+    portEXIT_CRITICAL(&s_coex_mux);
+#endif
     if (s_override) {
         timer_start(&s_override_timer, override_timer_cb, "m2s_coex", COEX_OVERRIDE_SEC);
     } else if (s_override_timer) {

@@ -10,6 +10,8 @@
 #include <string.h>
 
 #include "../main/antenna_trial.h"
+#include "../main/zncp_tx.h"
+#include "esp_ieee802154_util.h"
 #include "m2s_api.h"
 #include "m2s_claim.h"
 #include "m2s_fw.h"
@@ -1176,9 +1178,69 @@ static void test_zncp_medium(void)
     CHECK(!m2s_zncp_medium_allowed(60000, 61000, true, 48));
 }
 
+static void test_zncp_tx(void)
+{
+    // Jeszcze bez PING. Zwykła próba i jej przerwanie trafiają do statystyk IDF.
+    CHECK(!zncp_tx_status().ready);
+    ieee802154_set_txrx_pti(IEEE802154_SCENE_TX);
+    CHECK(stub_priority == IEEE802154_LOW && stub_calls == 1);
+    ieee802154_tx_break_coex_nums_update();
+    CHECK(stub_breaks == 1 && zncp_tx_status().breaks == 1);
+    zncp_tx_set_link(true);
+    CHECK(zncp_tx_status().ready && !zncp_tx_status().medium);
+    ieee802154_set_txrx_pti(IEEE802154_SCENE_TX);
+    CHECK(stub_priority == IEEE802154_MIDDLE && stub_calls == 1 && zncp_tx_status().medium);
+    ieee802154_set_txrx_pti(IEEE802154_SCENE_RX);
+    CHECK(stub_priority == IEEE802154_LOW && stub_calls == 2 && !zncp_tx_status().medium);
+
+    // Utrata łącza w trakcie TX nie zmienia statystyk wcześniejszej decyzji.
+    ieee802154_set_txrx_pti(IEEE802154_SCENE_TX);
+    zncp_tx_set_link(false);
+    ieee802154_tx_break_coex_nums_update();
+    CHECK(stub_breaks == 2 && zncp_tx_status().boosted_breaks == 1);
+    ieee802154_set_txrx_pti(IEEE802154_SCENE_RX);
+    ieee802154_set_txrx_pti(IEEE802154_SCENE_TX);
+    CHECK(stub_priority == IEEE802154_LOW && !zncp_tx_status().medium);
+
+    // Tworzenie sieci, parowanie i ręczna zmiana zachowują własne ustawienie.
+    zncp_tx_reserve(true);
+    zncp_tx_set_link(true);
+    CHECK(!zncp_tx_status().ready);
+    stub_config = IEEE802154_HIGH;
+    ieee802154_set_txrx_pti(IEEE802154_SCENE_TX);
+    CHECK(stub_priority == IEEE802154_HIGH && !zncp_tx_status().medium);
+    stub_config = IEEE802154_LOW;
+    zncp_tx_reserve(false);
+    CHECK(zncp_tx_status().ready);
+    const ieee802154_txrx_scene_t other[] = {
+        IEEE802154_SCENE_RX, IEEE802154_SCENE_IDLE, IEEE802154_SCENE_TX_AT, IEEE802154_SCENE_RX_AT,
+    };
+    for (size_t i = 0; i < sizeof(other) / sizeof(*other); ++i) {
+        ieee802154_set_txrx_pti(IEEE802154_SCENE_TX);
+        CHECK(stub_priority == IEEE802154_MIDDLE && zncp_tx_status().medium);
+        ieee802154_set_txrx_pti(other[i]);
+        CHECK(stub_scene == other[i] && stub_priority == IEEE802154_LOW && !zncp_tx_status().medium);
+    }
+    zncp_tx_status_t st = zncp_tx_status();
+    CHECK(st.total == 10 && st.boosted == 6 && st.breaks == 2 && st.boosted_breaks == 1);
+    // Ciągłe ponowienia bez potwierdzeń APS. Każdy nasłuch wraca na niski.
+    for (unsigned i = 0; i < 1000; ++i) {
+        ieee802154_set_txrx_pti(IEEE802154_SCENE_TX);
+        if (i % 5 == 0) {
+            ieee802154_tx_break_coex_nums_update();
+        }
+        ieee802154_set_txrx_pti(IEEE802154_SCENE_RX);
+        CHECK(stub_priority == IEEE802154_LOW && !zncp_tx_status().medium);
+    }
+    st = zncp_tx_status();
+    CHECK(st.total == 1010 && st.boosted == 1006 && st.breaks == 202 && st.boosted_breaks == 201);
+    CHECK(stub_breaks == st.breaks);
+}
+
 int main(void)
 {
     test_zncp_medium();
+    test_zncp_tx();
     test_antenna_trial();
     test_improv_wifi_settings();
     test_improv_bad_rpc();

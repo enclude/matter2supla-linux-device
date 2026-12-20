@@ -51,6 +51,10 @@ IMAGE="${M2S_IDF_IMAGE:-espressif/idf:release-v5.5}"
 if [ "${1:-}" != "--inside" ]; then
   OUT_ARG="${1:?Użycie: $0 <katalog-wyjściowy>}"
   HERE="$(cd "$(dirname "$0")" && pwd)"
+  if [ "$Z2M_KEYS" = 1 ] && [ "$XIAO" = 0 ] && [ -z "${M2S_IDF_IMAGE:-}" ]; then
+    # Ten wariant używa wewnętrznych funkcji sterownika 802.15.4.
+    IMAGE="$(grep -m1 '^espressif/idf:.*@sha256:' "$HERE/../webflasher/idf-image.txt")"
+  fi
   mkdir -p "$OUT_ARG"
   OUT="$(cd "$OUT_ARG" && pwd)"
   # Wersja z git describe całego repozytorium (np. v0.6.0-12-gabc1234, z -dirty przy zmianach).
@@ -130,7 +134,10 @@ for target in "${TARGETS[@]}"; do
   if [ "$XIAO" = 1 ]; then
     opts+=(CONFIG_M2S_XIAO_EXTERNAL_ANTENNA CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG)
   fi
-  if [ "$Z2M_KEYS" = 1 ] && [ "$target" = esp32c5 ]; then opts+=(CONFIG_M2S_C5_5G_ONLY); fi
+  if [ "$Z2M_KEYS" = 1 ] && [ "$target" = esp32c5 ]; then
+    opts+=(CONFIG_M2S_C5_5G_ONLY CONFIG_IEEE802154_TXRX_STATISTIC)
+    riscv32-esp-elf-objdump -dt "build/$project.elf" | python3 -I test/check-tx-elf.py
+  fi
   for opt in "${opts[@]}" CONFIG_ESP_COEX_SW_COEXIST_ENABLE CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE \
              CONFIG_ESP_HTTPS_SERVER_ENABLE; do
     grep -q "^$opt=y" sdkconfig || { echo "$kind $target: brak $opt=y w sdkconfig" >&2; exit 1; }

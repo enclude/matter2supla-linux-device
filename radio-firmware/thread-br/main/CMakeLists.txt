@@ -16,6 +16,9 @@ if(CONFIG_M2S_BOX_ZIGBEE_RCP)
     list(APPEND srcs "rcp.c")
 elseif(CONFIG_M2S_BOX_ZIGBEE_NCP)
     list(APPEND srcs "zncp.c" "zncp_z2s.c")
+    if(CONFIG_M2S_C5_5G_ONLY)
+        list(APPEND srcs "zncp_tx.c")
+    endif()
 else()
     list(APPEND srcs "thread.c")
 endif()
@@ -28,6 +31,20 @@ idf_component_register(SRCS ${srcs}
                                      ${M2S_ZB_LIB})
 # Opis M2S (numer bezpieczeństwa) zostaje w obrazie zawsze - czyta go OTA z przychodzącego pliku.
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-u m2s_fw_desc")
+if(CONFIG_M2S_C5_5G_ONLY)
+    # Prywatne punkty wywołania w esp_ieee802154_dev.c z ESP-IDF 5.5.
+    # Po zmianie IDF trzeba sprawdzić w szczególności powrót z TX do RX.
+    if(NOT (IDF_VERSION_MAJOR EQUAL 5 AND IDF_VERSION_MINOR EQUAL 5)
+       OR NOT CONFIG_ESP_COEX_SW_COEXIST_ENABLE OR NOT CONFIG_IEEE802154_TXRX_STATISTIC)
+        message(FATAL_ERROR "C5 5 GHz wymaga ESP-IDF 5.5, koegzystencji i statystyk 802.15.4")
+    endif()
+    idf_component_get_property(i154_dir ieee802154 COMPONENT_DIR)
+    idf_component_get_property(i154_hal esp_hal_ieee802154 COMPONENT_LIB)
+    target_link_libraries(${COMPONENT_LIB} PRIVATE ${i154_hal})
+    set_property(SOURCE zncp_tx.c APPEND PROPERTY INCLUDE_DIRECTORIES "${i154_dir}/private_include")
+    target_link_libraries(${COMPONENT_LIB} INTERFACE
+        "-Wl,--wrap=ieee802154_set_txrx_pti" "-Wl,--wrap=ieee802154_tx_break_coex_nums_update")
+endif()
 if(CONFIG_M2S_BOX_ZIGBEE_RCP)
     # NCP HDLC z ESP-IDF pisze przez otPlatUartSend; pudełko Zigbee podstawia własną funkcję, która
     # przekazuje bajty do sesji TLS (rcp.c, opis na początku pliku).
