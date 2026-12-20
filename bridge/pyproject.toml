@@ -15,6 +15,10 @@ dependencies = [
     # HTTPS panelu: lokalny urząd certyfikacji i certyfikat serwera (tls.py). W obrazie i tak był - ciągnie
     # go zigpy z dodatku zigbee; koła abi3 dla amd64 i arm64.
     "cryptography>=42",
+    # Midea: sterowanie w LAN. Jednorazowe logowanie na konto właściciela
+    # wymaga Pythona 3.12 (jak obraz Docker). Na 3.11 można podać parę ręcznie.
+    "msmart-ng==2026.11.1",
+    "midea-local==15.5.0; python_version >= '3.12'",
     "Pillow>=10",
     "PyYAML>=6,<7",
     "tzdata",  # strefy czasowe dla wykresów energii także w obrazie bez systemowej bazy stref

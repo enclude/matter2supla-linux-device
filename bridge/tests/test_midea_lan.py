@@ -1,0 +1,153 @@
+# SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+"""Publiczne API bibliotek Midea i odczyt przykładowych odpowiedzi bez sieci."""
+
+import logging
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+from yarl import URL
+
+from m2s_bridge import midea_lan as lan
+
+IP = "10.0.0.27"
+UNIT = lan.Endpoint(IP, 123, 3, lan.AC)
+
+
+@pytest.mark.parametrize("value", [None, 1, [], "::1", "localhost", "127.0.0.1", "169.254.1.1",
+                                   "https://example.net", "172.32.0.1", "192.0.2.1", "0.0.0.0", "224.0.0.1"])
+def test_only_lan(value):
+    with pytest.raises(lan.MideaError):
+        lan.local_ip(value)
+
+
+async def test_user_selected_discovery_only(monkeypatch):
+    make = lambda ip, port=6444: lan.AirConditioner(ip, 123, port, version=3)
+    scan = AsyncMock(return_value=[make(IP), make(IP), make(IP, 8080), make("127.0.0.1"),
+                                   make("10.0.0.3"), object()])
+    monkeypatch.setattr(lan.Discover, "discover", scan)
+    assert await lan.discover(IP) == [UNIT]
+    scan.assert_awaited_once_with(target=IP, auto_connect=False, timeout=3)
+    scan.return_value = [make(IP), lan.CommercialAirConditioner("172.16.0.3", 789, 6444, version=2)]
+    found = await lan.discover()
+    assert [dev.kind for dev in found] == [lan.AC, lan.CC]
+    assert scan.await_args.kwargs == {"auto_connect": False, "timeout": 3}
+    assert found[0].id == lan.Endpoint("10.0.0.20", 123, 3, lan.AC).id
+    assert "123" not in repr(UNIT)
+
+
+def test_secrets_are_not_logged(caplog):
+    pair = lan.Keys("ab" * 64, "cd" * 32)
+    assert pair.token not in repr(pair) and pair.key not in repr(pair)
+    with caplog.at_level(logging.DEBUG):
+        logging.getLogger("msmart.lan").info("secret=%s", pair.key)
+        logging.getLogger("midealocal.cloud").error("secret=%s", pair.token)
+    assert pair.key not in caplog.text and pair.token not in caplog.text
+
+
+@pytest.mark.skipif(not lan.CLOUD_AVAILABLE, reason="Konto Midea wymaga Pythona 3.12")
+@pytest.mark.parametrize("provider", ["smarthome", "nethome"])
+async def test_owner_keys_only_for_selected_appliance(monkeypatch, provider):
+    from midealocal import cloud
+
+    keys = lan.Keys("ab" * 64, "cd" * 32)
+    session = None
+
+    def fake(name, client, account, password):
+        nonlocal session
+        assert name == lan.PROVIDERS[provider]
+        assert (account, password) == ("owner@example.invalid", "one-use")
+        session = client
+        return service
+
+    service = SimpleNamespace(login=AsyncMock(return_value=True), get_device_info=AsyncMock(),
+                              get_cloud_keys=AsyncMock(return_value={1: {"token": keys.token, "key": keys.key}}))
+    monkeypatch.setattr(cloud, "get_midea_cloud", fake)
+    for info in (None, {"type": lan.CC}):
+        service.get_device_info.return_value = info
+        with pytest.raises(lan.MideaError, match="nie znaleziono"):
+            await lan.owner_keys(UNIT, provider, "owner@example.invalid", "one-use")
+        assert session.closed
+        service.get_cloud_keys.assert_not_awaited()
+    service.get_device_info.return_value = {"type": lan.AC}
+    assert await lan.owner_keys(UNIT, provider, "owner@example.invalid", "one-use") == [keys]
+    assert session.closed
+    service.get_device_info.assert_awaited_with(UNIT.device_id)
+    service.get_cloud_keys.assert_awaited_once_with(UNIT.device_id)
+    service.login.side_effect = ValueError(keys.key)
+    with pytest.raises(lan.MideaError) as error:
+        await lan.owner_keys(UNIT, provider, "owner@example.invalid", "one-use")
+    assert keys.key not in str(error.value)
+    assert session.closed
+
+
+async def test_only_https_to_provider():
+    handler = AsyncMock()
+    for url in ("http://mapp.appsmb.com", "https://mapp.appsmb.com.invalid", "https://10.0.0.2",
+                "https://mapp.appsmb.com:8443", "https://badappsmb.com"):
+        with pytest.raises(lan.MideaError):
+            await lan._check_cloud_host(SimpleNamespace(url=URL(url)), handler)
+    handler.assert_not_awaited()
+    await lan._check_cloud_host(SimpleNamespace(url=URL("https://mapp.appsmb.com")), handler)
+    handler.assert_awaited_once()
+
+
+@pytest.mark.parametrize("mode,target", [("invalid", 21), (None, None), ("HEAT", False), ("HEAT", "23"),
+                                         ("COOL", 22.1), ("DRY", 22), ("ON", 22), ("OFF", 23),
+                                         ("AUTO", 30.5), (None, float("nan")), ("HEAT", 15)])
+def test_bad_commands(mode, target):
+    with pytest.raises(lan.MideaError):
+        lan.Command(mode, target)
+
+
+def _ac_state(mode=2, target=23.5):
+    body = bytearray(22)
+    body[0:4] = bytes([0xC0, 1, mode * 32 + int(target) - 16 + (16 if target % 1 else 0), 102])
+    body[11:13] = bytes([95, 255])
+    return lan.StateResponse(memoryview(body))
+
+
+def _cc_state():
+    body = bytearray(90)
+    body[:2] = bytes([1, 254])
+    body[8], body[11], body[13], body[31], body[34] = 1, 127, 225, 1, 8
+    return lan.QueryResponse(memoryview(body))
+
+
+@pytest.mark.parametrize("kind,response,mode", [(lan.AC, _ac_state(), "COOL"), (lan.CC, _cc_state(), "FAN")])
+async def test_actual_sdk_only_marks_fresh_state(kind, response, mode):
+    conn = lan.Connection(lan.Endpoint(IP, 456, 2, kind))
+    ac = conn.ac
+    ac.get_capabilities = AsyncMock()
+    ac._online = ac._supported = True
+    ac._send_commands_get_responses = AsyncMock(return_value=[response])
+    state = await conn.open(None)
+    assert state.mode == mode
+    assert state.indoor == 22.5 and state.target == 23.5
+    assert "FAN" in state.modes
+    ac._send_commands_get_responses.return_value = []
+    with pytest.raises(lan.MideaError, match="Brak bieżącego"):
+        await conn.read()
+    conn.close()
+
+
+async def test_write_after_refresh_and_confirm_via_read():
+    conn = lan.Connection(UNIT)
+    ac = conn.ac
+    ac._online = ac._supported = True
+    ac._send_commands_get_responses = AsyncMock(side_effect=[[_ac_state()], [_ac_state(4, 21)]])
+    ac.apply = AsyncMock()
+    command = lan.Command("HEAT", 21.5)
+    result = await conn.send(command)
+    ac.apply.assert_awaited_once()
+    assert result.mode == "HEAT" and result.target == 21
+    assert not command.confirmed(result)
+    with pytest.raises(lan.MideaError):
+        lan.Command(None, 22.5).check(lan.Reading("OFF", 20, None, None, ("COOL",), 17, 30))
+    with pytest.raises(lan.MideaError):
+        lan.Command("HEAT", 22.5).check(lan.Reading("OFF", 20, None, None, ("COOL",), 17, 30))
+    with pytest.raises(lan.MideaError):
+        lan.Command("COOL", 16).check(lan.Reading("OFF", 20, None, None, ("COOL",), 17, 30))
+    conn.close()

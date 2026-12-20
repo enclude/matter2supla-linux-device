@@ -1,0 +1,273 @@
+# SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+"""Klimatyzatory Midea AC i CC. Wykrywanie i sterowanie w sieci lokalnej.
+
+Do chmury idzie wyłącznie żądanie właściciela podczas dodawania urządzenia V3.
+Konto nie trafia do Discover (trzyma dane logowania w zmiennych klasowych).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import ipaddress
+import logging
+import math
+import re
+import sys
+from dataclasses import dataclass, field
+from typing import Any
+
+import aiohttp
+from msmart.device import AirConditioner, CommercialAirConditioner
+from msmart.device.AC.command import StateResponse
+from msmart.device.CC.command import QueryResponse
+from msmart.discover import Discover
+
+# Nawet przy zwykłym INFO msmart.lan wypisuje klucz sesji. Zatrzymujemy wpisy
+# bibliotek przed dziennikiem procesu, również przy włączonym DEBUG i na /dev.
+for _namespace in ("msmart", "midealocal"):
+    _logger = logging.getLogger(_namespace)
+    _logger.setLevel(logging.CRITICAL + 1)
+    _logger.addHandler(logging.NullHandler())
+    _logger.propagate = False
+
+CLOUD_AVAILABLE = sys.version_info >= (3, 12)
+PROVIDERS = {"smarthome": "SmartHome", "nethome": "NetHome Plus"}
+LOCAL_NETS = tuple(ipaddress.ip_network(cidr) for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+AC, CC = 0xAC, 0xCC
+PORT = 6444
+MODES = ("AUTO", "COOL", "HEAT", "DRY", "FAN")
+SETPOINT_MODES = ("AUTO", "COOL", "HEAT")
+
+
+class MideaError(Exception):
+    """Komunikat bez danych konta, sekretów LAN i odpowiedzi serwerów."""
+
+
+def local_ip(value: Any) -> str:
+    try:
+        if isinstance(value, str) and any(ipaddress.IPv4Address(value) in net for net in LOCAL_NETS):
+            return value
+    except ValueError:
+        pass
+    raise MideaError("Podaj prywatny adres IPv4 klimatyzatora w sieci lokalnej.")
+
+
+@dataclass(frozen=True)
+class Endpoint:
+    ip: str
+    device_id: int = field(repr=False)
+    version: int
+    kind: int
+
+    def __post_init__(self) -> None:
+        local_ip(self.ip)
+        if (type(self.device_id) is not int or not 0 < self.device_id < 2**48
+                or type(self.version) is not int or self.version not in (2, 3)
+                or type(self.kind) is not int or self.kind not in (AC, CC)):
+            raise MideaError("Nieobsługiwany typ lub wersja modułu Midea.")
+
+    @property
+    def id(self) -> str:
+        # Stały identyfikator w panelu, YAML i MQTT. Bez IP, numeru seryjnego i identyfikatora producenta.
+        return hashlib.blake2s(f"midea:{self.kind}:{self.device_id}".encode(), digest_size=6).hexdigest()
+
+
+@dataclass(frozen=True)
+class Keys:
+    token: str = field(repr=False)
+    key: str = field(repr=False)
+
+    def __post_init__(self) -> None:
+        if (not isinstance(self.token, str) or not re.fullmatch(r"(?:[a-fA-F0-9]{64}){1,2}", self.token)
+                or not isinstance(self.key, str) or not re.fullmatch(r"[a-fA-F0-9]{64}", self.key)):
+            raise MideaError("Token wymaga 64 lub 128 znaków szesnastkowych, a klucz 64.")
+
+
+async def discover(ip: str | None = None) -> list[Endpoint]:
+    """Tylko wykrywanie, bez autoryzacji lub sterowania urządzeniami z odpowiedzi."""
+    options = {} if ip is None else {"target": local_ip(ip)}
+    try:
+        async with asyncio.timeout(7):
+            found = await Discover.discover(auto_connect=False, timeout=3, **options)
+    except Exception:
+        raise MideaError("Wyszukiwanie nie powiodło się. Sprawdź sieć i spróbuj ponownie.") from None
+    devices: dict[str, Endpoint] = {}
+    for dev in found:
+        if not isinstance(dev, (AirConditioner, CommercialAirConditioner)) or dev.port != PORT:
+            continue
+        if ip and dev.ip != ip:
+            continue
+        try:
+            unit = Endpoint(dev.ip, dev.id, dev.version, int(dev.type))
+        except MideaError:
+            continue
+        devices[unit.id] = unit
+    return list(devices.values())
+
+
+async def _check_cloud_host(request: aiohttp.ClientRequest, handler: Any) -> aiohttp.ClientResponse:
+    # Konto SmartHome może mieć regionalny serwer wybrany przez usługę Midea.
+    url = request.url
+    if (url.scheme != "https" or url.port != 443 or url.user is not None
+            or not (url.host or "").endswith((".appsmb.com", ".smartmidea.net", ".midea.com"))):
+        raise MideaError("Nieznany serwer konta Midea. Wpisz token i klucz ręcznie.")
+    return await handler(request)
+
+
+async def owner_keys(unit: Endpoint, provider: str, account: str, password: str) -> list[Keys]:
+    """Pary LAN tylko dla wybranego klimatyzatora z listy urządzeń zalogowanego właściciela."""
+    if not CLOUD_AVAILABLE:
+        raise MideaError("Logowanie do chmury wymaga Pythona 3.12. Możesz podać token i klucz ręcznie.")
+    if (unit.version != 3 or provider not in PROVIDERS
+            or not isinstance(account, str) or not 1 <= len(account.strip()) <= 254
+            or not isinstance(password, str) or not 1 <= len(password) <= 256):
+        raise MideaError("Wybierz aplikację i wpisz dane własnego konta Midea.")
+    try:
+        from midealocal.cloud import get_midea_cloud
+
+        async with asyncio.timeout(30), aiohttp.ClientSession(
+            trust_env=False, middlewares=(_check_cloud_host,), cookie_jar=aiohttp.DummyCookieJar(),
+        ) as session:
+            cloud = get_midea_cloud(PROVIDERS[provider], session, account.strip(), password)
+            if not await cloud.login():
+                raise MideaError("Logowanie do Midea nie powiodło się. Sprawdź aplikację i dane konta.")
+            info = await cloud.get_device_info(unit.device_id)
+            if not info or info.get("type") != unit.kind:
+                raise MideaError("Na tym koncie nie znaleziono wybranego klimatyzatora. Sprawdź aplikację i konto.")
+            pairs = await cloud.get_cloud_keys(unit.device_id)
+            keys = [Keys(pair["token"], pair["key"]) for pair in pairs.values()]
+            if keys:
+                return list(dict.fromkeys(keys))
+    except MideaError:
+        raise
+    except Exception:
+        # Biblioteki potrafią wstawiać do treści wyjątku całe odpowiedzi usługi.
+        pass
+    raise MideaError("Nie udało się pobrać danych z konta Midea. Sprawdź logowanie lub wpisz token i klucz ręcznie.")
+
+
+@dataclass(frozen=True)
+class Reading:
+    mode: str
+    target: float
+    indoor: float | None
+    outdoor: float | None
+    modes: tuple[str, ...]
+    minimum: float
+    maximum: float
+
+
+@dataclass(frozen=True)
+class Command:
+    mode: str | None
+    target: float | None
+
+    def __post_init__(self) -> None:
+        if self.mode not in (*MODES, "ON", "OFF", None) or (self.mode is None and self.target is None):
+            raise MideaError("Wybierz tryb klimatyzatora albo podaj temperaturę.")
+        if self.target is not None:
+            if self.mode not in (*SETPOINT_MODES, None):
+                raise MideaError("W tym trybie nie można ustawić temperatury.")
+            if (type(self.target) not in (int, float) or not 16 <= self.target <= 30
+                    or self.target * 2 != int(self.target * 2)):
+                raise MideaError("Podaj temperaturę od 16 do 30°C co 0,5°C.")
+
+    def check(self, current: Reading) -> None:
+        if self.mode in MODES and self.mode not in current.modes:
+            raise MideaError("Ten klimatyzator nie obsługuje wybranego trybu.")
+        if self.target is not None:
+            if (self.mode or current.mode) not in SETPOINT_MODES:
+                raise MideaError("Najpierw wybierz grzanie, chłodzenie lub tryb automatyczny.")
+            if not current.minimum <= self.target <= current.maximum:
+                raise MideaError(f"Ustaw temperaturę od {current.minimum:g} do {current.maximum:g}°C.")
+
+    def confirmed(self, reading: Reading) -> bool:
+        if self.mode == "ON":
+            return reading.mode != "OFF"
+        return (self.mode is None or self.mode == reading.mode) and (
+            self.target is None or self.target == reading.target
+        )
+
+
+class _ConfirmedState:
+    # online w msmart oznacza dowolną odpowiedź, np. na zapytanie o wilgotność.
+    # Nie wolno potwierdzić polecenia wartością wpisaną lokalnie przed apply().
+    fresh = False
+
+    def _update_state(self, response: Any) -> None:
+        super()._update_state(response)
+        if isinstance(response, (StateResponse, QueryResponse)):
+            self.fresh = True
+
+
+class _AC(_ConfirmedState, AirConditioner):
+    pass
+
+
+class _CC(_ConfirmedState, CommercialAirConditioner):
+    pass
+
+
+def _mode_name(mode: Any) -> str:
+    return {"FAN_ONLY": "FAN", "SMART_DRY": "DRY"}.get(mode.name, mode.name)
+
+
+def _degrees(value: Any) -> float | None:
+    return float(value) if type(value) in (float, int) and -60 <= value <= 80 else None
+
+
+class Connection:
+    """Jedna sesja LAN na urządzenie. Wywołania szereguje usługa Midea."""
+
+    def __init__(self, unit: Endpoint):
+        cls = _AC if unit.kind == AC else _CC
+        self.ac = cls(ip=unit.ip, port=PORT, device_id=unit.device_id, version=unit.version)
+
+    async def open(self, keys: Keys | None) -> Reading:
+        if self.ac.version == 3:
+            if keys is None:
+                raise MideaError("Moduł V3 wymaga tokenu i klucza.")
+            await self.ac.authenticate(keys.token, keys.key)
+        await self.ac.get_capabilities()
+        return await self.read()
+
+    def close(self) -> None:
+        # msmart-ng 2026.11.1 nie udostępnia publicznego close().
+        self.ac._lan._disconnect()
+
+    async def read(self) -> Reading:
+        ac = self.ac
+        ac.fresh = False
+        await ac.refresh()
+        if not ac.fresh or not ac.online or not ac.supported:
+            raise MideaError("Brak bieżącego odczytu z klimatyzatora.")
+        target = _degrees(ac.target_temperature)
+        mode = _mode_name(ac.operational_mode) if ac.power_state else "OFF"
+        if target is None or mode not in ("OFF", *MODES):
+            raise MideaError("Klimatyzator zwrócił nieznany tryb lub temperaturę.")
+        supported = {_mode_name(m) for m in ac.supported_operation_modes}
+        minimum = max(16, math.ceil(ac.min_target_temperature * 2) / 2)
+        maximum = min(30, math.floor(ac.max_target_temperature * 2) / 2)
+        if minimum > maximum:
+            raise MideaError("Klimatyzator zgłosił nieobsługiwany zakres nastaw.")
+        return Reading(mode, target, _degrees(ac.indoor_temperature), _degrees(ac.outdoor_temperature),
+                       tuple(m for m in MODES if m in supported), minimum, maximum)
+
+    async def send(self, command: Command) -> Reading:
+        ac = self.ac
+        # AC wysyła pełny stan. Zmiany z pilota pobieramy przed zapisem.
+        current = await self.read()
+        command.check(current)
+        if command.confirmed(current):
+            return current
+        if command.mode in MODES:
+            ac.operational_mode = next(m for m in ac.supported_operation_modes if _mode_name(m) == command.mode)
+        if command.mode is not None:
+            ac.power_state = command.mode != "OFF"
+        if command.target is not None:
+            ac.target_temperature = command.target
+        await ac.apply()
+        return await self.read()
