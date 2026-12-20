@@ -15,6 +15,10 @@ Tabele (czas: sekundy UTC; moc w W, energia w Wh):
   hourly  (channel, ts)  - to samo co godzinę (początek godziny UTC); HOURLY_KEEP_DAYS dni
   daily   (channel, day) - to samo na dzień lokalny (YYYY-MM-DD w strefie hosta); bez limitu
   counter (channel)      - ostatni zapisany stan licznika urządzenia i jego źródło (węzeł/endpoint)
+  dtsu_margin (channel)  - pozostały margines skokowego rejestru DTSU
+
+Pobór i moc DTSU zapisujemy pod numerem kanału. Oddawanie dostaje osobny klucz wewnętrzny
+(od -2 w dół), objęty tą samą transakcją, retencją i kopią zapasową.
 
 Energia jest liczona z przyrostów licznika urządzenia (`energy`, kWh narastająco), nie z mocy:
 - licznik, który się cofnął (urządzenie bez zasilania, reset, ponowne parowanie), liczy od zera,
@@ -25,6 +29,9 @@ Energia jest liczona z przyrostów licznika urządzenia (`energy`, kWh narastaj�
   na godziny przerwy, bez mocy - sumy dzienne zgadzają się z licznikiem, a wykres mocy ma dziurę.
 Stan licznika jest zapisywany razem z kubełkami, więc energia z kubełków utraconych przy awarii
 wraca przy następnym odczycie jako przyrost po przerwie.
+
+DTSU ma osobny filtr dla każdego kierunku z marginesem jednego kroku rejestru. Większe
+cofnięcie i skok ponad limit ustalają nową wartość odniesienia bez doliczania energii.
 
 Wątki: pętla asyncio łącznika (odczyty co SAMPLE_SEC, stan dla panelu) nigdy nie czeka na SQLite.
 `_lock` chroni tylko dane w pamięci i jest trzymany krótko; `_db_lock` chroni połączenie z bazą i trzymają
@@ -46,8 +53,11 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import TYPE_CHECKING, Any, Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+if TYPE_CHECKING:
+    from .dtsu import Reading
 
 log = logging.getLogger(__name__)
 
@@ -59,11 +69,12 @@ PRUNE_CHUNK = 2000         # tyle wierszy na jedno polecenie DELETE (krótkie bl
 RAW_KEEP_DAYS = 10         # kubełki minutowe (wykres mocy co 5 minut)
 HOURLY_KEEP_DAYS = 731     # energia i moc co godzinę
 MAX_POWER_W = 25_000.0     # więcej przez cały czas od poprzedniego odczytu = błędny odczyt licznika
+DTSU_STEP_KWH = 0.15       # maksymalny margines skokowego rejestru DTSU (osobno dla obu kierunków)
 BACKWARD_TOLERANCE_KWH = 0.002  # drobne cofnięcie licznika (zaokrąglenia) nie jest resetem
 GAP_SPREAD_SEC = 900       # dłuższa przerwa między odczytami licznika: przyrost rozkładany na godziny
 MAX_SPREAD_DAYS = 31       # dłuższej przerwy nie rozkładamy (przyrost w bieżącej minucie)
 POWER_STEP_SEC = 300       # wykres mocy: średnia co 5 minut
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 VIEWS = ("24h", "day", "month", "year")
 _MONTHS = ("sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru")
@@ -84,6 +95,8 @@ CREATE TABLE IF NOT EXISTS daily (
   PRIMARY KEY (channel, day)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS counter (
   channel INTEGER PRIMARY KEY, source TEXT NOT NULL, kwh REAL NOT NULL, ts REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS dtsu_margin (
+  channel INTEGER PRIMARY KEY, kwh REAL NOT NULL);
 """
 
 # Dopisanie kubełka do istniejącego wiersza (kubełek zapisany częściowo, np. przed restartem).
@@ -92,6 +105,11 @@ _ADD = """
   p_max = CASE WHEN p_max IS NULL THEN excluded.p_max WHEN excluded.p_max IS NULL THEN p_max
                ELSE max(p_max, excluded.p_max) END,
   energy_wh = energy_wh + excluded.energy_wh"""
+
+
+def _export_key(channel: int) -> int:
+    # -1 jest zarezerwowane dla urządzeń bez kanału.
+    return -2 - channel
 
 
 def local_zone() -> dt.tzinfo:
@@ -143,6 +161,26 @@ class Counter:
     source: str
     kwh: float
     ts: float
+    margin_kwh: float | None = None
+
+
+@dataclass
+class ViewRow:
+    p_sum: float = 0.0
+    p_n: int = 0
+    p_max: float | None = None
+    wh: float = 0.0
+    export_wh: float = 0.0
+
+    def add(self, export: bool, p_sum: float, p_n: int, p_max: float | None, wh: float) -> None:
+        if export:
+            self.export_wh += wh
+            return
+        self.wh += wh
+        self.p_sum += p_sum
+        self.p_n += p_n
+        if p_max is not None:
+            self.p_max = p_max if self.p_max is None else max(self.p_max, p_max)
 
 
 class EnergyStore:
@@ -169,8 +207,11 @@ class EnergyStore:
         self._last_flush = clock()
         self._last_prune = 0.0
         self._warned: set[tuple[int, str]] = set()
-        for channel, source, kwh, ts in self._db.execute("SELECT channel, source, kwh, ts FROM counter"):
-            self._counters[channel] = Counter(source, kwh, ts)
+        for channel, source, kwh, ts, margin in self._db.execute(
+            "SELECT counter.channel, source, counter.kwh, ts, dtsu_margin.kwh "
+            "FROM counter LEFT JOIN dtsu_margin USING (channel)"
+        ):
+            self._counters[channel] = Counter(source, kwh, ts, margin)
         loaded = self._month_days(None, clock())
         self._db_days_ok = loaded is not None
         self._db_days = loaded or {}
@@ -201,7 +242,11 @@ class EnergyStore:
     @staticmethod
     def _init(db: sqlite3.Connection) -> None:
         db.executescript(_SCHEMA)
-        db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', ?)", (str(SCHEMA_VERSION),))
+        db.execute(
+            "INSERT INTO meta (key, value) VALUES ('schema', ?) "
+            "ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE CAST(value AS INTEGER) < ?",
+            (str(SCHEMA_VERSION), SCHEMA_VERSION),
+        )
 
     @property
     def persistent(self) -> bool:
@@ -252,6 +297,43 @@ class EnergyStore:
             if isinstance(energy, (int, float)) and math.isfinite(energy) and energy >= 0:
                 self._count(channel, source, float(energy), now)
 
+    def sample_dtsu(self, channel: int, source: str, reading: Reading | None, now: float | None = None) -> None:
+        """Łączna moc i dwa rejestry całego DTSU z jednej sprawdzonej próbki."""
+        if reading is None or channel < 0:
+            return
+        now = self._clock() if now is None else now
+        with self._lock:
+            self._bucket(channel, now).add_power(reading.power)
+            self._count_dtsu(channel, channel, source, reading.import_kwh, now, "pobór")
+            self._count_dtsu(channel, _export_key(channel), source, reading.export_kwh, now, "oddawanie")
+
+    def _count_dtsu(self, channel: int, key: int, source: str, kwh: float, now: float, direction: str) -> None:
+        base = self._counters.get(key)
+        self._dirty_counters.add(key)
+        bucket = self._bucket(key, now)
+        bucket.counter_kwh = kwh
+        if base is None or base.source != source or base.margin_kwh is None:
+            self._counters[key] = Counter(source, kwh, now, DTSU_STEP_KWH)
+            return
+
+        # Cofnięcie zegara hosta nie odbudowuje marginesu po kolejnej próbce.
+        ts = max(now, base.ts)
+        elapsed = ts - base.ts
+        limit = base.margin_kwh + MAX_POWER_W * elapsed / 3_600_000
+        delta = kwh - base.kwh
+        if delta < 0:
+            if -delta <= BACKWARD_TOLERANCE_KWH:
+                kwh = base.kwh
+            else:
+                self._warn(key, "reset", "energia: DTSU kanału %d (%s) cofnął rejestr", channel, direction)
+            delta = 0.0
+        elif delta > limit + max(math.ulp(kwh), math.ulp(base.kwh)):
+            self._warn(key, "jump", "energia: niemożliwy przyrost DTSU kanału %d (%s) - pomijam", channel, direction)
+            delta = 0.0
+
+        self._counters[key] = Counter(source, kwh, ts, min(DTSU_STEP_KWH, max(0.0, limit - delta)))
+        self._add_energy(key, bucket, delta, base.ts, now, elapsed)
+
     def _count(self, channel: int, source: str, kwh: float, now: float) -> None:
         base = self._counters.get(channel)
         self._dirty_counters.add(channel)
@@ -277,11 +359,14 @@ class EnergyStore:
                        channel, base.kwh, kwh)
             delta = 0.0
         self._counters[channel] = Counter(source, kwh, now)
+        self._add_energy(channel, bucket, delta, base.ts, now, elapsed)
+
+    def _add_energy(self, key: int, bucket: Bucket, delta: float, start: float, now: float, elapsed: float) -> None:
         if delta <= 0:
             return
         wh = delta * 1000
         if elapsed > GAP_SPREAD_SEC and elapsed <= MAX_SPREAD_DAYS * 86400:
-            self._spread(channel, base.ts, now, wh)
+            self._spread(key, start, now, wh)
         else:
             bucket.energy_wh += wh
 
@@ -326,8 +411,8 @@ class EnergyStore:
             if not pending and not dirty:
                 return 0
             self._flushing = pending
-            counters = [(c, self._counters[c].source, self._counters[c].kwh, self._counters[c].ts)
-                        for c in dirty if c in self._counters]
+            counters = [(c, self._counters[c].source, self._counters[c].kwh, self._counters[c].ts,
+                         self._counters[c].margin_kwh) for c in dirty if c in self._counters]
         # Obliczenia i transakcja bez blokady pamięci.
         minute_rows, hourly, daily = [], {}, {}
         for (channel, ts), b in pending.items():
@@ -355,8 +440,12 @@ class EnergyStore:
                     [(c, k, b.p_sum, b.p_n, b.p_max, b.energy_wh) for (c, k), b in rows.items()],
                 )
             self._db.executemany(
-                "INSERT OR REPLACE INTO counter (channel, source, kwh, ts) VALUES (?, ?, ?, ?)", counters
+                "INSERT OR REPLACE INTO counter (channel, source, kwh, ts) VALUES (?, ?, ?, ?)",
+                [row[:4] for row in counters],
             )
+            margins = [(c, margin) for c, _, _, _, margin in counters if margin is not None]
+            if margins:
+                self._db.executemany("INSERT OR REPLACE INTO dtsu_margin (channel, kwh) VALUES (?, ?)", margins)
             self._db.execute("COMMIT")
         except sqlite3.Error as err:
             try:
@@ -432,7 +521,7 @@ class EnergyStore:
         for table, keep in (("minute", RAW_KEEP_DAYS), ("hourly", HOURLY_KEEP_DAYS)):
             limit = int(now - keep * 86400)
             with self._db_lock:
-                # Kolejne kanały przez indeks klucza głównego (bez SELECT DISTINCT po całej tabeli).
+                # Kolejne klucze kanałów (także oddawanie DTSU) przez indeks klucza głównego.
                 channels = [row[0] for row in self._db.execute(
                     f"WITH RECURSIVE c(ch) AS (SELECT min(channel) FROM {table} UNION ALL "
                     f"SELECT (SELECT min(channel) FROM {table} WHERE channel > c.ch) FROM c WHERE c.ch IS NOT NULL) "
@@ -460,156 +549,165 @@ class EnergyStore:
 
     # --- odczyt ---------------------------------------------------------------
 
-    def _pending_items(self, channel: int) -> Iterable[tuple[int, Bucket]]:
-        """Kubełki kanału z pamięci (czekające i w trakcie zapisu), skopiowane pod blokadą pamięci."""
-        with self._lock:
-            return [(ts, dataclasses.replace(b)) for source in (self._flushing, self._pending)
-                    for (c, ts), b in source.items() if c == channel]
-
-    def _grouped(self, channel: int, table: str, start: int, end: int, step: int) -> dict[int, list[Any]]:
-        """Suma mocy, liczba próbek, moc maks. i energia w przedziałach `step` sekund (tabela + pamięć)."""
-        out: dict[int, list[Any]] = {}
-
-        def add(key: int, p_sum: float, p_n: int, p_max: float | None, wh: float) -> None:
-            row = out.setdefault(key, [0.0, 0, None, 0.0])
-            row[0] += p_sum or 0.0
-            row[1] += p_n or 0
-            if p_max is not None:
-                row[2] = p_max if row[2] is None else max(row[2], p_max)
-            row[3] += wh or 0.0
-
-        for ts, p_sum, p_n, p_max, wh in self._db.execute(
-            f"SELECT ts, p_sum, p_n, p_max, energy_wh FROM {table} WHERE channel = ? AND ts >= ? AND ts < ?",
-            (channel, start, end),
+    def _grouped(
+        self, keys: tuple[int, int | None], table: str, start: int, end: int, step: int,
+        pending: list[tuple[int, int, Bucket]],
+    ) -> dict[int, ViewRow]:
+        """Moc i energia w przedziałach `step` sekund (tabela + pamięć)."""
+        out: dict[int, ViewRow] = {}
+        _, export_key = keys
+        for channel, ts, p_sum, p_n, p_max, wh in self._db.execute(
+            f"SELECT channel, ts, p_sum, p_n, p_max, energy_wh FROM {table} "
+            "WHERE channel IN (?, ?) AND ts >= ? AND ts < ?",
+            (*keys, start, end),
         ):
-            add(start + (ts - start) // step * step, p_sum, p_n, p_max, wh)
-        for ts, b in self._pending_items(channel):
-            if start <= ts < end:
-                add(start + (ts - start) // step * step, b.p_sum, b.p_n, b.p_max, b.energy_wh)
+            row = out.setdefault(start + (ts - start) // step * step, ViewRow())
+            row.add(channel == export_key, p_sum, p_n, p_max, wh)
+        for channel, ts, bucket in pending:
+            if channel in keys and start <= ts < end:
+                row = out.setdefault(start + (ts - start) // step * step, ViewRow())
+                row.add(channel == export_key, bucket.p_sum, bucket.p_n, bucket.p_max, bucket.energy_wh)
         return out
 
-    def _days(self, channel: int, first: str, last: str) -> dict[str, list[Any]]:
+    def _days(
+        self, keys: tuple[int, int | None], first: str, last: str, pending: list[tuple[int, int, Bucket]],
+    ) -> dict[str, ViewRow]:
         """Wiersze dzienne (włącznie z danymi z pamięci) dla dni first..last (YYYY-MM-DD)."""
-        out: dict[str, list[Any]] = {}
-        for day, p_sum, p_n, p_max, wh in self._db.execute(
-            "SELECT day, p_sum, p_n, p_max, energy_wh FROM daily WHERE channel = ? AND day >= ? AND day <= ?",
-            (channel, first, last),
+        out: dict[str, ViewRow] = {}
+        _, export_key = keys
+        for channel, day, p_sum, p_n, p_max, wh in self._db.execute(
+            "SELECT channel, day, p_sum, p_n, p_max, energy_wh FROM daily "
+            "WHERE channel IN (?, ?) AND day >= ? AND day <= ?",
+            (*keys, first, last),
         ):
-            out[day] = [p_sum, p_n, p_max, wh]
-        for ts, b in self._pending_items(channel):
+            row = out.setdefault(day, ViewRow())
+            row.add(channel == export_key, p_sum, p_n, p_max, wh)
+        for channel, ts, bucket in pending:
             day = self.day_of(ts)
             if first <= day <= last:
-                row = out.setdefault(day, [0.0, 0, None, 0.0])
-                row[0] += b.p_sum
-                row[1] += b.p_n
-                if b.p_max is not None:
-                    row[2] = b.p_max if row[2] is None else max(row[2], b.p_max)
-                row[3] += b.energy_wh
+                row = out.setdefault(day, ViewRow())
+                row.add(channel == export_key, bucket.p_sum, bucket.p_n, bucket.p_max, bucket.energy_wh)
         return out
 
-    def _power(self, channel: int, start: int, end: int, now: float) -> dict[str, Any] | None:
+    def _power(
+        self, channel: int, start: int, end: int, now: float, pending: list[tuple[int, int, Bucket]],
+    ) -> dict[str, Any]:
         """Średnia i maksymalna moc: co 5 minut z kubełków minutowych, a gdy już ich nie ma - co godzinę."""
         if start >= now - RAW_KEEP_DAYS * 86400 + 3600:
             table, step = "minute", POWER_STEP_SEC
         else:
             table, step = "hourly", 3600
-        rows = self._grouped(channel, table, start, end, step)
+        rows = self._grouped((channel, None), table, start, end, step, pending)
         points = [
-            [ts, round(r[0] / r[1], 2), None if r[2] is None else round(r[2], 2)]
-            for ts, r in sorted(rows.items()) if r[1] > 0
+            [ts, round(row.p_sum / row.p_n, 2), None if row.p_max is None else round(row.p_max, 2)]
+            for ts, row in sorted(rows.items()) if row.p_n > 0
         ]
         return {"step": step, "points": points}
 
-    def summary(self, channel: int, now: float | None = None) -> dict[str, Any]:
+    def _summary(self, channel: int, first: str, today: str) -> tuple[float, float, float | None]:
+        days = {d: wh for d, wh in self._db_days.get(channel, {}).items() if first <= d <= today}
+        for source in (self._flushing, self._pending):
+            for (c, ts), bucket in source.items():
+                if c == channel and bucket.energy_wh:
+                    day = self.day_of(ts)
+                    if first <= day <= today:
+                        days[day] = days.get(day, 0.0) + bucket.energy_wh
+        counter = self._counters.get(channel)
+        return round(days.get(today, 0.0), 3), round(sum(days.values()), 3), None if counter is None else counter.kwh
+
+    def summary(self, channel: int, now: float | None = None, *, bidirectional: bool = False) -> dict[str, Any]:
         """Energia dziś i w tym miesiącu (Wh) oraz ostatni stan licznika urządzenia. Bez SQL - wołane z pętli
         asyncio przy każdym odświeżeniu panelu; nie czeka na zapis bazy."""
         now = self._clock() if now is None else now
         today = self._local(now).date()
         today_key, first = today.isoformat(), today.replace(day=1).isoformat()
         with self._lock:
-            days = {d: wh for d, wh in self._db_days.get(channel, {}).items() if first <= d <= today_key}
-            for source in (self._flushing, self._pending):
-                for (c, ts), b in source.items():
-                    if c == channel and b.energy_wh:
-                        day = self.day_of(ts)
-                        if first <= day <= today_key:
-                            days[day] = days.get(day, 0.0) + b.energy_wh
-            counter = self._counters.get(channel)
-            return {
-                "today_wh": round(days.get(today_key, 0.0), 3),
-                "month_wh": round(sum(days.values()), 3),
-                "counter_kwh": None if counter is None else counter.kwh,
-            }
+            today_wh, month_wh, counter = self._summary(channel, first, today_key)
+            summary = {"today_wh": today_wh, "month_wh": month_wh, "counter_kwh": counter}
+            if bidirectional:
+                today_export, month_export, counter_export = self._summary(_export_key(channel), first, today_key)
+                summary.update(today_export_wh=today_export, month_export_wh=month_export, counter_export_kwh=counter_export)
+            return summary
 
-    def view(self, channel: int, view: str = "24h", anchor: str | None = None, now: float | None = None) -> dict[str, Any]:
+    def view(
+        self, channel: int, view: str = "24h", anchor: str | None = None, now: float | None = None,
+        *, bidirectional: bool = False,
+    ) -> dict[str, Any]:
         """Dane jednego wykresu: moc w czasie (24h, dzień) i słupki energii (godziny, dni albo miesiące)."""
         if view not in VIEWS:
             raise ValueError(f"widok: {', '.join(VIEWS)}")
         now = self._clock() if now is None else now
         with self._db_lock:  # w wątku (asyncio.to_thread); spójnie z zapisem: baza i pamięć z tej samej chwili
-            return self._view(channel, view, anchor, now)
+            return self._view(channel, view, anchor, now, bidirectional)
 
-    def _view(self, channel: int, view: str, anchor: str | None, now: float) -> dict[str, Any]:
+    def _view(self, channel: int, view: str, anchor: str | None, now: float, bidirectional: bool) -> dict[str, Any]:
+        keys = (channel, _export_key(channel) if bidirectional else None)
+        with self._lock:
+            pending = [(c, ts, dataclasses.replace(b)) for (c, ts), b in self._pending.items() if c in keys]
         today = self._local(now).date()
         prev = nxt = None
         slots: list[dict[str, Any]] = []
         power = None
-        total_day: list[Any] | None = None
+        total_day = None
         if view == "24h":
             end_hour = int(now // 3600 * 3600) + 3600
             start = end_hour - 24 * 3600
-            power = self._power(channel, int(now - 24 * 3600) // POWER_STEP_SEC * POWER_STEP_SEC, int(now) + 1, now)
-            rows = self._grouped(channel, "hourly", start, end_hour, 3600)
+            power = self._power(channel, int(now - 24 * 3600) // POWER_STEP_SEC * POWER_STEP_SEC, int(now) + 1, now, pending)
+            rows = self._grouped(keys, "hourly", start, end_hour, 3600, pending)
             for ts in range(start, end_hour, 3600):
-                slots.append(self._hour_slot(ts, rows.get(ts), now))
+                slots.append(self._hour_slot(ts, rows.get(ts), now, bidirectional))
             end = end_hour
         elif view == "day":
             day = dt.date.fromisoformat(anchor) if anchor else today
             start, end = self._midnight(day), self._midnight(day + dt.timedelta(days=1))
-            power = self._power(channel, start, end, now)
-            rows = self._grouped(channel, "hourly", start, end, 3600)
+            power = self._power(channel, start, end, now, pending)
+            rows = self._grouped(keys, "hourly", start, end, 3600, pending)
             for ts in range(start, end, 3600):
-                slots.append(self._hour_slot(ts, rows.get(ts), now))
+                slots.append(self._hour_slot(ts, rows.get(ts), now, bidirectional))
             prev, nxt = (day - dt.timedelta(days=1)).isoformat(), (day + dt.timedelta(days=1)).isoformat()
             # Suma dnia z tabeli dziennej: zostaje także po usunięciu danych godzinowych.
-            total_day = self._days(channel, day.isoformat(), day.isoformat()).get(day.isoformat())
+            total_day = self._days(keys, day.isoformat(), day.isoformat(), pending).get(day.isoformat())
         elif view == "month":
             first = dt.date.fromisoformat(anchor + "-01") if anchor else today.replace(day=1)
             count = calendar.monthrange(first.year, first.month)[1]
             last = first.replace(day=count)
-            rows_d = self._days(channel, first.isoformat(), last.isoformat())
+            rows_d = self._days(keys, first.isoformat(), last.isoformat(), pending)
             for i in range(count):
                 day = first + dt.timedelta(days=i)
-                slots.append(self._day_slot(day, rows_d.get(day.isoformat()), today))
+                slots.append(self._day_slot(day, rows_d.get(day.isoformat()), today, bidirectional))
             start, end = self._midnight(first), self._midnight(last + dt.timedelta(days=1))
             prev = (first - dt.timedelta(days=1)).strftime("%Y-%m")
             nxt = (last + dt.timedelta(days=1)).strftime("%Y-%m")
         else:  # year
             year = int(anchor) if anchor else today.year
-            rows_d = self._days(channel, f"{year}-01-01", f"{year}-12-31")
+            rows_d = self._days(keys, f"{year}-01-01", f"{year}-12-31", pending)
             for month in range(1, 13):
                 prefix = f"{year}-{month:02d}"
                 items = [r for d, r in rows_d.items() if d.startswith(prefix)]
                 first = dt.date(year, month, 1)
                 future = first > today
-                slots.append({
+                slot = {
                     "t": self._midnight(first),
                     "label": _MONTHS[month - 1],
                     "title": f"{_MONTHS[month - 1]} {year}",
-                    "wh": None if future or not items else round(sum(r[3] for r in items), 3),
-                    "max_w": max((r[2] for r in items if r[2] is not None), default=None),
-                })
+                    "wh": None if future or not items else round(sum(row.wh for row in items), 3),
+                    "max_w": max((row.p_max for row in items if row.p_max is not None), default=None),
+                }
+                if bidirectional:
+                    slot["export_wh"] = None if future or not items else round(sum(row.export_wh for row in items), 3)
+                slots.append(slot)
             start, end = self._midnight(dt.date(year, 1, 1)), self._midnight(dt.date(year + 1, 1, 1))
             prev, nxt = str(year - 1), str(year + 1)
         if end > now:
             nxt = None  # widok obejmuje teraz - dalej jest tylko przyszłość
-        total = sum(s["wh"] or 0.0 for s in slots)
-        if total_day is not None:
-            total = total_day[3]
-        oldest = self._db.execute("SELECT min(day) FROM daily WHERE channel = ?", (channel,)).fetchone()[0]
-        pending_days = [self.day_of(ts) for ts, _ in self._pending_items(channel)]
-        oldest = min([d for d in [oldest, *pending_days] if d], default=None)
-        return {
+        total = total_day.wh if total_day is not None else sum(s["wh"] or 0.0 for s in slots)
+        db_days = [
+            self._db.execute("SELECT min(day) FROM daily WHERE channel = ?", (key,)).fetchone()[0]
+            for key in keys if key is not None
+        ]
+        pending_days = [self.day_of(ts) for _, ts, _ in pending]
+        oldest = min((day for day in (*db_days, *pending_days) if day), default=None)
+        result = {
             "channel": channel,
             "view": view,
             "anchor": anchor,
@@ -626,25 +724,35 @@ class EnergyStore:
             "raw_keep_days": RAW_KEEP_DAYS,
             "hourly_keep_days": HOURLY_KEEP_DAYS,
         }
+        if bidirectional:
+            total_export = total_day.export_wh if total_day is not None else sum(s["export_wh"] or 0.0 for s in slots)
+            result["total_export_wh"] = round(total_export, 3)
+        return result
 
-    def _hour_slot(self, ts: int, row: list[Any] | None, now: float) -> dict[str, Any]:
+    def _hour_slot(self, ts: int, row: ViewRow | None, now: float, bidirectional: bool) -> dict[str, Any]:
         local = self._local(ts)
-        return {
+        slot = {
             "t": ts,
             "label": local.strftime("%H"),
             "title": f"{local.strftime('%d.%m.%Y %H:%M')} ({local.tzname()})",
-            "wh": None if ts > now or row is None else round(row[3], 3),
-            "max_w": None if row is None else row[2],
+            "wh": None if ts > now or row is None else round(row.wh, 3),
+            "max_w": None if row is None else row.p_max,
         }
+        if bidirectional:
+            slot["export_wh"] = None if ts > now or row is None else round(row.export_wh, 3)
+        return slot
 
-    def _day_slot(self, day: dt.date, row: list[Any] | None, today: dt.date) -> dict[str, Any]:
-        return {
+    def _day_slot(self, day: dt.date, row: ViewRow | None, today: dt.date, bidirectional: bool) -> dict[str, Any]:
+        slot = {
             "t": self._midnight(day),
             "label": str(day.day),
             "title": day.strftime("%d.%m.%Y"),
-            "wh": None if day > today or row is None else round(row[3], 3),
-            "max_w": None if row is None else row[2],
+            "wh": None if day > today or row is None else round(row.wh, 3),
+            "max_w": None if row is None else row.p_max,
         }
+        if bidirectional:
+            slot["export_wh"] = None if day > today or row is None else round(row.export_wh, 3)
+        return slot
 
 
 def backup_file(source: Path, target: Path) -> None:
