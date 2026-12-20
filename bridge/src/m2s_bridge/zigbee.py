@@ -37,6 +37,7 @@ import shutil
 import tempfile
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, AsyncIterator, Awaitable, Callable
 
@@ -64,6 +65,7 @@ TX_FAILURES_KEPT = 20
 JOIN_LIST_KEPT = 20
 JOIN_SLOW_SEC = 45
 JOIN_HISTORY_SEC = 600
+REMOTE_WAKE_SEC = 5.0  # naciśnięcie w trakcie nieudanej próby ma sens tylko tuż po wybudzeniu
 GROUP_PREFIX = "m2s:"  # nazwa natywnej grupy Zigbee dla grupy świateł łącznika
 GROUP_ID_RANGE = (0x0100, 0xFEFF)  # jak w zha: poniżej 0x0100 przydzielają piloty touchlink
 TAKEOVER_NAME = "takeover.json"  # kopia z Zigbee2MQTT czekająca na zapis do radia (zawiera klucz sieci)
@@ -283,10 +285,20 @@ class _RadioListener:
         missing = getattr(device, "node_desc", None) is None
         entry["_failure"] = "no_descriptor" if missing else "incomplete"
         log.warning("Zigbee: %s - %s", ieee, "brak Node Descriptor" if missing else "rozpoznanie nieukończone")
+        # Sygnał w czasie oczekiwania na odpowiedź nie uruchamia w zigpy drugiego
+        # odczytu. Wykorzystaj go raz, dopiero gdy zakończy się bieżące zadanie.
+        woke = entry.pop("_wake_at", None)
+        if woke is not None and time.monotonic() - woke <= REMOTE_WAKE_SEC:
+            self._service._queue_join_retry(device, entry)
 
     def handle_message(self, sender: Any, profile: int, cluster: int, src_ep: int, dst_ep: int, message: bytes) -> None:
         try:
             self._service._on_frame(str(sender.ieee), int(profile), int(cluster))
+            # Komenda pilota (Scenes, OnOff, LevelControl). Odpowiedzi na odczyty
+            # i raporty atrybutów nie są naciśnięciem i nie mogą zapętlić prób.
+            if (profile in (zm.PROFILE_HA, zm.PROFILE_ZLL) and cluster in (0x0005, zm.ONOFF, zm.LEVEL)
+                    and src_ep and len(message) >= 3 and message[0] & 0x0F == 0x01):
+                self._service._join_wake(sender)
         except Exception:  # noqa: BLE001 - słuchacz nie może przerwać obsługi ramki w zigpy
             log.exception("Zigbee: obsługa ramki")
 
@@ -1061,8 +1073,28 @@ class ZigbeeService:
             return
 
         def handle_join(*args: Any, **kwargs: Any) -> Any:
-            result = original(*args, **kwargs)
             ieee = kwargs.get("ieee", args[1] if len(args) > 1 else None)
+            nwk = kwargs.get("nwk", args[0] if args else None)
+            entry = self.joining.get(str(ieee))
+            device = None
+            if entry and entry["status"] == "joining" and ieee is not None:
+                device = getattr(app, "devices", {}).get(ieee)
+                # Drugie zgłoszenie pod tym samym adresem w zigpy 2.5.2
+                # anuluje oczekujące zapytania i cały wywiad. Zmianę adresu
+                # i obsługę blokad zostawiamy kontrolerowi.
+                if (getattr(device, "initializing", False) and device.nwk == nwk
+                        and not app._is_blocked(ieee) and nwk not in app._blocked_device_nwks):
+                    device.last_seen = datetime.now(timezone.utc)
+                    self._last_frame = self.clock()
+                    if kwargs.get("handle_rejoin", True):
+                        # Device_annce może być jedynym sygnałem pilota jeszcze
+                        # bez powiązania. Odpowiedź na wyszukanie adresu nim nie jest.
+                        self._join_wake(device)
+                    return None
+            result = original(*args, **kwargs)
+            if (getattr(device, "initializing", False) and self.joining.get(str(ieee)) is entry
+                    and not app._is_blocked(ieee)):
+                self._join_retrying(str(ieee))
             if ieee is not None and kwargs.get("handle_rejoin", True):
                 try:
                     self._alive(str(ieee), refresh=True)
@@ -1239,15 +1271,62 @@ class ZigbeeService:
             return item["_failure"]
         if age >= JOIN_SLOW_SEC and item["status"] in ("joining", "interview"):
             return "waiting"
+        if item.get("_retrying"):
+            return "retrying"
         return item["status"]
 
     def _join_entry(self, ieee: str, status: str, **extra: Any) -> None:
-        entry = self.joining.pop(ieee, {"ieee": ieee, "model": None, "manufacturer": None})
-        entry.pop("_failure", None)
+        # Zmiana etapu unieważnia wybudzenia i odroczone próby z poprzedniego.
+        prev = self.joining.pop(ieee, {})
+        entry = {"ieee": ieee, "model": prev.get("model"), "manufacturer": prev.get("manufacturer")}
         entry.update(status=status, at=time.time(), _t=time.monotonic(), **{k: v for k, v in extra.items() if v})
         self.joining[ieee] = entry
         while len(self.joining) > JOIN_LIST_KEPT:
             self.joining.popitem(last=False)
+
+    def _join_retrying(self, ieee: str) -> None:
+        self._join_entry(ieee, "joining", _retrying=True)
+        log.info("Zigbee: %s - urządzenie znów nadaje, ponowne rozpoznawanie", ieee)
+
+    def _join_wake(self, device: Any) -> None:
+        entry = self.joining.get(str(device.ieee))
+        if not entry or entry["status"] != "joining" or device.is_initialized or device.reinterviewing:
+            return
+        if device.initializing:
+            # Przytrzymanie przycisku może dać serię ramek w jednej próbie.
+            now = time.monotonic()
+            if not entry.get("_queued") and (not entry.get("_retrying") or now - entry["_t"] >= 1):
+                entry["_wake_at"] = now
+            return
+        self._queue_join_retry(device, entry)
+
+    def _queue_join_retry(self, device: Any, entry: dict[str, Any]) -> None:
+        if not entry.get("_queued"):
+            # handle_message jest przed automatycznym schedule_initialize w zigpy,
+            # a device_init_failure jeszcze wewnątrz kończącego się zadania.
+            entry["_queued"] = True
+            asyncio.get_running_loop().call_soon(self._resume_join, device, entry)
+
+    def _resume_join(self, device: Any, entry: dict[str, Any]) -> None:
+        if not entry.pop("_queued", False):
+            return
+        ieee = str(device.ieee)
+        if (self.joining.get(ieee) is not entry or entry["status"] != "joining"
+                or not self.running or self._lost.is_set() or self._z2s_busy):
+            return
+        app = self.gateway.application_controller
+        if (app.devices.get(device.ieee) is not device or app._is_blocked(device.ieee)
+                or device.is_initialized or device.reinterviewing):
+            return
+        # Zwykła ramka zazwyczaj już uruchomiła próbę. Nigdy nie przerywamy
+        # istniejącego zadania ani nie odtwarzamy gestu wybudzającego.
+        try:
+            if not device.initializing:
+                device.schedule_initialize()
+            if device.initializing:
+                self._join_retrying(ieee)
+        except Exception:  # noqa: BLE001 - błąd sterownika nie może przerwać obsługi następnej ramki
+            log.exception("Zigbee: %s - nie udało się wznowić rozpoznawania", ieee)
 
     def _on_gateway_event(self, event: Any) -> None:
         name = getattr(event, "event", None)
@@ -1278,6 +1357,9 @@ class ZigbeeService:
                 self._rewatch(ieee)  # przebudowa po ponownym rozpoznaniu: nowe obiekty klastrów
         elif name == "device_left" and ieee:
             log.info("Zigbee: urządzenie %s opuściło sieć", ieee)
+            if entry := self.joining.get(ieee):
+                entry.pop("_wake_at", None)
+                entry.pop("_queued", None)
             self._mark(ieee)
         elif name == "device_removed" and ieee:
             self._join_entry(ieee, "removed")

@@ -5,6 +5,7 @@
 odbiór ramek APS i zdarzeń, strażnik. Pomijany bez bibliotek Zigbee (dodatek `zigbee`)."""
 
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 
@@ -231,6 +232,139 @@ async def test_received_frames_reach_zigpy(box, tmp_path, monkeypatch):
         assert got[1].dst.addr_mode == t.AddrMode.Group and got[1].dst_ep is None
     finally:
         await app.shutdown()
+
+
+@pytest.fixture
+async def pending_remote(tmp_path, monkeypatch):
+    """Rzeczywiste planowanie odczytów w zigpy, bez łączenia z radiem."""
+    app = zncp_radio.ControllerApplication(_config(tmp_path))
+    app.state.node_info.nwk = t.NWK(0)
+    remote = app.add_device(t.EUI64.convert("00:11:22:33:44:55:66:77"), t.NWK(0x1234))
+    service = zb.ZigbeeService(zm.ZigbeeSettings(), None, tmp_path)
+    service.gateway = SimpleNamespace(application_controller=app, devices={})
+    service.state = "running"
+    service._listen_radio(app)
+    service._join_entry(str(remote.ieee), "joining")
+    attempts = []
+
+    async def descriptor():
+        gate = asyncio.Event()
+        attempts.append(gate)
+        await gate.wait()
+        raise TimeoutError
+
+    monkeypatch.setattr(remote, "get_node_descriptor", descriptor)
+
+    def press():
+        app.packet_received(t.ZigbeePacket(
+            src=t.AddrModeAddress(t.AddrMode.NWK, remote.nwk), dst=t.AddrModeAddress(t.AddrMode.NWK, t.NWK(0)),
+            src_ep=1, dst_ep=1, profile_id=0x0104, cluster_id=6, data=t.SerializableBytes(b"\x11\x01\x01"),
+        ))
+
+    try:
+        yield service, app, remote, press, attempts
+    finally:
+        service._lost.set()
+        if service._flush_handle:
+            service._flush_handle.cancel()
+        for unsub in service._unsubs:
+            unsub()
+        if remote.initializing:
+            remote.cancel_initialization()
+            await asyncio.gather(remote._initialize_task, return_exceptions=True)
+
+
+async def test_wake_after_failure_uses_native_retry_once_even_after_history_expires(pending_remote):
+    service, app, remote, press, attempts = pending_remote
+    first = remote.schedule_initialize()
+    await asyncio.sleep(0)
+    attempts[0].set()
+    await first
+    assert service.status()["joining"][0]["status"] == "no_descriptor"
+    service.joining[str(remote.ieee)]["_t"] -= zb.JOIN_HISTORY_SEC + 1
+    assert not service.status()["joining"]
+    press()
+    retry = remote._initialize_task
+    for _ in range(4):
+        press()
+    await asyncio.sleep(0)
+    assert len(attempts) == 2 and service.status()["joining"][0]["status"] == "retrying"
+    app.handle_join(nwk=remote.nwk, ieee=remote.ieee, parent_nwk=None)
+    app.handle_join(remote.nwk, remote.ieee, None, handle_rejoin=False)
+    await asyncio.sleep(0)
+    assert remote._initialize_task is retry and not retry.done() and len(attempts) == 2
+    attempts[1].set()
+    await retry
+    await asyncio.sleep(0)
+    assert len(attempts) == 2 and not remote.initializing
+    assert not service.permit_open
+
+
+async def test_rejoin_same_address_resumes_after_failure_and_new_address_restarts(pending_remote):
+    service, app, remote, _, attempts = pending_remote
+    first = remote.schedule_initialize()
+    await asyncio.sleep(0)
+    attempts[0].set()
+    await first
+    app.handle_join(remote.nwk, remote.ieee, None)
+    await asyncio.sleep(0)
+    retry = remote._initialize_task
+    assert len(attempts) == 2 and service.status()["joining"][0]["status"] == "retrying"
+    app.handle_join(t.NWK(0x4567), remote.ieee, None)
+    await asyncio.sleep(0)
+    assert retry.cancelled() and len(attempts) == 3 and remote.nwk == 0x4567
+
+
+@pytest.mark.parametrize("signal", ["press", "announce", "lookup", "old", "response", "no_signal"])
+async def test_wake_during_descriptor_read_retries_only_on_recent_activity(pending_remote, signal):
+    service, app, remote, press, attempts = pending_remote
+    first = remote.schedule_initialize()
+    await asyncio.sleep(0)
+    if signal in ("press", "old"):
+        press()
+        press()
+        if signal == "old":
+            service.joining[str(remote.ieee)]["_wake_at"] -= zb.REMOTE_WAKE_SEC + 1
+    elif signal == "response":
+        app.listener_event("handle_message", remote, 260, 6, 1, 1, b"\x18\x01\x0b")
+    elif signal in ("announce", "lookup"):
+        app.handle_join(remote.nwk, remote.ieee, None, handle_rejoin=signal == "announce")
+    assert remote._initialize_task is first
+    attempts[0].set()
+    await first
+    await asyncio.sleep(0)
+    if signal in ("press", "announce"):
+        assert len(attempts) == 2 and service.status()["joining"][0]["status"] == "retrying"
+        attempts[1].set()
+        await remote._initialize_task
+        await asyncio.sleep(0)
+        assert len(attempts) == 2
+    else:
+        assert len(attempts) == 1
+    assert service.status()["joining"][0]["status"] == "no_descriptor"
+    assert not remote.initializing
+
+
+@pytest.mark.parametrize("change", ["none", "ready", "interview", "left", "removed", "lost", "blocked", "replaced"])
+async def test_deferred_remote_retry_respects_lifecycle(pending_remote, change):
+    service, app, remote, _, attempts = pending_remote
+    # Sterownik przekazał komendę, ale sam nie rozpoczął wywiadu.
+    for _ in range(3):
+        app.listener_event("handle_message", remote, 260, 8, 1, 1, b"\x11\x01\x03")
+    if change == "lost":
+        service._lost.set()
+    elif change == "blocked":
+        app._blocked_devices = frozenset({remote.ieee})
+    elif change == "replaced":
+        app.devices.pop(remote.ieee)
+    elif change == "left":
+        service._on_gateway_event(SimpleNamespace(event="device_left", ieee=remote.ieee))
+    elif change != "none":
+        service._join_entry(str(remote.ieee), change)
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    assert len(attempts) == int(change == "none")
+    assert not service.permit_open
 
 
 async def test_join_and_leave_events(box, tmp_path, monkeypatch):

@@ -9,6 +9,7 @@ import asyncio
 import io
 import json
 import zipfile
+from unittest.mock import AsyncMock
 
 import pytest
 import yaml
@@ -109,6 +110,49 @@ async def test_join_without_channel_with_name(tmp_path):
     candidate = next(c for c in manager.snapshot()["candidates"] if c["node_id"] == str(key))
     assert candidate["transport"] == "zigbee" and candidate["control"] is not None  # światło sterowane z panelu
     await finish(task)
+
+
+@pytest.mark.parametrize("target", ["none", "channel"])
+async def test_remote_wakes_after_window_closes_without_replaying_press_or_adding_channel(tmp_path, target):
+    gateway = FakeGateway([])
+    manager, service, task = await make(tmp_path, gateway)
+    app = gateway.application_controller
+    ieee = "00:11:22:33:44:55:66:77"
+    remote = Info(ieee=ieee, node_desc=None, initializing=False, is_initialized=False, reinterviewing=False)
+    remote.schedule_initialize = lambda: setattr(remote, "initializing", True)
+    app.devices = {ieee: remote}
+    app._is_blocked = lambda _: False
+    service._bind_new_remote = AsyncMock()
+    try:
+        await manager.start_zigbee_join(60, target)
+        gateway.emit(Event("device_joined", device_info=remote))
+        app.radio_listeners[0].device_init_failure(remote)
+        await service.permit(0)
+        app.radio_listeners[0].handle_message(remote, 260, 6, 1, 1, b"\x11\x01\x01")
+        await asyncio.sleep(0)
+        assert manager.zigbee_view()["joining"][0]["status"] == "retrying"
+        assert not manager.actions_view()["remotes"]["remotes"]
+        model = "TRADFRI on/off switch"
+        device = gateway.add({
+            "ieee": ieee, "model": model, "manufacturer": "IKEA of Sweden", "power_source": "Battery",
+            "logical_type": "EndDevice", "endpoints": {"1": {
+                "profile": 260, "device_type": 2080, "in": {"0": {}, "1": {}, "3": {}, "4096": {}},
+                "out": [3, 4, 6, 8, 25, 4096],
+            }},
+        })
+        gateway.emit(Event("device_fully_initialized", device_info=Info(
+            ieee=ieee, model=model, pairing_status=Info(name="INITIALIZED"))))
+        await asyncio.sleep(0.1)
+        service._bind_new_remote.assert_awaited_once_with(device.device)
+        pilot, = manager.actions_view()["remotes"]["remotes"]
+        assert pilot["model_label"] == "IKEA E1743" and pilot["last"] is None
+        assert len(pilot["gestures"]) == 5
+        device.emit_zha_event({"endpoint_id": 1, "cluster_id": 6, "command": "off", "args": []})
+        pilot, = manager.actions_view()["remotes"]["remotes"]
+        assert pilot["last"]["key"] == "1:off"
+        assert manager.config.devices == () and app.permits == [60, 0]
+    finally:
+        await finish(task)
 
 
 async def test_local_plug_control_does_not_turn_meter_into_switch(tmp_path):
