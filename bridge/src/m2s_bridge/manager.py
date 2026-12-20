@@ -795,6 +795,7 @@ class Manager:
                     "kind": LIGHT_TO_GROUP[member_type],
                     "compatible_groups": [g for g in GROUP_TYPES if member_type in GROUP_LIGHT_TYPES[g]],
                     "label": label,
+                    "product": attrs.get("0/40/3"),
                     "available": bool(node["available"]),
                     "supla_channel": dev.supla_channel if dev else None,
                 }

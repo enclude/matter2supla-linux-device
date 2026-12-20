@@ -2936,7 +2936,9 @@ function groupMemberNodes(groups) {
 const LIGHT_RANGE = { light_dimmer_group: "WW", light_group: "WS", light_rgb_group: "CWS" };
 function groupLampLabel(lamp) {
   const range = lamp.compatible_groups?.length === 0 ? "" : LIGHT_RANGE[lamp.kind];
-  return [lamp.label, range, nodeName(lamp.node_id)].filter(Boolean).join(" · ");
+  const model = String(lamp.product || "").trim();
+  const showModel = model && !lamp.label.toLowerCase().includes(model.toLowerCase());
+  return [lamp.label, showModel && model, range, nodeName(lamp.node_id)].filter(Boolean).join(" · ");
 }
 
 function groupPreview(lights, groups) {

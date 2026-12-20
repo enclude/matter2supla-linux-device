@@ -28,6 +28,8 @@ async def test_group_compatible_lights(tmp_path, kind, accepted):
              label=label, available=True, supla_channel=None)
         for index, label in enumerate(labels)
     ]
+    lights[1]["product"] = "TRADFRI bulb GU10 WS 345lm"
+    lights[2]["product"] = lights[2]["label"]
     for index, lamp in enumerate(lights[:3]):
         lamp["compatible_groups"] = group_kinds[:index + 1]
     lights.extend(
@@ -75,6 +77,8 @@ async def test_group_compatible_lights(tmp_path, kind, accepted):
             await page.click("#group-preview-count")
             preview = page.locator("#group-preview-list li")
             assert [text.split(" · ")[0] for text in await preview.all_inner_texts()] == accepted
+            if "WS" in accepted:
+                assert "WS · TRADFRI bulb GU10 WS 345lm" in await preview.nth(accepted.index("WS")).inner_text()
             assert not requests
             await page.get_by_role("button", name="Utwórz grupę").click()
             details = page.locator("#groups details", has_text=group["caption"])
@@ -86,6 +90,9 @@ async def test_group_compatible_lights(tmp_path, kind, accepted):
             assert await details.evaluate("row => row.open")
             assert await page.locator("#groups details[open]").count() == 1
             assert [text.split(" · ")[0] for text in await boxes.all_inner_texts()] == accepted
+            if "WS" in accepted:
+                assert "WS · TRADFRI bulb GU10 WS 345lm" in await boxes.nth(accepted.index("WS")).inner_text()
+            assert "CWS · CWS · CWS" not in await boxes.nth(accepted.index("CWS")).inner_text()
             for box in await boxes.get_by_role("checkbox").all():
                 await box.check()
             page.once("dialog", lambda dialog: dialog.accept())

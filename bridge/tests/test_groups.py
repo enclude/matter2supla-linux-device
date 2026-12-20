@@ -182,7 +182,8 @@ async def test_group_is_one_channel_and_singles_stay(paths):
     assert snapshot["lights"] == [
         {"node_id": "3", "endpoint": 1, "kind": "light_group",
          "compatible_groups": ["light_group", "light_dimmer_group"],
-         "label": manager.config.devices[0].caption, "available": True, "supla_channel": 0}
+         "label": manager.config.devices[0].caption, "product": snapshot["devices"][0]["product"],
+         "available": True, "supla_channel": 0}
     ]
     with pytest.raises(ManagerError):
         await manager.set_group_members(group.name, [(9, 1)])  # nie ma takiego światła
