@@ -6438,6 +6438,8 @@ async function actionsAct(fn, statusBox, editKey, success = "Zapisano.") {
 }
 
 function updateRemoteStatus(card, r) {
+  const name = card.querySelector(".remote-name");
+  if (!readingSelection(name)) actionText(name, r.name || (r.transport === "zigbee" ? "Pilot Zigbee" : "Pilot Matter"));
   const status = card.querySelector(".remote-state");
   status.classList.toggle("ready", r.online);
   status.classList.toggle("off", !r.online);
@@ -6477,9 +6479,9 @@ function remoteCard(r, data) {
   const card = el("article", "act-card");
   card.dataset.remote = r.node_id;
   const header = el("header");
-  const head = el("h3", null, r.name || (r.transport === "zigbee" ? "Pilot Zigbee" : "Pilot Matter"));
+  const head = el("h3");
   head.id = "remote-heading-" + r.node_id;
-  head.append(...transportBadges(transportsOf(r)));
+  head.append(el("span", "remote-name"), ...transportBadges(transportsOf(r)));
   header.append(head, el("span", "remote-state state"));
   card.setAttribute("aria-labelledby", head.id);
   const last = el("p", "remote-last");
@@ -6549,7 +6551,8 @@ function remoteCard(r, data) {
   const rename = el("button", null, "Zmień nazwę");
   rename.id = "remote-rename-" + r.node_id;
   rename.onclick = () => {
-    const name = prompt("Nazwa pilota w panelu", r.name || "");
+    const current = actionsUi.data.remotes.remotes.find(item => item.node_id === r.node_id);
+    const name = prompt("Nazwa pilota w panelu", current?.name || "");
     if (name !== null) actionsAct(() => post("/api/remotes/" + r.node_id + "/name", { name }), status);
   };
   tools.append(rename);
