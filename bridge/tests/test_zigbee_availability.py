@@ -33,6 +33,7 @@ from zigbee_fakes import (
 
 T0 = 1_700_000_000.0  # last_seen urządzeń w atrapach
 SETTINGS = ZigbeeSettings(radio="znp", path="/dev/zigbee")
+RADIO_CHECK_SETTINGS = ZigbeeSettings(radio="znp", path="/dev/zigbee", ping_sec=60, ping_failures=2)
 PLUG_STATE = "m2s/zigbee/0011223344556601/1/onoff/state"
 PLUG_SET = "m2s/zigbee/0011223344556601/1/onoff/set"
 PLUG_DEVICE = {"name": "plug_zb", "transport": "zigbee", "ieee": PLUG_IEEE, "endpoint": 1, "type": "onoff", "supla_channel": 0}
@@ -106,32 +107,32 @@ async def tick(service, clock, at):
     return started
 
 
-async def test_unplugged_mains_device_goes_offline_after_two_missed_pings(data_dir):
+async def test_unplugged_mains_device_goes_offline_after_four_missed_pings(data_dir):
     core, recorder, gateway, service, clock, task = await start(data_dir, [plug_snapshot(on=True)])
     plug = gateway.devices[PLUG_IEEE]
     basic = plug.cluster(1, 0)
     assert '"state": 1' in recorder.last(PLUG_STATE)
     start_at = clock.now
-    assert await tick(service, clock, start_at + 59) == []  # po starcie najpierw cisza `ping_sec`
-    assert [ieee for ieee, _ in await tick(service, clock, start_at + 60)] == [PLUG_IEEE]
+    assert await tick(service, clock, start_at + 179) == []  # po starcie najpierw cisza `ping_sec`
+    assert [ieee for ieee, _ in await tick(service, clock, start_at + 180)] == [PLUG_IEEE]
     assert basic.reads == [[0]]  # ZCLVersion z klastra Basic
     assert service._health[PLUG_IEEE].failures == 0
     plug.last_seen = clock.now  # odpowiedź odświeża last_seen w zigpy
 
     plug.unplug()
     unplugged_at = clock.now
-    assert await tick(service, clock, unplugged_at + 59) == []
-    await tick(service, clock, unplugged_at + 60)
-    assert service._health[PLUG_IEEE].failures == 1
-    assert '"state": 1' in recorder.last(PLUG_STATE)  # jedno nieudane pytanie to jeszcze nie offline
-    assert await tick(service, clock, unplugged_at + 89) == []  # ponowne pytanie po połowie odstępu
-    await tick(service, clock, unplugged_at + 90)
+    for failures, offset in enumerate((180, 270, 360, 450), start=1):
+        assert await tick(service, clock, unplugged_at + offset - 1) == []
+        assert [ieee for ieee, _ in await tick(service, clock, unplugged_at + offset)] == [PLUG_IEEE]
+        assert service._health[PLUG_IEEE].failures == failures
+        if failures < 4:
+            assert recorder.last(PLUG_STATE) == '{"state": 1}'
+    offline_at = clock.now
     assert recorder.last(PLUG_STATE) == '{"state": -1}'
     assert service.status()["availability"]["offline"] == [PLUG_IEEE]
     assert service.device_info(zigbee_key(PLUG_IEEE))["available"] is False
-    # niedostępne: rzadkie sprawdzanie (powrót bez ogłoszenia się), bez zalewania sieci
-    assert await tick(service, clock, unplugged_at + 90 + zb.OFFLINE_PING_SEC - 1) == []
-    assert len(await tick(service, clock, unplugged_at + 90 + zb.OFFLINE_PING_SEC)) == 1
+    assert await tick(service, clock, offline_at + 59) == []
+    assert [ieee for ieee, _ in await tick(service, clock, offline_at + 60)] == [PLUG_IEEE]
     # komenda do niedostępnego urządzenia jest odrzucona od razu (i panel dostaje błąd)
     assert not await core.send_command(core.devices[0], "On")
     await stop(task)
@@ -139,10 +140,10 @@ async def test_unplugged_mains_device_goes_offline_after_two_missed_pings(data_d
 
 async def test_silent_but_answering_device_stays_available(data_dir):
     core, recorder, gateway, service, clock, task = await start(data_dir, [plug_snapshot(on=True)])
-    for minute in range(1, 6):
-        await tick(service, clock, T0 + 5 + 60 * minute)
+    for index in range(1, 6):
+        await tick(service, clock, T0 + 5 + 180 * index)
         gateway.devices[PLUG_IEEE].last_seen = clock.now
-    assert len(gateway.devices[PLUG_IEEE].cluster(1, 0).reads) == 5  # jedno pytanie na minutę ciszy
+    assert len(gateway.devices[PLUG_IEEE].cluster(1, 0).reads) == 5
     assert all(p != '{"state": -1}' for p in recorder.values(PLUG_STATE))
     await stop(task)
 
@@ -155,13 +156,30 @@ async def test_device_that_reports_is_never_pinged(data_dir):
     await stop(task)
 
 
-async def test_failed_command_confirms_with_one_ping_then_offline(data_dir):
+async def test_devices_overview_includes_radio_transmission_for_each_device(data_dir):
+    core, recorder, gateway, service, clock, task = await start(
+        data_dir, [plug_snapshot(), contact_snapshot()])
+    overview = {item["ieee"]: item for item in service.devices_overview()}
+    assert overview[PLUG_IEEE]["transmission"] is None
+    stats = {"failed": 3}
+    gateway.application_controller.device_transmission = {PLUG_IEEE: stats}
+    overview = {item["ieee"]: item for item in service.devices_overview()}
+    assert overview[PLUG_IEEE]["transmission"] == stats
+    assert overview[CONTACT_IEEE]["transmission"] is None
+    await stop(task)
+
+
+async def test_failed_commands_start_pings_but_device_needs_four_misses_to_go_offline(data_dir):
     core, recorder, gateway, service, clock, task = await start(data_dir, [plug_snapshot(on=False)])
     plug = gateway.devices[PLUG_IEEE]
     plug.unplug()
-    assert not await core.send_command(core.devices[0], "On")  # błąd trafia do panelu (False -> ManagerError)
-    await settle()
-    assert plug.cluster(1, 0).reads == [[0]]  # jedno potwierdzenie, bez czekania na takt
+    for failures in range(1, 5):
+        assert not await core.send_command(core.devices[0], "On")
+        await settle()
+        assert plug.cluster(1, 0).reads == [[0]] * failures  # pytanie bez czekania na takt
+        assert service._health[PLUG_IEEE].failures == failures
+        if failures < 4:
+            assert recorder.last(PLUG_STATE) == '{"state": 0}'
     assert recorder.last(PLUG_STATE) == '{"state": -1}'
     assert "brak odpowiedzi" in service.status()["tx_failures"][0]["error"]
     await stop(task)
@@ -182,11 +200,13 @@ async def test_failed_command_during_radio_link_break_does_not_mark_device(data_
     assert not await core.send_command(core.devices[0], "On")
     await settle()
     assert plug.cluster(1, 0).reads == [[0]]
+    assert service._health[PLUG_IEEE].failures == 0
     assert recorder.last(PLUG_STATE) == '{"state": 0}'  # bez „offline”
     link["ok"] = True  # łącze wróciło - teraz brak odpowiedzi to już urządzenie
     assert not await core.send_command(core.devices[0], "On")
     await settle()
-    assert recorder.last(PLUG_STATE) == '{"state": -1}'
+    assert service._health[PLUG_IEEE].failures == 1
+    assert recorder.last(PLUG_STATE) == '{"state": 0}'
     await stop(task)
 
 
@@ -215,7 +235,8 @@ async def test_failed_write_or_read_also_counts(data_dir):
     with pytest.raises(ZigbeeError):
         await service.write_attribute(zigbee_key(PLUG_IEEE), "1/6/16387", 1)
     await settle()
-    assert recorder.last(PLUG_STATE) == '{"state": -1}'
+    assert service._health[PLUG_IEEE].failures == 1
+    assert recorder.last(PLUG_STATE) == '{"state": 1}'
     await stop(task)
 
 
@@ -244,8 +265,8 @@ async def test_offline_device_returns_with_fresh_state_on_announce(data_dir):
     core, recorder, gateway, service, clock, task = await start(data_dir, [plug_snapshot(on=True)])
     plug = gateway.devices[PLUG_IEEE]
     plug.unplug()
-    assert not await core.send_command(core.devices[0], "Off")
-    await settle()
+    for offset in (180, 270, 360, 450):
+        await tick(service, clock, T0 + 5 + offset)
     assert recorder.last(PLUG_STATE) == '{"state": -1}'
     published = len(recorder.published)
     plug.plug_in()
@@ -262,8 +283,9 @@ async def test_any_frame_brings_offline_device_back(data_dir):
     core, recorder, gateway, service, clock, task = await start(data_dir, [plug_snapshot(on=True)])
     plug = gateway.devices[PLUG_IEEE]
     plug.unplug()
-    assert not await core.send_command(core.devices[0], "Off")
-    await settle()
+    for offset in (180, 270, 360, 450):
+        await tick(service, clock, T0 + 5 + offset)
+    assert recorder.last(PLUG_STATE) == '{"state": -1}'
     plug.plug_in()
     gateway.application_controller.frame(PLUG_IEEE)  # zwykły raport
     await settle()
@@ -296,7 +318,7 @@ async def test_pings_are_staggered_capped_and_oldest_first(data_dir):
         snapshot["last_seen"] = T0 - index  # ostatni najdłużej milczy
         snapshots.append(snapshot)
     core, recorder, gateway, service, clock, task = await start(data_dir, snapshots, devices=())
-    clock.now = T0 + 100
+    clock.now = T0 + 200
     service._started_at = 0.0  # łącznik działa od dawna - liczy się tylko last_seen
     service.ping_spacing = 1.0
     started = service.keepalive_round()
@@ -304,7 +326,7 @@ async def test_pings_are_staggered_capped_and_oldest_first(data_dir):
     assert [ieee[-2:] for ieee, _ in started] == ["07", "06", "05", "04", "03"]
     assert len(service.keepalive_round()) == 3  # pozostałe w następnym takcie, trwające pytania pominięte
     assert service.keepalive_round() == []
-    assert service.ping_interval(10) == 60 and service.ping_interval(120) == 120  # 1 s na urządzenie
+    assert service.ping_interval(10) == 180 and service.ping_interval(200) == 200  # 1 s na urządzenie
     await stop(task)
 
 
@@ -328,7 +350,7 @@ async def test_at_most_two_pings_in_flight(data_dir):
 
     for device in gateway.devices.values():
         device.cluster(1, 0).read_attributes = slow_read
-    clock.now += 60
+    clock.now += 180
     assert len(service.keepalive_round()) == 5
     await asyncio.sleep(0.05)
     assert peak == zb.PING_CONCURRENCY == 2
@@ -363,24 +385,18 @@ async def test_group_stays_available_while_one_light_answers(data_dir):
     topic = state_topic("m2s", core.devices[0])
     assert not recorder.last(topic).startswith("-1")
     gateway.devices[BULB_IEEE].unplug()
-    clock.now += 60
-    service.keepalive_round()
-    await settle()
-    clock.now += 30
-    service.keepalive_round()
-    await settle()
+    start_at = clock.now
+    for offset in (180, 270, 360, 450):
+        await tick(service, clock, start_at + offset)
     assert service.status()["availability"]["offline"] == [BULB_IEEE]
     assert not recorder.last(topic).startswith("-1")  # druga żarówka odpowiada - grupa dostępna
     assert await core.send_command(core.devices[0], "Off")
     assert gateway.devices[BULB2_IEEE].cluster(1, 6).calls == [("off", {})]
     assert gateway.devices[BULB_IEEE].cluster(1, 6).calls == []  # niedostępna nie dostaje komendy
     gateway.devices[BULB2_IEEE].unplug()
-    clock.now += 60
-    service.keepalive_round()
-    await settle()
-    clock.now += 30
-    service.keepalive_round()
-    await settle()
+    start_at = clock.now
+    for offset in (180, 270, 360, 450):
+        await tick(service, clock, start_at + offset)
     assert recorder.last(topic).startswith("-1")
     await stop(task)
 
@@ -412,7 +428,8 @@ async def test_radio_that_stopped_transmitting_is_reconnected(data_dir, monkeypa
     wszystkie urządzenia zasilane z sieci niedostępne i żadnej ramki od RADIO_STALL_SEC - łącznik łączy się
     z radiem od nowa, ponawia coraz rzadziej, a panel dostaje ostrzeżenie do pierwszej ramki."""
     monkeypatch.setattr(zb, "RETRY_MIN_SEC", 0.01)
-    core, recorder, gateway, service, clock, task = await start(data_dir, [plug_snapshot(on=True)])
+    core, recorder, gateway, service, clock, task = await start(
+        data_dir, [plug_snapshot(on=True)], settings=RADIO_CHECK_SETTINGS)
     started = clock.now
     gateway.application_controller.radio_alive = False   # samo radio też nie odpowiada
     gateway.devices[PLUG_IEEE].unplug()
@@ -447,7 +464,7 @@ async def test_radio_that_stopped_transmitting_is_reconnected(data_dir, monkeypa
 async def test_radio_is_not_reconnected_while_some_device_answers_or_network_is_open(data_dir, monkeypatch):
     monkeypatch.setattr(zb, "RETRY_MIN_SEC", 0.01)
     core, recorder, gateway, service, clock, task = await start(
-        data_dir, [plug_snapshot(on=True), bulb_snapshot(BULB_IEEE)])
+        data_dir, [plug_snapshot(on=True), bulb_snapshot(BULB_IEEE)], settings=RADIO_CHECK_SETTINGS)
     started = clock.now
     gateway.devices[PLUG_IEEE].unplug()
     for at in (60, 90, 120, zb.RADIO_STALL_SEC, zb.RADIO_STALL_SEC + 60):
@@ -468,7 +485,8 @@ async def test_silent_devices_with_answering_radio_are_not_a_radio_failure(data_
     """Jedyne urządzenie zasilane z sieci wyjęte z prądu: wszystko milczy, ale radio odpowiada na pytanie -
     łącznik nie łączy się z radiem od nowa i nie pokazuje ostrzeżenia „Radio Zigbee nie nadaje”."""
     monkeypatch.setattr(zb, "RETRY_MIN_SEC", 0.01)
-    core, recorder, gateway, service, clock, task = await start(data_dir, [plug_snapshot(on=True)])
+    core, recorder, gateway, service, clock, task = await start(
+        data_dir, [plug_snapshot(on=True)], settings=RADIO_CHECK_SETTINGS)
     started = clock.now
     gateway.devices[PLUG_IEEE].unplug()
     for at in (60, 90, zb.RADIO_STALL_SEC):

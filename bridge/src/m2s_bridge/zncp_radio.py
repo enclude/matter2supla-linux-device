@@ -134,6 +134,7 @@ class ControllerApplication(zigpy.application.ControllerApplication):
         super().__init__(config)
         self._client: zncp.NcpClient | None = None
         self._annce_seen: dict[t.EUI64, float] = {}
+        self.device_transmission: dict[str, dict[str, Any]] = {}
         self.resync_requests = 0
         self.link_retries = 0  # ponowne połączenia z pudełkiem po PING bez odpowiedzi
         self.on_resync: Callable[[str], None] | None = None  # dla ZigbeeService: odświeżenie stanu urządzeń
@@ -382,6 +383,25 @@ class ControllerApplication(zigpy.application.ControllerApplication):
 
     # --- nadawanie ---
 
+    def _destination_ieee(self, dst: t.AddrModeAddress) -> str | None:
+        # Rozwiąż krótki adres przed wysłaniem. Po ponownym dołączeniu może się zmienić.
+        if dst.addr_mode not in (t.AddrMode.NWK, t.AddrMode.IEEE):
+            return None
+        try:
+            return str(self.get_device_with_address(dst).ieee)
+        except KeyError:
+            return None
+
+    def _record_delivery(self, ieee: str | None, error: str | None = None) -> None:
+        if ieee is None:
+            return
+        stats = self.device_transmission.setdefault(ieee, {"sent": 0, "failed": 0})
+        stats["sent"] += 1
+        if error is not None:
+            stats["failed"] += 1
+            stats["last_error"] = error
+            stats["last_error_at"] = time.time()
+
     async def send_packet(self, packet: t.ZigbeePacket) -> None:
         dst = packet.dst
         assert dst is not None and dst.address is not None
@@ -404,17 +424,27 @@ class ControllerApplication(zigpy.application.ControllerApplication):
             profile=int(packet.profile_id), cluster=int(packet.cluster_id or 0),
             asdu=packet.data.serialize(), tx_options=tx, radius=int(packet.radius or 0))
         async with self._limit_concurrency(priority=packet.priority):
+            ieee = self._destination_ieee(dst)
             for attempt in range(3):
                 try:
                     await self.client.send(params)
+                    self._record_delivery(ieee)
                     return
                 except zncp.NcpError as err:
                     if err.status in SEND_RETRY_STATUSES and attempt < 2:
                         await asyncio.sleep(0.2 * (attempt + 1))
                         continue
+                    if err.status == zncp.E_DELIVERY and err.stack_code:
+                        reason = f"APS 0x{err.stack_code:02X}"
+                    elif err.status is not None:
+                        reason = f"ZNCP 0x{err.status:02X}"
+                    else:
+                        reason = "łącze z radiem"
+                    self._record_delivery(ieee, reason)
                     raise zigpy.exceptions.DeliveryError(f"pudełko Zigbee: {err}",
                                                          status=err.stack_code or err.status) from None
                 except zigpy.exceptions.ControllerException as err:
+                    self._record_delivery(ieee, "połączenie z kontrolerem")
                     raise zigpy.exceptions.DeliveryError(str(err)) from None
 
     # --- odbiór ---

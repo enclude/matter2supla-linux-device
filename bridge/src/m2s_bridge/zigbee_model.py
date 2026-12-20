@@ -54,6 +54,8 @@ PREFERRED_CHANNELS = (15, 20, 25, 11)
 DEFAULT_BAUDRATE = {"znp": 115200, "ezsp": 115200, "ziggurat": 460800, "m2s-ncp": 115200}
 DEFAULT_PATH = {"znp": "/dev/zigbee", "ezsp": "/dev/zigbee", "ziggurat": "ws://127.0.0.1:9999",
                 "m2s-ncp": "box:///config/radios.json"}
+DEFAULT_PING_SEC = 180
+DEFAULT_PING_FAILURES = 4
 DB_NAME = "zigbee.db"
 BACKUP_NAME = "coordinator_backup.json"  # format Open Coordinator Backup (jak w Zigbee2MQTT)
 SETUP_NAME = "setup.json"  # wybór z pierwszego uruchomienia: nowa sieć albo przejęcie z kopii
@@ -74,8 +76,8 @@ class ZigbeeSettings:
     # Sprawdzanie urządzeń zasilanych z sieci (zigbee.py): po tylu sekundach ciszy łącznik pyta urządzenie
     # (0 = wyłączone, zostaje tylko `mains_unavailable_sec` biblioteki), po tylu nieudanych pytaniach z rzędu
     # urządzenie jest niedostępne.
-    ping_sec: int = 60
-    ping_failures: int = 2
+    ping_sec: int = DEFAULT_PING_SEC
+    ping_failures: int = DEFAULT_PING_FAILURES
     # Zwłoka „offline” po utracie radia (sekundy): tylko pudełko z koordynatorem, bo sieć działa w nim dalej.
     offline_grace_sec: int = 0
 
@@ -108,7 +110,7 @@ def settings_from_env(env: dict[str, str] | None = None) -> ZigbeeSettings:
     flow = env.get("M2S_ZIGBEE_FLOW_CONTROL", "").strip().lower() or None
     if flow not in (None, "hardware", "software"):
         raise ZigbeeError("M2S_ZIGBEE_FLOW_CONTROL: hardware, software albo puste")
-    ping = number("M2S_ZIGBEE_PING", 60, 0, 3600)
+    ping = number("M2S_ZIGBEE_PING", DEFAULT_PING_SEC, 0, 3600)
     if ping is not None and 0 < ping < 30:
         raise ZigbeeError(f"M2S_ZIGBEE_PING: 0 (wyłączone) albo 30-3600, jest {ping}")
     return ZigbeeSettings(
@@ -120,8 +122,8 @@ def settings_from_env(env: dict[str, str] | None = None) -> ZigbeeSettings:
         channel=number("M2S_ZIGBEE_CHANNEL", None, CHANNELS[0], CHANNELS[-1]),
         mains_unavailable_sec=number("M2S_ZIGBEE_MAINS_TIMEOUT", 600, 60, 86400) or 600,
         battery_unavailable_sec=number("M2S_ZIGBEE_BATTERY_TIMEOUT", 21600, 600, 7 * 86400) or 21600,
-        ping_sec=60 if ping is None else ping,
-        ping_failures=number("M2S_ZIGBEE_PING_FAILURES", 2, 1, 10) or 2,
+        ping_sec=DEFAULT_PING_SEC if ping is None else ping,
+        ping_failures=number("M2S_ZIGBEE_PING_FAILURES", DEFAULT_PING_FAILURES, 1, 10) or DEFAULT_PING_FAILURES,
         offline_grace_sec=number("M2S_ZIGBEE_OFFLINE_GRACE", 90 if radio == "m2s-ncp" else 0, 0, 600) or 0,
     )
 

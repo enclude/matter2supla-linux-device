@@ -81,15 +81,16 @@ REMOTE_BIND_TRY_SEC = 9.0
 
 # Dostępność urządzeń zasilanych z sieci. Biblioteka zha uznaje je za niedostępne dopiero po
 # `consider_unavailable_mains` ciszy i dwóch nieudanych pytaniach (co 30-45 s), czyli po 10 min z hakiem
-# przy naszym `M2S_ZIGBEE_MAINS_TIMEOUT`. Łącznik pyta sam: urządzenie milczące `ping_sec` (60 s) dostaje
-# odczyt jednego atrybutu, a po `ping_failures` (2) nieudanych odczytach z rzędu jest niedostępne.
+# przy naszym `M2S_ZIGBEE_MAINS_TIMEOUT`. Łącznik pyta sam: urządzenie milczące `ping_sec` (domyślnie 180 s)
+# dostaje odczyt jednego atrybutu. Po `ping_failures` (domyślnie 4) nieudanych odczytach z rzędu
+# urządzenie jest niedostępne.
 # Urządzeń na baterii (uśpionych) nie pytamy nigdy - zostaje im czas biblioteki.
 KEEPALIVE_TICK_SEC = 5.0
 PINGS_PER_TICK = 5  # najwyżej tyle nowych pytań na takt ...
 PING_SPACING_SEC = 1.0  # ... startujących co sekundę; przy wielu urządzeniach odstęp rośnie (1 s na urządzenie)
 PING_CONCURRENCY = 2
 PING_TIMEOUT_SEC = 8.0
-OFFLINE_PING_SEC = 300.0  # urządzenie niedostępne: sprawdzamy rzadko (powrót bez ogłoszenia się)
+OFFLINE_PING_SEC = 60.0  # sprawdzanie powrotu niedostępnego urządzenia bez ogłoszenia się
 REFRESH_DELAY_SEC = 1.0  # po ponownym dołączeniu urządzenie kończy start, zanim zapytamy o stan
 REFRESH_TIMEOUT_SEC = 5.0
 ZDO_DEVICE_ANNCE = 0x0013
@@ -1310,7 +1311,7 @@ class ZigbeeService:
         )
 
     def ping_interval(self, count: int) -> float:
-        """Cisza do pierwszego pytania: `ping_sec`, a przy wielu urządzeniach 1 s na urządzenie (np. 120 s przy 120)."""
+        """Cisza do pierwszego pytania: `ping_sec` lub 1 s na urządzenie, jeśli daje dłuższy odstęp."""
         return max(float(self.settings.ping_sec), count * PING_SPACING_SEC)
 
     def due_pings(self, now: float) -> list[Any]:
@@ -1426,16 +1427,14 @@ class ZigbeeService:
         services = " ".join(os.environ.get("M2S_ZIGBEE_SERVICES", "").split())
         return f"docker compose restart {services + ' ' if services else ''}bridge"
 
-    def _start_ping(self, device: Any, delay: float = 0.0, confirm: bool = False) -> None:
+    def _start_ping(self, device: Any, delay: float = 0.0) -> None:
         health = self._health_of(str(device.ieee))
         health.pinging = True
         health.last_try = self.clock()
-        self._spawn(self._ping(device, delay, confirm), "sprawdzenie")
+        self._spawn(self._ping(device, delay), "sprawdzenie")
 
-    async def _ping(self, device: Any, delay: float, confirm: bool) -> None:
-        """Odczyt jednego atrybutu; każda odpowiedź (także odmowa) znaczy, że urządzenie żyje.
-
-        `confirm` - sprawdzenie po nieudanej komendzie: brak odpowiedzi od razu oznacza „niedostępne”."""
+    async def _ping(self, device: Any, delay: float) -> None:
+        """Odczyt jednego atrybutu; każda odpowiedź (także odmowa) znaczy, że urządzenie żyje."""
         ieee = str(device.ieee)
         health = self._health_of(ieee)
         error: BaseException | None = None
@@ -1463,14 +1462,14 @@ class ZigbeeService:
         if not await self._radio_link_ok():
             log.debug("Zigbee: %s bez odpowiedzi w czasie przerwy w łączu z radiem - nie liczy się", ieee)
             return
-        health.failures = max(health.failures + 1, self.settings.ping_failures if confirm else 0)
+        health.failures += 1
         log.debug("Zigbee: %s nie odpowiada (%d z rzędu): %s", ieee, health.failures, _describe(error))
         if health.failures >= self.settings.ping_failures and not health.offline:
             health.offline = True
             health.returning = False
             log.warning(
-                "Zigbee: urządzenie %s nie odpowiada (%s) - niedostępne",
-                ieee, "po nieudanej komendzie" if confirm else f"{health.failures} pytania z rzędu",
+                "Zigbee: urządzenie %s nie odpowiada na %d pytań z rzędu - niedostępne",
+                ieee, health.failures,
             )
             self._mark(ieee)
 
@@ -1493,7 +1492,7 @@ class ZigbeeService:
         health = self._health_of(str(device.ieee))
         if health.offline or health.pinging:
             return
-        self._start_ping(device, confirm=True)
+        self._start_ping(device)
 
     def _on_frame(self, ieee: str, profile: int, cluster: int) -> None:
         """Ramka od urządzenia (słuchacz zigpy) - wywoływane dla każdej ramki, więc tanio."""
@@ -1854,6 +1853,8 @@ class ZigbeeService:
         """Wszystkie urządzenia w sieci (bez koordynatora) dla listy w panelu - także nierozpoznane do końca.
 
         Bez wartości atrybutów i bez zapytań do urządzeń; dostępność według zha i według łącznika osobno."""
+        app = getattr(self.gateway, "application_controller", None)
+        transmission = getattr(app, "device_transmission", {})
         result = []
         for device in self._devices():
             ieee = str(device.ieee)
@@ -1870,6 +1871,7 @@ class ZigbeeService:
                 "health": None if health is None else {
                     "failures": health.failures, "offline": health.offline, "returning": health.returning},
                 "pinged": self.settings.ping_sec > 0 and self._pingable(device),
+                "transmission": transmission.get(ieee),
                 "join_status": joining["status"] if joining else None,
             })
         return result

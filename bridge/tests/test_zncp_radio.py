@@ -113,6 +113,7 @@ async def test_restores_backup_with_keys(box, tmp_path, keys_api):
 async def test_send_packet_mapping_and_errors(box, tmp_path):
     app = await _app(tmp_path)
     try:
+        app.add_device(BULB, t.NWK(0xA228))
         await app.send_packet(t.ZigbeePacket(
             dst=t.AddrModeAddress(addr_mode=t.AddrMode.NWK, address=t.NWK(0xA228)), src_ep=1, dst_ep=1,
             profile_id=0x0104, cluster_id=0x0006, data=t.SerializableBytes(b"\x01\x22\x02"),
@@ -138,6 +139,11 @@ async def test_send_packet_mapping_and_errors(box, tmp_path):
                 dst=t.AddrModeAddress(addr_mode=t.AddrMode.NWK, address=t.NWK(0xA228)), src_ep=1, dst_ep=1,
                 profile_id=0x0104, cluster_id=6, data=t.SerializableBytes(b"\x01\x24\x02")))
         assert err.value.status == 0xA7
+        # Dwa sukcesy i błąd do jednej żarówki. Bez grupy i rozgłoszenia.
+        assert list(app.device_transmission) == [str(BULB)]
+        stats = app.device_transmission[str(BULB)]
+        assert (stats["sent"], stats["failed"], stats["last_error"]) == (3, 1, "APS 0xA7")
+        assert stats["last_error_at"] > 0
     finally:
         await app.shutdown()
 

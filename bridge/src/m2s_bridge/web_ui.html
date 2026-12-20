@@ -4094,6 +4094,11 @@ function zbDetails(d) {
   const linksRow = (term, links) => addFact(channels, term, links);
   if (d.channels.length) linksRow("Kanały SUPLA", zbChannelLinks(d.channels, "kanał"));
   if (d.groups.length) linksRow("Grupy", zbChannelLinks(d.groups, "grupa na kanale"));
+  if (d.transmission) {
+    const tx = d.transmission;
+    addFact(channels, "Wysyłki do urządzenia", `${tx.sent} od startu obsługi Zigbee, w tym błędów: ${tx.failed}`);
+    if (tx.last_error) addFact(channels, "Ostatni błąd wysyłki", `${tx.last_error} · ${timeAgo(tx.last_error_at)}`);
+  }
   if (d.remote) addFact(channels, "Pilot", "przyciski przypisuje się w Automatyzacjach (na telefonie w Akcjach)");
   if (!d.channels.length && !d.groups.length && d.no_channel_reason) addFact(channels, "Bez kanału", d.no_channel_reason);
   const tools = el("div", "actions");

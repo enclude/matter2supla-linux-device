@@ -314,7 +314,7 @@ def test_settings_from_env():
     assert settings.channel == 20
     settings = zm.settings_from_env({"M2S_ZIGBEE_RADIO": "znp", "M2S_ZIGBEE_PATH": "/dev/ttyACM0"})
     assert settings.path == "/dev/ttyACM0" and settings.baudrate == 115200
-    assert (settings.ping_sec, settings.ping_failures, settings.mains_unavailable_sec) == (60, 2, 600)
+    assert (settings.ping_sec, settings.ping_failures, settings.mains_unavailable_sec) == (180, 4, 600)
     settings = zm.settings_from_env({"M2S_ZIGBEE_RADIO": "znp", "M2S_ZIGBEE_PING": "0", "M2S_ZIGBEE_PING_FAILURES": "3"})
     assert settings.ping_sec == 0 and settings.ping_failures == 3
     assert zm.settings_from_env({"M2S_ZIGBEE_RADIO": "znp", "M2S_ZIGBEE_PING": "120"}).ping_sec == 120
