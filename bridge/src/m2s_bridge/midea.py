@@ -328,6 +328,9 @@ class MideaService:
                 "indoor": state.indoor if state else None, "outdoor": state.outdoor if state else None,
                 "target": state.target if state else None, "min": state.minimum if state else 16,
                 "max": state.maximum if state else 30, "modes": list(state.modes) if state else [],
+                "fan_speed": state.fan_speed if state else None,
+                "fan_speeds": list(state.fan_speeds) if state else [],
+                "fan_custom": state.fan_custom if state else False,
                 "last_seen": live.seen, "error": live.error,
                 "channel": channels.get((id_, AC_TYPE)), "thermometer": channels.get((id_, TEMP_TYPE)),
             })

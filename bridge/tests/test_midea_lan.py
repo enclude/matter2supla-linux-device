@@ -10,6 +10,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, call
 
 import pytest
+from msmart.device.AC.command import CapabilitiesResponse, SetStateCommand
+from msmart.device.CC.command import ControlCommand, ControlId
 from yarl import URL
 
 from m2s_bridge import midea_lan as lan
@@ -185,17 +187,23 @@ def test_bad_commands(mode, target):
         lan.Command(mode, target)
 
 
-def _ac_state(mode=2, target=23.5):
+def _ac_state(mode=2, target=23.5, *, fan=102, powered=True):
     body = bytearray(22)
-    body[0:4] = bytes([0xC0, 1, mode * 32 + int(target) - 16 + (16 if target % 1 else 0), 102])
+    body[0:4] = bytes([0xC0, powered, mode * 32 + int(target) - 16 + (16 if target % 1 else 0), fan])
     body[11:13] = bytes([95, 255])
     return lan.StateResponse(memoryview(body))
 
 
-def _cc_state():
+def _ac_capabilities(fan):
+    return CapabilitiesResponse(memoryview(bytes([0xB5, 2, 0x10, 0x02, 1, fan, 0x14, 0x02, 1, 1])))
+
+
+def _cc_state(*, fan=8, adjustable=False):
     body = bytearray(90)
     body[:2] = bytes([1, 254])
-    body[8], body[11], body[13], body[31], body[34] = 1, 127, 225, 1, 8
+    body[8:12] = bytes([1, 112, 140, 127])
+    body[13], body[31], body[32], body[34] = 225, 1, adjustable, fan
+    body[26:31] = bytes([1, 2, 3, 5, 6])
     return lan.QueryResponse(memoryview(body))
 
 
@@ -267,4 +275,103 @@ async def test_invalid_target_keeps_fresh_reading_after_change_to_fan():
         await conn.send(lan.Command(None, 22))
     assert rejected.value.reading is state
     conn.ac.apply.assert_not_awaited()
+    conn.close()
+
+
+@pytest.mark.parametrize("speed", [True, False, "80", 80.0, 0, 101, [], "TURBO"])
+def test_invalid_fan_speed(speed):
+    with pytest.raises(lan.MideaError, match="prędkość wentylatora"):
+        lan.Command(None, None, speed)
+
+
+@pytest.mark.parametrize("mode", ["OFF", "DRY", "ON"])
+def test_explicit_mode_must_allow_fan_speed(mode):
+    with pytest.raises(lan.MideaError, match="W tym trybie"):
+        lan.Command(mode, None, "HIGH")
+
+
+@pytest.mark.parametrize("mode", ["OFF", "DRY"])
+async def test_fan_speed_rejected_if_fresh_mode_is_off_or_dry(mode):
+    conn = lan.Connection(UNIT)
+    state = lan.Reading(mode, 20, None, None, ("COOL", "DRY"), 16, 30, "LOW", ("LOW", "HIGH"))
+    conn.read = AsyncMock(return_value=state)
+    conn.ac.apply = AsyncMock()
+    with pytest.raises(lan.CommandRejected) as rejected:
+        await conn.send(lan.Command(None, None, "HIGH"))
+    assert rejected.value.reading is state
+    conn.ac.apply.assert_not_awaited()
+    conn.close()
+
+
+async def test_ac_fan_capabilities_and_fresh_custom_confirmation():
+    conn = lan.Connection(lan.Endpoint(IP, 456, 2, lan.AC))
+    ac = conn.ac
+    ac._online = ac._supported = True
+    ac._send_command_get_response_with_class = AsyncMock(return_value=_ac_capabilities(1))
+    transport = ac._send_commands_get_responses = AsyncMock(side_effect=[
+        [_ac_state(fan=58)], [_ac_state(fan=40, powered=False)], [], [_ac_state(fan=80)],
+    ])
+    before = await conn.open(None)
+    assert before.fan_speed == 58
+    assert before.fan_custom and before.fan_speeds == ("AUTO", "SILENT", "LOW", "MEDIUM", "HIGH", "MAX")
+
+    command = lan.Command("COOL", None, 80)
+    after = await conn.send(command)
+    writes = [args[0] for args, _ in transport.await_args_list if isinstance(args[0], SetStateCommand)]
+    assert len(writes) == 1
+    assert writes[0].power_on and writes[0].fan_speed == 80
+    assert after.fan_speed == "HIGH" and command.confirmed(after)
+    assert not command.confirmed(replace(after, fan_speed="MEDIUM"))
+    assert not command.confirmed(replace(after, mode="DRY"))
+    conn.close()
+
+
+async def test_ac_limits_speeds_to_successful_capability_query_and_reports_unknown():
+    conn = lan.Connection(lan.Endpoint(IP, 456, 2, lan.AC))
+    ac = conn.ac
+    ac._online = ac._supported = True
+    ac._send_command_get_response_with_class = AsyncMock(side_effect=[None, _ac_capabilities(3)])
+    ac._send_commands_get_responses = AsyncMock(return_value=[_ac_state(fan=110)])
+
+    before = await conn.open(None)
+    assert before.fan_speed is None and not before.fan_speeds and not before.fan_custom
+    assert not lan.Command(None, None, "AUTO").confirmed(before)
+    after = await conn.open(None)
+    assert after.fan_speed is None and after.fan_speeds == ("LOW", "HIGH") and not after.fan_custom
+    with pytest.raises(lan.CommandRejected, match="procentowej"):
+        await conn.send(lan.Command(None, None, 80))
+    with pytest.raises(lan.CommandRejected, match="wybranej prędkości"):
+        await conn.send(lan.Command(None, None, "AUTO"))
+    conn.close()
+
+
+@pytest.mark.parametrize("adjustable", [True, False])
+async def test_cc_fan_uses_discrete_supported_levels(adjustable):
+    conn = lan.Connection(lan.Endpoint(IP, 456, 2, lan.CC))
+    ac = conn.ac
+    ac._online = ac._supported = True
+    response = _cc_state(adjustable=adjustable)
+    ac._send_commands_get_responses = AsyncMock(return_value=[response])
+
+    before = await conn.open(None)
+    assert before.fan_speed == "AUTO" and not before.fan_custom
+    assert before.fan_speeds == (
+        ("AUTO", "L1", "L2", "L3", "L4", "L5", "L6", "L7") if adjustable else ("AUTO",)
+    )
+    with pytest.raises(lan.CommandRejected, match="procentowej"):
+        await conn.send(lan.Command(None, None, 5))
+
+    command = lan.Command(None, None, "L5")
+    if adjustable:
+        transport = ac._send_commands_get_responses = AsyncMock(side_effect=[
+            [response], [], [_cc_state(fan=5, adjustable=True)],
+        ])
+        after = await conn.send(command)
+        writes = [cmd for args, _ in transport.await_args_list for cmd in args[0]
+                  if isinstance(cmd, ControlCommand)]
+        assert len(writes) == 1 and writes[0]._controls == {ControlId.FAN_SPEED: ac.FanSpeed.L5}
+        assert after.fan_speed == "L5" and command.confirmed(after)
+    else:
+        with pytest.raises(lan.CommandRejected, match="wybranej prędkości"):
+            await conn.send(command)
     conn.close()

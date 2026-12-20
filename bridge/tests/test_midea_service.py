@@ -37,9 +37,14 @@ class FakeAC:
         return self.state
 
     async def send(self, command):
+        try:
+            command.check(self.state)
+        except lan.MideaError as err:
+            raise lan.CommandRejected(str(err), self.state) from None
         self.commands.append(command)
         self.state = replace(self.state, mode=command.mode or self.state.mode,
-                             target=command.target or self.state.target)
+                             target=command.target or self.state.target,
+                             fan_speed=command.fan_speed or self.state.fan_speed)
         return self.state
 
     def close(self):

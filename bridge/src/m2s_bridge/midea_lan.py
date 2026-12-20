@@ -42,6 +42,9 @@ AC, CC = 0xAC, 0xCC
 PORT = 6444
 MODES = ("AUTO", "COOL", "HEAT", "DRY", "FAN")
 SETPOINT_MODES = ("AUTO", "COOL", "HEAT")
+FAN_MODES = (*SETPOINT_MODES, "FAN")
+_FAN_SPEEDS = ("AUTO", "SILENT", "LOW", "MEDIUM", "HIGH", "MAX", "L1", "L2", "L3", "L4", "L5", "L6", "L7")
+_AC_PERCENTAGES = {speed.name: speed.value for speed in AirConditioner.FanSpeed if 1 <= speed.value <= 100}
 
 
 class MideaError(Exception):
@@ -198,6 +201,9 @@ class Reading:
     modes: tuple[str, ...]
     minimum: float
     maximum: float
+    fan_speed: str | int | None = None
+    fan_speeds: tuple[str, ...] = ()
+    fan_custom: bool = False
 
 
 class CommandRejected(MideaError):
@@ -212,16 +218,24 @@ class CommandRejected(MideaError):
 class Command:
     mode: str | None
     target: float | None
+    fan_speed: str | int | None = None
 
     def __post_init__(self) -> None:
-        if self.mode not in (*MODES, "ON", "OFF", None) or (self.mode is None and self.target is None):
-            raise MideaError("Wybierz tryb klimatyzatora albo podaj temperaturę.")
+        if self.mode not in (*MODES, "ON", "OFF", None) or (
+                self.mode is None and self.target is None and self.fan_speed is None):
+            raise MideaError("Wybierz tryb, temperaturę lub prędkość wentylatora.")
         if self.target is not None:
             if self.mode not in (*SETPOINT_MODES, None):
                 raise MideaError("W tym trybie nie można ustawić temperatury.")
             if (type(self.target) not in (int, float) or not 16 <= self.target <= 30
                     or self.target * 2 != int(self.target * 2)):
                 raise MideaError("Podaj temperaturę od 16 do 30°C co 0,5°C.")
+        if self.fan_speed is not None:
+            if self.mode not in (*FAN_MODES, None):
+                raise MideaError("W tym trybie nie można ustawić prędkości wentylatora.")
+            if not ((type(self.fan_speed) is str and self.fan_speed in _FAN_SPEEDS)
+                    or (type(self.fan_speed) is int and 1 <= self.fan_speed <= 100)):
+                raise MideaError("Wybierz prędkość wentylatora albo podaj całkowity procent od 1 do 100.")
 
     def check(self, current: Reading) -> None:
         if self.mode in MODES and self.mode not in current.modes:
@@ -231,24 +245,51 @@ class Command:
                 raise MideaError("Najpierw wybierz grzanie, chłodzenie lub tryb automatyczny.")
             if not current.minimum <= self.target <= current.maximum:
                 raise MideaError(f"Ustaw temperaturę od {current.minimum:g} do {current.maximum:g}°C.")
+        if self.fan_speed is not None:
+            if (self.mode or current.mode) not in FAN_MODES:
+                raise MideaError("Najpierw wybierz grzanie, chłodzenie, nawiew albo tryb automatyczny.")
+            if isinstance(self.fan_speed, str):
+                if self.fan_speed not in current.fan_speeds:
+                    raise MideaError("Ten klimatyzator nie obsługuje wybranej prędkości wentylatora.")
+            elif not current.fan_custom:
+                raise MideaError("Ten klimatyzator nie obsługuje procentowej prędkości wentylatora.")
 
     def confirmed(self, reading: Reading) -> bool:
         if self.mode == "ON":
             return reading.mode != "OFF"
-        return (self.mode is None or self.mode == reading.mode) and (
-            self.target is None or self.target == reading.target
-        )
+        if ((self.mode is not None and self.mode != reading.mode)
+                or (self.target is not None and self.target != reading.target)):
+            return False
+        if self.fan_speed is None:
+            return True
+        if reading.mode not in FAN_MODES or (type(self.fan_speed) is int and not reading.fan_custom):
+            return False
+        if self.fan_speed == reading.fan_speed:
+            return True
+        if not reading.fan_custom:
+            return False
+        requested = _AC_PERCENTAGES.get(self.fan_speed) if isinstance(self.fan_speed, str) else self.fan_speed
+        reported = _AC_PERCENTAGES.get(reading.fan_speed) if isinstance(reading.fan_speed, str) else reading.fan_speed
+        return requested is not None and requested == reported
 
 
 class _ConfirmedState:
     # online w msmart oznacza dowolną odpowiedź, np. na zapytanie o wilgotność.
     # Nie wolno potwierdzić polecenia wartością wpisaną lokalnie przed apply().
     fresh = False
+    reported_fan_speed: int | None = None
+    fan_capabilities_known = False
 
     def _update_state(self, response: Any) -> None:
         super()._update_state(response)
         if isinstance(response, (StateResponse, QueryResponse)):
+            # SDK zamienia nieznaną wartość na domyślne AUTO. Potwierdzamy to, co zwróciło urządzenie.
+            self.reported_fan_speed = response.fan_speed
             self.fresh = True
+
+    def _update_capabilities(self, response: Any) -> None:
+        super()._update_capabilities(response)
+        self.fan_capabilities_known = True
 
 
 class _AC(_ConfirmedState, AirConditioner):
@@ -256,7 +297,20 @@ class _AC(_ConfirmedState, AirConditioner):
 
 
 class _CC(_ConfirmedState, CommercialAirConditioner):
-    pass
+    def _update_capabilities(self, response: QueryResponse) -> None:
+        # CC bez dogrzewania nie zwraca trybów tej funkcji. SDK wymaga listy.
+        if response.supported_aux_modes is None:
+            response.supported_aux_modes = [self.AuxHeatMode.OFF.value]
+        super()._update_capabilities(response)
+
+
+def _read_fan(ac: _AC | _CC) -> tuple[str | int | None, tuple[str, ...], bool]:
+    supported = {speed.name for speed in ac.supported_fan_speeds} if ac.fan_capabilities_known else set()
+    custom = isinstance(ac, _AC) and ac.fan_capabilities_known and ac.supports_custom_fan_speed
+    raw = ac.reported_fan_speed
+    name = next((speed.name for speed in ac.FanSpeed if speed.value == raw), None)
+    selected = raw if custom and name not in supported and type(raw) is int and 1 <= raw <= 100 else name
+    return selected, tuple(speed for speed in _FAN_SPEEDS if speed in supported), custom
 
 
 def _mode_name(mode: Any) -> str:
@@ -332,7 +386,7 @@ class Connection:
         if minimum > maximum:
             raise MideaError("Klimatyzator zgłosił nieobsługiwany zakres nastaw.")
         return Reading(mode, target, _degrees(ac.indoor_temperature, -50), _degrees(ac.outdoor_temperature),
-                       tuple(m for m in MODES if m in supported), minimum, maximum)
+                       tuple(m for m in MODES if m in supported), minimum, maximum, *_read_fan(ac))
 
     async def send(self, command: Command) -> Reading:
         ac = self.ac
@@ -350,6 +404,8 @@ class Connection:
             ac.power_state = command.mode != "OFF"
         if command.target is not None:
             ac.target_temperature = command.target
+        if command.fan_speed is not None:
+            ac.fan_speed = ac.FanSpeed[command.fan_speed] if isinstance(command.fan_speed, str) else command.fan_speed
         self._lan.single_attempt = True
         try:
             await ac.apply()
