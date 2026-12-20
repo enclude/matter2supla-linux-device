@@ -203,6 +203,7 @@ class EnergyStore:
         self._flushing: dict[tuple[int, int], Bucket] = {}  # kubełki w trakcie zapisu (widoczne dla odczytów)
         self._counters: dict[int, Counter] = {}
         self._dirty_counters: set[int] = set()
+        self._dtsu_reset: set[int] = set()
         self._db_days: dict[int, dict[str, float]] = {}     # kanał -> dzień -> energia z bazy (bieżący miesiąc)
         self._last_flush = clock()
         self._last_prune = 0.0
@@ -313,6 +314,7 @@ class EnergyStore:
         bucket = self._bucket(key, now)
         bucket.counter_kwh = kwh
         if base is None or base.source != source or base.margin_kwh is None:
+            self._dtsu_reset.discard(key)
             self._counters[key] = Counter(source, kwh, now, DTSU_STEP_KWH)
             return
 
@@ -321,6 +323,12 @@ class EnergyStore:
         elapsed = ts - base.ts
         limit = base.margin_kwh + MAX_POWER_W * elapsed / 3_600_000
         delta = kwh - base.kwh
+        # Jeden zaniżony odczyt i powrót do poprzedniego stanu nie są zużyciem.
+        # Dopiero dwa kolejne odczyty poniżej bazy potwierdzają reset rejestru.
+        if delta < -BACKWARD_TOLERANCE_KWH and key not in self._dtsu_reset:
+            self._dtsu_reset.add(key)
+            return
+        self._dtsu_reset.discard(key)
         if delta < 0:
             if -delta <= BACKWARD_TOLERANCE_KWH:
                 kwh = base.kwh

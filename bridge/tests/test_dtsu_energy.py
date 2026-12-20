@@ -97,6 +97,17 @@ def test_dtsu_rebases_after_source_change_reset_or_impossible_jump(tmp_path, cap
     store.close()
 
 
+def test_dtsu_single_low_sample_does_not_inflate_history_even_after_flush(tmp_path):
+    start = at(12, 16, 12, 0)
+    store = EnergyStore(tmp_path / "energy.db", WARSAW, lambda: start + 40)
+    for index, values in enumerate(((100, 8), (99.9, 8.1), (100, 8), (100.1, 8.1))):
+        store.sample_dtsu(CHANNEL, "dtsu-a", reading(*values), start + index * 10)
+        store.flush()
+    totals = store.summary(CHANNEL, bidirectional=True)
+    assert (totals["today_wh"], totals["today_export_wh"]) == (100.0, 100.0)
+    store.close()
+
+
 def test_dtsu_outage_spreads_both_directions_and_keeps_daily_sums(tmp_path):
     start, end = at(1, 31, 22, 30), at(2, 1, 2, 30)
     path = tmp_path / "energy.db"
