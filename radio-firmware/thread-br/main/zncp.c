@@ -509,6 +509,9 @@ static void aps_confirm(const ezb_apsde_data_confirm_t *c)
     respond(hit->link, M2S_ZNCP_SEND, hit->req_id, r, 2);
     if (c->status != 0) {
         s_st.send_failed++;
+        s_st.last_aps_error = c->status;
+    } else {
+        s_st.aps_confirmed++;
     }
     hit->used = false;
 }
@@ -893,6 +896,7 @@ static void do_send(const req_t *r)
     ezb_err_t e = ezb_apsde_data_request(&req);
     s_st.aps_tx++;
     if (e != EZB_ERR_NONE) {
+        s_st.aps_rejected++;
         if (slot) {
             slot->used = false;
         }
@@ -911,6 +915,7 @@ static void expire_pending(void)
     int64_t now = box_now_ms();
     for (int i = 0; i < MAX_PENDING; i++) {
         if (s_pending[i].used && now > s_pending[i].deadline) {
+            s_st.aps_timeout++;
             respond_status(s_pending[i].link, M2S_ZNCP_SEND, s_pending[i].req_id, M2S_ZNCP_E_TIMEOUT);
             s_pending[i].used = false;
         }
@@ -1843,8 +1848,8 @@ static void stack_task(void *arg)
     // na układzie sam ponawia nadanie (CSMA i potwierdzenia MAC), więc niski priorytet zostaje.
     esp_coex_wifi_i154_enable();
     esp_ieee802154_set_coex_config(COEX_DEFAULT);
-#if CONFIG_IDF_TARGET_ESP32C6
-    // Na XIAO C6 skanowanie przy FORM potrafi utknąć podczas startu Wi-Fi. Daj radiu
+#if CONFIG_IDF_TARGET_ESP32C6 || CONFIG_M2S_C5_5G_ONLY
+    // Na XIAO C6 i C5 z Wi-Fi 5 GHz skanowanie przy FORM potrafi utknąć podczas startu Wi-Fi. Daj radiu
     // 5 s pierwszeństwa tylko przy tworzeniu sieci i tylko z działającym zegarem powrotu.
     if (s_form_pending) {
         timer_start(&s_override_timer, override_timer_cb, "m2s_coex", 5);

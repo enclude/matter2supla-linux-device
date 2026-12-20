@@ -55,6 +55,12 @@ static void schedule_retry(void)
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
+#if CONFIG_M2S_C5_5G_ONLY
+        esp_err_t band_err = esp_wifi_set_band_mode(WIFI_BAND_MODE_5G_ONLY);
+        if (band_err != ESP_OK) {
+            ESP_LOGW(TAG, "Wi-Fi 5 GHz: %s", esp_err_to_name(band_err));
+        }
+#endif
         if (s_has_creds) {
             esp_wifi_connect();
         }

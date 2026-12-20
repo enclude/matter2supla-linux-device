@@ -32,8 +32,8 @@ set -euo pipefail
 
 XIAO="${M2S_XIAO:-0}"
 Z2M_KEYS="${M2S_Z2M_KEYS:-0}"
-if [ "$Z2M_KEYS" != 0 ] && { [ "$Z2M_KEYS" != 1 ] || [ "$XIAO" != 1 ] || [ "${M2S_KINDS:-}" != zigbee-ncp ]; }; then
-  echo "Wariant M2S_Z2M_KEYS=1 wymaga M2S_XIAO=1 i M2S_KINDS=zigbee-ncp" >&2
+if [ "$Z2M_KEYS" != 0 ] && { [ "$Z2M_KEYS" != 1 ] || { [ "$XIAO" != 1 ] && [ "${M2S_TARGETS:-}" != esp32c5 ]; } || [ "${M2S_KINDS:-}" != zigbee-ncp ]; }; then
+  echo "Wariant M2S_Z2M_KEYS=1 wymaga (M2S_XIAO=1 lub M2S_TARGETS=esp32c5 z Wi-Fi 5 GHz) i M2S_KINDS=zigbee-ncp" >&2
   exit 1
 fi
 DEFAULT_TARGETS="esp32c6 esp32c5"
@@ -56,7 +56,10 @@ if [ "${1:-}" != "--inside" ]; then
   # Wersja z git describe całego repozytorium (np. v0.6.0-12-gabc1234, z -dirty przy zmianach).
   VERSION="$(git -C "$HERE" describe --tags --always --dirty 2>/dev/null || echo unknown)"
   if [ "$XIAO" = 1 ]; then VERSION="${VERSION:0:26}-xiao"; fi
-  if [ "$Z2M_KEYS" = 1 ]; then VERSION="${VERSION:0:17}-xiao-z2m211"; fi
+  if [ "$Z2M_KEYS" = 1 ]; then
+    if [ "$XIAO" = 1 ]; then VERSION="${VERSION:0:17}-xiao-z2m211"
+    else VERSION="${VERSION:0:16}-c5-z2m211-5g"; fi
+  fi
   NAME="m2s-radio-build-$$"
   KEY_ARGS=()
   if [ -n "${M2S_SIGNING_KEY:-}" ]; then
@@ -95,6 +98,7 @@ for target in "${TARGETS[@]}"; do
   cd "$work"
   if [ "$Z2M_KEYS" = 1 ]; then
     # Tylko w tymczasowej kopii. Domyślna wersja 2.0.5 obsługuje ponowne skojarzenia pilotów.
+    if [ "$target" = esp32c5 ]; then echo CONFIG_M2S_C5_5G_ONLY=y >> sdkconfig.defaults; fi
     component=zigbee-components/m2s_zigbee/idf_component.yml
     sed -i 's/^  espressif\/esp-zigbee-lib: "==2\.0\.5"$/  espressif\/esp-zigbee-lib: "==2.1.1"/' "$component"
     grep -Fxq '  espressif/esp-zigbee-lib: "==2.1.1"' "$component"
@@ -126,6 +130,7 @@ for target in "${TARGETS[@]}"; do
   if [ "$XIAO" = 1 ]; then
     opts+=(CONFIG_M2S_XIAO_EXTERNAL_ANTENNA CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG)
   fi
+  if [ "$Z2M_KEYS" = 1 ] && [ "$target" = esp32c5 ]; then opts+=(CONFIG_M2S_C5_5G_ONLY); fi
   for opt in "${opts[@]}" CONFIG_ESP_COEX_SW_COEXIST_ENABLE CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE \
              CONFIG_ESP_HTTPS_SERVER_ENABLE; do
     grep -q "^$opt=y" sdkconfig || { echo "$kind $target: brak $opt=y w sdkconfig" >&2; exit 1; }
@@ -136,7 +141,7 @@ for target in "${TARGETS[@]}"; do
   fi
   name="m2s-$kind-$target"
   if [ "$XIAO" = 1 ]; then name="$name-xiao"; fi
-  if [ "$Z2M_KEYS" = 1 ]; then name="$name-z2m211"; fi
+  if [ "$Z2M_KEYS" = 1 ]; then name="$name-z2m211"; [ "$target" != esp32c5 ] || name="$name-5g"; fi
   (cd build && python -m esptool --chip "$target" merge_bin -o "/out/$name.bin" @flash_args >/dev/null)
   cp "build/$project.bin" "/out/$name-ota.bin"
   python "$IDF_PATH/components/partition_table/gen_esp32part.py" build/partition_table/partition-table.bin \

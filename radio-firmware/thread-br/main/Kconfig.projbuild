@@ -3,6 +3,11 @@
 
 menu "Matter2Supla - pudełko radiowe"
 
+    config M2S_C5_5G_ONLY
+        bool "Wi-Fi tylko w paśmie 5 GHz"
+        depends on IDF_TARGET_ESP32C5 && M2S_BOX_ZIGBEE_NCP
+        default n
+
     choice M2S_BOX_KIND
         prompt "Rodzaj pudełka"
         default M2S_BOX_THREAD_BR

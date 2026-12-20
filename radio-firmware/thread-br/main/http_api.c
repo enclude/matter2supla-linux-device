@@ -302,6 +302,10 @@ static esp_err_t h_status(httpd_req_t *req)
     cJSON_AddNumberToObject(z, "aps_rx", zs.aps_rx);
     cJSON_AddNumberToObject(z, "aps_tx", zs.aps_tx);
     cJSON_AddNumberToObject(z, "send_failed", zs.send_failed);
+    cJSON_AddNumberToObject(z, "aps_confirmed", zs.aps_confirmed);
+    cJSON_AddNumberToObject(z, "aps_timeout", zs.aps_timeout);
+    cJSON_AddNumberToObject(z, "aps_rejected", zs.aps_rejected);
+    cJSON_AddNumberToObject(z, "last_aps_error", zs.last_aps_error);
     cJSON_AddStringToObject(z, "last_end", zs.last_end ? zs.last_end : "");
     static const char *const k_net[] = {"none", "forming", "up"};
     cJSON_AddStringToObject(z, "network", zs.net_state < 3 ? k_net[zs.net_state] : "unknown");
