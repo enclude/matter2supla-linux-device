@@ -179,6 +179,20 @@ def _cc_state():
     return lan.QueryResponse(memoryview(body))
 
 
+async def test_native_target_outside_command_range_is_reported_as_is():
+    conn = lan.Connection(lan.Endpoint(IP, 456, 2, lan.AC))
+    ac = conn.ac
+    ac._online = ac._supported = True
+    ac._send_commands_get_responses = AsyncMock(return_value=[_ac_state(2, 31.5)])
+    state = await conn.read()
+    assert state.mode == "COOL" and state.target == 31.5 and state.maximum <= 30
+    lan.Command("OFF", None).check(state)
+    with pytest.raises(lan.MideaError):
+        lan.Command("COOL", 31.5)
+    assert lan._degrees(-51, -50) is None
+    conn.close()
+
+
 @pytest.mark.parametrize("kind,response,mode", [(lan.AC, _ac_state(), "COOL"), (lan.CC, _cc_state(), "FAN")])
 async def test_actual_sdk_only_marks_fresh_state(kind, response, mode):
     conn = lan.Connection(lan.Endpoint(IP, 456, 2, kind))

@@ -27,6 +27,10 @@ constexpr int kExpirationSec = 45;
 constexpr int kSetpointMin = 1600;
 constexpr int kSetpointMax = 3000;
 constexpr int kSetpointStep = 50;
+constexpr int kReportedSetpointMin = 800;
+constexpr int kReportedSetpointMax = 3500;
+constexpr int kIndoorMin = -5000;
+constexpr int kIndoorMax = 8000;
 constexpr int kHvacFunction = SUPLA_CHANNELFNC_HVAC_THERMOSTAT_HEAT_COOL;
 
 using Supla::Control::HvacBase;
@@ -129,7 +133,8 @@ class MideaThermometer : public MideaChannel {
     if (state.substr(0, 2) != "1 ") {
       return false;
     }
-    const auto temperature = parseTemperature(state.substr(2), -5000, 10000);
+    const auto temperature = parseTemperature(state.substr(2), kIndoorMin,
+                                              kIndoorMax);
     if (!temperature) {
       return false;
     }
@@ -271,9 +276,12 @@ class MideaThermostat : public MideaChannel {
     if (separator == std::string_view::npos) {
       return false;
     }
+    // Odczyt może pochodzić z pilota i zachowuje zakres oraz rozdzielczość
+    // klimatyzatora. Ograniczenia nastawy SUPLA obowiązują przy poleceniach.
     const auto target = parseTemperature(state.substr(separator + 1),
-                                         kSetpointMin, kSetpointMax);
-    if (!target || *target % kSetpointStep != 0) {
+                                         kReportedSetpointMin,
+                                         kReportedSetpointMax);
+    if (!target) {
       return false;
     }
     for (const auto &mode : kModes) {

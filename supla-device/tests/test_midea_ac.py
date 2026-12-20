@@ -187,6 +187,11 @@ def exercise(
     assert struct.unpack("<d", channel_value(connection, 0, False))[0] == 22.5
     publish(client, THERMOMETER, "-1")
     channel_value(connection, 0, True)
+    for raw, expected in ((-5000, -50.0), (8000, 80.0)):
+        publish(client, THERMOMETER, f"1 {raw}")
+        assert struct.unpack("<d", channel_value(connection, 0, False))[0] == expected
+    publish(client, THERMOMETER, "1 8001")
+    channel_value(connection, 0, True)
     publish(client, THERMOMETER, "1 2250")
     assert struct.unpack("<d", channel_value(connection, 0, False))[0] == 22.5
     channel_value(connection, 0, True)  # Brak następnej próbki przed wygaśnięciem.
@@ -213,6 +218,19 @@ def exercise(
     command(7, "DRY")
     state("DRY 2200", 7, 0, 0, 0)
     command(1, "OFF")
+    state("OFF 2200", 1, 2200, 2200, HEAT | COOL)
+    state("HEAT 800", 2, 800, 0, HEAT)
+    state("AUTO 3500", 4, 3500, 3500, HEAT | COOL)
+    state("COOL 3150", 3, 0, 3150, COOL)
+    command(3, None, cool=3150, flags=COOL)
+    command(1, "OFF")
+    state("OFF 3150", 1, 3150, 3150, HEAT | COOL)
+    command(8, "ON")
+    state("COOL 2333", 3, 0, 2333, COOL)
+    command(0, "TEMP 2350", cool=2340, flags=COOL)
+    publish(client, THERMOSTAT, "1 COOL 3501")
+    channel_value(connection, 1, True)
+    command(8, None)
     state("OFF 2200", 1, 2200, 2200, HEAT | COOL)
     publish(client, THERMOSTAT, "1 AUTO 2250 trailing")
     channel_value(connection, 1, True)

@@ -253,8 +253,8 @@ def _mode_name(mode: Any) -> str:
     return {"FAN_ONLY": "FAN", "SMART_DRY": "DRY"}.get(mode.name, mode.name)
 
 
-def _degrees(value: Any) -> float | None:
-    return float(value) if type(value) in (float, int) and -60 <= value <= 80 else None
+def _degrees(value: Any, minimum: float = -60, maximum: float = 80) -> float | None:
+    return float(value) if type(value) in (float, int) and minimum <= value <= maximum else None
 
 
 class _VerifiedLan(LAN):
@@ -311,7 +311,8 @@ class Connection:
         await ac.refresh()
         if not ac.fresh or not ac.online or not ac.supported:
             raise MideaError("Brak bieżącego odczytu z klimatyzatora.")
-        target = _degrees(ac.target_temperature)
+        # Pilot może wybrać szerszy zakres niż wspólny dla komend z panelu i SUPLA.
+        target = _degrees(ac.target_temperature, 8, 35)
         mode = _mode_name(ac.operational_mode) if ac.power_state else "OFF"
         if target is None or mode not in ("OFF", *MODES):
             raise MideaError("Klimatyzator zwrócił nieznany tryb lub temperaturę.")
@@ -320,7 +321,7 @@ class Connection:
         maximum = min(30, math.floor(ac.max_target_temperature * 2) / 2)
         if minimum > maximum:
             raise MideaError("Klimatyzator zgłosił nieobsługiwany zakres nastaw.")
-        return Reading(mode, target, _degrees(ac.indoor_temperature), _degrees(ac.outdoor_temperature),
+        return Reading(mode, target, _degrees(ac.indoor_temperature, -50), _degrees(ac.outdoor_temperature),
                        tuple(m for m in MODES if m in supported), minimum, maximum)
 
     async def send(self, command: Command) -> Reading:

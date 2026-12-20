@@ -7019,7 +7019,11 @@ function makeMideaCard() {
     }
     if (!card.commandDirty) {
       mode.value = modes.includes(dev.mode) ? dev.mode : "";
-      if (document.activeElement !== target) target.value = dev.target ?? "";
+      // Wartość ustawiona pilotem może być poza zakresem edycji. Zostaje w tabeli.
+      if (document.activeElement !== target) {
+        target.value = dev.target != null && dev.target >= dev.min && dev.target <= dev.max &&
+          Number.isInteger(dev.target * 2) ? dev.target : "";
+      }
     }
     target.min = dev.min;
     target.max = dev.max;
