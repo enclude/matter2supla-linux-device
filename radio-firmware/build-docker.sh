@@ -59,10 +59,11 @@ if [ "${1:-}" != "--inside" ]; then
   OUT="$(cd "$OUT_ARG" && pwd)"
   # Wersja z git describe całego repozytorium (np. v0.6.0-12-gabc1234, z -dirty przy zmianach).
   VERSION="$(git -C "$HERE" describe --tags --always --dirty 2>/dev/null || echo unknown)"
-  if [ "$XIAO" = 1 ]; then VERSION="${VERSION:0:26}-xiao"; fi
   if [ "$Z2M_KEYS" = 1 ]; then
     if [ "$XIAO" = 1 ]; then VERSION="${VERSION:0:17}-xiao-z2m211"
     else VERSION="${VERSION:0:16}-c5-z2m211-5g"; fi
+  elif [ "$XIAO" = 1 ]; then
+    VERSION="${VERSION:0:26}-xiao"
   fi
   NAME="m2s-radio-build-$$"
   KEY_ARGS=()
