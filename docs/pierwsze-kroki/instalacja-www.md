@@ -43,6 +43,8 @@ Dla Thread i Zigbee wybierz osobno sposób połączenia. Schemat obok formularza
 | Twój zestaw | Co wybrać |
 | --- | --- |
 | Wyłącznie urządzenia Matter przez Wi-Fi | Pomiń Thread i Zigbee. |
+| Jeden ESP32-C5 lub C6 do Matter przez Thread | Dla Thread wybierz **Pudełko przez Wi-Fi** lub **Radio przy USB**. Pomiń Zigbee. |
+| Jeden ESP32-C5 lub C6 do Zigbee oraz urządzenia Matter przez Wi-Fi | Pomiń Thread. Dla Zigbee wybierz **Pudełko przez Wi-Fi** lub **Radio przy USB** i **Płytka ESP z zigbee-ncp**. |
 | Dongle Zigbee i brak Thread | Pomiń Thread. Dla Zigbee wybierz **Radio przy USB** i typ dongla. |
 | Pudełko Thread i dongle Zigbee | Dla Thread wybierz **Pudełko przez Wi-Fi**, dla Zigbee **Radio przy USB**. Taki przykład pokazują zrzuty. |
 | Dwa radia | Użyj dwóch oddzielnych urządzeń. Zobacz schematy [USB](instalacja.md#oba-radia-przez-usb), [Wi-Fi](instalacja.md#oba-radia-przez-wi-fi) i [połączenia mieszanego](instalacja.md#thread-przez-usb-zigbee-przez-wi-fi). |
@@ -52,7 +54,7 @@ Dla Thread i Zigbee wybierz osobno sposób połączenia. Schemat obok formularza
 ??? example "Tak wygląda ten krok na telefonie"
     [![Pionowy układ opcji i schematu na ekranie o szerokości 412 pikseli](../img/instalator-www-radia-telefon.png)](../img/instalator-www-radia-telefon.png)
 
-Przy imporcie z Z2S kreator wybiera [pudełko Zigbee przez Wi-Fi](../instrukcja/zigbee.md#pudełko-zigbee-z-koordynatorem). Sprawdź zgodność firmware z importem. Dla Zigbee2MQTT możesz pozostawić dotychczasowy zgodny dongle.
+Przy imporcie z Z2S kreator wybiera [pudełko Zigbee przez Wi-Fi](../instrukcja/zigbee.md#pudełko-zigbee-z-koordynatorem). Sprawdź [który firmware wybrać](sprzet.md#który-firmware-wybrać). Dla Zigbee2MQTT możesz pozostawić dotychczasowy zgodny dongle.
 
 ## 3. Podłączenie
 
@@ -60,7 +62,7 @@ Przy imporcie z Z2S kreator wybiera [pudełko Zigbee przez Wi-Fi](../instrukcja/
 2. Podłącz radia do **hosta bramki**. Na Proxmoxie [przekaż porty do kontenera](../instrukcja/zigbee.md#port-usb-w-kontenerze-lxc-na-proxmox-ve). **Odśwież listę** wyszukuje urządzenia bez otwierania portów.
 3. Jeśli konfigurujesz ESP, zatrzymaj inne programy korzystające z płytek. Sprawdź to również na hoście Proxmox. **Sprawdź firmware** odpytuje wolne płytki ESP i może zrestartować płytkę z mostkiem CH340.
 4. Wybierz port dla każdego radia. Zachowaj zgodny firmware. Dla nowej lub nierozpoznanej płytki możesz zaplanować wgranie. Sam brak odpowiedzi nie oznacza pustej pamięci. [Sprawdź obsługiwane płytki i rodzaje USB](instalacja.md#wykrywanie-i-przygotowanie-radia-przez-usb).
-5. Dla pudełka Wi-Fi wpisz dane sieci lub zachowaj działające ustawienia. ESP32-C6 potrzebuje 2,4 GHz. Dla ESP32-C5 zalecamy 5 GHz przy dobrym zasięgu. Pozostaw kabel do zakończenia przejęcia. Jeśli pudełko jest już skonfigurowane w sieci, możesz wybrać **Przejmę później w panelu**.
+5. Dla pudełka Wi-Fi wpisz dane sieci lub zachowaj działające ustawienia. ESP32-C6 potrzebuje 2,4 GHz. Standardowy ESP32-C5 działa w obu pasmach. Przy dobrym zasięgu wybierz 5 GHz. [Wariant C5 z kluczami Zigbee2MQTT](sprzet.md#radio-zigbee) wymaga 5 GHz. Pozostaw kabel do zakończenia przejęcia. Jeśli pudełko jest już skonfigurowane w sieci, możesz wybrać **Przejmę później w panelu**.
 
 [![Dwa rozpoznane porty, plan wgrania na ESP oraz ustawienia Wi-Fi i przejęcia](../img/instalator-www-porty.png)](../img/instalator-www-porty.png)
 

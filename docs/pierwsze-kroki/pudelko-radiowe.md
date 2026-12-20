@@ -98,13 +98,21 @@ Gdy w sieci są dwa pudełka, każde jest osobną kartą - przejmujesz to, któr
 
 Wariant firmware **XIAO** domyślnie używa anteny zewnętrznej. Podłącz ją do gniazda U.FL przed pierwszym uruchomieniem. Zwykły obraz ESP32-C6 nie obsługuje przełącznika. Przełącznik wymaga panelu od wersji 0.8.1 i specjalnego obrazu XIAO.
 
-Po przejęciu pudełka otwórz **Sieć → Radia**. Na karcie XIAO zobaczysz aktywną antenę. Wybierz drugą i kliknij **Przełącz**. Zmiana dotyczy jednocześnie Wi-Fi i Zigbee.
+Po przejęciu pudełka otwórz **Sieć → Radia**. Na karcie XIAO zobaczysz aktywną antenę. Wybierz drugą i kliknij **Przełącz**. Zmiana dotyczy Wi-Fi oraz sieci obsługiwanej przez tę płytkę.
 
 ![Wybór anteny na karcie przejętego XIAO](../img/panel-antena.png)
 
 Po 3 sekundach bramka ponownie łączy się z pudełkiem przez Wi-Fi i automatycznie potwierdza wybór. Jeśli potwierdzenie nie dotrze w ciągu 30 sekund, pudełko samo wróci do poprzedniej anteny. Po restarcie użyje ostatniej potwierdzonej anteny. Sprawdź osobno zasięg urządzeń Zigbee.
 
-Do aktualizacji używaj pliku `m2s-zigbee-ncp-esp32c6-xiao-ota.bin`. Zwykły obraz C6 wyłączy obsługę przełącznika. [Instrukcja budowy obrazu XIAO](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#xiao-esp32-c6).
+Do OTA używaj obrazu zgodnego z rolą i wariantem odczytanym w **Radiach**. Zwykły obraz C6 wyłączy obsługę przełącznika.
+
+| Rola XIAO ESP32-C6 | Plik OTA |
+| --- | --- |
+| Matter przez Thread, router graniczny | `m2s-thread-br-esp32c6-xiao-ota.bin` |
+| Zigbee, koordynator | `m2s-zigbee-ncp-esp32c6-xiao-ota.bin` |
+| Zigbee, koordynator z kluczami Zigbee2MQTT | `m2s-zigbee-ncp-esp32c6-xiao-z2m211-ota.bin` |
+
+Warianty XIAO buduje się [osobno](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#xiao-esp32-c6). Dla routera Thread w poleceniu budowy ustaw `M2S_KINDS=thread-br` bez `M2S_Z2M_KEYS`. Wariant XIAO dla Thread skompilowano, ale nie sprawdzono go na płytce.
 
 ## 3. Pudełko jako radio Thread
 

@@ -33,6 +33,8 @@ Następnie uruchom `sudo bash m2s-install.sh` lub **jedno** z poleceń przy sche
 
 ## Przykłady połączeń
 
+ESP32-C5 i ESP32-C6 sprawdzą się w obu rolach. Zobacz [który firmware wybrać do Matter przez Thread i do Zigbee](sprzet.md#który-firmware-wybrać).
+
 Schematy pokazują połączenia po instalacji. Przy dwóch podobnych płytkach oznacz kable i gniazda przed wyborem. Dla radia na stałe przy USB wybierz unikatową nazwę w `/dev/serial/by-id/` lub ścieżkę w `/dev/serial/by-path/` związaną z gniazdem. Po restarcie `/dev/ttyUSB0` może wskazać inny port.
 
 ### Oba radia przez USB
@@ -60,7 +62,7 @@ Osobna opcja `--zigbee=esp` dotyczy płytki z `ot_rcp` i eksperymentalnym stosem
 
 ![Host przez Ethernet i dwa pudełka przez Wi-Fi w tej samej sieci LAN](../img/instalacja-wifi.svg)
 
-Przygotuj pudełko Thread (`thread-br`) i koordynator Zigbee (`zigbee-ncp`). Do Zigbee polecamy ESP32-C5 w sieci 5 GHz, jeśli przy płytce jest dobry zasięg. ESP32-C6 łączy się z Wi-Fi w paśmie 2,4 GHz. Przy [przenoszeniu sieci z Zigbee2MQTT](../instrukcja/zigbee.md#przejęcie-sieci-z-zigbee2mqtt) sprawdź wymagania firmware **przed wgraniem**.
+Przygotuj pudełko Thread (`thread-br`) i koordynator Zigbee (`zigbee-ncp`). Do Zigbee polecamy ESP32-C5. Standardowy firmware obsługuje Wi-Fi 2,4 i 5 GHz. [Wariant C5 z kluczami Zigbee2MQTT](sprzet.md#radio-zigbee) wymaga 5 GHz. ESP32-C6 łączy się z Wi-Fi w paśmie 2,4 GHz. Przy [przenoszeniu sieci z Zigbee2MQTT](../instrukcja/zigbee.md#przejęcie-sieci-z-zigbee2mqtt) sprawdź wymagania firmware **przed wgraniem**.
 
 ```bash
 sudo bash m2s-install.sh \

@@ -30,7 +30,7 @@ Firmware płytki wgrywa się tak samo jak dla radia Thread: [Radio Thread](../pi
 
 **Do pracy przez Wi-Fi polecamy ESP32-C5.** Wybierz Wi-Fi 5 GHz, jeśli przy koordynatorze jest dobry zasięg. Wtedy Wi-Fi płytki i Zigbee (2,4 GHz) korzystają z różnych pasm. ESP32-C6 obsługuje tylko Wi-Fi 2,4 GHz.
 
-Jeśli oba pasma mają tę samą nazwę, C5 może wybrać 2,4 GHz. W panelu otwórz „Radia” i sprawdź wiersz „Wi-Fi” na karcie koordynatora. Przykładowo kanał 48 oznacza 5 GHz, a kanał 11 oznacza 2,4 GHz. Jeśli router udostępnia osobną nazwę sieci dla 5 GHz, wybierz ją podczas konfiguracji płytki.
+Jeśli oba pasma mają tę samą nazwę, C5 ze standardowym firmware może wybrać 2,4 GHz. [Wariant z końcówką `-z2m211-5g`](../pierwsze-kroki/sprzet.md#radio-zigbee) przy starcie korzysta wyłącznie z 5 GHz. W panelu otwórz „Radia” i sprawdź wiersz „Wi-Fi” na karcie koordynatora. Przykładowo kanał 48 oznacza 5 GHz, a kanał 11 oznacza 2,4 GHz. Jeśli router udostępnia osobną nazwę sieci dla 5 GHz, wybierz ją podczas konfiguracji płytki.
 
 !!! info "Nowe 2026-12-18 - sprawdzone na ESP32-C5"
     Na Raspberry Pi bramki testowej z płytką ESP32-C5: przejęcie działającej sieci Zigbee (wcześniej na `ot_rcp` z Ziggurat) **bez ponownego parowania** żarówki Adeo ZBEK-5, sterowanie (włącz, wyłącz, jasność, biel) przez kabel: 18 z 18 poleceń, mediana 271 ms, p95 529 ms; Wi-Fi płytki obok sieci Zigbee bez strat; przez Wi-Fi (TLS) w pomiarze 2 h 50 min 335 z 338 poleceń (mediana 218 ms, p95 555 ms), bez żadnego offline kanału - trzy nieudane polecenia to jedna przerwa Wi-Fi pudełka i jedno nadanie bez potwierdzenia. Szczegóły - [opis firmware](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#pudełko-zigbee-z-koordynatorem-rodzaj-zigbee-ncp). Na ESP32-C5 sprawdzono również parowanie pilota E1743 przy koordynatorze. Do sprawdzenia pozostają dołączanie przez routery (instrukcja próby [niżej](#próba-urządzeń-na-baterii-i-dołączania-przez-router)), praca przez wiele dni.
@@ -176,6 +176,8 @@ Urządzenia zostają w dotychczasowej sieci - bez ponownego parowania, o ile prz
 
 !!! warning "Zmiana koordynatora na ESP32"
     Firmware `zigbee-ncp` ze stosem 2.0.5 nie zapisuje indywidualnych kluczy łącza z kopii. Część urządzeń może wymagać ponownego parowania. Jeśli zależy Ci na zachowaniu sparowań, wybierz dotychczasowy obsługiwany dongle.
+
+    Dla ESP32-C5 z mostkiem USB-UART istnieje [eksperymentalny wariant z obsługą kluczy](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#esp32-c5-z-wi-fi-5-ghz-i-kluczami-zigbee2mqtt). Przed importem sprawdź, czy w miejscu montażu działa Wi-Fi **5 GHz**. Wersja `-z2m211-5g` wymaga tego pasma przy każdym starcie. Jeśli masz tylko Wi-Fi 2,4 GHz, zachowaj obsługiwany dongle USB.
 
     Dla XIAO ESP32-C6 dostępny jest [eksperymentalny wariant z obsługą kluczy](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#xiao-esp32-c6). Wersję z końcówką `-xiao-z2m211` wgraj przed importem. Na tym stosie występowały problemy z nowym parowaniem urządzeń na baterii. Zgodność zapisanych wartości i trwałość tabeli po restarcie wymagają potwierdzenia na sprzęcie.
 

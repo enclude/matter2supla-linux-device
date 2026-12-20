@@ -14,6 +14,26 @@ flowchart LR
   H -- "LAN" --> SUPLA["SUPLA Cloud"]
 ```
 
+## Który firmware wybrać
+
+**Masz ESP32-C6?** Możesz go użyć do Matter przez Thread albo do Zigbee. Jeśli potrzebujesz obu sieci, użyj dwóch płytek, na przykład dwóch C6. Urządzeniami Matter przez Wi-Fi steruje bezpośrednio kontroler na Linuksie.
+
+[Kreator WWW](instalacja-www.md#2-radia) dobierze obraz na podstawie wybranej sieci i sposobu połączenia. Poniżej znajdziesz pliki z [najnowszego wydania](https://github.com/enclude/matter2supla-linux-device/releases/latest) dla standardowych płytek z co najmniej 4 MB pamięci flash i mostkiem USB-UART na UART0.
+
+!!! warning "Sprawdź wariant przed wgraniem"
+    **Pierwsze wgranie kasuje pamięć płytki.** Do aktualizacji wybierz nowszy plik `-ota.bin` dla tego samego układu, roli i wariantu. Wersję sprawdzisz w zakładce **Radia**.
+
+    [XIAO z przełącznikiem anteny](pudelko-radiowe.md#antena-xiao-esp32-c6) i [warianty z kluczami Zigbee2MQTT](../instrukcja/zigbee.md#przejęcie-sieci-z-zigbee2mqtt) wymagają osobnych plików spoza tabeli.
+
+| Płytka i sieć | Pierwsze wgranie (USB) | Tylko OTA |
+| --- | --- | --- |
+| **C5** - Matter przez Thread | [Thread C5](https://github.com/enclude/matter2supla-linux-device/releases/latest/download/m2s-thread-br-esp32c5.bin) | [Thread C5 OTA](https://github.com/enclude/matter2supla-linux-device/releases/latest/download/m2s-thread-br-esp32c5-ota.bin) |
+| **C5** - Zigbee | [Zigbee C5](https://github.com/enclude/matter2supla-linux-device/releases/latest/download/m2s-zigbee-ncp-esp32c5.bin) | [Zigbee C5 OTA](https://github.com/enclude/matter2supla-linux-device/releases/latest/download/m2s-zigbee-ncp-esp32c5-ota.bin) |
+| **C6** - Matter przez Thread | [Thread C6](https://github.com/enclude/matter2supla-linux-device/releases/latest/download/m2s-thread-br-esp32c6.bin) | [Thread C6 OTA](https://github.com/enclude/matter2supla-linux-device/releases/latest/download/m2s-thread-br-esp32c6-ota.bin) |
+| **C6** - Zigbee | [Zigbee C6](https://github.com/enclude/matter2supla-linux-device/releases/latest/download/m2s-zigbee-ncp-esp32c6.bin) | [Zigbee C6 OTA](https://github.com/enclude/matter2supla-linux-device/releases/latest/download/m2s-zigbee-ncp-esp32c6-ota.bin) |
+
+Jeśli radio **Thread zostaje podłączone do hosta przez USB**, wybierz [`ot_rcp` w wariancie UART lub USB](radio.md). Wtedy router graniczny działa na Linuksie. Dla pudełka Thread przez Wi-Fi służy `thread-br`. Koordynator Zigbee z `zigbee-ncp` może pracować przez Wi-Fi albo USB.
+
 ## Zestawy
 
 | Host | Radia | Stan sprawdzenia |
@@ -35,7 +55,7 @@ flowchart LR
 ## Radio Thread
 
 - **Płytka z ESP32-C5 albo ESP32-C6.** Sprawdzone: ESP32-C5 N16R8 (układ ESP32-C5HR8, flash 16 MB, PSRAM 8 MB) z mostkiem USB-UART **CH340** (`1a86:7523`) oraz płytka z ESP32-C6 (2026-12-16). Strona wgrywania ma też obraz dla ESP32-H2; nie był sprawdzany w bramce.
-- **Kabel do portu UART** płytki (tego z mostkiem USB-UART), nie do natywnego portu USB. Firmware `ot_rcp` w wariancie UART komunikuje się przez UART0 z prędkością **460800 bodów**. Wariant dla wbudowanego portu USB układu jest na stronie wgrywania, ale nie był sprawdzany w bramce; dongle zgłasza się wtedy na hoście jako `/dev/ttyACM0`, a nie `/dev/ttyUSB0`.
+- **Kabel USB do transmisji danych.** Dla `ot_rcp` w wariancie UART podłącz go do mostka USB-UART. Firmware komunikuje się przez UART0 z prędkością **460800 bodów**. Dla wariantu USB użyj natywnego portu USB Serial/JTAG. Ten wariant jest na stronie wgrywania. W bramce sprawdzono sprzętowo wariant UART.
 - **Przedłużacz USB i port USB 2.0** hosta: porty i urządzenia USB 3.0 zakłócają pasmo 2,4 GHz.
 - Inne mostki USB-UART (np. CP2102N `10c4:ea60`, CH343 `1a86:55d3`) wymagają tylko innych identyfikatorów w regule udev; nie były sprawdzane.
 
@@ -49,9 +69,17 @@ Pudełko potrzebuje zasilania i tej samej sieci lokalnej co host. Gdy do parowan
 
 ## Radio Zigbee
 
-**Do Zigbee przez Wi-Fi polecamy ESP32-C5.** Jeśli w miejscu montażu masz dobry zasięg 5 GHz, połącz płytkę z tym pasmem. Zigbee pozostanie na 2,4 GHz. ESP32-C6 obsługuje Wi-Fi tylko na 2,4 GHz. Przy połączeniu przez USB pasmo Wi-Fi nie ma znaczenia.
+**Do Zigbee przez Wi-Fi polecamy [ESP32-C5](https://www.espressif.com/en/products/socs/esp32-c5).** Zigbee pracuje na 2,4 GHz. Pasmo Wi-Fi zależy od płytki i firmware. Przy połączeniu przez USB pasmo Wi-Fi nie ma znaczenia.
 
-Jeżeli koordynator C5 używa [specjalnej wersji z kluczami Zigbee2MQTT](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#esp32-c5-z-wi-fi-5-ghz-i-kluczami-zigbee2mqtt), do OTA używaj obrazu z końcówką `-z2m211-5g-ota.bin`. Standardowy zestaw plików wydania nie zawiera tego wariantu. W wersji z gałęzi `main` po minucie aktywnego połączenia z bramką przez Wi-Fi 5 GHz rośnie [priorytet Zigbee](../dla-rozwijajacych/plan-zigbee-koordynator-esp.md#priorytet-zigbee-na-c5).
+| Koordynator | Wi-Fi 2,4 GHz | Wi-Fi 5 GHz |
+| --- | --- | --- |
+| ESP32-C5 ze standardowym firmware | Tak | Tak, zalecane przy dobrym zasięgu |
+| ESP32-C5 z wariantem `-z2m211-5g` | Tylko testowo do restartu | Wymagane przy starcie |
+| ESP32-C6 | Tak | Nie |
+
+W zakładce **Radia** sprawdź wersję firmware i kanał Wi-Fi. [Wariant C5 z kluczami Zigbee2MQTT](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#esp32-c5-z-wi-fi-5-ghz-i-kluczami-zigbee2mqtt) uruchamia się wyłącznie w paśmie 5 GHz. Gdy zabraknie zasięgu, sam nie przełączy się na 2,4 GHz, nawet jeśli oba pasma mają tę samą nazwę. Zmiana pasma w konsoli serwisowej działa do restartu i przerywa bieżące połączenie.
+
+Do aktualizacji tego wariantu przez OTA używaj pliku z końcówką `-z2m211-5g-ota.bin`. Standardowy zestaw plików wydania go nie zawiera. Po minucie aktywnego połączenia z bramką ten wariant może podnosić [priorytet Zigbee](../dla-rozwijajacych/plan-zigbee-koordynator-esp.md#priorytet-zigbee-na-c5) na czas nadawania.
 
 Zigbee wymaga osobnego radia; jedna płytka nie obsługuje jednocześnie sieci Thread i Zigbee. Dostępne warianty, wymagane dodatki Compose i stan sprawdzenia opisuje [instrukcja Zigbee](../instrukcja/zigbee.md). Pudełko `zigbee-ncp` na ESP32-C5 sprawdzono z żarówką i pilotem E1743 (2026-12-18-19). Na XIAO ESP32-C6 sprawdzono [przejęcie sieci z Zigbee2MQTT](../instrukcja/zigbee.md#przejęcie-sieci-z-zigbee2mqtt) ze specjalnym firmware.
 
