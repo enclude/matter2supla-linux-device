@@ -7,7 +7,7 @@ import asyncio
 import logging
 from dataclasses import replace
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, call
+from unittest.mock import AsyncMock, Mock, call
 
 import pytest
 from yarl import URL
@@ -26,16 +26,42 @@ def test_only_lan(value):
 
 
 async def test_user_selected_discovery_only(monkeypatch):
-    make = lambda ip, port=6444: lan.AirConditioner(ip, 123, port, version=3)
-    scan = AsyncMock(return_value=[make(IP), make(IP), make(IP, 8080), make("127.0.0.1"),
-                                   make("10.0.0.3"), object()])
-    monkeypatch.setattr(lan.Discover, "discover", scan)
+    closed = Mock()
+    result = {"device_type": lan.AC, "port": 6444, "device_id": 123}
+    info = AsyncMock(side_effect=[RuntimeError(), {**result, "port": 8080}, result])
+    monkeypatch.setattr(lan.Discover, "_get_device_info", info)
+
+    async def open_socket(factory, local_addr):
+        protocol = factory()
+        assert protocol._target == IP
+        protocol.datagram_received(b"<v1/>", (IP, 6445))
+        protocol.datagram_received(b"invalid", (IP, 6445))
+        protocol.datagram_received(b"ZZ", ("10.0.0.3", 6445))
+        for _ in range(3):
+            protocol.datagram_received(b"\x83\x70", (IP, 6445))
+        return SimpleNamespace(close=closed), protocol
+
+    monkeypatch.setattr(asyncio.get_running_loop(), "create_datagram_endpoint", open_socket)
     assert await lan.discover(IP) == [UNIT]
-    scan.assert_awaited_once_with(target=IP, auto_connect=False, timeout=3)
-    scan.return_value = [make(IP), lan.CommercialAirConditioner("172.16.0.3", 789, 6444, version=2)]
-    found = await lan.discover()
+    assert info.await_args_list == [call(IP, 3, b"\x83\x70")] * 3
+    closed.assert_called_once()
+
+
+async def test_broadcast_keeps_both_types_only_once(monkeypatch):
+    protocol = lan._Discovery(None)
+    assert protocol._target == "255.255.255.255"
+    first = {"device_type": lan.AC, "port": 6444, "device_id": 123}
+    other = {**first, "device_type": lan.CC, "device_id": 789}
+    info = AsyncMock(side_effect=[first, first, {**first, "device_type": 1}, other])
+    monkeypatch.setattr(lan.Discover, "_get_device_info", info)
+    protocol.responses.get = AsyncMock(side_effect=[
+        ("127.0.0.1", b"ZZ"), (IP, b"\x83\x70"), (IP, b"\x83\x70"),
+        ("10.1.2.3", b"ZZ"), ("172.16.0.3", b"ZZ"), TimeoutError(),
+    ])
+    found = await protocol.collect()
     assert [dev.kind for dev in found] == [lan.AC, lan.CC]
-    assert scan.await_args.kwargs == {"auto_connect": False, "timeout": 3}
+    assert [dev.version for dev in found] == [3, 2]
+    assert info.await_count == 4
     assert found[0].id == lan.Endpoint("10.0.0.20", 123, 3, lan.AC).id
     assert "123" not in repr(UNIT)
 

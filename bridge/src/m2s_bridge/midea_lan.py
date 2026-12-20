@@ -23,7 +23,7 @@ import aiohttp
 from msmart.device import AirConditioner, CommercialAirConditioner
 from msmart.device.AC.command import StateResponse
 from msmart.device.CC.command import QueryResponse
-from msmart.discover import Discover
+from msmart.discover import Discover, _DiscoverProtocol
 from msmart.lan import LAN
 
 # Nawet przy zwykłym INFO msmart.lan wypisuje klucz sesji. Zatrzymujemy wpisy
@@ -87,26 +87,55 @@ class Keys:
             raise MideaError("Token wymaga 64 lub 128 znaków szesnastkowych, a klucz 64.")
 
 
+class _Discovery(_DiscoverProtocol):
+    """Zapytanie UDP z msmart-ng. Pomija V1, dla którego SDK otwiera dodatkowe połączenia TCP."""
+
+    def __init__(self, ip: str | None):
+        super().__init__(**({} if ip is None else {"target": ip}))
+        self.ip = ip
+        self.responses: asyncio.Queue[tuple[str, bytes]] = asyncio.Queue(maxsize=256)
+
+    def datagram_received(self, data: bytes, addr: tuple[str, int]) -> None:
+        if (self.ip is None or addr[0] == self.ip) and not self.responses.full():
+            self.responses.put_nowait((addr[0], data))
+
+    async def collect(self) -> list[Endpoint]:
+        devices: dict[str, Endpoint] = {}
+        try:
+            async with asyncio.timeout(3):
+                while True:
+                    ip, data = await self.responses.get()
+                    try:
+                        local_ip(ip)
+                        version = Discover._get_device_version(data)
+                        if version not in (2, 3):
+                            continue
+                        info = await Discover._get_device_info(ip, version, data)
+                        if info["port"] != PORT:
+                            continue
+                        unit = Endpoint(ip, info["device_id"], version, info["device_type"])
+                    except Exception:
+                        continue  # pojedyncza błędna odpowiedź nie gubi pozostałych urządzeń
+                    devices[unit.id] = unit
+                    if self.ip is not None:
+                        break
+        except TimeoutError:
+            pass
+        return list(devices.values())
+
+
 async def discover(ip: str | None = None) -> list[Endpoint]:
-    """Tylko wykrywanie, bez autoryzacji lub sterowania urządzeniami z odpowiedzi."""
-    options = {} if ip is None else {"target": local_ip(ip)}
+    """Wykrywanie bez logowania. Przy podanym IP kończy się po odpowiedzi tego modułu."""
+    protocol = _Discovery(local_ip(ip) if ip is not None else None)
     try:
-        async with asyncio.timeout(7):
-            found = await Discover.discover(auto_connect=False, timeout=3, **options)
+        transport, _ = await asyncio.get_running_loop().create_datagram_endpoint(
+            lambda: protocol, local_addr=("0.0.0.0", 0))
+        try:
+            return await protocol.collect()
+        finally:
+            transport.close()
     except Exception:
         raise MideaError("Wyszukiwanie nie powiodło się. Sprawdź sieć i spróbuj ponownie.") from None
-    devices: dict[str, Endpoint] = {}
-    for dev in found:
-        if not isinstance(dev, (AirConditioner, CommercialAirConditioner)) or dev.port != PORT:
-            continue
-        if ip and dev.ip != ip:
-            continue
-        try:
-            unit = Endpoint(dev.ip, dev.id, dev.version, int(dev.type))
-        except MideaError:
-            continue
-        devices[unit.id] = unit
-    return list(devices.values())
 
 
 async def _check_cloud_host(request: aiohttp.ClientRequest, handler: Any) -> aiohttp.ClientResponse:
