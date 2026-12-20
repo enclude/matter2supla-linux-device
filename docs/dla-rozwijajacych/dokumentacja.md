@@ -70,11 +70,14 @@ Przygotuj środowisko z Playwright i Chromium jak w [instrukcji dla panelu](#zrz
 
 ```bash
 /tmp/m2s-shot-venv/bin/python docs/img/make_wizard_screenshots.py
+/tmp/m2s-shot-venv/bin/python docs/img/make_web_installer_screenshots.py
 ```
 
 Własną wersję przeglądarki wskaż opcją `--chromium /ścieżka/do/chromium`. Generator uruchamia `host/wizard.sh` w pseudoterminalu z atrapami z [testów kreatora](https://github.com/enclude/matter2supla-linux-device/blob/main/bridge/tests/test_wizard.py). Odmawia instalacji w podsumowaniu. Chromium renderuje zapis terminala po zastąpieniu katalogów testowych typowymi ścieżkami i adresu bramki symbolem.
 
-Obejrzyj pięć plików `kreator-*.png` i schematy `instalacja-*.svg` na [stronie instalacji](../pierwsze-kroki/instalacja.md). Po zmianie pytań w kreatorze popraw dialog generatora. Nie korzystaj ze zrzutów prywatnej instalacji.
+[Generator instalatora WWW](https://github.com/enclude/matter2supla-linux-device/blob/main/docs/img/make_web_installer_screenshots.py) ładuje lokalne HTML, CSS i JavaScript z `host/`. Playwright przechwytuje wszystkie żądania i odpowiada z atrapy API pod adresem w domenie `.invalid`. Scenariusz łączy kopię ESP i Zigbee2MQTT, pudełko Thread przez Wi-Fi i dongle Zigbee przez USB. Symuluje zgodę na wgranie. Nie otwiera portów, nie łączy się z bramką i nie wgrywa obrazu. Hasła, kod i identyfikator sesji powstają na czas próby i nie powinny być widoczne na obrazach.
+
+Obejrzyj sześć plików `kreator-*.png` i schematy `instalacja-*.svg` na [stronie instalacji skryptem](../pierwsze-kroki/instalacja.md) oraz dziewięć plików `instalator-www-*.png` na [stronie instalacji WWW](../pierwsze-kroki/instalacja-www.md). Sprawdź też szerokość 412 pikseli i rozwijaną sekcję z telefonem. Po zmianie pytań zaktualizuj scenariusze generatorów. Nie korzystaj ze zrzutów prywatnej instalacji.
 
 ## Styl
 

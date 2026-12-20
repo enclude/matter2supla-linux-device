@@ -93,4 +93,4 @@
 .md-typeset .grid.cards > ul > li > p { margin: 0; }
 
 /* Zrzuty panelu z telefonu: węższe niż zrzuty z komputera (zwykły obraz Markdown, więc działa też podgląd na GitHubie). */
-.md-typeset img[src$="-telefon.png"] { max-width: 360px; }
+.md-typeset img[src$="-telefon.png"] { max-width: min(100%, 360px); height: auto; }

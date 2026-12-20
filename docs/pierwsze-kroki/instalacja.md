@@ -2,6 +2,8 @@
 
 Kreator przygotuje system, połączy radia i uruchomi panel. Wybierz [USB](#oba-radia-przez-usb), [Wi-Fi](#oba-radia-przez-wi-fi) albo [połączenie mieszane](#thread-przez-usb-zigbee-przez-wi-fi). Do samego Matter over Wi-Fi możesz pominąć oba radia.
 
+Wolisz ustawić bramkę na telefonie? Przy pierwszej instalacji możesz przejść przez te same ustawienia [w przeglądarce](instalacja-www.md). Od wersji 0.12.0 oba kreatory pytają o przeniesienie urządzeń.
+
 ## Zanim zaczniesz
 
 - Przygotuj Raspberry Pi, komputer lub [maszynę wirtualną](proxmox-vm.md) z 64-bitowym Debianem, Ubuntu lub Raspberry Pi OS (amd64 albo arm64). Uruchom skrypt w terminalu Linuksa. Instalator odrzuca WSL i kontenery Dockera.
@@ -88,7 +90,11 @@ Naciśnij Enter, aby przyjąć proponowaną odpowiedź. Jeśli masz już zainsta
 
 1. Wskaż interfejs podłączony do LAN, np. `eth0`. Kreator proponuje interfejs trasy domyślnej.
 2. Wybierz panel w LAN przez HTTPS, jeśli chcesz parować Matter telefonem. Przy dostępie lokalnym otworzysz panel na hoście lub przez tunel SSH. Ustaw własne hasło albo pozwól kreatorowi je wylosować.
-3. Wybierz źródło radia Thread i sprawdź port. Potem powtórz wybór dla Zigbee. Opcje podane przy uruchomieniu pomijają odpowiednie pytania.
+3. Przy pierwszej instalacji odpowiedz osobno na pytania o [kopię Matter2Supla ESP](../instrukcja/import-z-esp.md) i sieć Zigbee. Jeśli zachowujesz obie sieci, wybierz `.m2s` oraz [Zigbee2MQTT](../instrukcja/zigbee.md#przejęcie-sieci-z-zigbee2mqtt) lub [Z2S](../instrukcja/zigbee.md#kopia-z-z2s-zigbee2supla). Przy ponownej konfiguracji istniejącej bramki kreator pomija te pytania.
+
+[![Dwa niezależne pytania o import Matter2Supla ESP i źródło sieci Zigbee](../img/kreator-import.png)](../img/kreator-import.png)
+
+Wybierz źródło radia Thread i sprawdź port. Potem powtórz wybór dla Zigbee. Przy migracji ESP odłóż tworzenie sieci Thread na pudełku i ustawianie konta SUPLA. Dla Z2S kreator wybiera koordynator Zigbee przez Wi-Fi. Dla Zigbee2MQTT wskaż docelowe radio.
 
 [![Krok 3 kreatora. Radio Thread po USB, pudełko Wi-Fi lub instalacja bez Thread](../img/kreator-radio.png)](../img/kreator-radio.png)
 
@@ -147,6 +153,10 @@ Jeśli zaplanowano wgranie, kreator rozpoznaje układ i sprawdza, czy cała pami
 !!! warning "Wpisanie WGRYWAJ pozwala skasować całą pamięć płytki"
     To osobne potwierdzenie. Stracisz poprzednie ustawienia i parowania z pamięci płytki. Jeśli są potrzebne, anuluj wgranie klawiszem Enter i zrób kopię. W czasie wgrywania nie przepinaj płytek. Dwa identyczne mostki USB bez numeru seryjnego włożone kolejno do tego samego gniazda mogą wyglądać tak samo. Przerwanie instalacji po zapisie nie cofa zapisu.
 
+### Jeśli przenosisz urządzenia
+
+Wybór źródła kopii przygotowuje odnośnik do [formularzy w panelu](instalacja-www.md#przejdź-do-bramki). Skrypt nie odczytuje plików kopii. Dla `.m2s` włącz osobno import z panelu w ustawieniach dodatkowych albo użyj `host/import-esp.sh`. Najpierw przenieś Matter i Thread, a dopiero później Zigbee. Przed przejęciem sieci wyłącz poprzednią bramkę lub usługę Zigbee2MQTT.
+
 ## Sprawdzenie po instalacji
 
 1. Otwórz adres z komunikatu „Gotowe”. Dla panelu w LAN to `https://<adres-hosta>:8099`. Przy dostępie lokalnym użyj `http://127.0.0.1:8099` na hoście albo polecenia tunelu wypisanego przez kreator. Kreator zapisuje wylosowane hasło w `.env`. W trybie interaktywnym pokazuje je też raz w terminalu. Zaufanie certyfikatowi ustaw według [instrukcji HTTPS](../instrukcja/panel.md#https).
@@ -159,6 +169,8 @@ Kreator wskazuje krok przerwany błędem. Dziennik domyślnie zapisuje w `/var/l
 ## Opcje instalatora
 
 [Skrypt startowy `install.sh`](https://github.com/enclude/matter2supla-linux-device/blob/main/install.sh) sprawdza system i architekturę, proponuje instalację brakujących pakietów (`git`, `python3`, `curl`, `ca-certificates`) i sprawdza pobrane pliki względem tagu wydania. Opcja `--version=X.Y.Z` wybiera wydanie, `--edge` gałąź rozwojową, `--dir=ŚCIEŻKA` katalog instalacji, a `--update` uruchamia aktualizację istniejącej bramki. Pozostałe opcje przechodzą do kreatora. W poleceniu z potokiem podaj je po `sudo bash -s --`. Kreator czyta odpowiedzi z terminala (`/dev/tty`).
+
+Przy pierwszej instalacji od wersji 0.12.0 możesz podać `--import-esp=on` lub `--import-esp=off` i niezależnie `--import-zigbee=none`, `--import-zigbee=z2m` albo `--import-zigbee=z2s`. Bez pytań oba importy są domyślnie pominięte. Opcja `--host-maintenance=on` osobno włącza [uprawnienia do importu ESP, odtwarzania i resetu](../informacje/bezpieczenstwo.md#zlecenia-z-panelu-do-hosta-domyślnie-wyłączone). W trybie `--web` wszystkie te ustawienia wybierasz w przeglądarce.
 
 ### Bez pytań
 

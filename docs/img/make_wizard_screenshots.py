@@ -96,6 +96,12 @@ def capture(base: Path) -> dict[str, str]:
                 (CHOICE, ""),
                 (CHOICE, ""),
             ])
+            term.expect("Czy przenosisz kopię z Matter2Supla ESP (.m2s)? (t/N): ")
+            term.answer("")
+            term.expect("Czy przenosisz sieć Zigbee?")
+            term.expect(CHOICE)
+            screenshot("import", "== Import po instalacji")
+            term.answer("")
             term.expect("na razie bez radia Thread (tylko urządzenia Matter over Wi-Fi; radio można dodać później)")
             term.expect(CHOICE)
             screenshot("radio", "== 3. Radio Thread")

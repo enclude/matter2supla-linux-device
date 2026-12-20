@@ -1,6 +1,8 @@
 # Pierwsze uruchomienie
 
-Po instalacji usługi działają. Przy donglu USB instalator zakłada sieć Thread; przy pudełku trzeba je jeszcze przejąć i wybrać jako radio Thread ([instrukcja](pudelko-radiowe.md)). Jeśli nie podałeś konta SUPLA w kreatorze, bramka go jeszcze nie zna. Wpisujesz je w panelu WWW i sprawdzasz, czy bramka jest gotowa do parowania.
+Jeśli w [instalatorze WWW](instalacja-www.md) lub [kreatorze w terminalu](instalacja.md) zaznaczyłeś migrację, otwórz odnośnik z końca instalacji. Zaloguj się i [dokończ import](instalacja-www.md#przejdź-do-bramki) przed dodaniem urządzeń i kanałów. W razie przerwy wróć do tego samego adresu. Przycisk **Otwórz panel** w widoku „Pierwsze uruchomienie” pozwala wyjść bez wczytywania kopii.
+
+Przy nowej sieci i donglu USB instalator zakłada sieć Thread. Jeśli odłożyłeś przejęcie pudełka, [wybierz je jako radio Thread](pudelko-radiowe.md). Poniżej sprawdzisz połączenie z SUPLA i gotowość do parowania.
 
 ## 1. Pozwól na nowe urządzenia w SUPLA Cloud
 

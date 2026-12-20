@@ -2,6 +2,8 @@
 
 Kopię zapasową z [bramki ESP](https://enclude.github.io/matter2supla-esp/) (plik `.m2s` z jej panelu) można wczytać do świeżej instalacji wersji Linux. Od wersji 0.8.0 wybierasz zakres importu.
 
+Od wersji 0.12.0 przy pierwszej instalacji zaznacz [kopię ESP w kreatorze WWW](../pierwsze-kroki/instalacja-www.md#1-punkt-wyjścia) lub [odpowiedz na pytania w terminalu](../pierwsze-kroki/instalacja.md#interfejs-panel-i-radia). Dla importu w przeglądarce włącz także dostęp do odtwarzania z panelu. Plik wybierzesz dopiero po zalogowaniu do zainstalowanej bramki.
+
 ## Który tryb wybrać
 
 | Co chcesz zachować | Pełna migracja (domyślna) | Tylko sieć Thread i sparowane urządzenia Matter |
@@ -17,7 +19,7 @@ Kopię zapasową z [bramki ESP](https://enclude.github.io/matter2supla-esp/) (pl
 
 **Tylko sieć Thread i sparowane urządzenia Matter** pozwala skonfigurować SUPLA od początku. Konto i tożsamość SUPLA zainstalowane lokalnie pozostają bez zmian. Jeśli ich nie było, po imporcie skonfiguruj konto i wybierz „Dodaj kanał” przy urządzeniach, które chcesz udostępnić. Automatyczne dodawanie kanałów jest wyłączone. Nowe kanały mają własne numery i historię. Urządzenia na baterie mogą pojawić się dopiero po wybudzeniu.
 
-Jeśli przenosisz też [sieć Zigbee z Z2S](zigbee.md#kopia-z-z2s-zigbee2supla), zacznij od pliku `.m2s`. Sprawdź urządzenia Matter, a potem wykonaj import Z2S. Kanały Zigbee utworzone przed importem `.m2s` zablokowałyby go.
+Jeśli przenosisz też sieć Zigbee z [Z2S](zigbee.md#kopia-z-z2s-zigbee2supla) lub [Zigbee2MQTT](zigbee.md#przejęcie-sieci-z-zigbee2mqtt), zacznij od pliku `.m2s`. Sprawdź urządzenia Matter, a potem wykonaj import Zigbee. Wcześniejszy zapis nazw lub dodanie kanałów Zigbee może zablokować import `.m2s`.
 
 Na telefonie wybierz [„Menu”](panel.md#zakładki) → „Ustawienia”.
 

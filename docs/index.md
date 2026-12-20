@@ -2,6 +2,8 @@
 
 Matter2Supla Linux łączy urządzenia **Matter** (Thread i Wi-Fi) oraz **Zigbee** z [SUPLA](https://www.supla.org). Działa na komputerze z Linuksem w sieci domowej. Możesz użyć radia przy USB albo osobnego pudełka w sieci Wi-Fi.
 
+[Co nowego w wersji 0.12.0](wydania/v0.12.0.md) · [Aktualizacja działającej bramki](instrukcja/aktualizacje.md)
+
 ## Co robi bramka
 
 - Obsługuje [parowanie Matter](pierwsze-kroki/parowanie.md) przez Bluetooth serwera lub telefonu. W sieci Thread routerem granicznym jest pudełko ESP albo serwer z radiem USB.
@@ -19,7 +21,7 @@ Matter2Supla Linux łączy urządzenia **Matter** (Thread i Wi-Fi) oraz **Zigbee
 <div class="grid cards" markdown>
 
 - **Pierwszy raz?** Zacznij od [Wybierz sprzęt](pierwsze-kroki/sprzet.md), potem idź po kolei przez dział „Pierwsze kroki”.
-- **Masz już sprzęt?** [Uruchom instalator](pierwsze-kroki/instalacja.md). Zobacz, jak połączyć radia przez USB i Wi-Fi, a potem przejdź przez kreator ze zrzutami ekranu.
+- **Masz już sprzęt?** Wybierz [instalację w przeglądarce](pierwsze-kroki/instalacja-www.md) (od wersji 0.12.0) albo [kreator w terminalu](pierwsze-kroki/instalacja.md). Obie instrukcje pokazują połączenia USB i Wi-Fi oraz kolejne kroki na zrzutach ekranu.
 - **Czy moje urządzenie jest obsługiwane?** Sprawdź [Obsługiwane urządzenia](informacje/urzadzenia.md): rodzaje kanałów i stan sprawdzenia każdego z nich.
 - **Coś nie działa?** Sprawdź „Ustawienia” → [„Logi”](instrukcja/panel.md#logi) i zajrzyj do [Rozwiązywania problemów](instrukcja/rozwiazywanie-problemow.md).
 

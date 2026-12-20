@@ -82,6 +82,17 @@ Dziennik zleceń z panelu jest w `logs/maintenance.log` (katalog tylko dla roota
 
 **Kopie sprzed tych zmian** (grudzień 2026) mogą zawierać w `data/otbr` pliki podłożone przez łącznik. Odtwarzaj je tylko, jeśli wiesz, skąd pochodzą.
 
+## Tymczasowy instalator WWW
+
+[Tryb `--web`](../pierwsze-kroki/instalacja-www.md) działa wyłącznie przy pierwszej instalacji, w katalogu bez `.env`, `config/` i `data/`. Skrypt wymaga aktywnego terminala. Uruchamiaj go w zaufanej sieci. Nie przekierowuj portu 8098 z internetu.
+
+- Na czas instalacji program nasłuchuje na jednym prywatnym adresie IPv4 hosta, a przy braku takiego adresu na `127.0.0.1`. Sam tworzy tymczasowy certyfikat HTTPS. Przed wpisaniem kodu sprawdź jego odcisk SHA-256 w terminalu. Zwykły panel na porcie 8099 używa osobnego certyfikatu.
+- Jednorazowy kod w terminalu jest ważny 15 minut. Po pięciu błędnych próbach kolejne logowanie jest blokowane na 30 sekund. Kod otwiera jedną sesję. Przeglądarka trzyma jej identyfikator w `sessionStorage` tej karty. Ustawienia i hasła z formularza nie trafiają do pamięci trwałej przeglądarki przez skrypt instalatora.
+- Po 30 minutach bezczynności przed instalacją lub 10 minutach po sukcesie serwer kończy pracę. W trakcie instalacji nie przerywa programowania z powodu rozłączenia przeglądarki. Na potwierdzenie każdego wgrania czeka 5 minut. Brak potwierdzenia oznacza rezygnację.
+- Proces HTTPS działa bez uprawnień roota, sprawdza adres i pochodzenie żądań. Do wykonawcy przekazuje przez gniazdo lokalne wyłącznie komunikaty JSON. Wykonawca sprawdza sesję, dozwolone opcje i porty, korzysta z blokady `logs/host.lock`. Hasła przekazuje skryptowi przez standardowe wejście. Do przeglądarki odsyła opisy kroków, dziennik instalacji pozostaje na hoście.
+- `Odśwież listę` nie otwiera portów. Dopiero `Sprawdź firmware` odpytuje wolne płytki ESP. W LXC sprawdź zajętość również poza kontenerem. Przed kasowaniem wykonawca sprawdza tożsamość portu i wymaga zgody dla konkretnej płytki.
+- Instalator nie przyjmuje kopii bramki. Odnośnik `#start-…` tylko ustawia kolejność zwykłych formularzy po zalogowaniu na porcie 8099. Dla ESP nadal obowiązuje [osobna zgoda na zlecenia hosta](#zlecenia-z-panelu-do-hosta-domyślnie-wyłączone).
+
 ## Panel WWW
 
 - Domyślnie panel słucha tylko na `127.0.0.1`. Z sieci (`--lan`, `web.host` w `config/devices.yaml`) wymaga hasła `M2S_WEB_PASSWORD` - bez hasła łącznik nie uruchomi panelu na adresie innym niż pętla zwrotna.
@@ -177,6 +188,8 @@ Odtwarzanie i stan początkowy z panelu działają przez jednostkę `m2s-mainten
 echo 'M2S_HOST_MAINTENANCE=1' | sudo tee -a /opt/matter2supla/.env > /dev/null
 sudo ./host/install-backup-timer.sh --refresh
 ```
+
+Po imporcie możesz ponownie ograniczyć dostęp. Ustaw `M2S_HOST_MAINTENANCE=0` w `/opt/matter2supla/.env` i z katalogu projektu uruchom `sudo ./host/install-backup-timer.sh --refresh`.
 
 Włącza tylko dokładnie `1` (odczyt jak w `docker compose`: cudzysłowy, spacje i komentarz po ` #` są dozwolone, liczy się ostatni wpis); każda inna wartość albo brak zmiennej to wyłączenie. Wyłączone: `host/install-backup-timer.sh` nie instaluje `m2s-maintenance.path` (i wyłącza ją, jeśli była), `host/maintenance.sh` odmawia pracy nawet uruchomiony ręcznie, a panel pokazuje polecenia do wykonania na hoście i sposób włączenia. W istniejących instalacjach `host/post-update.sh` wyłącza tę jednostkę przy aktualizacji, jeśli w `.env` nie ma `M2S_HOST_MAINTENANCE=1`, i wypisuje o tym komunikat. Codzienne i ręczne kopie działają zawsze; odtwarzanie i stan początkowy są dostępne z konsoli (`host/restore.sh`, `host/factory-reset.sh`).
 
