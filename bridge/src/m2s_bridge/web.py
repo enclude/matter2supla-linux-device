@@ -26,7 +26,7 @@ from urllib.parse import unquote, urlsplit
 
 from aiohttp import web
 
-from . import dev_report, logs
+from . import dev_report, logs, midea
 from .ble_phone import HEARTBEAT_SEC, BlePhoneRelay, PairingCodeError, ble_url, parse_pairing_code
 from . import esp_upload
 from . import gateway_update as gu
@@ -639,7 +639,8 @@ def create_app(
         except ConfirmRequired as err:
             # Zmiana sieci Thread wymaga potwierdzenia: panel pyta i ponawia z `force`.
             return web.json_response({"error": str(err), "confirm": True}, status=409)
-        except (ManagerError, QrError, RadioError, mt.MaintenanceError, gu.UpdateError, PairingCodeError) as err:
+        except (ManagerError, QrError, RadioError, mt.MaintenanceError, gu.UpdateError, PairingCodeError,
+                midea.MideaError) as err:
             return web.json_response({"error": str(err)}, status=400)
         except (ConfigError, ValueError, KeyError, TypeError) as err:
             return web.json_response({"error": f"błędne dane: {err}"}, status=400)
@@ -700,6 +701,7 @@ def create_app(
     async def state(request: web.Request) -> web.Response:
         data = manager.snapshot()
         data["auth"] = auth.configured
+        data["midea"]["can_pair"] = request.secure or local_request(request)
         # pierwsze hasło: tylko gdy go nie ma i tylko z tego urządzenia (pętla zwrotna)
         data["auth_setup"] = not auth.configured and local_request(request)
         data["backups"] = list_backups(backup_dir, update_dir, config_dir)
@@ -938,6 +940,42 @@ def create_app(
         await body(request)
         await manager.clear_wifi()
         return web.json_response({"ok": True, "wifi": manager.wifi_view()})
+
+    async def midea_action(request: web.Request) -> web.Response:
+        service = manager.midea
+        action = request.match_info["action"]
+        if action == "pair" and not (request.secure or local_request(request)):
+            return web.json_response({"error": "Do połączenia klimatyzatora użyj panelu przez HTTPS."}, status=403)
+        data = await body(request)
+        result: dict[str, Any] = {"ok": True}
+        if action == "settings":
+            await service.settings(data.get("enabled"))
+        elif action == "discover":
+            result["devices"] = await service.discover(data.get("ip"))
+        else:
+            id_ = data.get("id")
+            if not isinstance(id_, str) or not re.fullmatch(r"[a-f0-9]{12}", id_):
+                raise midea.MideaError("Wybierz klimatyzator z listy.")
+            if action == "pair":
+                await service.pair(id_, data.get("name"), data.get("method"),
+                                   account=data.get("account", ""), password=data.get("password", ""),
+                                   token=data.get("token", ""), key=data.get("key", ""))
+                await manager.sync_midea_captions(id_)
+            elif action == "rename":
+                await service.rename(id_, data.get("name"))
+                await manager.sync_midea_captions(id_)
+            elif action == "refresh":
+                await service.exchange(id_)
+            elif action == "command":
+                await service.exchange(id_, midea.Command(data.get("mode"), data.get("target")))
+            elif action == "forget":
+                await service.forget(id_)
+            elif action == "channels":
+                if data.get("confirm") is not True:
+                    raise midea.MideaError("Potwierdź dodanie kanałów SUPLA.")
+                await manager.add_midea_channels(id_, thermostat=data.get("thermostat"),
+                                                 thermometer=data.get("thermometer"))
+        return web.json_response(result, headers={"Cache-Control": "no-store"})
 
     async def add_device(request: web.Request) -> web.Response:
         data = await body(request)
@@ -1913,6 +1951,7 @@ def create_app(
             web.post("/api/thread-dataset", thread_dataset),
             web.post("/api/wifi", wifi_set),
             web.post("/api/wifi/remove", wifi_remove),
+            web.post("/api/midea/{action:settings|discover|pair|refresh|command|rename|forget|channels}", midea_action),
             web.post("/api/devices", add_device),
             web.post("/api/groups", group_create),
             web.post("/api/names", node_name),

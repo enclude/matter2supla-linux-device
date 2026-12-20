@@ -185,6 +185,13 @@ def redactor_for(manager: Any, anonymize: bool, panel_password: str | None = Non
     config = manager.config
     for secret in (panel_password, config.mqtt.password, getattr(manager.radios.store, "thread_dataset", None)):
         r.add_secret(secret)
+    for id_, saved in getattr(getattr(manager, "midea", None), "saved", {}).items():
+        if saved.keys:
+            r.add_secret(saved.keys.token)
+            r.add_secret(saved.keys.key)
+        if anonymize:
+            r.learn(id_, "id klimatyzatora")
+            r.learn_name(saved.name)
     if not anonymize:
         return r
     for value in (manager._supla_server, os.environ.get("SUPLA_SERVER")):
@@ -218,6 +225,9 @@ def redactor_for(manager: Any, anonymize: bool, panel_password: str | None = Non
         r.learn(lock.registered_for, "id")
     for dev in config.devices:
         r.learn_name(dev.caption)
+        if dev.midea_id:
+            r.learn(dev.midea_id, "id klimatyzatora")
+            r.learn_name(dev.name, "kanał Midea")
         if is_zigbee(dev.node_id):
             r.learn_ieee(ieee_of(dev.node_id))
     for _, _, name in config.names:
