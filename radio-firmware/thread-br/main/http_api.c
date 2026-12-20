@@ -304,6 +304,9 @@ static esp_err_t h_status(httpd_req_t *req)
     cJSON_AddNumberToObject(z, "send_failed", zs.send_failed);
     cJSON_AddNumberToObject(z, "aps_confirmed", zs.aps_confirmed);
     cJSON_AddNumberToObject(z, "aps_timeout", zs.aps_timeout);
+#if CONFIG_M2S_C5_5G_ONLY
+    cJSON_AddBoolToObject(z, "coex_medium", zs.coex_medium);
+#endif
     cJSON_AddNumberToObject(z, "aps_rejected", zs.aps_rejected);
     cJSON_AddNumberToObject(z, "last_aps_error", zs.last_aps_error);
     cJSON_AddStringToObject(z, "last_end", zs.last_end ? zs.last_end : "");

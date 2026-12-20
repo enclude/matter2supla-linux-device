@@ -28,6 +28,7 @@
 
 #include "box.h"
 #include "esp_coexist.h"
+#include <stdatomic.h>
 #include "esp_heap_caps.h"
 #include "esp_ieee802154.h"
 #include "esp_log.h"
@@ -125,6 +126,9 @@ typedef struct {
     mbedtls_ssl_context ssl;
     char peer[48];
     size_t pend_len;
+#if CONFIG_M2S_C5_5G_ONLY
+    int64_t last_ping_ms; // tylko pump_task, zerowane wraz z sesją
+#endif
 } session_t;
 
 static SemaphoreHandle_t s_lock;
@@ -267,6 +271,9 @@ static bool s_override;                      // ręczna zmiana z konsoli
 static esp_ieee802154_coex_config_t s_override_cfg;
 static bool s_permit_boost;                  // sieć otwarta
 static bool s_join_boost;                    // świeżo skojarzone urządzenie
+#if CONFIG_M2S_C5_5G_ONLY
+static atomic_bool s_medium;
+#endif
 static bool s_boost_on;                      // podwyższenie w tej chwili działa
 static uint8_t s_boost_txrx = IEEE802154_MIDDLE;
 static uint16_t s_boost_sec = 20;            // 0 = bez podwyższania
@@ -280,6 +287,10 @@ static void coex_update(const char *why)
     } else if (s_boost_sec && wifi_is_connected() && (s_permit_boost || s_join_boost)) {
         c.txrx = s_boost_txrx;
         boost = true;
+#if CONFIG_M2S_C5_5G_ONLY
+    } else if (atomic_load(&s_medium) && wifi_is_connected()) {
+        c.txrx = IEEE802154_MIDDLE;
+#endif
     }
     esp_ieee802154_coex_config_t cur = esp_ieee802154_get_coex_config();
     if (cur.idle == c.idle && cur.txrx == c.txrx && cur.txrx_at == c.txrx_at) {
@@ -343,6 +354,9 @@ static void coex_join(uint16_t nwk)
 void zncp_wifi_down(void)
 {
 #if CONFIG_ESP_COEX_SW_COEXIST_ENABLE
+#if CONFIG_M2S_C5_5G_ONLY
+    atomic_store(&s_medium, false);
+#endif
     // Bez Wi-Fi zawsze domyślnie (średni priorytet 802.15.4 nie daje się połączyć); po odzyskaniu Wi-Fi
     // podwyższenie wraca z najbliższym otwarciem sieci albo dołączeniem.
     s_override = false;
@@ -1616,6 +1630,11 @@ static void session_end(session_t *s, const char *why)
     }
     m2s_ring_clear(&s_tx[LINK_TLS]);
     xSemaphoreGive(s_lock);
+#if CONFIG_M2S_C5_5G_ONLY && CONFIG_ESP_COEX_SW_COEXIST_ENABLE
+    if (atomic_exchange(&s_medium, false)) {
+        coex_update("koniec połączenia TLS");
+    }
+#endif
     ESP_LOGW(TAG, "łącznik %s: %s (sieć Zigbee działa dalej)", s->peer, why);
     session_free(s, true);
 }
@@ -1623,6 +1642,9 @@ static void session_end(session_t *s, const char *why)
 static void pump_task(void *arg)
 {
     session_t *s = NULL;
+#if CONFIG_M2S_C5_5G_ONLY && CONFIG_ESP_COEX_SW_COEXIST_ENABLE
+    int64_t next_check_ms = 0;
+#endif
     bool want_write = false;
     m2s_zncp_dec_t *dec = calloc(1, sizeof(m2s_zncp_dec_t));
     uint8_t *buf = malloc(1024);
@@ -1653,6 +1675,22 @@ static void pump_task(void *arg)
             ESP_LOGI(TAG, "klient %s połączony", s->peer);
         }
 
+#if CONFIG_M2S_C5_5G_ONLY && CONFIG_ESP_COEX_SW_COEXIST_ENABLE
+        // PING z łącznika co 30 s. Po dwóch opuszczonych okresach wróć do
+        // niskiego priorytetu, nawet gdy gniazdo TCP nadal jest otwarte.
+        int64_t now = box_now_ms();
+        if (s && now >= next_check_ms) {
+            next_check_ms = now + 1000;
+            xSemaphoreTake(s_lock, portMAX_DELAY);
+            bool active_tls = s_active == LINK_TLS;
+            xSemaphoreGive(s_lock);
+            bool medium = m2s_zncp_medium_allowed(now - s_since_ms,
+                s->last_ping_ms ? now - s->last_ping_ms : -1, active_tls, wifi_channel());
+            if (atomic_exchange(&s_medium, medium) != medium) {
+                coex_update(medium ? "aktywna sesja TLS 5 GHz" : "brak PING lub sieci 5 GHz");
+            }
+        }
+#endif
         drain_serial();
 
         fd_set rd, wr;
@@ -1694,6 +1732,11 @@ static void pump_task(void *arg)
                     bool got = m2s_zncp_dec_feed(dec, buf + off, (size_t)r - off, &used, &f);
                     off += used;
                     if (got) {
+#if CONFIG_M2S_C5_5G_ONLY && CONFIG_ESP_COEX_SW_COEXIST_ENABLE
+                        if (f.type == M2S_ZNCP_REQ && f.cmd == M2S_ZNCP_PING && f.len == 0) {
+                            s->last_ping_ms = box_now_ms();
+                        }
+#endif
                         on_frame(LINK_TLS, &f);
                     }
                 }
@@ -1931,6 +1974,9 @@ void zncp_get_status(zncp_status_t *out)
     }
     xSemaphoreTake(s_lock, portMAX_DELAY);
     *out = s_st;
+#if CONFIG_M2S_C5_5G_ONLY && CONFIG_ESP_COEX_SW_COEXIST_ENABLE
+    out->coex_medium = atomic_load(&s_medium);
+#endif
     out->connected_s = s_st.connected ? (box_now_ms() - s_since_ms) / 1000 : 0;
     out->link = s_active == LINK_TLS ? "tls" : s_active == LINK_SERIAL ? "serial" : "";
     out->event_next = s_evq.next;

@@ -20,6 +20,14 @@
 extern "C" {
 #endif
 
+// Tylko dla wariantu C5 5 GHz. Wiek sesji i czas od PING w ms (-1: brak PING).
+static inline bool m2s_zncp_medium_allowed(int64_t connected_ms, int64_t ping_age_ms,
+                                            bool active_tls, int wifi_channel)
+{
+    return active_tls && wifi_channel > 14 && connected_ms >= 60000 &&
+           ping_age_ms >= 0 && ping_age_ms < 65000 && ping_age_ms <= connected_ms;
+}
+
 #define M2S_ZNCP_PROTO 1
 #define M2S_ZNCP_SYNC0 0xA5
 #define M2S_ZNCP_SYNC1 0x5A

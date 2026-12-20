@@ -196,6 +196,7 @@ typedef struct {
     uint32_t event_buffer;   // rozmiar kolejki zdarzeń (B)
     uint32_t aps_rx, aps_tx, send_failed;
     uint32_t aps_confirmed, aps_timeout, aps_rejected;
+    bool coex_medium;  // automatyczna polityka sesji 5 GHz
     uint8_t last_aps_error;
     uint8_t net_state;       // 0 brak sieci, 1 tworzenie, 2 działa
     uint8_t permit_left;

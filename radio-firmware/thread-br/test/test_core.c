@@ -1163,8 +1163,22 @@ static void test_antenna_trial(void)
     CHECK(!antenna_external(&state) && !state.saved_external);
 }
 
+static void test_zncp_medium(void)
+{
+    CHECK(!m2s_zncp_medium_allowed(59999, 0, true, 48));
+    CHECK(!m2s_zncp_medium_allowed(60000, -1, true, 48));
+    CHECK(m2s_zncp_medium_allowed(60000, 30000, true, 48));
+    CHECK(m2s_zncp_medium_allowed(90000, 64999, true, 36));
+    CHECK(!m2s_zncp_medium_allowed(90000, 65000, true, 36));
+    CHECK(!m2s_zncp_medium_allowed(90000, 1000, false, 48));
+    CHECK(!m2s_zncp_medium_allowed(90000, 1000, true, 0));
+    CHECK(!m2s_zncp_medium_allowed(90000, 1000, true, 11));
+    CHECK(!m2s_zncp_medium_allowed(60000, 61000, true, 48));
+}
+
 int main(void)
 {
+    test_zncp_medium();
     test_antenna_trial();
     test_improv_wifi_settings();
     test_improv_bad_rpc();

@@ -73,6 +73,9 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         s_up_since_ms = -1;
         xEventGroupClearBits(s_events, BIT_GOT_IP);
         if (s_provisioning) {
+#if CONFIG_M2S_C5_5G_ONLY
+            zncp_wifi_down(); // nie utrzymuj podniesionego priorytetu w czasie zmiany Wi-Fi
+#endif
             if (ev->reason == WIFI_REASON_ASSOC_LEAVE) {
                 return;  // nasze własne rozłączenie przed zmianą sieci
             }
