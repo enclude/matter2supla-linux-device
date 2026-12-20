@@ -1424,7 +1424,7 @@
     </div>
   </section>
 
-  <section id="esp-section">
+  <section id="esp-section" hidden>
     <h2>Import z bramki ESP</h2>
     <p class="lead">Na świeżej instalacji możesz przejąć sieć Thread i sparowane urządzenia Matter z kopii .m2s.</p>
     <div id="esp-status"></div>
@@ -1748,6 +1748,9 @@ function espPreviewBlocks(preview) {
 
 function renderEspImport(state) {
   const info = state.esp_import || {};
+  const active = espSending || info.pending || info.running || info.staged;
+  $("esp-section").hidden = !!info.existing_network && !active;
+  if ($("esp-section").hidden) return;
   const status = $("esp-status");
   const actions = $("esp-actions");
   const code = (t) => el("code", null, t);
@@ -1802,11 +1805,15 @@ function renderEspImport(state) {
     box.append("Niczego nie zapisano, plik został usunięty.");
     status.append(box);
   }
-  actions.hidden = false;
+  const staged = info.staged?.preview ? info.staged : null;
+  actions.hidden = !!info.existing_network && !staged;
+  if (actions.hidden) return;
+  if (info.existing_network && staged && !espSending && !info.pending && !info.running) {
+    status.append(el("div", "notice warn", "W tej bramce działa już sieć Matter lub Zigbee. Anuluj przygotowany import."));
+  }
   $("esp-conditions").replaceChildren(...(info.conditions || []).map((c) =>
     el("li", c.ok ? null : "bad", `${c.ok ? "tak" : "nie"} - ${c.label}`)));
   const busyNow = !!info.busy || espSending;
-  const staged = info.staged?.preview ? info.staged : null;
   if (info.staged && !staged && !busyNow) {
     notice(status, "warn", "Brak podglądu. Wybierz zakres importu i wyślij plik ponownie.");
   }
@@ -1829,7 +1836,7 @@ function renderEspImport(state) {
       : "Przeniesiesz też konto SUPLA, dotychczasowe kanały, grupy, reguły i akcje pilotów.")
       + (staged ? " Aby zmienić zakres, anuluj import." : "");
   const unsupported = mode.value === "network" && !supported;
-  $("esp-pick").disabled = busyNow || unsupported;
+  $("esp-pick").disabled = busyNow || unsupported || !!info.existing_network;
   $("esp-pick").textContent = staged ? "Wybierz inny plik…" : "Wybierz plik kopii (.m2s)…";
   $("esp-preview").hidden = !staged || !staged.preview;
   if (staged && staged.preview) {
@@ -1838,7 +1845,7 @@ function renderEspImport(state) {
       textBlock(el("strong", null, "Do przeniesienia:")), ...espPreviewBlocks(staged.preview),
       el("p", "hint", `Plik czeka na potwierdzenie do ${until}, potem zostanie usunięty.`));
     $("esp-wifi-label").hidden = !!staged.preview.network_only || !(staged.preview.stats || {}).wifi_in_backup;
-    $("esp-start").disabled = busyNow || unsupported || !info.ready || !$("esp-off").checked;
+    $("esp-start").disabled = busyNow || unsupported || !!info.existing_network || !info.ready || !$("esp-off").checked;
     $("esp-cancel").disabled = busyNow;
   }
 }
@@ -3362,8 +3369,12 @@ function renderFirstStart(state) {
     text = "Aby wczytać kopię lub zapisać ustawienia, ustaw hasło panelu na serwerze bramki.";
   } else if (state) {
     if (step === "esp") {
-      text = "Przygotuj kopię .m2s i wyłącz starą bramkę ESP. Rozpocznij na świeżej instalacji bez kanałów i sparowanych urządzeń. Panel wróci po uruchomieniu usług.";
-      forms = ["esp-section"];
+      if (state.esp_import?.existing_network && $("esp-section").hidden) {
+        text = "Import z bramki ESP jest dostępny na świeżej instalacji. W tej bramce działa już sieć Matter lub Zigbee.";
+      } else {
+        text = "Przygotuj kopię .m2s i wyłącz starą bramkę ESP. Rozpocznij na świeżej instalacji bez kanałów i sparowanych urządzeń. Panel wróci po uruchomieniu usług.";
+        forms = ["esp-section"];
+      }
     } else if (step === "thread") {
       text = "Przejmij docelowe pudełko Thread. Na jego karcie wybierz „Wgraj sieć Thread z kopii ESP”.";
       forms = ["radio-setup-section"];

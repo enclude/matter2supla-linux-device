@@ -709,6 +709,7 @@ def create_app(
         data["maintenance"] = {**mt.request_state(config_dir), "upload_limit": upload_limit}
         data["gateway_update"] = gu.view(config_dir, manager.updates.info(), auth.configured)
         data["esp_import"] = await esp_import_view()
+        data["esp_import"]["existing_network"] = await manager.has_import_network(data["zigbee"], data["radios"])
         data["tls"] = {**(tls.info() if tls is not None else {"mode": "off", "active": False}),
                        "secure": request.secure}
         data["ble_phone"] = ble_relay.view()

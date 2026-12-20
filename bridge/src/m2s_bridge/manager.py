@@ -63,7 +63,7 @@ from .supla_config import (
 from .subdevices import METER_SUFFIX, SENSOR_CAPTION_SUFFIX
 from .topics import set_topic
 from .version import UpdateChecker
-from .zigbee_model import ZigbeeError, check_backup, z2m_names
+from .zigbee_model import BACKUP_NAME, ZigbeeError, ZigbeeSettings, check_backup, z2m_names
 
 log = logging.getLogger(__name__)
 
@@ -114,6 +114,9 @@ _HOSTNAME = re.compile(r"(?=.{4,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0
 _MAIL = re.compile(r"[^@\s]{1,64}@[^@\s]{1,255}\.[^@\s.]{2,}")
 _ONOFF_PATH = re.compile(r"^(\d+)/6/0$")
 _SLUG = re.compile(r"[^a-z0-9]+")
+_MATTER_DATA = Path("/matter-data")   # kopia katalogu kontrolera montowana tylko do odczytu
+_MATTER_NODE_FILE = re.compile(r"[0-9a-f]{16}\.json", re.IGNORECASE)
+_MATTER_NODE_FILE_LIMIT = 16 * 1024 * 1024
 
 
 def link_meter_captions(devices: list[Device]) -> list[Device]:
@@ -269,6 +272,7 @@ class Manager:
         self._last_dtsu_sample: dtsu.Reading | None = None
         self.matter_client: Any = None
         self.server_info: dict[str, Any] = {}
+        self._matter_had_nodes = False
         self.supla_error: str | None = None
         # Wersja łącznika i najnowsze wydanie (zapytania wysyła zadanie uruchamiane w runner.py).
         self.updates = UpdateChecker()
@@ -526,6 +530,8 @@ class Manager:
 
     async def refresh_runtime(self, *, config_changed: bool = False) -> None:
         """Dodaje sterowanie lokalne bez zapisu kanałów i bez zmiany numeracji SUPLA."""
+        if self.core.matter is not None:
+            self._matter_had_nodes = bool(self._matter_nodes())
         taken = {d.name for d in self.config.devices}
         extras: list[Device] = []
         for candidate in self.candidates():
@@ -3163,6 +3169,43 @@ class Manager:
             "supla_identity": self.identity_view(),
             "supla_channels": self.supla_channels_view(),
         }
+
+    async def has_import_network(self, zigbee: dict[str, Any], radios: dict[str, Any]) -> bool:
+        """Czy jest już sieć, do której bramka nie powinna proponować importu z ESP."""
+        if radios.get("esp_network") or zigbee.get("network") or self.core.nodes:
+            return True
+        zigbee_dir = (getattr(self.zigbee, "data_dir", None)
+                      or os.environ.get("M2S_ZIGBEE_DATA", "").strip() or ZigbeeSettings.data_dir)
+        backup = Path(zigbee_dir) / BACKUP_NAME
+        if not backup.is_symlink() and backup.is_file():
+            return True
+        if self.core.matter is not None:
+            return False
+        # Podczas rozruchu kontrolera odczyt stanu nie może wstrzymać obsługi urządzeń.
+        return self._matter_had_nodes or await asyncio.to_thread(self._offline_matter_nodes)
+
+    def _offline_matter_nodes(self) -> bool:
+        config = self.config
+        if any(d.has_node and not is_zigbee(d.node_id) for d in config.devices):
+            return True
+        if any(not is_zigbee(node) for d in config.devices for node, _ in d.members):
+            return True
+        if any(not is_zigbee(entry[0]) for entry in (*config.no_channel, *config.names)):
+            return True
+        # Sam plik tożsamości kontrolera ani pusty plik fabric nie oznaczają sparowanych węzłów.
+        for path in _MATTER_DATA.glob("*.json"):
+            if not _MATTER_NODE_FILE.fullmatch(path.name) or path.is_symlink() or not path.is_file():
+                continue
+            try:
+                with path.open("rb") as handle:
+                    data = handle.read(_MATTER_NODE_FILE_LIMIT + 1)
+                if len(data) <= _MATTER_NODE_FILE_LIMIT:
+                    obj = json.loads(data)
+                    if isinstance(obj, dict) and isinstance(obj.get("nodes"), dict) and obj["nodes"]:
+                        return True
+            except (OSError, ValueError, RecursionError):
+                continue
+        return False
 
     # --- zapisane kody parowania (pairing_codes.py) --------------------------
 

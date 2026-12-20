@@ -17,7 +17,7 @@ playwright_api = pytest.importorskip("playwright.async_api")
 
 import esp_backup_builder as eb  # noqa: E402
 from m2s_bridge import esp_upload  # noqa: E402
-from m2s_bridge import maintenance as mt  # noqa: E402
+from m2s_bridge import maintenance as mt, manager as manager_module, zigbee_model  # noqa: E402
 from m2s_bridge.config import parse_config  # noqa: E402
 from m2s_bridge.manager import Manager  # noqa: E402
 from m2s_bridge.panel_listener import PanelListener  # noqa: E402
@@ -33,7 +33,7 @@ async def start_panel(cfg):
     await runner.setup()
     listener = PanelListener(runner.server, None, lambda h: True)
     await listener.start("127.0.0.1", 0)
-    return runner, listener
+    return runner, listener, manager
 
 
 def text_of(element_id: str) -> str:
@@ -49,7 +49,7 @@ async def test_esp_import_section_flow(tmp_path, network_only):
     good.write_bytes(eb.full().text("supla", "wifissid", "Siec-Testowa").text("supla", "wifipasswd", "haslo-testowe-1").build())
     bad = tmp_path / "zla.m2s"
     bad.write_bytes(eb.minimal(firmware="v9.0.0").build())
-    runner, listener = await start_panel(cfg)
+    runner, listener, _ = await start_panel(cfg)
     errors: list[str] = []
     try:
         async with playwright_api.async_playwright() as p:
@@ -152,7 +152,7 @@ async def test_esp_import_disabled_host_shows_how_to_enable(tmp_path):
     cfg = tmp_path / "config"
     cfg.mkdir()
     (cfg / mt.HOST_UNITS_NAME).write_text("backup=1\nmaintenance=0\nupdate=0\nesp_import=0\n")
-    runner, listener = await start_panel(cfg)
+    runner, listener, _ = await start_panel(cfg)
     errors: list[str] = []
     try:
         async with playwright_api.async_playwright() as p:
@@ -177,3 +177,69 @@ async def test_esp_import_disabled_host_shows_how_to_enable(tmp_path):
         await listener.close()
         await runner.cleanup()
     assert not errors, errors
+
+
+async def test_esp_import_hides_form_for_existing_network(tmp_path, monkeypatch):
+    cfg = tmp_path / "config"
+    cfg.mkdir()
+    (cfg / mt.HOST_UNITS_NAME).write_text("backup=1\nmaintenance=1\nupdate=0\nesp_import=2\n")
+    matter = tmp_path / "matter"
+    matter.mkdir()
+    monkeypatch.setattr(manager_module, "_MATTER_DATA", matter)
+    monkeypatch.setenv("M2S_ZIGBEE_DATA", str(tmp_path))
+    runner, listener, manager = await start_panel(cfg)
+    try:
+        # Sama obecność kontrolera i wybór koordynatora nie oznaczają skonfigurowanej sieci.
+        manager.server_info["thread_credentials_set"] = True
+        monkeypatch.setattr(manager, "zigbee_view", lambda: {"enabled": True, "state": "starting"})
+        async with playwright_api.async_playwright() as p:
+            try:
+                browser = await p.chromium.launch(executable_path=os.environ.get("M2S_CHROMIUM") or None)
+            except Exception as err:
+                pytest.skip(f"Chromium niedostępny: {err}")
+            page = await browser.new_page()
+            base = f"http://127.0.0.1:{listener.ports[0]}"
+            await page.goto(base + "/login")
+            await page.fill("#password", PANEL_PASSWORD)
+            await page.click("button")
+            await page.wait_for_url(base + "/")
+            await page.goto(base + "/#system")
+            section = page.locator("#esp-section")
+            await section.wait_for()
+
+            # Węzeł Matter potwierdzony przez kontroler.
+            manager.core._store_node({"node_id": 42, "available": True, "attributes": {}})
+            await page.evaluate("refresh()")
+            assert await section.is_hidden()
+
+            # Zapis prawdziwej sieci Zigbee pozostaje dowodem po utracie radia.
+            manager.core._nodes.clear()
+            backup = tmp_path / zigbee_model.BACKUP_NAME
+            backup.write_text("{}")
+            await page.evaluate("refresh()")
+            assert await section.is_hidden()
+            backup.unlink()
+
+            # Restart łącznika przy niedostępnym kontrolerze. Pusty plik fabric nie jest siecią.
+            manager.core._matter = None
+            node_file = matter / "fedcba9876543210.json"
+            node_file.write_text('{"nodes": {}}')
+            await page.evaluate("refresh()")
+            assert await section.is_visible()
+            node_file.write_text('{"nodes": {"42": {}}}')
+            await page.evaluate("refresh()")
+            assert await section.is_hidden()
+
+            # Trwający import ma pozostać widoczny także po pojawieniu się sieci.
+            now = int(time.time())
+            (cfg / mt.RESULT_NAME).write_text(
+                f'{{"action": "esp_import", "state": "running", "message": "Kończę import", "started": {now}}}'
+            )
+            await page.evaluate("refresh()")
+            assert await section.is_visible()
+            assert "Kończę import" in await page.locator("#esp-status").inner_text()
+            assert await page.locator("#esp-actions").is_hidden()
+            await browser.close()
+    finally:
+        await listener.close()
+        await runner.cleanup()
