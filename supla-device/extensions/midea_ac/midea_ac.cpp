@@ -243,6 +243,14 @@ class MideaThermostat : public MideaChannel {
     THVACValue value{};
     static_assert(sizeof(value) == sizeof(request->value));
     std::memcpy(&value, request->value, sizeof(value));
+    // Temperatury w SRPC podawane są w setnych stopnia. Flagi mówią,
+    // które pola zawierają nastawy. Nie loguj danych uwierzytelniających.
+    SUPLA_LOG_INFO("MideaThermostat[%d] mode=%u flags=%u heat=%d cool=%d current=%u",
+                   getChannelNumber(), static_cast<unsigned>(value.Mode),
+                   static_cast<unsigned>(value.Flags),
+                   static_cast<int>(value.SetpointTemperatureHeat),
+                   static_cast<int>(value.SetpointTemperatureCool),
+                   static_cast<unsigned>(confirmedMode));
     const auto command = getCommand(value);
     if (command.empty()) {
       SUPLA_LOG_WARNING("MideaThermostat[%d] unsupported mode or setpoint (mode %d, flags %u)",
@@ -250,19 +258,23 @@ class MideaThermostat : public MideaChannel {
       return 0;
     }
 
+    return publishCommand(command);
+  }
+
+ private:
+  bool publishCommand(const std::string &command) {
     auto &client = Supla::LinuxMqttClient::getInstance();
     // QoS 0 bez retain. Potwierdzeniem stanu jest osobna próbka z urządzenia.
     if (client->publish(setTopic, command, MQTT_PUBLISH_QOS_0) != MQTT_OK) {
       SUPLA_LOG_WARNING("MideaThermostat[%d] MQTT publish failed",
                         getChannelNumber());
-      return 0;
+      return false;
     }
-    SUPLA_LOG_INFO("MideaThermostat[%d] command sent (mode %d)",
-                   getChannelNumber(), value.Mode);
-    return 1;
+    SUPLA_LOG_INFO("MideaThermostat[%d] MQTT command=%s",
+                   getChannelNumber(), command.c_str());
+    return true;
   }
 
- private:
   Supla::ApplyConfigResult applyChannelConfig(TSD_ChannelConfig *config,
                                             bool) override {
     if (config->ConfigSize != 0 && config->ConfigSize != sizeof(hvacConfig)) {
@@ -334,6 +346,10 @@ class MideaThermostat : public MideaChannel {
   void reportState(uint8_t mode, int target) {
     confirmedMode = mode;
     confirmedTarget = target;
+    if (mode != SUPLA_HVAC_MODE_OFF) {
+      manualMode = mode;
+      manualTarget = target;
+    }
     THVACValue value{};
     value.IsOn = mode != SUPLA_HVAC_MODE_OFF;
     value.Mode = mode;
@@ -356,23 +372,58 @@ class MideaThermostat : public MideaChannel {
       return "ON";
     }
     const bool temperatureOnly = value.Mode == SUPLA_HVAC_MODE_NOT_SET;
-    const auto requestedMode = temperatureOnly ? confirmedMode : value.Mode;
+    const bool manual = value.Mode == SUPLA_HVAC_MODE_CMD_SWITCH_TO_MANUAL;
+    const bool heat = Supla::Channel::isHvacFlagSetpointTemperatureHeatSet(&value);
+    const bool cool = Supla::Channel::isHvacFlagSetpointTemperatureCoolSet(&value);
+    uint8_t requestedMode = temperatureOnly ? confirmedMode : value.Mode;
+    if (manual) {
+      requestedMode = manualMode;
+      if (requestedMode == SUPLA_HVAC_MODE_NOT_SET) {
+        if (!heat && !cool) {
+          return "ON";
+        }
+        requestedMode = heat && cool ? SUPLA_HVAC_MODE_HEAT_COOL :
+                        heat ? SUPLA_HVAC_MODE_HEAT : SUPLA_HVAC_MODE_COOL;
+      }
+    }
+    // Formularz Cloud potrafi oznaczyć oba pola i wysłać zero dla
+    // niewypełnionego. Tylko ta para oznacza wybór drugiego trybu.
+    // Sama nastawa nie może uruchomić wyłączonego klimatyzatora.
+    if ((manual || (temperatureOnly && confirmedMode != SUPLA_HVAC_MODE_OFF)) &&
+        heat && cool) {
+      if (value.SetpointTemperatureHeat == 0 &&
+          validTarget(value.SetpointTemperatureCool)) {
+        requestedMode = SUPLA_HVAC_MODE_COOL;
+      } else if (value.SetpointTemperatureCool == 0 &&
+                 validTarget(value.SetpointTemperatureHeat)) {
+        requestedMode = SUPLA_HVAC_MODE_HEAT;
+      }
+    }
     for (const auto &mode : kModes) {
       if (mode.supla != requestedMode) {
         continue;
       }
-      const auto target = getRequestedTemperature(value, requestedMode);
+      auto target = getRequestedTemperature(value, requestedMode);
+      if (manual && !heat && !cool && hasSetpoint(requestedMode) &&
+          validTarget(manualTarget)) {
+        target = manualTarget;
+      }
       if (!target) {
         return temperatureOnly ? "" : std::string(mode.bridge);
       }
-      if (*target < kSetpointMin || *target > kSetpointMax) {
+      if (!validTarget(*target)) {
         return "";
       }
       const auto quantized = quantize(*target);
-      const auto command = temperatureOnly ? "TEMP" : mode.bridge;
+      const auto command = temperatureOnly && requestedMode == confirmedMode
+                               ? "TEMP" : mode.bridge;
       return std::string(command) + " " + std::to_string(quantized);
     }
     return "";
+  }
+
+  static bool validTarget(int target) {
+    return target >= kSetpointMin && target <= kSetpointMax;
   }
 
   static std::optional<int> getRequestedTemperature(const THVACValue &value,
@@ -414,6 +465,8 @@ class MideaThermostat : public MideaChannel {
   const int thermometerChannel;
   TChannelConfig_HVAC hvacConfig{};
   bool configOffered = false;
+  uint8_t manualMode = SUPLA_HVAC_MODE_NOT_SET;
+  int manualTarget = 0;
   uint8_t confirmedMode = SUPLA_HVAC_MODE_OFF;
   int confirmedTarget = 0;
 };
