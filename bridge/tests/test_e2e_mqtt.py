@@ -132,3 +132,38 @@ async def test_zigbee_cloud_pairing_round_trip(tmp_path, monkeypatch):
                 loop.cancel()
     finally:
         await finish(radio)
+
+
+async def test_midea_thermostat_and_temperature(tmp_path, monkeypatch):
+    """Prawdziwy broker testowy. Urządzenie LAN jest atrapą, bez konta Midea i SUPLA."""
+    from unittest.mock import AsyncMock
+
+    from m2s_bridge import midea_lan, runner
+    from test_midea_service import FakeAC, V3, pair
+
+    host, port = BROKER.rsplit(":", 1)
+    monkeypatch.setattr(midea_lan, "discover", AsyncMock(return_value=[V3]))
+    monkeypatch.setattr(midea_lan, "Connection", FakeAC)
+    manager = Manager(parse_config({"mqtt": {"topic_prefix": PREFIX}}), tmp_path / "devices.yaml")
+    await pair(manager.midea)
+    ac = f"{PREFIX}/midea/{V3.id}/midea_ac"
+    temp = f"{PREFIX}/midea/{V3.id}/midea_temp"
+    async with aiomqtt.Client(host, int(port)) as broker, aiomqtt.Client(host, int(port)) as supla:
+        manager.mqtt = broker
+        await supla.subscribe(f"{PREFIX}/midea/+/+/state", qos=1)
+        await manager.add_midea_channels(V3.id, thermostat=True, thermometer=True)
+        async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
+            loop = tasks.create_task(runner._mqtt_loop(broker, manager, tasks))
+            await supla.publish(f"{ac}/set", "COOL 2250", qos=0)
+            for channel, payload in [(ac, b"1 COOL 2250"), (temp, b"1 2150")]:
+                result = await anext(aiter(supla.messages))
+                assert str(result.topic) == f"{channel}/state" and result.payload == payload
+            # Po nowej subskrypcji pierwszy komunikat ma być nowym odczytem.
+            await supla.unsubscribe(f"{PREFIX}/midea/+/+/state")
+            await supla.subscribe(f"{ac}/state", qos=1)
+            await supla.publish(f"{ac}/set", "OFF", qos=0)
+            result = await anext(aiter(supla.messages))
+            assert result.payload == b"1 OFF 2250" and not result.retain
+            await manager.midea.settings(False)
+            assert (await anext(aiter(supla.messages))).payload == b"-1"
+            loop.cancel()

@@ -61,7 +61,7 @@ import logging
 import time
 from typing import Any, Awaitable, Callable, Protocol
 
-from . import cover, light, meter, relay_cover, sensor, virtual
+from . import cover, light, meter, midea, relay_cover, sensor, virtual
 from . import device_settings as ds
 from .config import DIMMER_GROUP_TYPE, GROUP_MEMBER_TYPE, GROUP_TYPES, NO_CHANNEL, RGB_GROUP_TYPE, Config, Device, is_zigbee, node_text
 from .matter_client import MatterConnectionError, MatterError
@@ -153,6 +153,7 @@ class BridgeCore:
         # Na czas publikacji przy zatrzymaniu łącznika: także kanały wirtualne są wtedy niedostępne.
         self._offline = False
         self._prefix = config.mqtt.topic_prefix
+        self.midea: midea.MideaService | None = None
         self._matter: CommandSender | None = None
         self._zigbee: CommandSender | None = None
         self._zigbee_drop: asyncio.Task[None] | None = None  # odłożone „offline” po utracie radia (zigbee_disconnected)
@@ -176,7 +177,8 @@ class BridgeCore:
         self._devices = tuple(devices)
         # Licznik i czujniki nie przyjmują komend, więc nie mają tematu `set`.
         self._by_set_topic = {
-            set_topic(self._prefix, d): d for d in self._devices if d.type != "meter" and d.type not in sensor.SENSOR_TYPES
+            set_topic(self._prefix, d): d for d in self._devices
+            if self.accepts_commands(d) or d.type == midea.AC_TYPE
         }
         self._by_position_topic = {
             position_topic(self._prefix, d): d for d in self._devices if d.type == relay_cover.RELAY_COVER_TYPE
@@ -414,6 +416,10 @@ class BridgeCore:
         return dict(values)
 
     def state_payload(self, dev: Device) -> str:
+        if dev.midea_id:
+            if self._offline or self.midea is None:
+                return "-1"
+            return self.midea.payload(dev.midea_id, dev.type)
         if dev.type in virtual.VIRTUAL_TYPES:
             return virtual.payload(dev.type, self.virtual_state(dev))
         if dev.type == cover.COVER_TYPE:
@@ -443,14 +449,23 @@ class BridgeCore:
             return f"{current['state']} {current['brightness']} {current['temperature']}"
         return json.dumps({"state": self.state_of(dev)})
 
-    async def _publish_devices(self, devices: list[Device] | tuple[Device, ...], force: bool) -> None:
+    async def publish_midea(self, id_: str) -> None:
+        """Tylko nowy odczyt z klimatyzatora może odnowić ważność stanu w supla-device."""
+        devices = [d for d in self._devices if d.midea_id == id_]
+        await self._publish_devices(devices, force=True, fresh_midea=True)
+
+    async def _publish_devices(
+        self, devices: list[Device] | tuple[Device, ...], force: bool, *, fresh_midea: bool = False,
+    ) -> None:
         async with self._lock:
             for dev in devices:
+                if dev.midea_id and not (fresh_midea or self._offline):
+                    continue  # start, heartbeat ani zmiana węzła nie zastępują odczytu LAN
                 topic = state_topic(self._prefix, dev)
                 payload = self.state_payload(dev)
                 if not force and self._published.get(topic) == payload:
                     continue
-                await self._publish(topic, payload, True)
+                await self._publish(topic, payload, dev.midea_id is None)
                 if self._published.get(topic) != payload:
                     log.info("%s: %s", dev.name, payload or "(niedostępne)")
                 self._published[topic] = payload
@@ -687,6 +702,8 @@ class BridgeCore:
 
     async def send_command(self, dev: Device, command: str) -> bool:
         """Wysyła On/Off/Toggle do urządzenia; False, gdy się nie udało."""
+        if not self.accepts_commands(dev):
+            return False
         if dev.type in virtual.VIRTUAL_TYPES:
             on = {"On": True, "Off": False}.get(command, self.state_of(dev) != 1)
             return await self.set_virtual(dev, on=on)
@@ -876,8 +893,8 @@ class BridgeCore:
 
     @staticmethod
     def accepts_commands(dev: Device) -> bool:
-        """Licznik energii i czujniki tylko raportują stan - nie włączysz ich ani nie wskażesz „Znajdź”."""
-        return dev.type != "meter" and dev.type not in sensor.SENSOR_TYPES
+        """Ogólne komendy włącz/wyłącz. Termostat przyjmuje osobne polecenia HVAC."""
+        return dev.type != "meter" and dev.type not in sensor.SENSOR_TYPES and dev.type not in midea.TYPES
 
     def can_identify(self, dev: Device) -> bool:
         """Czy urządzenie (albo któreś światło grupy) ma klaster Identify; licznik i czujniki nie przyjmują komend."""
@@ -1216,6 +1233,13 @@ class BridgeCore:
         if retain:
             # Zachowana komenda to polecenie sprzed restartu - nie wykonujemy go ponownie.
             log.warning("%s: pominięto komendę z flagą retain", dev.name)
+            return
+        if dev.type == midea.AC_TYPE:
+            if self.midea is not None and dev.midea_id:
+                try:
+                    await self.midea.exchange(dev.midea_id, midea.parse_command(text))
+                except midea.MideaError as err:
+                    log.warning("%s: %s", dev.name, err)
             return
         if dev.type == relay_cover.RELAY_COVER_TYPE:
             parsed = relay_cover.parse_relay_command(text)

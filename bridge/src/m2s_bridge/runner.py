@@ -231,6 +231,8 @@ async def run(manager: Manager, web_password: str | None = None) -> None:
     # Odciski certyfikatów urządzeń sparowanych wcześniej - do rozpoznania ich po ponownym parowaniu.
     fingerprint_task = asyncio.create_task(manager.collect_fingerprints())
     energy_task = asyncio.create_task(_energy_loop(manager))
+    # Odczyty i sterowanie z panelu mają działać również bez Matter i brokera.
+    midea_task = asyncio.create_task(manager.midea.run())
     # Sieć Zigbee działa niezależnie od brokera i kontrolera Matter; błędy radia ponawia sama (zigbee.py).
     zigbee_task = asyncio.create_task(manager.zigbee.run()) if manager.zigbee is not None else None
     # Pudełka radiowe w sieci (mDNS i odczyt stanu); błędy mDNS ponawia samo (radios.py).
@@ -259,6 +261,9 @@ async def run(manager: Manager, web_password: str | None = None) -> None:
         automation_task.cancel()
         supla_status_task.cancel()
         notify_task.cancel()
+        midea_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await midea_task
         radios_task.cancel()
         with contextlib.suppress(asyncio.CancelledError, Exception):
             await radios_task  # zamyka gniazda mDNS

@@ -87,6 +87,7 @@ _PARTS = (
     ("config/rules.json", "reguły"),
     ("config/remotes.json", "piloty"),
     ("config/radios.json", "pudełka radiowe"),
+    ("config/midea.json", "klimatyzatory Midea i dane dostępu LAN"),
     ("config/pairing-codes.json", "kody parowania"),
     (".env", "ustawienia hosta (.env)"),
 )

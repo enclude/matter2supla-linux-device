@@ -22,7 +22,7 @@ import aiomqtt
 
 from . import actions, cover, device_updates, energy, identity, light, logs, meter, notify, pairing_codes, radios, relay_cover, remotes, rules, sensor, supla_identity, supla_status, thread_map, virtual, wifi
 from . import device_settings as ds
-from . import z2s
+from . import midea, z2s
 from . import replace as replacing
 from .config import (
     GROUP_LIGHT_TYPES,
@@ -259,6 +259,9 @@ class Manager:
         store_path = config_path.parent / virtual.STATE_FILE_NAME if config_path else None
         self.core = BridgeCore(config, self.publish, virtual.VirtualStore(store_path))
         self.mqtt: aiomqtt.Client | None = None
+        self.midea = midea.MideaService(config_path.parent / midea.FILE_NAME if config_path else None,
+                                       self._midea_changed)
+        self.core.midea = self.midea
         self.matter_client: Any = None
         self.server_info: dict[str, Any] = {}
         self.supla_error: str | None = None
@@ -393,6 +396,56 @@ class Manager:
         if mqtt is None:
             raise aiomqtt.MqttError("brak połączenia z brokerem MQTT")
         await mqtt.publish(topic, payload, qos=1, retain=retain)
+
+    async def _midea_changed(self, id_: str) -> None:
+        if self.mqtt is not None:
+            try:
+                await self.core.publish_midea(id_)
+            except aiomqtt.MqttError:
+                # Po wznowieniu MQTT przyjdzie nowy odczyt. Nie przerywamy obsługi w LAN.
+                log.debug("Midea: broker niedostępny podczas publikacji stanu")
+
+    @staticmethod
+    def _midea_caption(name: str, kind: str) -> str:
+        return name if kind == midea.AC_TYPE else name + " - temperatura"
+
+    async def sync_midea_captions(self, id_: str) -> None:
+        """Aktualizuje podpisy także po ponownej autoryzacji, bez restartu supla-device."""
+        async with self._change_lock:
+            item = self.midea.get(id_)
+            devices = [
+                dataclasses.replace(d, caption=self._midea_caption(item.name, d.type))
+                if d.midea_id == id_ else d for d in self.config.devices
+            ]
+            if tuple(devices) != self.config.devices:
+                await self._apply(devices, regenerate=False)
+
+    async def add_midea_channels(self, id_: str, *, thermostat: bool, thermometer: bool) -> None:
+        """Tylko na żądanie. Sprawdza oba numery przed zapisem któregokolwiek kanału."""
+        if type(thermostat) is not bool or type(thermometer) is not bool or not (thermostat or thermometer):
+            raise ManagerError("Wybierz kanały Midea do dodania.")
+        async with self._change_lock:
+            item = self.midea.get(id_)
+            state = self.midea.reading(id_)
+            if state is None:
+                raise ManagerError("Najpierw odśwież odczyt klimatyzatora.")
+            devices = list(self.config.devices)
+            present = {d.type for d in devices if d.midea_id == id_}
+            if not thermostat and midea.AC_TYPE not in present:
+                raise ManagerError("Brakuje termostatu. Odśwież listę i potwierdź wybrane kanały.")
+            for kind, requested in ((midea.AC_TYPE, thermostat), (midea.TEMP_TYPE, thermometer)):
+                if not requested or kind in present:
+                    continue
+                if kind == midea.TEMP_TYPE and state.indoor is None:
+                    raise ManagerError("Klimatyzator nie podaje teraz temperatury w pokoju.")
+                number = self._next_channel(devices)
+                name = f"{kind}_{id_}"
+                while any(d.name == name for d in devices):
+                    name += f"_{number}"
+                devices.append(Device(name=name, node_id=0, endpoint=0, type=kind, supla_channel=number,
+                                      caption=self._midea_caption(item.name, kind), midea_id=id_))
+            if len(devices) != len(self.config.devices):
+                await self._apply(devices)
 
     # --- urządzenia ---------------------------------------------------------
 
@@ -1140,6 +1193,8 @@ class Manager:
     async def set_caption(self, name: str, caption: str) -> None:
         async with self._change_lock:
             target = self._find(name)
+            if target.midea_id:
+                raise ManagerError("Zmień nazwę klimatyzatora w zakładce Midea.")
             if target.detached and target.type in virtual.VIRTUAL_TYPES:
                 raise ManagerError("to wolny kanał bez źródła - nazwę dostanie kanał, który go przejmie")
             if target.supla_channel == NO_CHANNEL and target.type not in GROUP_TYPES:
@@ -1179,7 +1234,7 @@ class Manager:
         mapped = {"on": "On", "off": "Off", "toggle": "Toggle"}.get(command)
         if mapped is None:
             raise ManagerError("nieznana komenda")
-        if self._find(name).type == "meter" or self._find(name).type in sensor.SENSOR_TYPES:
+        if not self.core.accepts_commands(self._find(name)):
             raise ManagerError("ten rodzaj urządzenia nie przyjmuje komend")
         if self._find(name).type in (cover.COVER_TYPE, relay_cover.RELAY_COVER_TYPE):
             raise ManagerError("roletą steruje się komendami otwórz, zamknij, stop i pozycją")
@@ -1225,8 +1280,9 @@ class Manager:
     @staticmethod
     def _old_of(dev: Device) -> tuple[int | None, Device | None]:
         """Stary węzeł kanału urządzenia Matter i - dla kanału odłączonego bez zapisanego węzła - sam kanał."""
-        if dev.supla_channel == NO_CHANNEL or dev.type in GROUP_TYPES or dev.type in virtual.VIRTUAL_TYPES:
-            raise ManagerError("zamienić można tylko urządzenie Matter lub Zigbee za kanałem SUPLA (nie grupę ani kanał wirtualny)")
+        if (dev.supla_channel == NO_CHANNEL or dev.type in GROUP_TYPES
+                or dev.type in virtual.VIRTUAL_TYPES or dev.midea_id):
+            raise ManagerError("zamienić można tylko urządzenie Matter lub Zigbee za kanałem SUPLA")
         if dev.has_node:
             return dev.node_id, None
         return (dev.former_node_id, None) if dev.former_node_id is not None else (None, dev)
@@ -2629,6 +2685,8 @@ class Manager:
         return view
 
     def _plain_view(self, dev: Device) -> dict[str, Any]:
+        if dev.midea_id:
+            return self._midea_view(dev, dev.midea_id)
         state = self.core.state_of(dev)
         attrs = self.core.nodes.get(dev.node_id, {}).get("attributes", {})
         view: dict[str, Any] = {
@@ -2934,6 +2992,30 @@ class Manager:
         except device_updates.DeviceUpdateError as err:
             raise ManagerError(str(err)) from None
 
+    def _midea_view(self, dev: Device, id_: str) -> dict[str, Any]:
+        reading = self.midea.reading(id_)
+        live = self.midea.live.get(id_)
+        thermometer = dev.type == midea.TEMP_TYPE
+        state = "unavailable"
+        if reading is not None:
+            if not thermometer:
+                state = "off" if reading.mode == "OFF" else "on"
+            elif reading.indoor is not None:
+                state = "available"
+        return {
+            "name": dev.name, "caption": dev.caption or "", "transport": dev.transport,
+            "type": dev.type, "node_id": f"midea_{id_}", "midea_id": id_, "endpoint": 0, "ieee": None,
+            "vendor": "Midea", "supla_channel": dev.supla_channel, "state": state,
+            "mode": reading.mode if reading else None, "target": reading.target if reading else None,
+            "indoor": reading.indoor if reading else None, "outdoor": reading.outdoor if reading else None,
+            "temperature": reading.indoor if reading and thermometer else None,
+            "last_seen": live.seen if live else None,
+            "caption_linked": thermometer and any(d.midea_id == id_ and d.type == midea.AC_TYPE
+                                                   for d in self.config.devices),
+            "detached": False, "virtual": False, "can_identify": False, "can_command": False,
+            "can_detach": False, "can_group": False, "settings": {}, "groups": [],
+        }
+
     def snapshot(self) -> dict[str, Any]:
         info = self.server_info
         # grupy bez kanału (jeszcze puste) na końcu listy
@@ -2971,6 +3053,7 @@ class Manager:
                 "ble_proxy": bool(info.get("ble_proxy_enabled")),
             },
             "wifi": self.wifi_view(),
+            "midea": self.midea.view(self.config.devices),
             "auto_add": self.config.auto_add,
             "version": self.updates.info(),
             "supla": {"server": self._supla_server, "mail": self._supla_mail},
