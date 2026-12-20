@@ -974,7 +974,7 @@
           <button class="primary" id="zb-join-button">Otwórz sieć na 5 min</button>
           <button type="button" id="zb-join-stop" hidden>Zamknij sieć</button>
         </div>
-        <p class="hint">Rozpoznanie urządzenia zwykle trwa kilkanaście sekund.</p>
+        <p class="hint" id="zb-join-duration">Rozpoznanie urządzenia zwykle trwa kilkanaście sekund.</p>
         <p class="hint" id="zb-ziggurat-hint" hidden>Przy radiu Ziggurat paruj urządzenia bateryjne obok bramki. Na czas parowania wyłącz pobliskie routery Zigbee, np. żarówki.</p>
       </form>
       <div id="zb-join-status"></div>
@@ -4199,6 +4199,7 @@ function renderRadios(data) {
 const ZB_STATE = { setup: "czeka na wybór sieci", starting: "uruchamianie radia…", running: "działa", error: "błąd radia - ponowna próba w tle", stopped: "zatrzymana" };
 const ZB_JOIN = {
   joining: "dołącza…", interview: "rozpoznawanie…", ready: "gotowe", configured: "dołączyło, rozpoznanie niepełne", removed: "usunięte",
+  retrying: "odebrano sygnał - ponowne rozpoznawanie…",
   waiting: "po 45 s nadal brak potwierdzenia rozpoznania",
   no_descriptor: "nie udało się odczytać opisu urządzenia",
   incomplete: "nie udało się zakończyć rozpoznawania",
@@ -4328,9 +4329,14 @@ function renderZigbee(z) {
   renderZ2s(z.z2s);
   $("zigbee-setup").hidden = z.state !== "setup";
   $("zigbee-join").hidden = z.state !== "running";
+  const delayed = ["waiting", "no_descriptor", "incomplete"];
+  const needsTime = (z.joining || []).some(j => j.status === "retrying" || delayed.includes(j.status));
+  $("zb-join-duration").hidden = needsTime;
   $("pair-zigbee-state").textContent = z.state === "setup" ? "Najpierw skonfiguruj sieć." :
     z.state !== "running" ? (ZB_STATE[z.state] || z.state) + "." :
-    z.permit_left > 0 ? "Sieć otwarta na dołączanie urządzeń." : "Otwórz sieć i włącz tryb parowania w urządzeniu.";
+    z.permit_left > 0 ? "Sieć otwarta na dołączanie urządzeń." :
+    needsTime ? "Okno parowania zamknięte. Bramka może dokończyć rozpoznawanie bez ponownego otwierania sieci." :
+    "Otwórz sieć i włącz tryb parowania w urządzeniu.";
   $("pair-zigbee").textContent = z.permit_left > 0 ? "Zigbee (sieć otwarta)" : "Zigbee";
   $("zigbee-radio").hidden = z.state !== "running";
   const open = z.permit_left > 0;
@@ -4340,8 +4346,15 @@ function renderZigbee(z) {
   $("zb-join-stop").hidden = !open;
   const rows = (z.joining || []).map((j) => {
     const li = el("li", null, `${[j.manufacturer, j.model].filter(Boolean).join(" ") || "urządzenie"} · ${j.ieee} · ${ZB_JOIN[j.status] || j.status}`);
-    if (["waiting", "no_descriptor", "incomplete"].includes(j.status))
-      li.append(el("div", "meta", "Jeśli urządzenie jest na baterii, wybudź je krótkim naciśnięciem przycisku. Sprawdź, czy pojawiło się na liście urządzeń."));
+    if (delayed.includes(j.status))
+      li.append(el("div", "meta", "Urządzenie na baterii wybudź krótkim naciśnięciem przycisku. Sprawdź, czy pojawiło się na liście urządzeń."));
+    if (j.status === "retrying") {
+      const help = el("div", "meta", "Jeśli to pilot, po komunikacie „gotowe” naciśnij przycisk jeszcze raz. Sprawdź gest w ");
+      const link = el("a", null, "Akcje → Piloty");
+      link.href = "#akcje";
+      help.append(link, ".");
+      li.append(help);
+    }
     const msg = z.join && z.join.messages.find((m) => m.ieee === j.ieee);
     if (msg) li.append(el("div", "meta", msg.message));
     return li;
