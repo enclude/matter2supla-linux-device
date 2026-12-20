@@ -796,6 +796,8 @@ def test_wizard_interactive_box_wifi_and_adoption(env):
             ("Interfejs, którym", ""),
             ("Wybór", ""),                       # panel w LAN
             ("Wybór", ""),                       # hasło: wylosuj
+            ("Czy przenosisz kopię z Matter2Supla ESP", ""),
+            ("Czy przenosisz sieć Zigbee?", ""),
             ("Wybór", ""),                       # radio Thread: pudełko (wykryte przy kablu)
             ("Wybór", ""),                       # Zigbee: bez
             ("Nazwa sieci Wi-Fi", "Dom-Test"),
@@ -828,6 +830,80 @@ def test_wizard_interactive_box_wifi_and_adoption(env):
     assert env.env_file()["COMPOSE_PROFILES"] == ""
     assert "dongle USB (Sonoff" in out and "pudełko Zigbee z koordynatorem" in out
     assert "pudełko Zigbee w sieci Wi-Fi - bez zmian" not in out   # pudełko z samym radiem wycofane z menu (2026-12-18)
+
+
+def test_wizard_interactive_migrations_defer_setup(env):
+    panel = FakePanel(env)
+    try:
+        term = Terminal(
+            env, wizard(env), f"--log={env.log}", "--iface=eth0", "--panel=lan", "--password=generate",
+            "--thread=none", "--zigbee=ncp", "--bluetooth=none", extra={"M2S_PANEL_URL": panel.url},
+        )
+        term.dialog([
+            ("Czy przenosisz kopię z Matter2Supla ESP", "t"),
+            ("Czy przenosisz sieć Zigbee?", "2"),
+            ("Włączyć import .m2s", "n"),
+            ("Zmienić te ustawienia", ""),
+            ("Zainstalować z tymi ustawieniami", ""),
+        ])
+        assert term.finish() == 0, term.output[-4000:]
+    finally:
+        panel.close()
+    assert "Serwer SUPLA (np." not in term.output
+    assert "https://192.0.2.10:8099/#start-esp-z2m" in term.output
+    assert term.output.index("host/import-esp.sh <plik.m2s>") < term.output.index("Przejęcie sieci z Zigbee2MQTT")
+    assert "sparuj pierwsze urządzenie" not in term.output
+    assert "M2S_HOST_MAINTENANCE" not in env.env_file()
+
+
+def test_wizard_selected_ports_only_never_opens_unselected_box(env):
+    unused = FakeBox()
+    selected = FakeBox(rcp=True)
+    panel = FakePanel(env)
+    try:
+        env.add_port("ttyUSB0", unused.path, "1a86:55d3", "USB Single Serial")
+        env.add_port("ttyUSB1", selected.path, "1a86:55d3", "USB Single Serial", by_id="thread")
+        selected_port = env.dev / "serial/by-id/thread"
+        result = run_plain(
+            env, wizard(env), "--yes", "--selected-ports-only", "--thread=usb", f"--thread-port={selected_port}",
+            "--zigbee=ncp", "--import-zigbee=z2s", f"--log={env.log}", extra={"M2S_PANEL_URL": panel.url},
+        )
+    finally:
+        unused.close()
+        selected.close()
+        panel.close()
+    assert result.returncode == 0, result.stdout
+    assert not unused.raw
+    assert selected.raw
+    assert env.env_file()["RCP_DEVICE"] == str(selected_port)
+    assert "/#start-z2s" in result.stdout
+
+
+@pytest.mark.parametrize(("radio", "port_option"), [("--thread=usb", "--thread-port"), ("--zigbee=usb", "--zigbee-port")])
+def test_wizard_selected_ports_only_requires_explicit_usb_port(env, radio, port_option):
+    result = run_plain(env, wizard(env), "--yes", "--selected-ports-only", radio)
+    assert result.returncode == 2, result.stdout
+    assert f"wymaga jawnego {port_option}" in result.stderr
+
+
+def test_wizard_web_is_only_for_first_installation(env):
+    installer = env.root / "host/web-installer.py"
+    installer.write_text(
+        "import os\n"
+        "os.fstat(int(os.environ['M2S_HOST_LOCK_FD']))\n"
+        "print('Kreator WWW')\n"
+    )
+    installer.chmod(0o644)
+    no_terminal = run_plain(env, wizard(env), "--web")
+    assert no_terminal.returncode == 3 and "aktywnego terminala" in no_terminal.stderr
+    launch = Terminal(env, wizard(env), "--web")
+    assert launch.finish() == 0 and "Kreator WWW" in launch.output
+    combined = run_plain(env, wizard(env), "--web", "--yes")
+    assert combined.returncode == 2 and "Kreator WWW" not in combined.stdout + combined.stderr
+    (env.root / ".env").touch()
+    (env.root / ".env").chmod(0o600)
+    existing = run_plain(env, wizard(env), "--web")
+    assert existing.returncode == 2 and "tylko przy pierwszej instalacji" in existing.stderr
 
 
 def test_wizard_refuses_adoption_when_network_certificate_differs(env):
@@ -1042,6 +1118,8 @@ def test_wizard_programs_thread_box_with_optional_adoption(env, flash_marker, ad
                                             "FAKE_USB_PORT_AFTER_FLASH": str(port_after_flash)},
         )
         term.dialog([
+            ("Czy przenosisz kopię z Matter2Supla ESP", ""),
+            ("Czy przenosisz sieć Zigbee?", ""),
             ("Zaplanować wgranie thread-br", "t"),
             ("Przejąć pudełko na", "t" if adopt else "n"),
             ("Serwer SUPLA", ""),
@@ -1070,6 +1148,8 @@ def test_wizard_final_refusal_leaves_planned_zigbee_flash_untouched(env, flash_m
             "--thread=none", "--zigbee=ncp-usb", "--bluetooth=none", "--host-maintenance=off",
         )
         term.dialog([
+            ("Czy przenosisz kopię z Matter2Supla ESP", ""),
+            ("Czy przenosisz sieć Zigbee?", ""),
             ("Zaplanować wgranie zigbee-ncp", "t"),
             ("Serwer SUPLA", ""),
             ("Zmienić te ustawienia", ""),
@@ -1132,7 +1212,7 @@ def test_install_ncp_usb_uses_given_port(env):
 
 @pytest.fixture
 def origin(tmp_path):
-    """Repozytorium „GitHuba”: tag v0.5.1 bez kreatora i v0.6.0 z atrapą kreatora, gałąź main."""
+    """Atrapa repozytorium z tagami bez kreatora, z kreatorem tekstowym i z instalatorem WWW."""
     repo = tmp_path / "origin"
     (repo / "host").mkdir(parents=True)
     git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
@@ -1145,6 +1225,10 @@ def origin(tmp_path):
     subprocess.run([*git, "add", "-A"], check=True)
     subprocess.run([*git, "commit", "-qm", "0.6.0"], check=True)
     subprocess.run([*git, "tag", "v0.6.0"], check=True)
+    (repo / "host/web-installer.py").write_text("# kreator WWW\n")
+    subprocess.run([*git, "add", "host/web-installer.py"], check=True)
+    subprocess.run([*git, "commit", "-qm", "kreator WWW w main"], check=True)
+    subprocess.run([*git, "tag", "v0.12.0"], check=True)
     return repo
 
 
@@ -1169,6 +1253,36 @@ def test_bootstrap_clones_release_and_starts_wizard(env, origin):
     assert (env.base / "wizard.out").read_text().strip() == "KREATOR --yes --iface=eth0"
     assert not list(target.parent.glob(".matter2supla-new.*"))
     assert not (target.stat().st_mode & 0o022)
+
+
+def test_bootstrap_web_requires_tty_and_compatible_version(env, origin):
+    target = env.base / "opt" / "matter2supla"
+    extra = bootstrap_env(env, origin)
+    args = (env, REPO / "install.sh", f"--dir={target}", "--web")
+    for option in ("--yes", "--update", "--panel=lan"):
+        assert run_plain(*args, option, extra=extra).returncode == 2
+    assert run_plain(*args, extra=extra).returncode == 3
+    stable = Terminal(*args, extra=extra)
+    assert stable.finish(20) == 3 and "0.12.0" in stable.output
+    assert not target.exists()
+    web = Terminal(*args, "--edge", extra=extra)
+    assert web.finish(20) == 0, web.output
+    assert (env.base / "wizard.out").read_text().strip() == "KREATOR --web"
+    assert "Kontynuować?" not in web.output
+    (env.base / "wizard.out").unlink()
+    (target / ".env").write_text("INFRA_IF=eth0\n")
+    assert Terminal(*args, extra=extra).finish(20) == 3
+    assert not (env.base / "wizard.out").exists()
+    assert (target / ".env").read_text() == "INFRA_IF=eth0\n"
+
+
+def test_bootstrap_web_stable(env, origin):
+    target = env.base / "opt" / "matter2supla"
+    extra = bootstrap_env(env, origin, tag="v0.12.0")
+    web = Terminal(env, REPO / "install.sh", f"--dir={target}", "--web", extra=extra)
+    assert web.finish(20) == 0, web.output
+    assert "Pobrano: v0.12.0, commit" in web.output
+    assert (env.base / "wizard.out").read_text().strip() == "KREATOR --web"
 
 
 def test_bootstrap_existing_install_is_not_clobbered(env, origin):

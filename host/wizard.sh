@@ -11,11 +11,15 @@
 # i sieć Thread zostają, zmieniają się tylko wybrane ustawienia.
 #
 # Użycie: sudo ./host/wizard.sh [opcje]           (zwykle przez ./install.sh z katalogu głównego repozytorium)
+#         sudo ./host/wizard.sh --web            (kreator WWW przy pierwszej instalacji)
 #   --yes                  bez pytań i bez wgrywania firmware: opcje, wartości wykryte i domyślne
+#   --selected-ports-only z --yes: sprawdź tylko podane porty USB, bez automatycznego wyboru
 #   --iface=NAZWA          interfejs LAN (domyślnie ten z trasy domyślnej)
 #   --panel=lan|local      panel w sieci lokalnej (domyślnie) albo tylko na tym urządzeniu
 #   --password=generate|keep  hasło panelu: wylosuj (domyślnie w nowej instalacji) albo zostaw obecne;
 #                          własne hasło: --secrets-stdin z wierszem M2S_WEB_PASSWORD=...
+#   --import-esp=on|off    zaplanuj import kopii Matter2Supla ESP po pierwszej instalacji (domyślnie off)
+#   --import-zigbee=none|z2m|z2s  zaplanuj import sieci Zigbee po pierwszej instalacji (domyślnie none)
 #   --thread=box|usb|none  radio Thread: pudełko w sieci Wi-Fi, dongle USB z ot_rcp, na razie bez radia
 #   --thread-port=PORT     port dongla Thread (np. /dev/ttyUSB0 albo /dev/serial/by-id/...)
 #   --box-port=PORT        port pudełka radiowego podłączonego kablem (domyślnie: wykryte)
@@ -52,6 +56,16 @@ cd "$DIR"
 # shellcheck source=host/lib-usb-flash.sh
 . host/lib-usb-flash.sh
 m2s_require_safe_layout
+if [ "${1:-}" = --web ] && [ "$#" = 1 ]; then
+  [ ! -e .env ] && [ ! -L .env ] || { echo "Kreator WWW jest dostępny tylko przy pierwszej instalacji." >&2; exit 2; }
+  if ! { : </dev/tty; } 2>/dev/null; then
+    echo "Kreator WWW wymaga aktywnego terminala. Kod dostępu wyświetla tylko w terminalu." >&2
+    exit 3
+  fi
+  m2s_host_lock || exit 1
+  export M2S_HOST_LOCK_FD
+  exec python3 -I -S "$DIR/host/web-installer.py"
+fi
 
 SYSFS="${M2S_SYSFS:-/sys}"
 PROCFS="${M2S_PROC:-/proc}"
@@ -60,6 +74,7 @@ FLASHER="https://matter2supla.zjawa.tech"
 
 # --- opcje -----------------------------------------------------------------------------------------------
 YES=0; SECRETS=0; ADOPT=1; LOG="/var/log/matter2supla-install.log"
+SELECTED_PORTS_ONLY=0; IMPORT_ESP=""; IMPORT_ZIGBEE=""
 IFACE=""; PANEL=""; PASSWORD_MODE=""; THREAD=""; THREAD_PORT=""; BOX_PORT=""; BOX_WIFI=""; BOX_THREAD=""
 ZIGBEE=""; ZIGBEE_PORT=""; ZIGBEE_RADIO=""; BLUETOOTH=""; BACKUP=""; MAINTENANCE=""; PANEL_UPDATE=""; UPDATE_CHECK=""; DELETION=""
 usage() { sed -n '/^# Użycie/,/^# Kody wyjścia/p' "$0" | sed 's/^# \{0,1\}//'; }
@@ -68,12 +83,15 @@ for arg in "$@"; do
   value="${arg#*=}"
   case "$arg" in
     --yes|-y) YES=1 ;;
+    --selected-ports-only) SELECTED_PORTS_ONLY=1 ;;
     --secrets-stdin) SECRETS=1 ;;
     --no-adopt) ADOPT=0 ;;
     -h|--help) usage; exit 0 ;;
     --iface=*) [[ "$value" =~ ^[A-Za-z0-9._@-]{1,15}$ ]] || bad "$arg"; IFACE="$value" ;;
     --panel=lan|--panel=local) PANEL="$value" ;;
     --password=generate|--password=keep) PASSWORD_MODE="$value" ;;
+    --import-esp=on|--import-esp=off) IMPORT_ESP="$value" ;;
+    --import-zigbee=none|--import-zigbee=z2m|--import-zigbee=z2s) IMPORT_ZIGBEE="$value" ;;
     --thread=box|--thread=usb|--thread=none) THREAD="$value" ;;
     --thread-port=/*|--box-port=/*|--zigbee-port=/*)
       [[ "$value" =~ ^/[A-Za-z0-9._:/+@=-]+$ && "$value" != *..* ]] || bad "$arg"
@@ -93,6 +111,7 @@ for arg in "$@"; do
     *) bad "$arg" ;;
   esac
 done
+[ "$SELECTED_PORTS_ONLY" = 0 ] || [ "$YES" = 1 ] || bad --selected-ports-only
 
 PW=""; PW2=""; SUPLA_SERVER=""; SUPLA_MAIL=""; WIFI_SSID=""; WIFI_PASS=""; WIFI_PASS2=""
 if [ "$SECRETS" = 1 ]; then
@@ -292,16 +311,61 @@ fi
 SHOW_PASSWORD=0
 [ "$PASSWORD_MODE" = generate ] && SHOW_PASSWORD=1
 
+if [ "$EXISTING" = 0 ]; then
+  if [ "$TTY" = 1 ]; then
+    section "Import po instalacji"
+    if [ -z "$IMPORT_ESP" ]; then
+      if yesno "Czy przenosisz kopię z Matter2Supla ESP (.m2s)?" n; then IMPORT_ESP=on; else IMPORT_ESP=off; fi
+    fi
+    if [ -z "$IMPORT_ZIGBEE" ]; then
+      choose IMPORT_ZIGBEE "Czy przenosisz sieć Zigbee?" none \
+        none "bez importu" z2m "Zigbee2MQTT (Z2M)" z2s "Zigbee2Supla (Z2S)"
+    fi
+  fi
+else
+  IMPORT_ESP=off; IMPORT_ZIGBEE=none
+fi
+IMPORT_ESP="${IMPORT_ESP:-off}"
+IMPORT_ZIGBEE="${IMPORT_ZIGBEE:-none}"
+if [ "$IMPORT_ESP" = on ]; then
+  BOX_THREAD=none
+  SUPLA_SERVER=""; SUPLA_MAIL=""
+fi
+if [ "$IMPORT_ZIGBEE" = z2s ]; then
+  [ -z "$ZIGBEE" ] || [ "$ZIGBEE" = ncp ] || { echo "Import Z2S wymaga --zigbee=ncp (pudełko Zigbee po Wi-Fi)." >&2; exit 2; }
+  ZIGBEE=ncp
+  out "Import Z2S wymaga pudełka Zigbee po Wi-Fi z firmware obsługującym import."
+fi
+if [ "$SELECTED_PORTS_ONLY" = 1 ]; then
+  for selected_port in "$THREAD_PORT" "$BOX_PORT" "$ZIGBEE_PORT"; do
+    [ -z "$selected_port" ] || [ -c "$selected_port" ] ||
+      { echo "Wybrany port nie jest dostępnym urządzeniem szeregowym: $selected_port" >&2; exit 2; }
+  done
+fi
+
 # --- radia ---------------------------------------------------------------------------------------------
 section "3. Radio Thread"
 SCANNED=0
 declare -A CHECKED_PORTS=()
 scan_radios() {
   local port requested
-  local -a probe_ports=() other_ports=()
+  local -a probe_ports=() other_ports=() selected_ports=()
   out "Szukam płytek i dongli USB..."
-  m2s_ports_scan
+  if [ "$SELECTED_PORTS_ONLY" = 0 ] || [ -n "$THREAD_PORT$BOX_PORT$ZIGBEE_PORT" ]; then
+    m2s_ports_scan
+  fi
   CHECKED_PORTS=()
+  if [ "$SELECTED_PORTS_ONLY" = 1 ]; then
+    for port in "${M2S_PORTS[@]}"; do
+      for requested in "$THREAD_PORT" "$BOX_PORT" "$ZIGBEE_PORT"; do
+        if [[ -n "$requested" && "$requested" -ef "$port" ]]; then
+          selected_ports+=("$port")
+          break
+        fi
+      done
+    done
+    M2S_PORTS=("${selected_ports[@]}")
+  fi
   for port in "${M2S_PORTS[@]}"; do
     [ "${M2S_PORT_KIND[$port]}" = esp ] && [ "${M2S_PORT_BUSY[$port]}" = 0 ] || continue
     if [ "$EXISTING" = 0 ] || [ "${1:-}" = probe ]; then
@@ -399,6 +463,7 @@ pick_esp_port() {   # zmienna wyboru, rodzaj firmware, pytanie, porty zarezerwow
   shift 3
   local -a compatible=() candidates=()
   printf -v "$result" '%s' ""
+  [ "$SELECTED_PORTS_ONLY" = 0 ] || [ -n "$requested" ] || return 0
   for port in "${M2S_PORTS[@]}"; do
     if [[ -n "$requested" && ! "$requested" -ef "$port" ]]; then
       continue
@@ -451,6 +516,10 @@ pick_esp_port() {   # zmienna wyboru, rodzaj firmware, pytanie, porty zarezerwow
 }
 
 THREAD_DEVICE=""
+if [ "$SELECTED_PORTS_ONLY" = 1 ] && [ "$THREAD" = usb ] && [ -z "$THREAD_PORT" ]; then
+  echo "Radio Thread po USB wymaga jawnego --thread-port w trybie --selected-ports-only." >&2
+  exit 2
+fi
 if [ "$THREAD" = usb ] && { [ "$EXISTING" = 0 ] || [ -n "$THREAD_PORT" ]; }; then
   if [ -z "$THREAD_PORT" ] || scanned_port "$THREAD_PORT"; then
     pick_esp_port THREAD_PORT ot_rcp "Który port to dongle Thread?" "$ZIGBEE_PORT"
@@ -469,6 +538,10 @@ if [ "$THREAD" = box ]; then
   BOX_THREAD_PORT="$BOX_PORT"
   if [ -z "$BOX_PORT" ] || scanned_port "$BOX_PORT"; then
     pick_esp_port BOX_THREAD_PORT thread-br "Które pudełko Thread ustawić?" "$ZIGBEE_PORT"
+  fi
+  if [ "$SELECTED_PORTS_ONLY" = 1 ] && [ -n "$BOX_PORT" ] && [ -z "$BOX_THREAD_PORT" ]; then
+    echo "Wybrany port $BOX_PORT jest zajęty lub nie odpowiada na nim pudełko Thread." >&2
+    exit 2
   fi
   if [ -z "$BOX_THREAD_PORT" ] && [ "$TTY" = 1 ] && [ "$SCANNED" = 1 ] && [ "$EXISTING" = 0 ]; then
     out "Pudełko Thread przy kablu USB nie zostało znalezione. Jeśli masz płytkę z firmware pudełka ($FLASHER,"
@@ -496,14 +569,29 @@ if [ -z "$ZIGBEE" ]; then
     # już go używa (działa dalej dla urządzeń zasilanych z sieci).
     ZB_KEEP_BOX=()
     [ "$ZIGBEE" = box ] && ZB_KEEP_BOX=(box "pudełko Zigbee w sieci Wi-Fi - bez zmian (wycofane; urządzenia na baterii i parowanie tylko z radiem przy USB)")
-    choose ZIGBEE "Urządzenia Zigbee (przejęcie sieci z Zigbee2MQTT robi się potem w panelu):" "$ZIGBEE" \
-      none "bez Zigbee" \
+    ZB_NONE=(none "bez Zigbee")
+    if [ "$IMPORT_ZIGBEE" = z2m ]; then
+      ZB_NONE=()
+      [ "$ZIGBEE" != none ] || ZIGBEE=ncp
+    fi
+    choose ZIGBEE "Urządzenia Zigbee:" "$ZIGBEE" \
+      "${ZB_NONE[@]}" \
       ncp-usb "płytka z firmware pudełka Zigbee z koordynatorem przy USB" \
       usb "dongle USB (Sonoff ZBDongle-P albo ZBDongle-E)" \
       esp "płytka ESP32-C5/C6/H2 z ot_rcp przy USB (Ziggurat, eksperymentalne)" \
       ncp "pudełko Zigbee z koordynatorem w sieci Wi-Fi (ESP32-C5/C6) - bez urządzeń USB przy serwerze" \
       "${ZB_KEEP_BOX[@]}"
   fi
+fi
+if [ "$IMPORT_ZIGBEE" = z2m ] && [ "$ZIGBEE" = none ]; then
+  echo "Przejęcie sieci Zigbee2MQTT wymaga wyboru radia Zigbee." >&2
+  exit 2
+fi
+if [ "$SELECTED_PORTS_ONLY" = 1 ]; then
+  case "$ZIGBEE" in
+    usb|esp|ncp-usb)
+      [ -n "$ZIGBEE_PORT" ] || { echo "Radio Zigbee po USB wymaga jawnego --zigbee-port w trybie --selected-ports-only." >&2; exit 2; } ;;
+  esac
 fi
 ZIGBEE_DEVICE=""; BOX_ZIGBEE_PORT=""; KEEP_ZIGBEE=0
 if [ "$EXISTING" = 1 ] && [ "$ZIGBEE" = "$CUR_ZIGBEE" ] && [ -z "$ZIGBEE_PORT$ZIGBEE_RADIO" ]; then
@@ -527,7 +615,12 @@ case "$ZIGBEE" in
         ZIGBEE_DEVICE="$(m2s_port_path "$ZIGBEE_PORT")"
         if [ -z "$ZIGBEE_RADIO" ]; then
           ZIGBEE_RADIO=znp
-          [ "${M2S_PORT_KIND[$ZIGBEE_PORT]:-}" != zigbee-ezsp ] || ZIGBEE_RADIO=ezsp
+          for port in "${M2S_PORTS[@]}"; do
+            if [[ "$ZIGBEE_PORT" -ef "$port" ]] && [ "${M2S_PORT_KIND[$port]}" = zigbee-ezsp ]; then
+              ZIGBEE_RADIO=ezsp
+              break
+            fi
+          done
           if [ "$TTY" = 1 ]; then
             choose ZIGBEE_RADIO "Rodzaj dongla:" "$ZIGBEE_RADIO" znp "Z-Stack (ZBDongle-P, CC2652) - sprawdzony" ezsp "Silicon Labs EZSP (ZBDongle-E) - niesprawdzony"
           fi
@@ -550,6 +643,10 @@ case "$ZIGBEE" in
     if [ -z "$ZIGBEE_PORT" ] || scanned_port "$ZIGBEE_PORT"; then
       pick_esp_port BOX_ZIGBEE_PORT zigbee-ncp "Które pudełko Zigbee ustawić?" "$THREAD_PORT" "$BOX_THREAD_PORT"
     fi
+    if [ "$SELECTED_PORTS_ONLY" = 1 ] && [ -n "$ZIGBEE_PORT" ] && [ -z "$BOX_ZIGBEE_PORT" ]; then
+      echo "Wybrany port $ZIGBEE_PORT jest zajęty lub nie odpowiada na nim pudełko Zigbee z koordynatorem." >&2
+      exit 2
+    fi
     [ -n "$BOX_ZIGBEE_PORT" ] || out "Pudełko Zigbee możesz przejąć później w zakładce Radia."
     ;;
   ncp-usb)
@@ -567,7 +664,9 @@ case "$ZIGBEE" in
     echo "Pudełko zigbee-rcp po Wi-Fi jest wycofane. Urządzenia na baterii nie dają się przez nie sparować." >&2
     out "Urządzenia zasilane z sieci działają dalej. Do parowania użyj koordynatora Zigbee."
     out "Opis: $DOCS/instrukcja/zigbee/"
-    if [ "${#ZIGBEE_RCP_BOXES[@]}" -gt 0 ]; then
+    if [ "$SELECTED_PORTS_ONLY" = 1 ]; then
+      BOX_ZIGBEE_PORT="$ZIGBEE_PORT"
+    elif [ "${#ZIGBEE_RCP_BOXES[@]}" -gt 0 ]; then
       choose_port BOX_ZIGBEE_PORT "Które pudełko Zigbee ustawić?" "${ZIGBEE_RCP_BOXES[@]}"
     else
       out "Pudełko Zigbee przy kablu nie zostało znalezione - przejmiesz je później (sudo ./host/radio-box.sh albo panel)."
@@ -711,7 +810,9 @@ fi
 section "7. Konto SUPLA"
 HAS_ACCOUNT=0
 { [ -n "$(env_now SUPLA_SERVER)" ] || m2s_bridge_exists config/supla/account.json; } && HAS_ACCOUNT=1
-if [ -z "$SUPLA_SERVER" ] && [ "$TTY" = 1 ]; then
+if [ "$IMPORT_ESP" = on ]; then
+  out "Przy pełnej migracji konto SUPLA pochodzi z kopii ESP. Przy imporcie samej sieci wpiszesz je w panelu po migracji."
+elif [ -z "$SUPLA_SERVER" ] && [ "$TTY" = 1 ]; then
   if [ "$HAS_ACCOUNT" = 1 ]; then
     out "Konto SUPLA jest już wpisane - bez zmian (zmiana w panelu, sekcja „Konto SUPLA”)."
   else
@@ -801,6 +902,11 @@ describe_thread() {
     none) echo "na razie bez radia Thread" ;;
   esac
 }
+case "$IMPORT_ZIGBEE" in
+  z2m) ZIGBEE_SOURCE="Zigbee2MQTT" ;;
+  z2s) ZIGBEE_SOURCE="Zigbee2Supla (Z2S)" ;;
+  none) ZIGBEE_SOURCE="bez importu" ;;
+esac
 SUMMARY=(
   "Katalog:           $DIR$([ "$EXISTING" = 1 ] && echo " (istniejąca instalacja)")"
   "Interfejs LAN:     $IFACE (${ADDRESS:-bez IPv4})"
@@ -809,11 +915,15 @@ SUMMARY=(
   "Radio Thread:      $(describe_thread)"
   "Zigbee:            $(case "$ZIGBEE" in none) echo bez ;; usb) echo "dongle USB ${ZIGBEE_DEVICE:-/dev/zigbee} (${ZIGBEE_RADIO:-znp})" ;; esp) echo "płytka ESP $ZIGBEE_DEVICE" ;; ncp-usb) echo "płytka z koordynatorem Zigbee $ZIGBEE_DEVICE" ;; ncp|box) echo "pudełko Zigbee w sieci Wi-Fi, $(describe_box "$BOX_ZIGBEE_PORT")" ;; esac)"
   "Bluetooth:         $(case "$BLUETOOTH" in phone) echo "telefon" ;; host) echo "adapter tego komputera" ;; *) echo "bez" ;; esac)"
-  "Konto SUPLA:       $(if [ -n "$SUPLA_SERVER" ]; then echo "$SUPLA_SERVER, e-mail podany"; elif [ "$HAS_ACCOUNT" = 1 ]; then echo "bez zmian"; else echo "później w panelu"; fi)"
+  "Konto SUPLA:       $(if [ "$IMPORT_ESP" = on ]; then echo "z kopii ESP albo później w panelu"; elif [ -n "$SUPLA_SERVER" ]; then echo "$SUPLA_SERVER, e-mail podany"; elif [ "$HAS_ACCOUNT" = 1 ]; then echo "bez zmian"; else echo "później w panelu"; fi)"
   "Kopia zapasowa:    $(case "${BACKUP:-}" in off) echo "bez harmonogramu" ;; '') [ "$TIMER_INSTALLED" = 1 ] && echo "bez zmian" || echo "codziennie 03:30" ;; *) echo "codziennie $BACKUP" ;; esac)"
   "Import .m2s i odtwarzanie z panelu: $([ "$MAINTENANCE" = on ] && echo włączone || echo wyłączone); aktualizacja z panelu: $([ "$PANEL_UPDATE" = on ] && echo włączona || echo wyłączona)"
   "Nowe wydania:      $([ "$UPDATE_CHECK" = on ] && echo "informacja w panelu" || echo "bez sprawdzania"); usuwanie kanałów: $DELETION"
 )
+if [ "$EXISTING" = 0 ]; then
+  SUMMARY+=("Migracja Matter2Supla ESP: $([ "$IMPORT_ESP" = on ] && echo "po instalacji" || echo "bez importu")"
+            "Migracja Zigbee:   $ZIGBEE_SOURCE")
+fi
 for port in "${FLASH_PORTS[@]}"; do
   SUMMARY+=("Wgranie firmware: ${FLASH_KIND[$port]} na $port. Wgranie skasuje całą pamięć radia.")
 done
@@ -973,7 +1083,18 @@ done
 CURRENT_STEP=""
 
 # --- wynik -----------------------------------------------------------------------------------------------
-RESULT=("" "Gotowe." "Panel: $(m2s_panel_url)")
+START_PAGE=""
+[ "$IMPORT_ESP" != on ] || START_PAGE=esp
+[ "$IMPORT_ZIGBEE" = none ] || START_PAGE="${START_PAGE:+$START_PAGE-}$IMPORT_ZIGBEE"
+START_URL="$(m2s_panel_url)"
+if [ -n "$START_PAGE" ]; then
+  START_URL="$(M2S_PANEL_URL= m2s_panel_url)"
+  if [ "$PANEL" = lan ] && [ -n "$ADDRESS" ] && [[ "$START_URL" = http://127.0.0.1:* ]]; then
+    START_URL="https://$ADDRESS:${START_URL##*:}"
+  fi
+  START_URL="${START_URL%/}/#start-$START_PAGE"
+fi
+RESULT=("" "Gotowe." "Panel: $START_URL")
 [ "$PANEL" = lan ] && RESULT+=("  (przeglądarka ostrzeże o certyfikacie, dopóki nie zainstalujesz urzędu bramki - panel: System -> HTTPS)")
 [ "$PANEL" = local ] && RESULT+=("  z innego komputera: ssh -L 8099:127.0.0.1:8099 <ten-host>, potem http://localhost:8099")
 printf '%s\n' "${RESULT[@]}"
@@ -985,14 +1106,31 @@ else
 fi
 unset PW
 NEXT=("Dalej:")
-[ -n "$SUPLA_SERVER" ] || [ "$HAS_ACCOUNT" = 1 ] || NEXT+=("  - w panelu wpisz konto SUPLA (serwer i e-mail)")
+if [ "$IMPORT_ESP" = on ]; then
+  NEXT+=("  - odłącz źródłową bramkę ESP i pozostaw ją wyłączoną. Import .m2s wykonaj przed parowaniem, tworzeniem kanałów i importem Zigbee.")
+  if [ "$MAINTENANCE" = on ]; then
+    NEXT+=("  - zaimportuj kopię .m2s w Ustawienia → System → Import z bramki ESP")
+  else
+    NEXT+=("  - zaimportuj kopię .m2s na hoście: sudo $DIR/host/import-esp.sh <plik.m2s> (dla samego Thread i Matter dodaj --network-only)")
+  fi
+  if [ "$THREAD" != usb ]; then
+    NEXT+=("  - po imporcie sprawdź zakładkę Radia i w razie potrzeby wybierz „Wgraj sieć Thread z kopii ESP”")
+  fi
+  NEXT+=("  - sprawdź urządzenia Matter. Jeśli import obejmował tylko sieć, konto SUPLA ustaw w panelu.")
+else
+  [ -n "$SUPLA_SERVER" ] || [ "$HAS_ACCOUNT" = 1 ] || NEXT+=("  - w panelu wpisz konto SUPLA (serwer i e-mail)")
+fi
 if [ "$THREAD" = box ] && { [ -z "$BOX_THREAD_PORT" ] || [ "${BOX_ADOPT[$BOX_THREAD_PORT]}" = 0 ] || [ "$PANEL_OK" = 0 ]; }; then
   NEXT+=("  - pudełko radiowe: podłącz je kablem i uruchom sudo $DIR/host/radio-box.sh (albo zakładka Radia w panelu)")
 fi
 if [ "$ZIGBEE" = ncp ] && { [ -z "$BOX_ZIGBEE_PORT" ] || [ "${BOX_ADOPT[$BOX_ZIGBEE_PORT]}" = 0 ] || [ "$PANEL_OK" = 0 ]; }; then
   NEXT+=("  - pudełko Zigbee: przejmij je w panelu (zakładka Radia) i wybierz „Użyj jako radio Zigbee” (albo sudo $DIR/host/radio-box.sh --zigbee)")
 fi
-NEXT+=("  - sparuj pierwsze urządzenie: zakładka Parowanie ($DOCS/pierwsze-kroki/parowanie/)"
-       "Dokumentacja: $DOCS/")
+case "$IMPORT_ZIGBEE" in
+  z2m) NEXT+=("  - zatrzymaj źródłowe Zigbee2MQTT. W panelu wybierz Sieć → Zigbee → Przejęcie sieci z Zigbee2MQTT, pozostawiając radio bez nowej sieci.") ;;
+  z2s) NEXT+=("  - wyłącz źródłową bramkę Z2S. W panelu wybierz Sieć → Zigbee → Import sieci z Z2S (eksperymentalny).") ;;
+esac
+[ -n "$START_PAGE" ] || NEXT+=("  - sparuj pierwsze urządzenie: zakładka Parowanie ($DOCS/pierwsze-kroki/parowanie/)")
+NEXT+=("Dokumentacja: $DOCS/")
 [ -n "$LOG" ] && NEXT+=("Dziennik instalacji: $LOG")
 printf '%s\n' "${NEXT[@]}"

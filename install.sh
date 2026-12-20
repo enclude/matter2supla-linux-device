@@ -6,19 +6,21 @@
 # Matter2Supla - instalacja jednym poleceniem:
 #
 #   curl -fsSL https://raw.githubusercontent.com/enclude/matter2supla-linux-device/main/install.sh | sudo bash
+#   curl -fsSL https://raw.githubusercontent.com/enclude/matter2supla-linux-device/main/install.sh | sudo bash -s -- --web
 #
 # Albo w dwóch krokach (najpierw przeczytaj, co uruchamiasz):
 #   curl -fsSLo m2s-install.sh https://raw.githubusercontent.com/enclude/matter2supla-linux-device/main/install.sh
 #   less m2s-install.sh && sudo bash m2s-install.sh
 #
 # Co robi (i nic poza tym): sprawdza system (Debian, Ubuntu albo Raspberry Pi OS, 64-bit, nie WSL), doinstalowuje
-# git, python3 i ca-certificates, ustala najnowsze wydanie (API GitHuba), pobiera je jako root do
+# git, python3, curl i ca-certificates (dla --web również iproute2 i openssl), ustala najnowsze wydanie, pobiera je jako root do
 # /opt/matter2supla (bez zapisu dla grupy i innych - tego wymagają skrypty hosta), sprawdza, że pobrał
 # dokładnie ten tag, i uruchamia kreator host/wizard.sh z pobranej wersji. Kreator pyta i niczego nie zmienia
 # do potwierdzenia. Istniejącej instalacji nie nadpisuje: proponuje aktualizację (host/update.sh) albo
 # ponowne uruchomienie kreatora (z zachowaniem .env i danych).
 #
 # Opcje (przy `curl ... | sudo bash -s -- OPCJE`):
+#   --web             pierwsza instalacja w przeglądarce (tymczasowy HTTPS, kod tylko w terminalu)
 #   --edge            gałąź main (wersja rozwojowa) zamiast najnowszego wydania
 #   --version=X.Y.Z   wybrane wydanie
 #   --dir=ŚCIEŻKA     katalog instalacji (domyślnie /opt/matter2supla)
@@ -37,7 +39,7 @@ m2s_bootstrap() {
   local repo_url="${M2S_REPO_URL:-https://github.com/enclude/matter2supla-linux-device.git}"
   local api_url="${M2S_API_URL:-https://api.github.com/repos/enclude/matter2supla-linux-device/releases/latest}"
   local fs_root="${M2S_FS_ROOT:-}" proc="${M2S_PROC:-/proc}"
-  local dir=/opt/matter2supla edge=0 version="" update=0 yes=0 tty=0 arg
+  local dir=/opt/matter2supla edge=0 version="" update=0 yes=0 tty=0 web=0 arg
   local -a wizard_args=()
   for arg in "$@"; do
     case "$arg" in
@@ -46,6 +48,7 @@ m2s_bootstrap() {
                    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Wersja: X.Y.Z" >&2; return 2; } ;;
       --dir=/*) dir="${arg#*=}"; [[ "$dir" =~ ^/[A-Za-z0-9._/-]+$ && "$dir" != *..* ]] || { echo "Zły katalog" >&2; return 2; } ;;
       --update) update=1 ;;
+      --web) web=1 ;;
       --yes|-y) yes=1; wizard_args+=(--yes) ;;
       -h|--help) echo "Opis i opcje: początek pliku install.sh w repozytorium enclude/matter2supla-linux-device."; return 0 ;;
       --*) wizard_args+=("$arg") ;;
@@ -53,9 +56,16 @@ m2s_bootstrap() {
     esac
   done
   dir="${dir%/}"
+  if [ "$web" = 1 ]; then
+    if [ "$update" = 1 ] || [ "${#wizard_args[@]}" -ne 0 ]; then
+      echo "Przy --web wybierz ustawienia w przeglądarce. Nie łącz tej opcji z --update, --yes ani opcjami kreatora." >&2
+      return 2
+    fi
+    wizard_args+=(--web)
+  fi
 
   say() { printf '%s\n' "$*"; }
-  fail() { echo "BŁĄD: $*" >&2; return "${2:-1}"; }
+  fail() { echo "BŁĄD: $1" >&2; return "${2:-1}"; }
   if [ "$yes" = 0 ] && { exec 3<>/dev/tty; } 2>/dev/null; then tty=1; fi
   ask_yes() {   # ask_yes "pytanie" t|n; przy --yes odpowiedź domyślna (bez przejścia na main „po cichu”)
     local reply
@@ -95,6 +105,9 @@ m2s_bootstrap() {
        Raspberry Pi OS 64-bit)" 3 ;;
   esac
   say "System: ${os_name:-$os_id} ($arch)"
+  if [ "$web" = 1 ] && [ "$tty" != 1 ]; then
+    fail "kod dostępu do instalatora WWW wymaga terminala. Przy SSH dodaj -t." 3
+  fi
 
   # Istniejąca instalacja: nic nie nadpisujemy.
   if [ -e "$dir" ] || [ -L "$dir" ]; then
@@ -106,6 +119,11 @@ m2s_bootstrap() {
       fail "w $dir jest starsza instalacja (bez kreatora, wersja 0.5.x lub starsza). Przejście na nową wersję to
        jednorazowe przeniesienie danych - NIE samo host/update.sh. Opis: dokumentacja, Aktualizacje ->
        „Aktualizacja z wersji 0.5.x i starszych” (https://enclude.github.io/matter2supla-linux-device/instrukcja/aktualizacje/)." 3
+    fi
+    if [ "$web" = 1 ]; then
+      [ ! -e "$dir/.env" ] && [ ! -L "$dir/.env" ] || fail "bramka jest już zainstalowana. Otwórz zwykły panel bramki na porcie 8099." 3
+      [ -f "$dir/host/web-installer.py" ] || fail "ta wersja nie ma kreatora WWW. Uruchom kreator w terminalu lub wybierz nowsze wydanie." 3
+      exec "$dir/host/wizard.sh" --web
     fi
     say "Bramka jest już zainstalowana w $dir ($(git_root -C "$dir" describe --tags --always 2>/dev/null || echo "wersja nieznana"))."
     if [ "$update" = 1 ]; then
@@ -146,6 +164,10 @@ m2s_bootstrap() {
   python3 -I -S -c 'import ctypes, tarfile, termios' >/dev/null 2>&1 || missing+=(python3)
   [ -e /etc/ssl/certs/ca-certificates.crt ] || missing+=(ca-certificates)
   command -v curl >/dev/null 2>&1 || missing+=(curl)
+  if [ "$web" = 1 ]; then
+    command -v openssl >/dev/null 2>&1 || missing+=(openssl)
+    command -v ip >/dev/null 2>&1 || missing+=(iproute2)
+  fi
 
   # Wersja: najnowsze wydanie z API GitHuba, awaryjnie najnowszy tag vX.Y.Z z repozytorium.
   local tag=""
@@ -161,6 +183,7 @@ m2s_bootstrap() {
              | sort -t. -k1,1V -k2,2n -k3,3n | tail -1 || true)"
     fi
     if [ -z "$tag" ]; then
+      [ "$web" = 0 ] || fail "brak wersji do instalacji. Sprawdź połączenie z GitHubem lub podaj --version=X.Y.Z." 1
       ask_yes "Nie udało się ustalić najnowszego wydania (brak połączenia z GitHubem?). Zainstalować wersję rozwojową (main)?" n \
         || fail "brak wersji do instalacji - sprawdź połączenie z internetem albo podaj --version=X.Y.Z" 1
       tag=main
@@ -171,8 +194,12 @@ m2s_bootstrap() {
   say "Plan:"
   [ "${#missing[@]}" -eq 0 ] || say "  - pakiety: ${missing[*]} (apt-get)"
   say "  - pobranie $([ "$tag" = main ] && echo "wersji rozwojowej (gałąź main)" || echo "wydania $tag") do $dir (właściciel root)"
-  say "  - kreator: pytania o sieć, radio, panel i konto; zmiany w systemie dopiero po potwierdzeniu w kreatorze"
-  ask_yes "Kontynuować?" t || { say "Przerwano - nic nie zostało zmienione."; return 4; }
+  if [ "$web" = 1 ]; then
+    say "  - uruchomienie instalatora WWW na czas konfiguracji. Instalację bramki zatwierdzisz w przeglądarce."
+  else
+    say "  - kreator: pytania o sieć, radio, panel i konto; zmiany w systemie dopiero po potwierdzeniu w kreatorze"
+    ask_yes "Kontynuować?" t || { say "Przerwano - nic nie zostało zmienione."; return 4; }
+  fi
 
   if [ "${#missing[@]}" -gt 0 ]; then
     command -v apt-get >/dev/null 2>&1 || fail "brak apt-get - zainstaluj ręcznie: ${missing[*]}" 1
@@ -194,6 +221,9 @@ m2s_bootstrap() {
     [ "$(git_root -C "$tmp/repo" rev-parse HEAD)" = "$(git_root -C "$tmp/repo" rev-parse "refs/tags/$tag^{commit}")" ] \
       || fail "pobrane pliki nie odpowiadają tagowi $tag" 1
     [ "$(git_root -C "$tmp/repo" describe --tags --exact-match HEAD 2>/dev/null)" = "$tag" ] || fail "HEAD nie jest tagiem $tag" 1
+  fi
+  if [ "$web" = 1 ] && [ ! -f "$tmp/repo/host/web-installer.py" ]; then
+    fail "wydanie $tag nie ma kreatora WWW. Wybierz wersję 0.12.0 lub nowszą albo instalację w terminalu." 3
   fi
   if [ ! -f "$tmp/repo/host/wizard.sh" ]; then
     say "Wydanie $tag nie ma jeszcze kreatora (jest od wersji 0.6.0)."
