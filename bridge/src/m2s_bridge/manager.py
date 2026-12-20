@@ -110,7 +110,7 @@ MATTER_CLUSTER_NAMES = {
 }
 
 ACCOUNT_FILE_NAME = "account.json"
-_HOSTNAME = re.compile(r"(?=.{4,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
+_HOSTNAME = re.compile(r"(?=.{4,64}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
 _MAIL = re.compile(r"[^@\s]{1,64}@[^@\s]{1,255}\.[^@\s.]{2,}")
 _ONOFF_PATH = re.compile(r"^(\d+)/6/0$")
 _SLUG = re.compile(r"[^a-z0-9]+")
@@ -1752,9 +1752,10 @@ class Manager:
     async def set_supla_account(self, server: str, mail: str) -> None:
         server = server.strip().lower()
         mail = mail.strip()
-        if not _HOSTNAME.fullmatch(server):
+        if server and not _HOSTNAME.fullmatch(server):
             raise ManagerError("adres serwera SUPLA ma postać np. svr12.supla.org (bez https:// i portu)")
-        if not _MAIL.fullmatch(mail):
+        if (not _MAIL.fullmatch(mail) or len(mail.encode("utf-8")) > 254
+                or any(ord(c) < 32 or ord(c) == 127 for c in mail)):
             raise ManagerError("podaj adres e-mail konta SUPLA")
         async with self._change_lock:
             if self._account_path is not None:
@@ -1766,8 +1767,8 @@ class Manager:
                     tmp.replace(self._account_path)
                 except OSError as err:
                     raise ManagerError(f"nie można zapisać danych konta: {err}") from err
-            if self.supla_output is not None and server != self._supla_server:
-                # Inny serwer nie przyjął jeszcze żadnego kanału: brak kanału w jego raporcie nie znaczy,
+            if self.supla_output is not None and (server, mail) != (self._supla_server, self._supla_mail):
+                # Inne konto mogło dotąd nie przyjąć żadnego kanału: brak kanału w jego raporcie nie znaczy,
                 # że ktoś go usunął (bez tego łącznik mógłby wycofać kanały, których nikt nie usunął).
                 try:
                     forget_registration(self.supla_output)
@@ -1780,8 +1781,8 @@ class Manager:
     def regenerate_supla(self) -> None:
         if self.supla_output is None or not any(d.supla_channel != NO_CHANNEL for d in self.config.devices):
             return
-        if not self._supla_server or not self._supla_mail:
-            self.supla_error = "Nie podano konta SUPLA - wpisz serwer i e-mail w sekcji „Konto SUPLA”. Kanały powstaną po zapisaniu."
+        if not self._supla_mail:
+            self.supla_error = "Nie podano konta SUPLA - wpisz e-mail w sekcji „Konto SUPLA”. Kanały powstaną po zapisaniu."
             log.warning(self.supla_error)
             return
         try:
@@ -3151,7 +3152,7 @@ class Manager:
             "version": self.updates.info(),
             "supla": {"server": self._supla_server, "mail": self._supla_mail},
             "supla_error": self.identity_error() or self.supla_error
-            or (None if self._supla_server and self._supla_mail else "Nie podano konta SUPLA - wpisz serwer i e-mail w sekcji „Konto SUPLA”."),
+            or (None if self._supla_mail else "Nie podano konta SUPLA - wpisz e-mail w sekcji „Konto SUPLA”."),
             "devices": devices,
             "virtual": {
                 "count": self.virtual_count(),

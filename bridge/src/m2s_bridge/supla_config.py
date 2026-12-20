@@ -281,8 +281,8 @@ def build_supla_config(
 ) -> dict[str, Any]:
     """Dokument supla-device.yaml. `exclude` - numery pominięte w tym pliku (kanały wstrzymane do
     pierwszej udanej rejestracji, patrz `hold_new` w blokadzie)."""
-    if not server or not mail:
-        raise ValueError("wymagane SUPLA_SERVER i SUPLA_MAIL")
+    if not mail:
+        raise ValueError("wymagany SUPLA_MAIL (SUPLA_SERVER można pozostawić pusty dla SUPLA Cloud)")
     skipped = set(exclude)
     ordered = _ordered(config)
     if lock is not None:
@@ -300,6 +300,7 @@ def build_supla_config(
         mqtt["username"] = config.mqtt.username
     if config.mqtt.password:
         mqtt["password"] = config.mqtt.password
+    # Pusta wartość zleca natywne autodiscover w supla-device. Nie pomijaj klucza.
     supla: dict[str, Any] = {"server": server, "mail": mail}
     if any(dev.type in LIGHT_TYPES for dev in devices):
         supla["proto"] = PROTO_WITH_CCT

@@ -282,7 +282,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     gen = sub.add_parser("gen-supla-config", help="wygeneruj supla-device.yaml z devices.yaml")
     gen.add_argument("--output", default=DEFAULT_SUPLA_OUTPUT)
-    gen.add_argument("--server", default=os.environ.get("SUPLA_SERVER"), help="lub $SUPLA_SERVER")
+    gen.add_argument("--server", default=os.environ.get("SUPLA_SERVER"), help="lub $SUPLA_SERVER, puste dla automatycznego wyboru SUPLA Cloud")
     gen.add_argument("--mail", default=os.environ.get("SUPLA_MAIL"), help="lub $SUPLA_MAIL")
     gen.add_argument(
         "--force",
@@ -386,7 +386,7 @@ def main(argv: list[str] | None = None) -> int:
         elif command == "gen-supla-config":
             server, mail = args.server or "", args.mail or ""
             account = Path(args.output).parent / "account.json"
-            if (not server or not mail) and account.exists():
+            if not mail and account.exists():
                 # konto wpisane w panelu WWW
                 import json
 

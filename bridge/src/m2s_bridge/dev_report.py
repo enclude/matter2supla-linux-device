@@ -310,7 +310,7 @@ def overview(manager: Any, panel: dict[str, Any]) -> list[dict[str, Any]]:
     identity = manager.identity_view()
     conflict = channels.get("conflict")
     rows = [
-        ["serwer", manager._supla_server or "(brak)"],
+        ["serwer", manager._supla_server or ("automatycznie (SUPLA Cloud)" if manager._supla_mail else "(brak)")],
         ["e-mail", manager._supla_mail or "(brak)"],
         ["rejestracja", (f"{channels.get('status_text')} (kod {channels.get('status')}, "
                          f"{_when(channels.get('status_time')) or '?'})") if channels.get("available")

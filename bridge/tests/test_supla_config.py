@@ -35,6 +35,17 @@ def dev(name, channel, node=None, **extra):
     }
 
 
+def test_email_is_enough_for_native_supla_cloud_autodiscover(tmp_path):
+    config = cfg(dev("plug", 0))
+    devices = tmp_path / "devices.yaml"
+    output = tmp_path / "supla-device.yaml"
+    save_config(config, devices)
+    (tmp_path / "account.json").write_text(json.dumps({"server": "private.example.org", "mail": "old@example.org"}))
+    assert main(["--config", str(devices), "gen-supla-config", "--output", str(output),
+                 "--server", "", "--mail", "new@example.org"]) == 0
+    assert yaml.safe_load(output.read_text())["supla"] == {"server": "", "mail": "new@example.org"}
+
+
 def test_channel_matches_bridge_topics():
     doc = build_supla_config(cfg(dev("plug", 0, caption="Gniazdko")), "svr.example.org", "user@example.org")
     assert doc["supla"] == {"server": "svr.example.org", "mail": "user@example.org"}
@@ -71,7 +82,7 @@ def test_gap_in_channel_numbers_allowed():
     assert [c["channel_number"] for c in doc["channels"]] == [0, 2]
 
 
-def test_server_and_mail_required():
+def test_mail_required_even_for_automatic_server():
     with pytest.raises(ValueError):
         build_supla_config(cfg(dev("a", 0)), "", "")
 

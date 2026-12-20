@@ -241,6 +241,11 @@ async def test_supla_account_endpoint(tmp_path):
         assert r.status == 200
         state = await (await client.get("/api/state")).json()
         assert state["supla"] == {"server": "svr5.supla.org", "mail": "ja@example.org"}
+        r = await client.post("/api/supla", json={"mail": "ja@example.org"})
+        assert r.status == 200 and manager.supla_error is None
+        state = await (await client.get("/api/state")).json()
+        assert state["supla"] == {"server": "", "mail": "ja@example.org"}
+        assert "server: ''" in (tmp_path / "supla.yaml").read_text()
         r = await client.post("/api/supla", json={"server": "zły adres", "mail": "ja@example.org"})
         assert r.status == 400
     finally:

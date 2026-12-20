@@ -1124,7 +1124,10 @@ def create_app(
 
     async def supla_account(request: web.Request) -> web.Response:
         data = await body(request)
-        await manager.set_supla_account(str(data.get("server", "")), str(data.get("mail", "")))
+        server, mail = data.get("server", ""), data.get("mail", "")
+        if not isinstance(server, str) or not isinstance(mail, str):
+            raise ManagerError("Serwer i e-mail SUPLA muszą być tekstem.")
+        await manager.set_supla_account(server, mail)
         return web.json_response({"ok": True})
 
     async def supla_new_identity(request: web.Request) -> web.Response:
