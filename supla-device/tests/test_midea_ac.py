@@ -1,0 +1,338 @@
+# SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+"""Sprawdza termostat i termometr Midea przez MQTT i SRPC w izolacji."""
+
+from __future__ import annotations
+
+import argparse
+from contextlib import contextmanager
+from pathlib import Path
+import queue
+import socket
+import ssl
+import struct
+import subprocess
+import tempfile
+import threading
+import time
+
+from paho.mqtt import client as mqtt
+
+from test_zigbee_pairing import CONFIG, container, docker, receive, send
+
+THERMOSTAT = "test/midea/hvac/state"
+THERMOMETER = "test/midea/temperature/state"
+COMMAND = "test/midea/hvac/set"
+OTHER_STATE = "test/midea/other/state"
+OTHER_COMMAND = "test/midea/other/set"
+CHANNELS = f"""\
+- type: MideaThermometer
+  name: temperatura testowa
+  channel_number: 0
+  state_topic: {THERMOMETER}
+  expiration_time_sec: 3
+- type: MideaThermostat
+  name: klimatyzator testowy
+  channel_number: 1
+  state_topic: {THERMOSTAT}
+  set_topic: {COMMAND}
+  expiration_time_sec: 15
+  thermometer_channel: 0
+- type: MideaThermostat
+  name: klimatyzator bez termometru
+  channel_number: 2
+  state_topic: {OTHER_STATE}
+  set_topic: {OTHER_COMMAND}
+"""
+HEAT = 1
+COOL = 2
+FAN = 64
+VALUE = struct.Struct("<BBhhH")
+
+
+@contextmanager
+def mqtt_peer():
+    messages: queue.Queue[mqtt.MQTTMessage] = queue.Queue()
+    subscribed = threading.Event()
+    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
+    client.on_connect = lambda c, *args: c.subscribe([(COMMAND, 0), (OTHER_COMMAND, 0)])
+    client.on_subscribe = lambda *args: subscribed.set()
+    client.on_message = lambda _, __, message: messages.put(message)
+    deadline = time.monotonic() + 8
+    while True:
+        try:
+            client.connect("127.0.0.1", 1883)
+            break
+        except ConnectionRefusedError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.1)
+    client.loop_start()
+    try:
+        assert subscribed.wait(5)
+        yield client, messages, subscribed
+    finally:
+        client.disconnect()
+        client.loop_stop()
+
+
+def publish(client: mqtt.Client, topic: str, payload: str, retain: bool = False) -> None:
+    result = client.publish(topic, payload, qos=1, retain=retain)
+    result.wait_for_publish(timeout=3)
+    assert result.is_published()
+
+
+def channel_value(connection: socket.socket, channel: int, offline: bool) -> bytes:
+    while True:
+        _, payload = receive(connection, 103)
+        number, offline_flag, _, value = struct.unpack("<BBI8s", payload)
+        if number == channel:
+            assert offline_flag == int(offline), (number, offline_flag, value.hex())
+            return value
+
+
+def assert_no_commands(messages: queue.Queue[mqtt.MQTTMessage]) -> None:
+    try:
+        message = messages.get(timeout=0.25)
+    except queue.Empty:
+        return
+    raise AssertionError(f"Nieoczekiwane polecenie MQTT: {message.payload!r}")
+
+
+def assert_no_value(connection: socket.socket) -> None:
+    connection.settimeout(0.4)
+    try:
+        _, payload = receive(connection, 103)
+    except TimeoutError:
+        pass
+    else:
+        raise AssertionError(f"Stan zmienił się przed potwierdzeniem: {payload.hex()}")
+    finally:
+        connection.settimeout(10)
+
+
+def check_config(connection: socket.socket, number: int, thermometer: int) -> None:
+    send(connection, 50, 682, struct.pack("<BiBH", number, 422, 0, 0))
+    send(connection, 51, 683, bytes([number]))
+    _, payload = receive(connection, 681)
+    received, function, config_type, size = struct.unpack_from("<BiBH", payload)
+    assert (received, function, config_type) == (number, 422, 0)
+    config = payload[8:]
+    assert len(config) == size
+    assert struct.unpack_from("<iii", config) == (thermometer, number, number)
+    assert struct.unpack_from("<I", config, len(config) - 52)[0] == 0x30C00
+    assert struct.unpack_from("<hh", config, len(config) - 48 + 20) == (1600, 3000)
+    assert struct.unpack_from("<hh", config, len(config) - 48 + 32) == (0, 1400)
+    send(connection, 52, 691, bytes([1, 0, number]))
+
+
+def exercise(
+    connection: socket.socket,
+    client: mqtt.Client,
+    messages: queue.Queue[mqtt.MQTTMessage],
+    subscribed: threading.Event,
+) -> None:
+    _, registration = receive(connection, 76)
+    header = 256 + 16 + 16 + 201 + 21 + 65 + 9
+    channel = struct.Struct("<BiiiQBI8sBB")
+    channels = {
+        fields[0]: (fields[1], fields[2], fields[3], fields[4], fields[5])
+        for fields in channel.iter_unpack(registration[header:])
+    }
+    assert set(channels) == {0, 1, 2}
+    assert channels[0][0] == 3034
+    for number in (1, 2):
+        kind, functions, default, flags, offline = channels[number]
+        assert (kind, functions, default, offline) == (6100, 0x40000, 422, 1)
+        assert not flags & 0x11000000  # Harmonogram i czas działania.
+        assert flags & 0x08000000  # Konfiguracja zgłaszana do SUPLA.
+    assert channels[0][-1] == 1
+    send(connection, 1, 71, struct.pack("<iBBBH", 3, 60, 27, 1, 0))
+    check_config(connection, 1, 0)
+    check_config(connection, 2, 2)
+
+    command_id = 100
+
+    def command(
+        mode: int, expected: str | None, *, heat: int = 0, cool: int = 0,
+        flags: int = 0, duration: int = 0, number: int = 1,
+    ) -> None:
+        nonlocal command_id
+        command_id += 1
+        data = struct.pack("<iBI", command_id, number, duration)
+        send(connection, command_id, 110, data + VALUE.pack(0, mode, heat, cool, flags))
+        _, result = receive(connection, 120)
+        assert struct.unpack("<BiB", result) == (number, command_id, expected is not None)
+        if expected is not None:
+            message = messages.get(timeout=3)
+            assert message.payload.decode() == expected
+            assert message.topic == (COMMAND if number == 1 else OTHER_COMMAND)
+            assert not message.retain and message.qos == 0
+        else:
+            assert_no_commands(messages)
+
+    def state(text: str, mode: int, heat: int, cool: int, flags: int) -> None:
+        publish(client, THERMOSTAT, f"1 {text}")
+        assert VALUE.unpack(channel_value(connection, 1, False)) == (
+            mode != 1, mode, heat, cool, flags
+        )
+
+    command(1, None)  # Stan retain sprzed uruchomienia został pominięty.
+    publish(client, OTHER_STATE, "1 COOL 2300")
+    assert VALUE.unpack(channel_value(connection, 2, False)) == (1, 3, 0, 2300, COOL)
+    command(1, "OFF", number=2)
+    state("OFF 2200", 1, 2200, 2200, HEAT | COOL)
+    publish(client, THERMOMETER, "1 2250")
+    assert struct.unpack("<d", channel_value(connection, 0, False))[0] == 22.5
+    publish(client, THERMOMETER, "-1")
+    channel_value(connection, 0, True)
+    publish(client, THERMOMETER, "1 2250")
+    assert struct.unpack("<d", channel_value(connection, 0, False))[0] == 22.5
+    channel_value(connection, 0, True)  # Brak następnej próbki przed wygaśnięciem.
+
+    command(0, None, cool=2350, flags=COOL)
+    command(8, "ON")
+    assert_no_value(connection)
+    state("COOL 2350", 3, 0, 2350, COOL)
+    command(0, "TEMP 2400", cool=2360, flags=COOL)
+    command(0, "TEMP 2300", cool=2340, flags=COOL)
+    command(3, None, cool=3100, flags=COOL)
+    command(3, "COOL")
+    command(3, None, cool=2400, flags=COOL, duration=10)
+    command(2, "HEAT 2100", heat=2100, flags=HEAT)
+    assert_no_value(connection)
+    state("HEAT 2100", 2, 2100, 0, HEAT)
+    command(4, "AUTO 2250", heat=2100, cool=2400, flags=HEAT | COOL)
+    state("AUTO 2250", 4, 2250, 2250, HEAT | COOL)
+    command(4, "AUTO 2300", heat=2300, flags=HEAT)
+    command(9, None)
+    command(6, "FAN")
+    state("FAN 2200", 6, 0, 0, FAN)
+    command(0, None, heat=2250, flags=HEAT)
+    command(7, "DRY")
+    state("DRY 2200", 7, 0, 0, 0)
+    command(1, "OFF")
+    state("OFF 2200", 1, 2200, 2200, HEAT | COOL)
+    publish(client, THERMOSTAT, "1 AUTO 2250 trailing")
+    channel_value(connection, 1, True)
+    command(8, None)
+    state("HEAT 2100", 2, 2100, 0, HEAT)
+    publish(client, THERMOSTAT, "-1")
+    channel_value(connection, 1, True)
+    command(8, None)
+    state("COOL 2350", 3, 0, 2350, COOL)
+
+    subscribed.clear()
+    Path("/test/stop-broker").touch()
+    channel_value(connection, 1, True)
+    command(1, None)
+    Path("/test/start-broker").touch()
+    assert subscribed.wait(8), "Testowy klient MQTT nie połączył się ponownie"
+    # Biblioteka MQTT-C ponawia połączenie najwcześniej po 5 s; odczekaj,
+    # by sprawdzić, czy wróciło stare wskazanie sprzed zerwania.
+    time.sleep(5)
+    command(1, None)
+    assert_no_commands(messages)
+    state("COOL 2350", 3, 0, 2350, COOL)
+    command(1, "OFF")
+
+    subscribed.clear()
+    client.subscribe([(COMMAND, 0), (OTHER_COMMAND, 0)])
+    assert subscribed.wait(3)
+    assert_no_commands(messages)  # Przy odtworzeniu broker ustawia flagę retain.
+
+    connection.settimeout(18)
+    channel_value(connection, 1, True)  # Brak świeżego odczytu klimatyzatora.
+    command(8, None)
+
+
+def run_fixture() -> None:
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain("/test/cert.pem", "/test/key.pem")
+    with socket.create_server(("127.0.0.1", 2016)) as server, mqtt_peer() as peer:
+        client, _, _ = peer
+        publish(client, THERMOSTAT, "1 HEAT 2600", retain=True)
+        publish(client, THERMOMETER, "1 1900", retain=True)
+        server.settimeout(15)
+        Path("/test/fixture-ready").touch()
+        with tls.wrap_socket(server.accept()[0], server_side=True) as connection:
+            connection.settimeout(10)
+            exercise(connection, *peer)
+
+
+def wait_marker(path: Path, process: subprocess.Popen, timeout: int) -> None:
+    deadline = time.monotonic() + timeout
+    while not path.exists():
+        if process.poll() is not None:
+            raise RuntimeError(f"Atrapa zakończyła pracę przed {path.name}")
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"Brak znacznika {path.name}")
+        time.sleep(0.05)
+
+
+def run_in_docker(image: str) -> None:
+    with tempfile.TemporaryDirectory(prefix="m2s-midea-test-") as directory:
+        work = Path(directory)
+        work.chmod(0o755)
+        (work / "state").mkdir(mode=0o777)
+        (work / "state").chmod(0o777)
+        (work / "config.yaml").write_text(CONFIG + CHANNELS, encoding="utf-8")
+        (work / "mosquitto.conf").write_text(
+            "listener 1883 127.0.0.1\nallow_anonymous true\n"
+        )
+        subprocess.run(
+            ["openssl", "req", "-newkey", "rsa:2048", "-nodes", "-x509",
+             "-days", "1", "-subj", "/CN=localhost",
+             "-keyout", work / "key.pem", "-out", work / "cert.pem"],
+            check=True,
+            capture_output=True,
+        )
+        paho = Path(mqtt.__file__).resolve().parents[1]
+        tests = Path(__file__).resolve().parent
+        with container(
+            "--network", "none", "-v", f"{work}:/test",
+            "-v", f"{tests}:/tests:ro", "-v", f"{paho}:/python/paho:ro",
+            "-e", "PYTHONPATH=/python", "python:3.13-alpine", "sleep", "120",
+        ) as fixture, container(
+            "--network", f"container:{fixture}",
+            "-v", f"{work}/mosquitto.conf:/tmp/test.conf:ro",
+            "eclipse-mosquitto:2", "mosquitto", "-c", "/tmp/test.conf",
+        ) as broker:
+            server = subprocess.Popen(
+                ["docker", "exec", fixture, "python", "/tests/test_midea_ac.py", "--fixture"]
+            )
+            try:
+                wait_marker(work / "fixture-ready", server, 12)
+                with container(
+                    "--network", f"container:{fixture}",
+                    "--entrypoint", "supla-device-linux",
+                    "-v", f"{work}:/test",
+                    "-e", "M2S_SUPLA_CONFIG=/test/config.yaml",
+                    image, "-c", "/test/config.yaml",
+                ):
+                    wait_marker(work / "stop-broker", server, 35)
+                    docker("stop", "-t", "1", broker)
+                    wait_marker(work / "start-broker", server, 13)
+                    docker("start", broker)
+                    assert server.wait(timeout=45) == 0, "Test Midea przez SRPC nieudany"
+            finally:
+                if server.poll() is None:
+                    server.terminate()
+                    server.wait(timeout=5)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("image", nargs="?", default="m2s-supla-midea:test")
+    parser.add_argument("--fixture", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    if args.fixture:
+        run_fixture()
+    else:
+        run_in_docker(args.image)
+        print("Termostat i termometr Midea przez MQTT / SRPC OK")
+
+
+if __name__ == "__main__":
+    main()

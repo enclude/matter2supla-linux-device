@@ -16,3 +16,12 @@ Sprawdza też identyfikatory podurządzeń w rejestracji kanałów, flagi usuwan
 Polecenie Identify dowolnego kanału w obsługiwanej grupie trafia na MQTT z numerem wybranego kanału. Test sprawdza flagę kanału, brak retain, odmowę dla innych grup, brak autoryzacji i odrzucenie danych polecenia.
 
 Test sprawdza też, czy opcja `m2s.meter_links` ustawia w ramce konfiguracji przekaźnika domyślny numer licznika. Obejmuje brak wpisu, błędne wskazanie czujnika i prawidłowe powiązanie z kanałem MatterMeter.
+
+## Test termostatu i termometru Midea
+
+```sh
+docker build -t m2s-supla-midea:test supla-device
+python supla-device/tests/test_midea_ac.py
+```
+
+Test używa atrap klimatyzatora i serwera SUPLA oraz lokalnego Mosquitto w odizolowanej przestrzeni sieciowej. Sprawdza rejestrację, powiązanie z termometrem na kanale 0, pracę bez termometru, mapowanie trybów i nastaw, potwierdzanie stanu odczytem i brak retain dla poleceń. Obejmuje również odczyt temperatury, odmowę przy niedostępności, ignorowanie zachowanego stanu, wygaśnięcie danych oraz ponowne połączenie z brokerem.
