@@ -19,6 +19,7 @@ Matter2Supla Linux łączy urządzenia **Matter** (Thread i Wi-Fi) oraz **Zigbee
 <div class="grid cards" markdown>
 
 - **Pierwszy raz?** Zacznij od [Wybierz sprzęt](pierwsze-kroki/sprzet.md), potem idź po kolei przez dział „Pierwsze kroki”.
+- **Masz już sprzęt?** [Uruchom instalator](pierwsze-kroki/instalacja.md). Zobacz, jak połączyć radia przez USB i Wi-Fi, a potem przejdź przez kreator ze zrzutami ekranu.
 - **Czy moje urządzenie jest obsługiwane?** Sprawdź [Obsługiwane urządzenia](informacje/urzadzenia.md): rodzaje kanałów i stan sprawdzenia każdego z nich.
 - **Coś nie działa?** Sprawdź „Ustawienia” → [„Logi”](instrukcja/panel.md#logi) i zajrzyj do [Rozwiązywania problemów](instrukcja/rozwiazywanie-problemow.md).
 

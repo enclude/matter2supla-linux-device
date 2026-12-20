@@ -173,7 +173,7 @@ Z archiwum nic nie jest uruchamiane.
 
 ## Odtworzenie na innym urządzeniu
 
-1. Przygotuj nowy host jak przy instalacji, kroki 1-6 ([Instalacja na Raspberry Pi](../pierwsze-kroki/instalacja.md)): Docker, katalog projektu z repozytorium, `sudo ./host/setup-host.sh <interfejs>`, reguła udev dla dongla. Kroków z `.env`, katalogami i tworzeniem sieci Thread **nie wykonuj** - przyjdą z kopii.
+1. Wykonaj tylko kroki 1-6 [instalacji ręcznej](../pierwsze-kroki/instalacja.md#instalacja-ręczna). Przygotuj Dockera i katalog projektu z repozytorium, uruchom `sudo ./host/setup-host.sh <interfejs>` i ustaw regułę udev dla dongla. **Pomiń** tworzenie pliku `.env`, katalogów danych i sieci Thread. Odtworzysz je z kopii.
 2. **Wyłącz starą instalację** (`docker compose down` na starym hoście), jeśli jeszcze działa.
 3. Odtwórz:
 

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+SPDX-License-Identifier: GPL-2.0-or-later
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="552" height="250" viewBox="0 0 552 250" role="img" aria-labelledby="title desc">
+  <title id="title">Dwa pudełka radiowe w Wi-Fi</title>
+  <desc id="desc">Host Linuksa jest podłączony kablem Ethernet do punktu dostępowego w LAN. Punkt dostępowy łączy się bezprzewodowo z pudełkiem Thread thread-br oraz pudełkiem Zigbee zigbee-ncp.</desc>
+  <defs>
+    <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <path d="M20 0H0V20" fill="none" stroke="#255245" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <style>
+    text {font-family: system-ui, sans-serif; fill: #eef4f0}
+    .name {font-size: 17px; font-weight: 650}
+    .role {font-size: 16px; fill: #b7cfc2}
+    .line {fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round}
+    .usb {stroke: #f0b660}
+    .lan {stroke: #8bd1bb}
+    .wifi {stroke: #8bd1bb; stroke-dasharray: 4 6}
+    .note {font-size: 15px; fill: #b7cfc2}
+    .tag {font-size: 15px; font-weight: 650; text-anchor: middle}
+  </style>
+  <rect width="552" height="250" rx="14" fill="#08271e"/>
+  <rect width="552" height="250" rx="14" fill="url(#grid)" opacity=".55"/>
+  <path d="M128 112H210" class="line lan"/>
+  <path d="M324 96H350V61H376" class="line wifi"/>
+  <path d="M324 129H350V158H376" class="line wifi"/>
+  <rect x="16" y="78" width="112" height="67" rx="10" fill="#0d3b2e" stroke="#5d8677" stroke-width="1.5"/>
+  <text x="28" y="106" class="name">Host Linux</text>
+  <text x="28" y="129" class="role">bramka</text>
+  <rect x="210" y="78" width="114" height="67" rx="10" fill="#0d3b2e" stroke="#5d8677" stroke-width="1.5"/>
+  <text x="220" y="106" class="name">Router</text>
+  <text x="220" y="129" class="role">LAN + Wi-Fi</text>
+  <rect x="376" y="28" width="160" height="67" rx="10" fill="#0d3b2e" stroke="#5d8677" stroke-width="1.5"/>
+  <text x="387" y="56" class="name">Pudełko Thread</text>
+  <text x="387" y="79" class="role">thread-br</text>
+  <rect x="376" y="125" width="160" height="67" rx="10" fill="#0d3b2e" stroke="#5d8677" stroke-width="1.5"/>
+  <text x="387" y="153" class="name">Pudełko Zigbee</text>
+  <text x="387" y="176" class="role">zigbee-ncp</text>
+  <text x="170" y="103" class="tag">Ethernet</text>
+  <text x="350" y="49" class="tag">Wi-Fi</text>
+  <text x="350" y="180" class="tag">Wi-Fi</text>
+  <text x="24" y="229" class="note">Po konfiguracji pudełka mają osobne zasilanie.</text>
+</svg>

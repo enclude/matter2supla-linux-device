@@ -64,6 +64,18 @@ Okno potwierdzenia w `panel-usun-podurzadzenie.png` należy do przeglądarki. Za
 
 Obejrzyj wygenerowane pliki w `docs/img/`. Sprawdź, czy sekcje mają dane, czy widać właściwe przyciski i czy ilustracje nie zawierają prywatnych informacji. Przy zmianie nazwy lub kolejności sekcji sprawdź selektory w [generatorze](https://github.com/enclude/matter2supla-linux-device/blob/main/docs/img/make_screenshots.py). Wybieraj sekcję po identyfikatorze lub charakterystycznym elemencie formularza.
 
+## Zrzuty kreatora instalacji
+
+Przygotuj środowisko z Playwright i Chromium jak w [instrukcji dla panelu](#zrzuty-panelu). Na Linuksie uruchom [generator kreatora](https://github.com/enclude/matter2supla-linux-device/blob/main/docs/img/make_wizard_screenshots.py) z katalogu głównego repozytorium jako zwykły użytkownik.
+
+```bash
+/tmp/m2s-shot-venv/bin/python docs/img/make_wizard_screenshots.py
+```
+
+Własną wersję przeglądarki wskaż opcją `--chromium /ścieżka/do/chromium`. Generator uruchamia `host/wizard.sh` w pseudoterminalu z atrapami z [testów kreatora](https://github.com/enclude/matter2supla-linux-device/blob/main/bridge/tests/test_wizard.py). Odmawia instalacji w podsumowaniu. Chromium renderuje zapis terminala po zastąpieniu katalogów testowych typowymi ścieżkami i adresu bramki symbolem.
+
+Obejrzyj pięć plików `kreator-*.png` i schematy `instalacja-*.svg` na [stronie instalacji](../pierwsze-kroki/instalacja.md). Po zmianie pytań w kreatorze popraw dialog generatora. Nie korzystaj ze zrzutów prywatnej instalacji.
+
 ## Styl
 
 - **Krótkie zdania**, jedna myśl w zdaniu. Część czytelników korzysta z tłumacza w przeglądarce.

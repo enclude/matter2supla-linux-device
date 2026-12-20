@@ -85,4 +85,4 @@ docker exec otbr ot-ctl rcp version
 
 Polecenie powinno zwrócić wersję firmware RCP. Jeśli `otbr` nie widzi radia: [Rozwiązywanie problemów](../instrukcja/rozwiazywanie-problemow.md#border-router-nie-widzi-dongla-spinel_driver--init-failure).
 
-Dalej: [Instalacja na Raspberry Pi](instalacja.md).
+Przejdź do [instalacji bramki skryptem](instalacja.md).

@@ -1,116 +1,211 @@
-# Instalacja na Raspberry Pi
+# Instalacja bramki skryptem
 
-Instalacja odpowiada wdrożeniu uruchomionemu na **Raspberry Pi 4B z Raspberry Pi OS (Debian 13, arm64)**, z siecią przewodową zarządzaną przez NetworkManager. Na innych modelach i dystrybucjach kroki powinny być takie same, ale nie były sprawdzane. Różnice dla maszyny wirtualnej: [Maszyna wirtualna na Proxmox](proxmox-vm.md).
+Kreator przygotuje system, połączy radia i uruchomi panel. Wybierz [USB](#oba-radia-przez-usb), [Wi-Fi](#oba-radia-przez-wi-fi) albo [połączenie mieszane](#thread-przez-usb-zigbee-przez-wi-fi). Do samego Matter over Wi-Fi możesz pominąć oba radia.
 
-Zanim zaczniesz, wybierz [sprzęt](sprzet.md). Dla dongla Thread wgraj [firmware `ot_rcp`](radio.md), a dla pudełka Wi-Fi - [firmware routera granicznego Thread](pudelko-radiowe.md). Samo Matter over Wi-Fi nie wymaga radia Thread.
+## Zanim zaczniesz
+
+- Przygotuj Raspberry Pi, komputer lub [maszynę wirtualną](proxmox-vm.md) z 64-bitowym Debianem, Ubuntu lub Raspberry Pi OS (amd64 albo arm64). Uruchom skrypt w terminalu Linuksa. Instalator odrzuca WSL i kontenery Dockera.
+- Podłącz host do LAN, najlepiej kablem Ethernet. Pozostaw włączone IPv6 i multicast, w tym mDNS. Pudełka Wi-Fi i bramka muszą widzieć się w tej samej sieci lokalnej. Wyłącz izolację klientów w tej sieci.
+- Jeśli w minimalnym systemie brakuje `curl`, zainstaluj go przez `sudo apt update && sudo apt install curl ca-certificates`. W konsoli roota pomiń `sudo`.
+- Do równoczesnej obsługi Thread i Zigbee przygotuj [dwa osobne radia](sprzet.md). Do pierwszej konfiguracji pudełka Wi-Fi przyda się kabel USB z transmisją danych. W [kontenerze LXC na Proxmox VE](../instrukcja/zigbee.md#port-usb-w-kontenerze-lxc-na-proxmox-ve) najpierw przekaż wybrane porty do kontenera.
+
+!!! warning "Sprawdź, kto korzysta z portów USB"
+    Samo otwarcie portu CH340 może zrestartować radio. Zamknij monitor portu i zatrzymaj poprzednie oprogramowanie, zanim udostępnisz płytkę kreatorowi. Kreator pomija zajęte porty i porty tej instalacji. W LXC widzi tylko procesy wewnątrz kontenera, więc sprawdź porty również na hoście Proxmox i w innych kontenerach.
 
 ## Instalacja jednym poleceniem
 
-Na świeżym Debianie, Ubuntu albo Raspberry Pi OS (64-bit, w sieci lokalnej):
+Uruchom na hoście bramki. Skrypt pobierze najnowsze wydanie do `/opt/matter2supla` i otworzy [kreator](#kreator). Przy istniejącej instalacji zaproponuje aktualizację albo ponowną konfigurację. Wersję 0.5.x lub starszą przenieś według [instrukcji aktualizacji](../instrukcja/aktualizacje.md#aktualizacja-z-wersji-05x-i-starszych).
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/enclude/matter2supla-linux-device/main/install.sh | sudo bash
 ```
 
-Skrypt `install.sh` z repozytorium:
+Polecenie uruchamia pobrany kod jako root. Jeśli chcesz najpierw przejrzeć [skrypt startowy](https://github.com/enclude/matter2supla-linux-device/blob/main/install.sh) albo z góry wybrać radia, **zamiast polecenia powyżej** pobierz plik i go przeczytaj.
 
-1. sprawdza system: Debian, Ubuntu albo Raspberry Pi OS, amd64 albo arm64; odmawia w WSL (NAT w WSL2 psuje mDNS, multicast i IPv6, bez których Matter nie działa) i w kontenerze;
-2. doinstalowuje `git`, `python3`, `curl` i `ca-certificates`, jeśli ich brakuje (po pokazaniu planu i potwierdzeniu);
-3. ustala najnowsze wydanie (API GitHuba, awaryjnie lista tagów), pobiera repozytorium jako root do `/opt/matter2supla`, przełącza je na ten tag, sprawdza, że pliki odpowiadają tagowi, i wypisuje numer commita;
-4. uruchamia kreator `host/wizard.sh` z pobranej wersji.
+```bash
+curl -fsSLo m2s-install.sh https://raw.githubusercontent.com/enclude/matter2supla-linux-device/main/install.sh
+less m2s-install.sh
+```
 
-Pytania czyta z terminala (`/dev/tty`), nie ze standardowego wejścia, więc działa także przy `curl ... | sudo bash`. Bez terminala (np. z crona) odmawia, chyba że dostanie `--yes`. Jeśli bramka jest już zainstalowana, niczego nie nadpisuje: proponuje aktualizację (`host/update.sh`) albo ponowne uruchomienie kreatora (`.env`, dane i parowania zostają). Instalacji 0.5.x i starszych nie rusza - te przechodzą na nową wersję raz, przeniesieniem danych ([Aktualizacje](../instrukcja/aktualizacje.md#aktualizacja-z-wersji-05x-i-starszych)).
+Następnie uruchom `sudo bash m2s-install.sh` lub **jedno** z poleceń przy schematach poniżej. Opcje wybierają rodzaj połączenia. Kreator nadal zapyta o pozostałe ustawienia i pokaże podsumowanie.
 
-!!! note "Najpierw przeczytać, potem uruchomić"
-    `curl ... | sudo bash` uruchamia kod z sieci jako root. Kto woli go najpierw obejrzeć:
-    `curl -fsSLo m2s-install.sh https://raw.githubusercontent.com/enclude/matter2supla-linux-device/main/install.sh`, potem `less m2s-install.sh` i `sudo bash m2s-install.sh`. Cały skrypt jest w funkcji wywoływanej w ostatnim wierszu, więc przerwane pobieranie niczego nie wykona w połowie.
+## Przykłady połączeń
 
-Opcje dla `install.sh` (`curl ... | sudo bash -s -- OPCJE`): `--edge` (gałąź `main` zamiast wydania), `--version=X.Y.Z`, `--dir=ŚCIEŻKA` (domyślnie `/opt/matter2supla`), `--update` (istniejąca instalacja: od razu aktualizacja), `--yes`; pozostałe opcje przechodzą do kreatora. Kreator jest od wersji 0.6.0 - jeśli najnowsze wydanie jest starsze, skrypt to powie i zaproponuje `--edge`.
+Schematy pokazują połączenia po instalacji. Przy dwóch podobnych płytkach oznacz kable i gniazda przed wyborem. Dla radia na stałe przy USB wybierz unikatową nazwę w `/dev/serial/by-id/` lub ścieżkę w `/dev/serial/by-path/` związaną z gniazdem. Po restarcie `/dev/ttyUSB0` może wskazać inny port.
 
-### Kreator
+### Oba radia przez USB
 
-`sudo ./host/wizard.sh` (w katalogu projektu) pyta po polsku, z wykrytymi wartościami domyślnymi w nawiasach (Enter = domyślna), a na końcu pokazuje podsumowanie. **Do potwierdzenia podsumowania niczego nie zmienia.** Pytania:
+![Dwa kable USB łączą host z radiem Thread i donglem Zigbee](../img/instalacja-usb.svg)
 
-| Pytanie | Domyślnie |
-| --- | --- |
-| Interfejs LAN | ten z trasy domyślnej; lista pokazuje adresy, Wi-Fi i wyłączone IPv6 (ostrzeżenie) |
-| Panel WWW: w sieci lokalnej (HTTPS) czy tylko na tym urządzeniu | w sieci lokalnej |
-| Hasło panelu: wylosować czy wpisać | wylosować; pokazane raz, na końcu, tylko na terminalu |
-| Radio Thread: pudełko w sieci Wi-Fi, dongle USB z `ot_rcp`, na razie bez radia | dongle, jeśli jest wykryty, w przeciwnym razie pudełko |
-| Zigbee: bez, [pudełko Zigbee z koordynatorem](../instrukcja/zigbee.md#pudełko-zigbee-z-koordynatorem) w Wi-Fi albo przy USB, dongle USB (ZBDongle-P `znp`, ZBDongle-E `ezsp`), płytka ESP z `ot_rcp` przy USB (pudełko z samym radiem tylko w instalacji, która już go używa - [wycofane 2026-12-18](../instrukcja/zigbee.md#wycofane-pudełko-z-samym-radiem-zigbee-rcp)) | pudełko z koordynatorem, jeśli jest przy kablu; inaczej bez (dongle, jeśli wykryty po nazwie produktu) |
-| Wi-Fi dla pudełek (tylko gdy pudełko jest przy kablu): nazwa i hasło albo sieć zapisana dla urządzeń Matter over Wi-Fi | - |
-| Sieć Thread na pudełku: nowa albo przeniesiona z dongla | nowa (przy przejściu z dongla - przeniesiona) |
-| Bluetooth do parowania: telefon, adapter tego komputera, bez | telefon przy panelu w LAN |
-| Konto SUPLA (serwer i e-mail) | później w panelu |
-| Import .m2s, odtwarzanie i stan początkowy z panelu (osobne pytanie od wersji 0.8.3) | wyłączone w nowej instalacji. Wybierz „tak”, jeśli chcesz [przenieść urządzenia z ESP](../instrukcja/import-z-esp.md) przez przeglądarkę. Hasło panelu daje wtedy pełną kontrolę nad hostem. |
-| Kopia zapasowa, aktualizacja z panelu, informacja o wydaniach, usuwanie kanałów | codziennie 03:30, włączona (w istniejącej instalacji - bez zmian), tak, automatycznie |
+Podłącz radio Thread z `ot_rcp` i dongle Zigbee z firmware koordynatora. Dla Sonoff ZBDongle-P wybierz `znp`. Dla ZBDongle-E wybierz `ezsp`.
+
+```bash
+sudo bash m2s-install.sh \
+  --thread=usb --zigbee=usb \
+  --zigbee-radio=znp
+```
+
+Jeśli drugim radiem jest ESP32-C5 lub C6 z `zigbee-ncp`, użyj poniższego wariantu. Oba kable zostają przy hoście.
+
+```bash
+sudo bash m2s-install.sh \
+  --thread=usb --zigbee=ncp-usb
+```
+
+Osobna opcja `--zigbee=esp` dotyczy płytki z `ot_rcp` i eksperymentalnym stosem Ziggurat na hoście. Zobacz [warianty radia Zigbee](../instrukcja/zigbee.md#radio).
+
+### Oba radia przez Wi-Fi
+
+![Host przez Ethernet i dwa pudełka przez Wi-Fi w tej samej sieci LAN](../img/instalacja-wifi.svg)
+
+Przygotuj pudełko Thread (`thread-br`) i koordynator Zigbee (`zigbee-ncp`). Do Zigbee polecamy ESP32-C5 w sieci 5 GHz, jeśli przy płytce jest dobry zasięg. ESP32-C6 łączy się z Wi-Fi w paśmie 2,4 GHz. Przy [przenoszeniu sieci z Zigbee2MQTT](../instrukcja/zigbee.md#przejęcie-sieci-z-zigbee2mqtt) sprawdź wymagania firmware **przed wgraniem**.
+
+```bash
+sudo bash m2s-install.sh \
+  --thread=box --zigbee=ncp
+```
+
+Do przygotowania i przejęcia podłącz obie płytki do hosta przez USB. Po zakończeniu kreatora umieść je w zasięgu Wi-Fi i podłącz do osobnego zasilania. Jeśli pudełka mają już ustawione Wi-Fi, możesz je też przejąć później w panelu.
+
+### Thread przez USB, Zigbee przez Wi-Fi
+
+![Radio Thread po USB przy hoście i koordynator Zigbee w sieci Wi-Fi](../img/instalacja-mieszana.svg)
+
+Pozostaw radio Thread z `ot_rcp` przy hoście. Płytkę Zigbee z `zigbee-ncp` podłącz do USB na czas konfiguracji.
+
+```bash
+sudo bash m2s-install.sh \
+  --thread=usb --zigbee=ncp
+```
+
+W odwrotnym układzie wybierz `--thread=box` oraz `--zigbee=usb` dla dongla lub `--zigbee=ncp-usb` dla koordynatora ESP przy USB. Bez Thread wybierz `--thread=none`, a bez Zigbee wybierz `--zigbee=none`.
+
+## Kreator
+
+Naciśnij Enter, aby przyjąć proponowaną odpowiedź. Jeśli masz już zainstalowaną bramkę, możesz ponownie otworzyć kreator z katalogu `/opt/matter2supla` poleceniem `sudo ./host/wizard.sh`.
+
+### Interfejs, panel i radia
+
+1. Wskaż interfejs podłączony do LAN, np. `eth0`. Kreator proponuje interfejs trasy domyślnej.
+2. Wybierz panel w LAN przez HTTPS, jeśli chcesz parować Matter telefonem. Przy dostępie lokalnym otworzysz panel na hoście lub przez tunel SSH. Ustaw własne hasło albo pozwól kreatorowi je wylosować.
+3. Wybierz źródło radia Thread i sprawdź port. Potem powtórz wybór dla Zigbee. Opcje podane przy uruchomieniu pomijają odpowiednie pytania.
+
+[![Krok 3 kreatora. Radio Thread po USB, pudełko Wi-Fi lub instalacja bez Thread](../img/kreator-radio.png)](../img/kreator-radio.png)
+
+*Zrzuty pokazują nową płytkę dla Thread i rozpoznany koordynator Zigbee na danych testowych. Kliknij obraz, aby go powiększyć.*
 
 ### Wykrywanie i przygotowanie radia przez USB
 
-Od wersji 0.11.0 interaktywny kreator potrafi przygotować płytkę bezpośrednio na hoście. Możesz też użyć [strony wgrywania](https://matter2supla.zjawa.tech).
+Od wersji 0.11.0 kreator może przygotować zgodną płytkę. Przy działającej bramce pyta, czy sprawdzić dodatkowe płytki. Na wolnym porcie ESP najpierw pyta o wersję przez Spinel. Jeśli nie rozpozna `ot_rcp`, wysyła `status` do konsoli.
 
-Kreator pokazuje porty widoczne w `/dev`, rozpoznaje mostki USB i dongle Sonoff oraz szuka stałych nazw w `/dev/serial/`. W LXC najpierw [przekaż port do kontenera](../instrukcja/zigbee.md#port-usb-w-kontenerze-lxc-na-proxmox-ve) i upewnij się, że nie używa go host ani inny kontener. Kreator widzi tylko procesy dostępne w jego przestrzeni PID.
+- **Kreator rozpoznał właściwy firmware.** Wybierz port i zachowaj oprogramowanie płytki. Przy radiu na USB przejdź do [pozostałych ustawień](#pozostałe-ustawienia). Przy pudełku przejdź do [Wi-Fi i przejęcia](#wi-fi-i-przejęcie-pudełka).
+- **Płytka jest nowa lub ma inny firmware.** Sprawdź rolę, port i propozycję wgrania. Brak odpowiedzi płytki nie potwierdza, że pamięć jest pusta. Na tym etapie jedynie planujesz wgranie. Możesz też przygotować radio wcześniej przez [stronę wgrywania](https://matter2supla.zjawa.tech).
 
-- Na istniejącej bramce kreator pyta o zgodę na sprawdzenie firmware dodatkowych płytek. Otwarcie portu CH340 może zrestartować radio. Porty zajęte i używane według `.env` są pomijane. Na wolnych portach ESP kreator pyta najpierw o wersję przez Spinel, a dopiero gdy nie rozpozna `ot_rcp`, wysyła `status` do konsoli.
-- Najpierw wybierz połączenie USB lub Wi-Fi. Dla radia Thread na USB potrzebujesz `ot_rcp`, dla routera Thread po Wi-Fi - `thread-br`. Koordynator Zigbee korzysta z `zigbee-ncp` w obu trybach. Gotowe radio USB wystarczy przypisać do roli. Pudełko Wi-Fi można przejąć z odciskiem certyfikatu odczytanym przez kabel. Kreator nie wymaga do tego ponownego wgrania programu.
-- Jeśli płytka nie odpowiada, jej stan pozostaje nieznany. Po wybraniu wgrywania i potwierdzeniu podsumowania kreator uruchamia tryb programowania, identyfikuje układ i sprawdza, czy cała pamięć flash jest pusta. W tym celu przygotowuje tymczasowe środowisko Pythona z `esptool` i pobiera z GitHub Releases obraz z najnowszego stabilnego wydania. Sprawdza nagłówek, rozmiar i sumę SHA-256.
-- **Wpisanie `WGRYWAJ` kasuje całą pamięć płytki**, również zapisane sieci i parowania. Enter anuluje operację. Nie przepinaj płytek w trakcie pracy. Dwóch identycznych mostków bez numeru seryjnego włożonych kolejno do tego samego gniazda nie da się rozróżnić po danych USB. Po zapisie kreator weryfikuje zawartość i odnajduje ten sam port nawet po zmianie numeru. Tryb `--yes` nie wgrywa firmware.
+[![Planowanie wgrania thread-br na wybranym porcie USB przed instalacją](../img/kreator-firmware.png)](../img/kreator-firmware.png)
 
-Obrazy pudełek z wydania obsługują konsolę UART na ESP32-C5 i C6. Dla XIAO z natywnym USB i przełącznikiem anteny potrzebny jest dedykowany wariant. Dla `ot_rcp` dostępne są obrazy UART i USB Serial/JTAG na C5, C6 i H2. Standardowy obraz Zigbee z wydania nie zastępuje eksperymentalnych wariantów do migracji sieci.
+W tym przykładzie wybierz pierwszą płytkę (`/dev/ttyACM0`) dla Thread. Drugą (`/dev/ttyUSB0`) kreator rozpoznał jako `zigbee-ncp`. W kroku „Zigbee” wybierz, czy koordynator zostanie przy USB, czy będzie pracował przez Wi-Fi. Na zrzucie domyślne jest Wi-Fi.
 
-Sekrety (hasła panelu i Wi-Fi, e-mail) nie trafiają do argumentów procesów ani do dziennika: hasła wpisuje się bez echa, a do `host/install.sh` i pomocnika konsoli idą potokiem. Dziennik instalacji: `/var/log/matter2supla-install.log` (prawa 0600). Przy błędzie kreator podaje krok, w którym przerwał; ponowne uruchomienie jest bezpieczne.
+[![Krok 4 kreatora. Wybór między koordynatorem przy USB, donglem, Ziggurat i pudełkiem Zigbee w Wi-Fi](../img/kreator-zigbee.png)](../img/kreator-zigbee.png)
 
-Kody wyjścia: 0 gotowe, 1 błąd w kroku instalacji, 2 złe opcje (albo brak wybranego radia), 3 brak terminala bez `--yes` albo system nieobsługiwany, 4 przerwane.
+Obrazy pudełek wgrywane przez kreator udostępniają konsolę UART na ESP32-C5 i C6. Dla XIAO ESP32-C6 z natywnym USB użyj wariantu z USB Serial/JTAG i obsługą anteny albo zewnętrznego adaptera USB-UART na UART0. Dla `ot_rcp` dostępne są obrazy UART i USB Serial/JTAG na C5, C6 i H2.
+
+### Wi-Fi i przejęcie pudełka
+
+Wpisz dane sieci albo zachowaj dotychczasowe ustawienia Wi-Fi. Jeśli konfigurujesz dwa pudełka jednocześnie, kreator zaproponuje dla nich jedną sieć. Możesz też wybrać sieć zapisaną dla urządzeń Matter over Wi-Fi. Hasło wpisujesz bez echa. Kreator pomija je w dzienniku i argumentach poleceń.
+
+Zdecyduj osobno dla każdego pudełka, czy bramka ma je przejąć po instalacji. Pozostaw kabel do końca przejęcia. Kreator odczyta odcisk certyfikatu przez USB i porówna go z certyfikatem urządzenia znalezionego przez mDNS. Po przejęciu bramka zapamięta ten certyfikat.
+
+[![Wybór sieci Wi-Fi, zgoda na przejęcie i wybór sieci Thread](../img/kreator-wifi.png)](../img/kreator-wifi.png)
+
+Dla pudełka Thread utwórz nową sieć tylko przy pierwszej instalacji bez migracji. Jeśli zmieniasz radio z USB na pudełko, przenieś dotychczasową sieć, aby zachować sparowane urządzenia. Możesz też odłożyć wybór do czasu konfiguracji w panelu.
+
+Przejęcie możesz dokończyć w „Sieć” → „Radia” lub poleceniem `sudo ./host/radio-box.sh` (dodaj `--zigbee` dla koordynatora). Zobacz [przejęcie pudełka i diagnostykę](pudelko-radiowe.md#2-przejęcie-w-panelu).
+
+### Pozostałe ustawienia
+
+Wybierz [telefon z Androidem](parowanie.md#bluetooth-telefonu-zamiast-serwera) lub adapter Bluetooth hosta do parowania Matter. Możesz też pominąć Bluetooth. Serwer i e-mail konta SUPLA wpisz teraz albo naciśnij Enter i uzupełnij je w panelu.
+
+| Funkcja | Nowa instalacja z kreatora | Jak zmienić |
+| --- | --- | --- |
+| Codzienna kopia zapasowa | 03:30 | `--backup=02:00` zmienia godzinę, `--backup=off` wyłącza harmonogram. |
+| Informacja o wydaniach | Włączona | `--update-check=off` wyłącza codzienne sprawdzanie. |
+| Przycisk „Aktualizuj” | Włączony | `--panel-update=off` ukrywa przycisk. Aktualizacja z panelu pobiera najnowsze oficjalne wydanie, robi kopię i przy błędzie przywraca poprzednią wersję. |
+| Usuwanie kanałów SUPLA | `--channel-deletion=auto` | Zwykle pozostaw `auto`. SUPLA zapamiętuje przyjętą flagę na stałe. |
+| Import `.m2s`, odtwarzanie i stan początkowy z panelu | Wyłączone | `--host-maintenance=on` włącza te trzy funkcje razem. |
+
+!!! warning "Uprawnienia przy imporcie z ESP"
+    Jeśli chcesz [wgrać kopię .m2s przez przeglądarkę](../instrukcja/import-z-esp.md), włącz import w kroku „Ustawienia dodatkowe”. Włączasz też odtwarzanie i stan początkowy. Te [uprawnienia panelu](../informacje/bezpieczenstwo.md#zlecenia-z-panelu-do-hosta-domyślnie-wyłączone) dają posiadaczowi hasła pełną kontrolę nad hostem.
+
+### Podsumowanie i wgranie
+
+Sprawdź interfejs, porty, role, kopie i planowane wgrania. Odpowiedz na „Zainstalować z tymi ustawieniami?”. Dopiero po zgodzie kreator zapisze ustawienia i wykona plan.
+
+[![Podsumowanie kreatora przed rozpoczęciem instalacji](../img/kreator-podsumowanie.png)](../img/kreator-podsumowanie.png)
+
+Jeśli zaplanowano wgranie, kreator rozpoznaje układ i sprawdza, czy cała pamięć flash jest pusta. Przygotowuje tymczasowe `esptool` i pobiera obraz ze stabilnego wydania. Sprawdza nagłówek, rozmiar i sumę SHA-256. Po zapisie weryfikuje zawartość i szuka tej samej płytki, także po zmianie numeru portu.
+
+!!! warning "Wpisanie WGRYWAJ pozwala skasować całą pamięć płytki"
+    To osobne potwierdzenie. Stracisz poprzednie ustawienia i parowania z pamięci płytki. Jeśli są potrzebne, anuluj wgranie klawiszem Enter i zrób kopię. W czasie wgrywania nie przepinaj płytek. Dwa identyczne mostki USB bez numeru seryjnego włożone kolejno do tego samego gniazda mogą wyglądać tak samo. Przerwanie instalacji po zapisie nie cofa zapisu.
+
+## Sprawdzenie po instalacji
+
+1. Otwórz adres z komunikatu „Gotowe”. Dla panelu w LAN to `https://<adres-hosta>:8099`. Przy dostępie lokalnym użyj `http://127.0.0.1:8099` na hoście albo polecenia tunelu wypisanego przez kreator. Kreator zapisuje wylosowane hasło w `.env`. W trybie interaktywnym pokazuje je też raz w terminalu. Zaufanie certyfikatowi ustaw według [instrukcji HTTPS](../instrukcja/panel.md#https).
+2. Sprawdź znaczniki „MQTT” i „Matter” w nagłówku panelu. Możesz też odczytać stan usług przez `sudo docker compose ps` i dziennik łącznika przez `sudo docker compose logs --tail=80 bridge` z katalogu projektu.
+3. Dla Thread sprawdź, czy kontroler otrzymał dataset. Jeśli używasz pudełka, sprawdź przejęcie i wybór sieci w „Sieć” → „Radia”. Dla Zigbee przejdź do „Sieć” → „Zigbee” i [wybierz nową sieć lub przejmij dotychczasową](../instrukcja/zigbee.md#pierwsze-uruchomienie-przejęcie-sieci-albo-nowa-sieć). Połączenie z koordynatorem i utworzenie sieci Zigbee to dwa kroki.
+4. Przejdź do [pierwszego uruchomienia](pierwsze-uruchomienie.md), aby sprawdzić gotowość do parowania i uzupełnić konto SUPLA.
+
+Kreator wskazuje krok przerwany błędem. Dziennik domyślnie zapisuje w `/var/log/matter2supla-install.log` z prawami 0600. Kody wyjścia to 0 (gotowe), 1 (błąd instalacji), 2 (błędne opcje lub brak wybranego radia), 3 (brak terminala lub nieobsługiwany system) i 4 (przerwanie).
+
+## Opcje instalatora
+
+[Skrypt startowy `install.sh`](https://github.com/enclude/matter2supla-linux-device/blob/main/install.sh) sprawdza system i architekturę, proponuje instalację brakujących pakietów (`git`, `python3`, `curl`, `ca-certificates`) i sprawdza pobrane pliki względem tagu wydania. Opcja `--version=X.Y.Z` wybiera wydanie, `--edge` gałąź rozwojową, `--dir=ŚCIEŻKA` katalog instalacji, a `--update` uruchamia aktualizację istniejącej bramki. Pozostałe opcje przechodzą do kreatora. W poleceniu z potokiem podaj je po `sudo bash -s --`. Kreator czyta odpowiedzi z terminala (`/dev/tty`).
 
 ### Bez pytań
 
-Każdą odpowiedź można podać opcją; z `--yes` reszta to wartości wykryte i domyślne. Sekrety tylko przez standardowe wejście (`--secrets-stdin`, wiersze `KLUCZ=wartość`: `M2S_WEB_PASSWORD`, `SUPLA_SERVER`, `SUPLA_MAIL`, `BOX_WIFI_SSID`, `BOX_WIFI_PASSWORD`):
+Użyj `--yes` na hoście bez terminala. Kreator skorzysta z podanych opcji i uzupełni brakujące wartości wykrytymi lub domyślnymi. Ten tryb wymaga przygotowanego firmware. Poniższy przykład włącza Matter over Wi-Fi oraz parowanie telefonem, a pomija Thread i Zigbee. Wstaw nazwę interfejsu swojego hosta zamiast `eth0`.
 
 ```bash
-sudo ./host/wizard.sh --yes --iface=eth0 --thread=box --bluetooth=phone --secrets-stdin < sekrety.txt
+cd /opt/matter2supla
+sudo ./host/wizard.sh --yes --iface=eth0 --panel=lan --password=generate \
+  --thread=none --zigbee=none --bluetooth=phone
 ```
 
-Pełna lista: `sudo ./host/wizard.sh --help` - m.in. `--panel=lan|local`, `--password=generate|keep`, `--thread=box|usb|none`, `--thread-port=`, `--box-port=`, `--box-wifi=ask|matter|keep|skip`, `--box-thread=new|move|none`, `--no-adopt`, `--zigbee=none|ncp|ncp-usb|usb|esp`, `--zigbee-port=`, `--zigbee-radio=znp|ezsp`, `--bluetooth=phone|host|none`, `--backup=GG:MM|off`, `--host-maintenance=on|off`, `--panel-update=on|off`, `--update-check=on|off`, `--channel-deletion=auto|on|off`, `--log=`.
+Pełną listę opcji pokazuje `sudo ./host/wizard.sh --help`.
 
-### Silnik instalacji: `host/install.sh`
+- Wskaż port radia Thread przez `--thread-port=PORT`, port konsoli pudełka Thread przez `--box-port=PORT`, a port radia Zigbee przez `--zigbee-port=PORT`.
+- Opcja `--box-wifi=keep` zachowuje Wi-Fi pudełka, a `--box-wifi=matter` pobiera ustawienia zapisane dla Matter. Opcja `--no-adopt` odkłada przejęcie do czasu konfiguracji w panelu.
+- Użyj `--box-thread=new` dla nowej sieci Thread, `--box-thread=move` przy przenoszeniu jej z dongla na pudełko lub `--box-thread=none`, aby pozostawić sieć bez zmian.
+- Przekazuj hasła przez `--secrets-stdin` w wierszach `KLUCZ=wartość`. Obsługiwane klucze to `M2S_WEB_PASSWORD`, `SUPLA_SERVER`, `SUPLA_MAIL`, `BOX_WIFI_SSID` i `BOX_WIFI_PASSWORD`. Jeśli przekierowujesz wejście z pliku, ogranicz jego prawa do `0600`.
 
-Kreator sam niczego nie instaluje - wywołuje `host/install.sh`, który można uruchomić też bezpośrednio, bez pytań (np. z gotowym klonem):
+### Co robi instalator hosta { #silnik-instalacji-hostinstallsh }
 
-```bash
-sudo ./host/install.sh --lan [interfejs]
-```
+[`host/install.sh`](https://github.com/enclude/matter2supla-linux-device/blob/main/host/install.sh) wykonuje instalację systemową. Doinstalowuje w razie potrzeby Dockera, Compose, Buildx i Pythona, konfiguruje sieć hosta oraz przygotowuje `.env` i katalogi danych. Uruchamia stos Compose, dobiera dodatki Zigbee i Bluetooth, włącza harmonogram kopii oraz ustawia dostęp do panelu. Dla Thread na USB uruchamia `otbr`, zachowuje istniejącą sieć lub tworzy nową i przekazuje jej dataset kontrolerowi. Przy pudełku tę część wybiera się w kreatorze lub panelu.
 
-- `--lan`: panel WWW dostępny z sieci lokalnej, z wylosowanym hasłem (zapisanym w `.env`); bez tej opcji panel działa tylko na samym urządzeniu;
-- `interfejs`: interfejs LAN; domyślnie ten, przez który wychodzi trasa domyślna;
-- opcje kreatora: `--thread=usb|box`, `--thread-device=PORT`, `--zigbee=ncp|ncp-usb|usb|esp|none` (`box` - wycofane pudełko Zigbee po Wi-Fi - działa w istniejących instalacjach z ostrzeżeniem), `--zigbee-device=PORT`, `--zigbee-radio=znp|ezsp`, `--bluetooth=host|phone|none`, `--backup=GG:MM|off`, `--host-maintenance=on|off`, `--panel-update=on|off`, `--update-check=on|off`, `--channel-deletion=auto|on|off`, `--secrets-stdin` (hasło panelu i konto SUPLA). Każda zmienia tylko swoje ustawienie; bez nich istniejąca konfiguracja zostaje.
+Kreator uruchamia ten skrypt po potwierdzeniu podsumowania. Możesz też uruchomić go z gotowego klonu, np. `sudo ./host/install.sh --lan eth0`, jeśli przygotowałeś radia osobno. `--lan` włącza HTTPS w LAN. Przy bezpośrednim wywołaniu `host/install.sh` na nowej instalacji przycisk „Aktualizuj” wymaga opcji `--panel-update=on`. Listę opcji znajdziesz na początku pliku. Katalog projektu i jego katalogi nadrzędne muszą spełniać [wymagania własności i praw zapisu](../informacje/bezpieczenstwo.md#katalog-projektu-należy-do-roota).
 
-Skrypt wykonuje punkty 2 oraz 4-10 tej instrukcji i włącza codzienną kopię zapasową. Jest bezpieczny do ponownego uruchomienia: `config/devices.yaml` nie zmienia, w istniejącym `.env` dopisuje najwyżej brakujące ustawienia (`M2S_VERSION`, `COMPOSE_PROFILES`, hasło panelu przy `--lan`) i te podane opcjami, a sieci Thread, która już istnieje, nie tworzy od nowa. Radio wybiera sam: dongle, gdy podłączony jest dokładnie jeden adapter szeregowy USB (albo istnieje `/dev/thread-rcp`), w przeciwnym razie pudełko radiowe w sieci ([Pudełko radiowe](pudelko-radiowe.md)); wybór wymusza `--thread=usb` albo `--thread=box`. Z `--thread-device` zapisuje podany port (np. `/dev/serial/by-id/...`) jako `RCP_DEVICE` zamiast tworzyć regułę udev.
+Przy ponownym uruchomieniu skrypt zachowuje `config/devices.yaml` i istniejącą sieć Thread. Uzupełnia brakujące ustawienia i wprowadza zmiany wynikające z podanych opcji. Gotowe obrazy `bridge` i `supla` pobiera z rejestru dla wersji z `M2S_VERSION`. Na hoście domyślnie działa [automatyczna aktualizacja](../instrukcja/aktualizacje.md#automatyczna-aktualizacja-bramki) w pierwszą środę miesiąca między 04:15 a 04:45 oraz [restart łącznika](../instrukcja/aktualizacje.md#cotygodniowy-restart-łącznika) we wtorki między 02:30 a 04:00. Aktualizacja automatyczna działa niezależnie od przycisku „Aktualizuj” i harmonogramu kopii.
 
-Katalog projektu musi należeć do roota i nie może być zapisywalny dla innych - łącznie z katalogami nadrzędnymi. Skrypt sprawdza to na początku i odmawia pracy np. w katalogu domowym zwykłego użytkownika, podając polecenia przeniesienia danych do nowego klonu w `/opt/matter2supla`. Powód: [Bezpieczeństwo](../informacje/bezpieczenstwo.md#katalog-projektu-należy-do-roota).
+## Stan sprawdzenia
 
-Odtwarzanie i stan początkowy z panelu są po instalacji wyłączone (kopie działają); włączenie: [Bezpieczeństwo](../informacje/bezpieczenstwo.md#zlecenia-z-panelu-do-hosta-domyślnie-wyłączone) albo `--host-maintenance=on`. Przycisk „Aktualizuj” w panelu `install.sh` też zostawia wyłączony; włącza go `--panel-update=on` ([Aktualizacje](../instrukcja/aktualizacje.md#aktualizacja-z-panelu)).
+- **Sprzęt.** Wcześniejszy `host/install.sh` uruchomiono ponownie na Raspberry Pi 4B. Zachował konfigurację, tożsamość w SUPLA i sieć Thread. Oddzielne próby pudełek opisują [Thread](pudelko-radiowe.md) i [Zigbee](../instrukcja/zigbee.md#pudełko-zigbee-z-koordynatorem).
+- **Kontener i atrapy.** Na czystym Debianie 13 amd64 z systemd instalator hosta sprawdzono 17 grudnia 2026 r. w trybie pudełka oraz z atrapą dongla Thread. Testy kreatora obejmują m.in. wybór radia, wgranie z atrapą programatora i przejęcie z odciskiem odczytanym z konsoli. Zrzuty pokazują rzeczywisty kreator pracujący w izolacji.
+- **Do sprawdzenia.** Pełne wdrożenie od skryptu pobranego z GitHuba przez kreator do zaprogramowania fizycznej płytki. Przykłady połączeń wynikają z opcji skryptów i nie stanowią osobnych prób na sprzęcie.
 
-Host domyślnie uruchamia [automatyczną aktualizację bramki](../instrukcja/aktualizacje.md#automatyczna-aktualizacja-bramki) w pierwszą środę miesiąca między 04:15 a 04:45. Działa ona także bez planowych kopii i przy wyłączonym przycisku „Aktualizuj”. We wtorek między 02:30 a 04:00 host [uruchamia ponownie działający łącznik](../instrukcja/aktualizacje.md#cotygodniowy-restart-łącznika).
+## Instalacja ręczna
 
-**Aktualizacja z panelu w kreatorze.** Kreator pyta „Włączyć aktualizację bramki z panelu?” i w nowej instalacji proponuje „tak”: przycisk instaluje tylko najnowsze oficjalne wydanie, z kopią i wycofaniem, więc dla osoby bez wprawy w konsoli jest bezpieczniejszy niż odkładanie aktualizacji, a przejęty panel nie może nim wskazać innej wersji ani źródła ([Bezpieczeństwo](../informacje/bezpieczenstwo.md#aktualizacja-z-panelu)). W istniejącej instalacji kreator zostawia dotychczasowe ustawienie (bez wpisu - wyłączone).
-
-Na końcu skrypt wypisuje adres panelu i miejsce hasła: z `--lan` „Gotowe. Panel: https://...:8099” (panel działa po HTTPS, przeglądarka ostrzeże o certyfikacie, dopóki nie zainstalujesz urzędu bramki - [HTTPS](../instrukcja/panel.md#https)), bez `--lan` `http://127.0.0.1:8099` i polecenie tunelu SSH. Przy `--lan` skrypt losuje hasło panelu, jeśli w `.env` go nie ma (także w istniejącym pliku) - panel w LAN bez hasła w `.env` nie wystartuje.
-
-**Stan sprawdzenia:** `install.sh`, kreator i nowe opcje `host/install.sh` są sprawdzone tylko testami w drzewach tymczasowych z atrapami (Docker, systemd, udev, konsola pudełka na pseudoterminalu, panel łącznika); na prawdziwym systemie, z prawdziwym pudełkiem i przez `curl ... | sudo bash` z GitHuba jeszcze nie były uruchamiane. Wcześniejszy `host/install.sh`: ponowne uruchomienie na działającej instalacji było sprawdzone (Raspberry Pi 4B: konfiguracja, tożsamość urządzenia i sieć Thread bez zmian). Pełna instalacja na czystym systemie sprawdzona 2026-12-17 w kontenerze testowym z systemd (Debian 13 amd64, bez Dockera i Pythona na starcie - skrypt doinstalował `docker.io`, `docker-compose`, `docker-buildx` i `python3`): bez dongla i bez `--lan` (tryb pudełka radiowego, panel na `127.0.0.1`, pierwsze hasło z banera) oraz z atrapą dongla i border routera i z `--lan` (panel po HTTPS z hasłem z `.env`, przekierowanie z HTTP). Sprawdzone też: jednostki systemd kopii (codzienna, ręczna z panelu, sprzątanie), kopia i odtworzenie. Ten sprawdzian znalazł błąd (brak `config/` w świeżym klonie przerywał `install.sh` bez komunikatu), poprawiony. Na Raspberry Pi z prawdziwym donglem czysta instalacja nie była wykonywana. Poniższe punkty opisują te same kroki wykonywane ręcznie i służą też do zrozumienia, co skrypt robi.
-
-Sam krok tworzenia sieci Thread i startu usług można powtórzyć osobno: `sudo ./host/init-thread.sh`.
+Jeśli kreator zakończył pracę, [sprawdź bramkę](#sprawdzenie-po-instalacji). Poniższe kroki dotyczą ręcznej instalacji na Raspberry Pi 4B z Raspberry Pi OS (Debian 13, arm64) i siecią przewodową zarządzaną przez NetworkManager.
 
 ### Gotowe obrazy
 
-`bridge` i `supla-device` są publikowane w GitHub Container Registry przez pipeline `.github/workflows/docker.yml` (amd64 i arm64; numer wersji i `latest` dla tagów `vX.Y.Z`, `edge` dla gałęzi `main`, opis w [Aktualizacje](../instrukcja/aktualizacje.md)). `docker compose pull bridge supla` pobiera je zamiast budować; wersję wybiera zmienna `M2S_VERSION` w `.env`. Budowa lokalna: `docker compose build bridge supla` albo `M2S_BUILD=1 sudo ./host/init-thread.sh`.
+`bridge` i `supla-device` są publikowane w GitHub Container Registry dla amd64 i arm64. Wydania mają tag wersji i `latest`, a gałąź `main` tag `edge`. `docker compose pull bridge supla` pobiera gotowe obrazy. Budowa lokalna: `docker compose build bridge supla` albo `M2S_BUILD=1 sudo ./host/init-thread.sh`. Patrz [Aktualizacje](../instrukcja/aktualizacje.md).
 
-## 1. System
+### 1. System
 
 - System **64-bitowy** (Raspberry Pi OS 64-bit albo Ubuntu Server arm64): obrazy kontenerów są arm64.
 - Raspberry Pi podłączone do sieci LAN, najlepiej kablem. W sieci musi działać IPv6 na łączu (nie może być wyłączone w systemie); router IPv6 w LAN nie jest wymagany.
 - Nie WSL2 i nie kontener z NAT-em: wszystkie usługi pracują w sieci hosta, bo Matter wymaga IPv6, multicastu i mDNS.
 
-## 2. Docker
+### 2. Docker
 
 Raspberry Pi OS / Debian:
 
@@ -127,7 +222,7 @@ sudo apt install docker.io docker-compose-v2 docker-buildx
 
 Dalsze polecenia mają postać `docker compose …` (wtyczka Compose). Uruchamiaj je jako root lub użytkownik z dostępem do Dockera.
 
-## 3. Pobranie projektu
+### 3. Pobranie projektu
 
 ```bash
 sudo git clone https://github.com/enclude/matter2supla-linux-device.git /opt/matter2supla
@@ -139,7 +234,7 @@ Ostatnie polecenie przełącza pliki na najnowsze wydanie (tag `vX.Y.Z`); `insta
 
 Projekt pobiera root do `/opt/matter2supla`: skrypty hosta działają jako root i wymagają, żeby nikt inny nie mógł zmieniać ich plików ([Bezpieczeństwo](../informacje/bezpieczenstwo.md)). Wszystkie dalsze polecenia wykonuj w tym katalogu. Skrypty potrzebują też `python3` (`host/install.sh` doinstaluje go, jeśli go nie ma).
 
-## 4. Ustawienia sieci hosta (sysctl)
+### 4. Ustawienia sieci hosta (sysctl)
 
 Odczytaj nazwę interfejsu, którym Raspberry Pi jest w LAN: zwykle `eth0` lub `end0`, przy Wi-Fi `wlan0`:
 
@@ -157,7 +252,7 @@ Po co: border router przekazuje ruch między siecią Thread a LAN, więc host mu
 
 Zaobserwowane na RPi: NetworkManager ustawia `accept_ra=0` na swoim interfejsie mimo pliku sysctl, bo sam obsługuje RA. W sieci bez routera IPv6 nie przeszkadzało to w działaniu; zachowanie w sieci z routerem IPv6 nie było sprawdzane.
 
-## 5. Wi-Fi i Bluetooth
+### 5. Wi-Fi i Bluetooth
 
 Jeśli RPi jest podłączone kablem, wyłącz Wi-Fi: dwa interfejsy w tej samej podsieci utrudniają pracę mDNS i routing do sieci Thread:
 
@@ -172,7 +267,7 @@ sudo apt install bluez
 sudo rfkill unblock bluetooth
 ```
 
-## 6. Stała nazwa portu dongla (udev)
+### 6. Stała nazwa portu dongla (udev)
 
 Ten krok dotyczy tylko dongla Thread USB. Dla pudełka przejdź do [jego konfiguracji](pudelko-radiowe.md).
 
@@ -192,7 +287,7 @@ ls -l /dev/thread-rcp
 
 Po co: `/dev/ttyUSB0` może zmienić numer po restarcie lub wpięciu innego urządzenia; `/dev/thread-rcp` jest stałe i tej nazwy używa `docker-compose.yml`.
 
-## 7. Plik `.env` i katalogi
+### 7. Plik `.env` i katalogi
 
 ```bash
 sudo install -m 600 .env.example .env
@@ -227,7 +322,7 @@ Dla Bluetootha telefonu użyj zamiast niego dodatku `docker-compose.ble-proxy.ym
 
 Plik `.env` zawiera sekrety i nie trafia do repozytorium.
 
-## 8. Sieć Thread
+### 8. Sieć Thread
 
 Poniższe polecenia dotyczą dongla USB (`COMPOSE_PROFILES=usb-thread` w `.env`). Dla pudełka pozostaw `COMPOSE_PROFILES=` puste i skonfiguruj sieć [na pudełku](pudelko-radiowe.md). Nie twórz nowej sieci, jeśli przenosisz dotychczasową.
 
@@ -247,7 +342,7 @@ To robi się raz. Ustawienia sieci zapisują się w `data/otbr` i po restarcie b
 
 Jeśli `otbr` restartuje się w kółko: [Rozwiązywanie problemów](../instrukcja/rozwiazywanie-problemow.md#border-router-nie-widzi-dongla-spinel_driver--init-failure).
 
-## 9. Start całego stosu
+### 9. Start całego stosu
 
 ```bash
 docker compose up -d --build
@@ -263,7 +358,7 @@ Czego się spodziewać:
 - `bridge` loguje połączenie z brokerem MQTT i z `matter-server` oraz adres panelu WWW;
 - jeśli `matter-server` restartuje się z błędem `Unknown interface`, w `.env` jest zła nazwa `INFRA_IF`.
 
-## 10. Dataset Thread dla kontrolera
+### 10. Dataset Thread dla kontrolera
 
 Polecenie poniżej jest dla dongla USB. Dla pudełka dataset przekazuje panel podczas [wyboru radia Thread](pudelko-radiowe.md). Przy samych urządzeniach Matter over Wi-Fi dataset nie jest potrzebny.
 
@@ -279,7 +374,7 @@ Drugie polecenie powinno pokazać `dataset Thread ustawiony: True` oraz `Bluetoo
 !!! warning "Dataset to klucz do sieci Thread"
     Nie zapisuj go w repozytorium ani w notatkach dostępnych dla innych.
 
-## 11. Dalej
+### 11. Dalej
 
 Stos działa. Teraz wpisz konto SUPLA w panelu: [Pierwsze uruchomienie](pierwsze-uruchomienie.md).
 

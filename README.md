@@ -50,7 +50,7 @@ Wszystkie usługi działają w kontenerach (`docker compose`) w sieci hosta - Ma
 
 ## Szybki start
 
-Skrót dla Raspberry Pi; wersja krok po kroku, z wyjaśnieniami: [docs/pierwsze-kroki/instalacja.md](docs/pierwsze-kroki/instalacja.md).
+[Instrukcja instalacji skryptem](docs/pierwsze-kroki/instalacja.md) zawiera zrzuty kreatora i schematy połączeń [przez USB](docs/pierwsze-kroki/instalacja.md#oba-radia-przez-usb), [przez Wi-Fi](docs/pierwsze-kroki/instalacja.md#oba-radia-przez-wi-fi) i [z jednym radiem przy hoście](docs/pierwsze-kroki/instalacja.md#thread-przez-usb-zigbee-przez-wi-fi).
 
 1. **Radio.** Od wersji 0.11.0 [kreator](docs/pierwsze-kroki/instalacja.md#wykrywanie-i-przygotowanie-radia-przez-usb) wykrywa radia USB, proponuje użycie gotowej płytki lub wgranie firmware po potwierdzeniu. Możesz też wgrać potrzebny firmware na płytkę prosto z przeglądarki: **<https://matter2supla.zjawa.tech>**. Strona obsługuje radio Thread po USB, radio Zigbee i pudełko radiowe Thread lub Zigbee po Wi-Fi. Uwaga: wgranie kasuje dotychczasowy firmware płytki. Wybór płytki: [docs/pierwsze-kroki/sprzet.md](docs/pierwsze-kroki/sprzet.md); samodzielna budowa i wgranie przez esptool: [docs/pierwsze-kroki/radio.md](docs/pierwsze-kroki/radio.md).
 
@@ -146,7 +146,7 @@ Ta sama dokumentacja jako strona: <https://enclude.github.io/matter2supla-linux-
 
 | Dział | Strony |
 | --- | --- |
-| Pierwsze kroki | [Wybierz sprzęt](docs/pierwsze-kroki/sprzet.md), [Radio Thread](docs/pierwsze-kroki/radio.md) (wgranie `ot_rcp`), [Pudełko radiowe w sieci](docs/pierwsze-kroki/pudelko-radiowe.md), [Instalacja na Raspberry Pi](docs/pierwsze-kroki/instalacja.md), [Maszyna wirtualna na Proxmox](docs/pierwsze-kroki/proxmox-vm.md), [Pierwsze uruchomienie](docs/pierwsze-kroki/pierwsze-uruchomienie.md), [Parowanie](docs/pierwsze-kroki/parowanie.md) |
+| Pierwsze kroki | [Wybierz sprzęt](docs/pierwsze-kroki/sprzet.md), [Radio Thread](docs/pierwsze-kroki/radio.md) (wgranie `ot_rcp`), [Pudełko radiowe w sieci](docs/pierwsze-kroki/pudelko-radiowe.md), [Instalacja bramki skryptem](docs/pierwsze-kroki/instalacja.md), [Maszyna wirtualna na Proxmox](docs/pierwsze-kroki/proxmox-vm.md), [Pierwsze uruchomienie](docs/pierwsze-kroki/pierwsze-uruchomienie.md), [Parowanie](docs/pierwsze-kroki/parowanie.md) |
 | Instrukcja | [Panel WWW](docs/instrukcja/panel.md), [Kanały i grupy świateł](docs/instrukcja/kanaly.md), [Wykresy energii](docs/instrukcja/energia.md), [Mapa sieci](docs/instrukcja/mapa-sieci.md), [Akcje lokalne](docs/instrukcja/akcje-lokalne.md), [Powiadomienia](docs/instrukcja/powiadomienia.md), [Zigbee](docs/instrukcja/zigbee.md), [Kopia zapasowa](docs/instrukcja/kopia-zapasowa.md), [Przeniesienie z bramki ESP](docs/instrukcja/import-z-esp.md), [Aktualizacje](docs/instrukcja/aktualizacje.md), [Rozwiązywanie problemów](docs/instrukcja/rozwiazywanie-problemow.md) |
 | Informacje | [Obsługiwane urządzenia](docs/informacje/urzadzenia.md), [Widok w SUPLA](docs/informacje/widok-w-supla.md), [Jak działa bramka](docs/informacje/jak-to-dziala.md) (dostępność, trwałość kanałów, pliki, porty), [Polecenia CLI](docs/informacje/cli.md) |
 | Dla rozwijających | [Architektura](docs/dla-rozwijajacych/architektura.md), [Tematy MQTT](docs/dla-rozwijajacych/tematy-mqtt.md), [Testy i wydania](docs/dla-rozwijajacych/rozwoj.md), [Pisanie dokumentacji](docs/dla-rozwijajacych/dokumentacja.md), [plan prac](docs/dla-rozwijajacych/plan-esp-import-zigbee.md), [Zigbee: ustalenia](docs/dla-rozwijajacych/zigbee-ustalenia.md) |
