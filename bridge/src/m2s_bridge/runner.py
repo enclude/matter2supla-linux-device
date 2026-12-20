@@ -137,6 +137,7 @@ async def _mqtt_loop(mqtt: aiomqtt.Client, manager: Manager, tasks: asyncio.Task
 async def _heartbeat_loop(manager: Manager) -> None:
     while True:
         await asyncio.sleep(manager.config.heartbeat_sec)
+        await manager.subscribe_commands()
         await manager.core.publish_all()
 
 
@@ -199,8 +200,7 @@ async def _session(manager: Manager) -> None:
                 await mqtt.subscribe(PAIR_REQUEST, qos=0)
             await mqtt.publish(status_topic, "online", qos=1, retain=True)
             await manager.core.publish_all()  # do czasu połączenia z Matter wszystko jest „niedostępne”
-            for topic in manager.core.set_topics:
-                await mqtt.subscribe(topic, qos=1)
+            await manager.subscribe_commands(new_session=True)
             async with asyncio.TaskGroup() as tasks:
                 tasks.create_task(_matter_loop(manager))
                 tasks.create_task(_mqtt_loop(mqtt, manager, tasks))

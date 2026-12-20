@@ -259,6 +259,7 @@ class Manager:
         store_path = config_path.parent / virtual.STATE_FILE_NAME if config_path else None
         self.core = BridgeCore(config, self.publish, virtual.VirtualStore(store_path))
         self.mqtt: aiomqtt.Client | None = None
+        self._pending_subscriptions: set[str] = set()
         self.midea = midea.MideaService(config_path.parent / midea.FILE_NAME if config_path else None,
                                        self._midea_changed)
         self.core.midea = self.midea
@@ -467,7 +468,22 @@ class Manager:
     def _groups_of(self, target: tuple[int, int]) -> list[Device]:
         return [g for g in self.groups() if target in g.members]
 
-    async def refresh_runtime(self, known_topics: set[str] | None = None) -> None:
+    async def subscribe_commands(self, *, new_session: bool = False) -> None:
+        """Ponów przerwane subskrypcje bez powtarzania zapisu kanałów."""
+        mqtt = self.mqtt
+        if mqtt is None:
+            return
+        if new_session:
+            self._pending_subscriptions = set(self.core.set_topics)
+        if not self._pending_subscriptions:
+            return
+        for topic in self.core.set_topics:
+            if topic in self._pending_subscriptions:
+                await mqtt.subscribe(topic, qos=1)
+                if self.mqtt is mqtt:
+                    self._pending_subscriptions.discard(topic)
+
+    async def refresh_runtime(self, *, config_changed: bool = False) -> None:
         """Dodaje sterowanie lokalne bez zapisu kanałów i bez zmiany numeracji SUPLA."""
         taken = {d.name for d in self.config.devices}
         extras: list[Device] = []
@@ -491,18 +507,20 @@ class Manager:
                     caption=candidate["caption"] or str(candidate["product"] or "") or None,
                 )
             )
-        if tuple(extras) == self._extras and self.core.devices == self.config.devices + self._extras:
+        if not config_changed and tuple(extras) == self._extras and self.core.devices == self.config.devices + self._extras:
             return
-        # `known_topics`: tematy subskrybowane przed przebudową listy - żeby nie subskrybować ich drugi raz.
-        old_topics = set(self.core.set_topics) if known_topics is None else known_topics
+        old_topics = set(self.core.set_topics)
         self._extras = tuple(extras)
         self.core.set_devices(self.config.devices + self._extras)
-        mqtt = self.mqtt
-        if mqtt is not None:
-            for topic in self.core.set_topics:
-                if topic not in old_topics:
-                    await mqtt.subscribe(topic, qos=1)
-            await self.core.publish_new()
+        if self.mqtt is not None:
+            topics = set(self.core.set_topics)
+            self._pending_subscriptions.intersection_update(topics)
+            self._pending_subscriptions.update(topics - old_topics)
+            await self.subscribe_commands()
+            if config_changed:
+                await self.core.publish_all()
+            else:
+                await self.core.publish_new()
 
     def candidates(self) -> list[dict[str, Any]]:
         """Endpointy węzłów Matter i Zigbee, które nie są jeszcze kanałami SUPLA."""
@@ -713,7 +731,6 @@ class Manager:
     ) -> None:
         devices = link_meter_captions(devices)
         check_devices(devices)
-        old_topics = set(self.core.set_topics)
         new_config = dataclasses.replace(self.config, devices=tuple(devices))
         # Nazwa lokalna dotyczy tylko endpointu bez kanału: po dodaniu kanału żyje w jego `caption`.
         own = {(d.node_id, d.endpoint) for d in devices if d.has_node and d.type != "meter"}
@@ -732,18 +749,13 @@ class Manager:
         if self.config_path is not None:
             save_config(new_config, self.config_path)  # najpierw plik: nieudany zapis niczego nie zmienia
         self.config = new_config
-        old_topics = set(self.core.set_topics)
-        self._extras = ()
-        self.core.set_devices(self.config.devices)
-        mqtt = self.mqtt
-        if mqtt is not None:
-            for topic in self.core.set_topics:
-                if topic not in old_topics:
-                    await mqtt.subscribe(topic, qos=1)
-            await self.core.publish_all()
-        await self.refresh_runtime(old_topics)
+        # Konfiguracja SUPLA i blokada kanałów muszą powstać także przy zerwaniu MQTT.
         if regenerate:
             self.regenerate_supla()
+        try:
+            await self.refresh_runtime(config_changed=True)
+        except aiomqtt.MqttError:
+            log.warning("MQTT: przerwana synchronizacja zapisanych kanałów, ponowię przy odświeżaniu")
 
     async def auto_add(self) -> list[Device]:
         """Dopisuje jako kanały wszystkie obsługiwane, niezmapowane endpointy."""

@@ -83,6 +83,25 @@ async def test_local_only_then_add_and_rename(manager):
         manager._old_of(ac)
 
 
+async def test_channel_files_and_retry_after_lost_subscription(manager):
+    await pair(manager.midea)
+    manager.mqtt.subscribe.side_effect = aiomqtt.MqttError("offline")
+    await manager.add_midea_channels(V3.id, thermostat=True, thermometer=True)
+    assert load_config(manager.config_path) == manager.config
+    lock = load_lock(manager.supla_output)
+    assert set(lock.channels) == {0, 1}
+    assert yaml.safe_load(manager.supla_output.read_text())["channels"][0]["thermometer_channel"] == 1
+    manager.mqtt.subscribe.side_effect = None
+    await manager.subscribe_commands()
+    await manager.subscribe_commands()
+    await manager.add_midea_channels(V3.id, thermostat=True, thermometer=True)
+    assert manager.mqtt.subscribe.await_args_list == [call(f"{AC}/set", qos=1)] * 2
+    assert load_lock(manager.supla_output) == lock
+    manager.mqtt = AsyncMock()
+    await manager.subscribe_commands(new_session=True)
+    manager.mqtt.subscribe.assert_awaited_once_with(f"{AC}/set", qos=1)
+
+
 async def test_no_partial_assignment_on_no_temperature_or_overflow(manager):
     await pair(manager.midea)
     live = manager.midea.live[V3.id]
