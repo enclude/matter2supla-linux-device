@@ -38,7 +38,7 @@ Nowo sparowane urządzenie obsługiwanego typu pojawia się tu **samo** jako kol
 
 W IKEA GRILLPLATS przekaźnik zajmuje EP 1, a pomiary EP 2. Każdy ma osobny numer kanału SUPLA. Gdy automatyczne dodawanie kanałów jest wyłączone, w wersji 0.9.0 i starszych dodaj oba osobno w „Kanały” → „Urządzenia bez kanału”. Jeśli gniazdko już jest na liście kanałów, wybierz tylko EP 2 tego samego węzła. Nie usuwaj istniejącego przekaźnika.
 
-**Od wersji 0.9.1** przy GRILLPLATS wybierz **Dodaj z licznikiem**. Po potwierdzeniu powstaną dwa kanały. Przycisk pojawia się, gdy bramka wykryła wolny licznik i nie wykluczono go w panelu. Jeśli przekaźnik ma już kanał, użyj **Dodaj licznik**. Aktualizacja sama nie dopisuje brakujących liczników przy wyłączonym automatycznym dodawaniu.
+**Od wersji 0.9.1** przy GRILLPLATS wybierz **Dodaj z licznikiem**. Od wersji 0.10.2 gniazdko i jego wolny licznik są wtedy widoczne w jednym wpisie. Po potwierdzeniu powstaną dwa kanały. Przycisk pojawia się, gdy bramka wykryła wolny licznik i nie wykluczono go w panelu. Jeśli przekaźnik ma już kanał, użyj **Dodaj licznik**. Aktualizacja sama nie dopisuje brakujących liczników przy wyłączonym automatycznym dodawaniu.
 
 Pod wspólnym nagłówkiem w SUPLA Cloud nadal widać dwa kanały. Od wersji 0.9.1 bramka przekazuje domyślne powiązanie, gdy urządzenie ma jeden przekaźnik i jeden licznik. Możesz je sprawdzić w ustawieniach przełącznika w Cloud w polu powiązanego kanału pomiarowego. Serwer zachowuje wcześniejszy wybór użytkownika.
 

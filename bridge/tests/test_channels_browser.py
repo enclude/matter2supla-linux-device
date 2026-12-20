@@ -459,8 +459,19 @@ async def test_manual_grillplats_pair_and_dual_relay_choice(tmp_path):
             await rows.first.get_by_text("Szczegóły", exact=True).click()
             await rows.first.get_by_text("Dodaj jako roletę", exact=True).wait_for()
             assert not manager.config.devices
+            paired = page.get_by_text("Dodaj z licznikiem", exact=True)
+            meter = page.get_by_text("Dodaj licznik", exact=True)
+            assert await paired.count() == 1
+            assert await meter.count() == 0
+            # Po wcześniejszym dodaniu samego gniazdka nadal można dodać brakujący licznik.
+            await page.evaluate("""() => {
+              const candidates = lastState.candidates.filter(c => !c.with_meter);
+              renderCandidates({...lastState, candidates}, new Set());
+            }""")
+            assert await meter.count() == 1
+            await page.evaluate("renderCandidates(lastState, new Set())")
             async with page.expect_event("dialog") as prompt:
-                click = asyncio.create_task(page.get_by_text("Dodaj z licznikiem", exact=True).click())
+                click = asyncio.create_task(paired.click())
             dialog = await prompt.value
             assert "dwa kanały" in dialog.message
             await dialog.accept()

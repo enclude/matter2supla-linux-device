@@ -2758,7 +2758,11 @@ function renderCandidates(state, members) {
   // Gdy filtr ukryje grupę, jej światłami nadal można sterować na liście bez kanału.
   // Roleta to alternatywne użycie dwóch wyjść, dostępne w szczegółach przekaźnika.
   const covers = new Map(state.candidates.filter(c => c.type === "cover_relays").map(c => [c.node_id, c]));
-  const candidates = state.candidates.filter(c => !members.has(c) && c.type !== "cover_relays");
+  const rows = state.candidates.filter(c => !members.has(c) && c.type !== "cover_relays");
+  // GRILLPLATS: „Dodaj z licznikiem” obejmuje EP 2. Po dodaniu samego gniazdka licznik wraca na listę.
+  const paired = new Set(rows.filter(c => c.type === "onoff" && c.with_meter && (c.supported || c.manual))
+    .map(c => c.node_id));
+  const candidates = rows.filter(c => !(c.type === "meter" && c.endpoint === 2 && paired.has(c.node_id)));
   $("candidates-section").hidden = !candidates.length;
   const count = (rows) => new Set(rows.map((c) => c.node_id)).size;
   const online = candidates.filter((c) => c.available);
