@@ -207,6 +207,19 @@ def test_dimmable_bulb_is_dimmer():
     assert endpoint_type(attributes, 11) == "light_dimmer"
 
 
+def test_gledopto_phase_dimmer_ignores_spurious_color_control():
+    snapshot = bulb_snapshot(level=200, mireds=250)
+    snapshot.update(manufacturer="GLEDOPTO", model="GL-SD-001P")
+    snapshot["endpoints"]["11"] = snapshot["endpoints"].pop("1")
+    attributes = zm.matter_attributes(snapshot)
+    assert endpoint_type(attributes, 11) == "light_dimmer"
+    assert attributes["11/8/0"] == 200 and zm.COLOR not in attributes["11/29/1"]
+    assert not any(path.startswith("11/768/") for path in attributes)
+    # Surowy zrzut diagnostyczny pozostaje kompletny, inne modele nadal obsługują biel.
+    snapshot["model"] = "Other"
+    assert endpoint_type(zm.matter_attributes(snapshot), 11) == "light_cct"
+
+
 def test_contact_sensor_translation():
     closed = zm.matter_attributes(contact_snapshot(opened=False, battery=180))
     opened = zm.matter_attributes(contact_snapshot(opened=True))

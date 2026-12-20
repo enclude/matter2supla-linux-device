@@ -343,7 +343,15 @@ def matter_attributes(snapshot: dict[str, Any]) -> dict[str, Any]:
     }
     if snapshot.get("firmware"):
         attributes[f"0/{M_BASIC}/10"] = str(snapshot["firmware"])
+    # GL-SD-001P to ściemniacz fazowy. Zgłasza ColorControl mimo braku regulacji bieli.
+    gledopto_dimmer = (
+        str(snapshot.get("manufacturer")).strip().upper() == "GLEDOPTO"
+        and str(snapshot.get("model")).strip().upper() == "GL-SD-001P"
+    )
     for endpoint, data in endpoints_of(snapshot).items():
+        if gledopto_dimmer and endpoint == 11:
+            inputs = {k: v for k, v in (data.get("in") or {}).items() if int(k) != COLOR}
+            data = {**data, "profile": PROFILE_HA, "device_type": 0x0101, "in": inputs}
         _matter_endpoint(endpoint, data, attributes)
     return {k: v for k, v in attributes.items() if v is not None or _nullable_path(k)}
 
