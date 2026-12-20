@@ -60,6 +60,12 @@ Aby odświeżyć tylko wybrane ilustracje, podaj nazwy bez `panel-` i `.png`. Je
 /tmp/m2s-shot-venv/bin/python docs/img/make_screenshots.py --only kanaly,podurzadzenie,menu,ble-telefon,parowanie-zigbee
 ```
 
+Zrzuty [integracji Midea](../instrukcja/midea.md) korzystają z przykładowych odpowiedzi API. Nie wymagają klimatyzatora ani konta producenta. Zostaw puste pola logowania, tokenu i klucza.
+
+```bash
+/tmp/m2s-shot-venv/bin/python docs/img/make_screenshots.py --only midea-ustawienia,midea-konto,midea-autoryzacja,midea-sterowanie,midea-telefon,midea-potwierdzenie,midea-kanaly
+```
+
 Okno potwierdzenia w `panel-usun-podurzadzenie.png` należy do przeglądarki. Zapisz je osobno w oknie Chromium na danych przykładowych z generatora. Przy gniazdku z licznikiem otwórz szczegóły i wybierz „Usuń z SUPLA…”. Uchwyć samo okno z oboma numerami, po czym anuluj operację.
 
 Obejrzyj wygenerowane pliki w `docs/img/`. Sprawdź, czy sekcje mają dane, czy widać właściwe przyciski i czy ilustracje nie zawierają prywatnych informacji. Przy zmianie nazwy lub kolejności sekcji sprawdź selektory w [generatorze](https://github.com/enclude/matter2supla-linux-device/blob/main/docs/img/make_screenshots.py). Wybieraj sekcję po identyfikatorze lub charakterystycznym elemencie formularza.

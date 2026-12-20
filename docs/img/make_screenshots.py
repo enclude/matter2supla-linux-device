@@ -525,6 +525,112 @@ def wanted(name: str) -> bool:
     return ONLY is None or name.removeprefix("panel-") in ONLY
 
 
+async def midea_screenshots(open_page, login, open_tab) -> None:
+    methods = {"midea-konto": "smarthome", "midea-autoryzacja": "manual"}
+    desktop_shots = ("midea-ustawienia", *methods, "midea-sterowanie", "midea-potwierdzenie", "midea-kanaly")
+    if not any(wanted(name) for name in (*desktop_shots, "midea-telefon")):
+        return
+
+    # TEST-NET-1 i stan z atrapy. Formularz autoryzacji zostaje pusty.
+    salon = {
+        "id": "010203040506", "name": "Klimatyzator - salon", "ip": "192.0.2.31", "version": 3,
+        "online": True, "mode": "COOL", "target": 23.5, "indoor": 24.5, "outdoor": 29,
+        "min": 16, "max": 30, "modes": ["AUTO", "COOL", "HEAT", "DRY", "FAN"],
+        "last_seen": NOW, "channel": 13, "thermometer": 14, "error": None,
+    }
+    gabinet = {
+        **salon, "id": "010203040507", "name": "Klimatyzator - gabinet", "ip": "192.0.2.32", "version": 2,
+        "mode": "AUTO", "target": 22, "indoor": 23, "channel": None, "thermometer": None,
+    }
+    state = {"enabled": False, "cloud": True, "error": None, "devices": []}
+    thermostat = {
+        "name": "midea_salon_ac", "caption": salon["name"], "transport": "midea",
+        "node_id": "midea_" + salon["id"], "midea_id": salon["id"], "type": "midea_ac",
+        "supla_channel": salon["channel"], "state": "on", "caption_linked": False, "can_command": False,
+        "mode": salon["mode"], "target": salon["target"], "indoor": salon["indoor"], "last_seen": NOW,
+    }
+    thermometer = {
+        **thermostat, "name": "midea_salon_temp", "type": "midea_temp", "state": "available",
+        "supla_channel": salon["thermometer"], "caption_linked": True, "temperature": salon["indoor"],
+    }
+    overrides = {"midea": state, "version": {**STATE["version"], "update_available": False},
+                 "device_updates": {"available_count": 0, "job": None}}
+
+    async def capture(page, selector, name):
+        await page.mouse.move(0, 0)
+        await page.locator(selector).screenshot(path=OUT / f"panel-{name}.png", scale="css")
+
+    async def capture_to(page, selector, name):
+        await page.evaluate("window.scrollTo(0, 0)")
+        bottom = await page.locator(selector).evaluate("section => Math.ceil(section.getBoundingClientRect().bottom + 8)")
+        await page.screenshot(path=OUT / f"panel-{name}.png", scale="css",
+                              clip={"x": 0, "y": 0, "width": page.viewport_size["width"], "height": bottom})
+
+    if any(wanted(name) for name in desktop_shots):
+        desktop = await open_page(1024, 800, state_overrides=overrides)
+        await login(desktop)
+        if wanted("midea-ustawienia"):
+            await open_tab(desktop, "system")
+            switch = desktop.locator("#midea-settings")
+            await switch.wait_for()
+            assert not await switch.locator("input").is_checked()
+            await capture_to(desktop, "#midea-settings", "midea-ustawienia")
+
+        await desktop.set_viewport_size({"width": 1320, "height": 850})
+        state["enabled"] = True
+        await desktop.evaluate("refresh()")
+        if any(wanted(name) for name in methods):
+            found = [
+                {"id": device["id"], "ip": device["ip"], "version": device["version"], "paired": False}
+                for device in (salon, gabinet)
+            ]
+            await desktop.route("**/api/midea/discover", lambda route: route.fulfill(json={"ok": True, "devices": found}))
+            await open_tab(desktop, "midea")
+            await desktop.click("#midea-scan")
+            row = desktop.locator("#midea-results tr", has_text=salon["ip"])
+            await row.get_by_role("button", name="Połącz…").click()
+            for name, method in methods.items():
+                if not wanted(name):
+                    continue
+                await desktop.select_option("#midea-method", method)
+                await desktop.locator("#midea-name").blur()
+                for field in ("name", "account", "password", "token", "key"):
+                    assert not await desktop.input_value(f"#midea-{field}")
+                await capture(desktop, "#midea-discovery", name)
+            await desktop.click("#midea-pair-cancel")
+
+        state["devices"] = [salon, gabinet]
+        overrides["devices"] = [*STATE["devices"], thermostat, thermometer]
+        await desktop.evaluate("refresh()")
+        if wanted("midea-sterowanie") or wanted("midea-potwierdzenie"):
+            await open_tab(desktop, "midea")
+            office = desktop.get_by_role("article", name=gabinet["name"])
+            await office.wait_for()
+            if wanted("midea-sterowanie"):
+                await capture(desktop, "#midea-overview", "midea-sterowanie")
+            if wanted("midea-potwierdzenie"):
+                await office.get_by_role("button", name="Dodaj do SUPLA…").click()
+                await capture(desktop, "#confirm-dialog", "midea-potwierdzenie")
+                await desktop.click("#confirm-cancel")
+        if wanted("midea-kanaly"):
+            await open_tab(desktop, "kanaly")
+            await desktop.click("#chip-midea")
+            await desktop.locator('#devices .item.child[data-key="midea_salon_temp"]').wait_for()
+            await capture(desktop, "#tab-kanaly section:has(#devices)", "midea-kanaly")
+        await desktop.context.close()
+
+    if wanted("midea-telefon"):
+        phone = await open_page(412, 915, mobile=True, state_overrides={
+            **overrides, "candidates": [], "midea": {**state, "enabled": True, "devices": [gabinet]},
+        })
+        await login(phone)
+        await phone.click("#menu-toggle")
+        await phone.click("#nav-midea")
+        await phone.get_by_role("article", name=gabinet["name"]).wait_for()
+        await capture_to(phone, "#midea-overview", "midea-telefon")
+        await phone.context.close()
+
+
 async def main() -> None:
     log_folder = tempfile.TemporaryDirectory()
     log_file = Path(log_folder.name) / "matter-server.log"
@@ -543,7 +649,7 @@ async def main() -> None:
     async with async_playwright() as p:
         browser = await p.chromium.launch(executable_path=sys.argv[1] if len(sys.argv) > 1 else None)
 
-        async def open_page(width: int, height: int, mobile: bool = False):
+        async def open_page(width: int, height: int, mobile: bool = False, *, state_overrides: dict | None = None):
             context = await browser.new_context(
                 viewport={"width": width, "height": height}, device_scale_factor=2.625 if mobile else 2, is_mobile=mobile, has_touch=mobile, locale="pl-PL"
             )
@@ -554,7 +660,8 @@ async def main() -> None:
                                            "backup_request": {"supported": True, "pending": False, "stale": False, "last_result": "success"},
                                            "maintenance": MAINTENANCE,
                                            "device_updates": {"available_count": DEVICE_UPDATES["available_count"], "job": None},
-                                           **({} if "supla_identity" in manager.state else {"supla_identity": IDENTITY_OK})})
+                                           **({} if "supla_identity" in manager.state else {"supla_identity": IDENTITY_OK}),
+                                           **(state_overrides or {})})
 
             await page.route("**/api/state", fake_state)
             return page
@@ -812,6 +919,7 @@ async def main() -> None:
                 await open_tab(phone, "energia")
                 await phone.wait_for_selector("#energy-power svg")
                 await shot("energia", "#tab-energia section", "panel-energia-telefon", phone)
+        await midea_screenshots(open_page, login, open_tab)
         await browser.close()
     await runner.cleanup()
     shutil.rmtree(demo_folder, ignore_errors=True)
