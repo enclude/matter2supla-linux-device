@@ -339,6 +339,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     radio_ds.add_argument("--if-empty", action="store_true", help="przy --set nie zastępuj innej sieci Thread")
     sub.add_parser("radio-status", help="stan pudełka - radia Thread i trasy hosta do sieci Thread")
+    from . import radio_transfer
+
+    switch = sub.add_parser("radio-transfer", help="operacje host/switch-radio.sh")
+    switch.add_argument("action", choices=radio_transfer.ACTIONS)
 
     sub.add_parser(
         "factory-channels",
@@ -446,6 +450,15 @@ def main(argv: list[str] | None = None) -> int:
             from .box_link import main as link_main
 
             return link_main(args.radios, args.listen)
+        elif command == "radio-transfer":
+            try:
+                asyncio.run(radio_transfer.run(args.action, _radio_service(args.config), _matter_url(args)))
+            except radio_transfer.TransferError as err:
+                print(f"Błąd zmiany radia: {err}", file=sys.stderr)
+                return 1
+            except Exception as err:  # odpowiedzi serwera i treść danych sieci są prywatne
+                print(f"Błąd zmiany radia ({type(err).__name__})", file=sys.stderr)
+                return 1
         elif command in ("radio-dataset", "radio-status"):
             from .radios import RadioError
 
