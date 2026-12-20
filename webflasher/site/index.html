@@ -89,8 +89,8 @@
       <label class="option">
         <input type="radio" name="fw" value="pudelko-zigbee">
         <span class="title">Pudełko Zigbee Wi-Fi</span>
-        <span class="desc">Płytka jako samodzielny koordynator Zigbee w domowym Wi-Fi: sieć Zigbee działa na płytce, także gdy serwer jest wyłączony. Bez USB przy serwerze.</span>
-        <span class="tags"><span class="tag new">nowe · działa na ESP32-C5</span><span class="tag">C5 · C6</span></span>
+        <span class="desc">Koordynator Zigbee działa bez USB przy serwerze. Na ESP32-C5 możesz użyć Wi-Fi 5 GHz i zostawić pasmo 2,4 GHz dla Zigbee.</span>
+        <span class="tags"><span class="tag ok">Polecamy ESP32-C5</span><span class="tag">C6 · Wi-Fi tylko 2,4 GHz</span></span>
       </label>
       <label class="option">
         <input type="radio" name="fw" value="zigbee">
@@ -253,7 +253,8 @@
           </div>
           <ul class="muted">
             <li>Pamięć flash co najmniej 4 MB.</li>
-            <li>Wi-Fi 2,4 GHz (ESP32-C5 także 5 GHz), WPA2, WPA3 albo otwarte; bez izolacji klientów.</li>
+            <li>Na ESP32-C5 wybierz sieć 5 GHz, jeśli ma dobry zasięg przy płytce. ESP32-C6 obsługuje tylko Wi-Fi 2,4 GHz.</li>
+            <li>WPA2, WPA3 albo sieć otwarta, bez izolacji klientów.</li>
             <li>Ta sama płytka może pracować przy serwerze przez USB (bez Wi-Fi) - sieć zostaje na płytce.</li>
           </ul>
         </div>

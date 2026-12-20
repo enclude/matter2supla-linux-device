@@ -480,7 +480,7 @@
         const b = await boxStatus();
         if (b) showBox(b);
       } else if (/Nie udało się połączyć/.test(got)) {
-        wifiResult("Nie udało się połączyć - pudełko zostaje przy poprzednich ustawieniach. Sprawdź nazwę i hasło (wielkość liter) oraz pasmo 2,4 GHz.", true);
+        wifiResult("Nie udało się połączyć - pudełko zostaje przy poprzednich ustawieniach. Sprawdź nazwę i hasło (wielkość liter) oraz pasmo Wi-Fi (2,4 GHz lub 5 GHz na ESP32-C5).", true);
       } else if (/Użycie: wifi|Niezamknięty/.test(got)) {
         wifiResult("Pudełko odrzuciło polecenie (nazwa 1-32 znaki, hasło 8-64).", true);
       } else {
