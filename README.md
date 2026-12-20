@@ -2,6 +2,8 @@
 
 Bramka na Linuksie łączy urządzenia **Matter** (Thread i Wi-Fi) oraz **Zigbee** z SUPLA Cloud. Sterujesz nimi w aplikacji SUPLA i w lokalnym panelu WWW. Kanały należą do jednego urządzenia „Matter2Supla”.
 
+**[Wydanie 0.10.0](docs/wydania/v0.10.0.md)** pokazuje model żarówki lub sterownika obok nazwy własnej w [grupach świateł](docs/instrukcja/kanaly.md#grupy-świateł).
+
 **[Wydanie 0.9.2](docs/wydania/v0.9.2.md)** pokazuje [ostatni gest pilota](docs/instrukcja/akcje-lokalne.md#piloty), rozpoznaje IKEA E1743 po modelu i usuwa przyczynę zatrzymania kopii w kroku 3/6 aktualizacji z terminala.
 
 **[Wydanie 0.9.1](docs/wydania/v0.9.1.md)** dodaje zmianę nazwy grupy, przypisanie światła bez kanału do grupy oraz [dodawanie gniazdka GRILLPLATS razem z licznikiem](docs/instrukcja/kanaly.md#gniazdko-z-licznikiem-energii).
@@ -10,7 +12,7 @@ Bramka na Linuksie łączy urządzenia **Matter** (Thread i Wi-Fi) oraz **Zigbee
 
 **[Wydanie 0.8.4](docs/wydania/v0.8.4.md)** porządkuje [panel na komputerze i telefonie](docs/instrukcja/panel.md), pokazuje nazwy z Zigbee2MQTT w kanałach i grupach oraz dodaje aktywne wykrywanie urządzeń po nowym imporcie. Host domyślnie aktualizuje bramkę raz w miesiącu i restartuje łącznik we wtorki. [Harmonogram i wyłączanie automatycznej aktualizacji](docs/instrukcja/aktualizacje.md#automatyczna-aktualizacja-bramki).
 
-**[Wydanie 0.8.3](docs/wydania/v0.8.3.md)** dodaje import ZIP z Zigbee2MQTT i sterowanie bez kanału SUPLA. Poprawia import z ESP i obsługę tras Thread w kontenerach Proxmox. Z wersji 0.8.0 i 0.8.1 przejdź na 0.9.2 [z konsoli hosta](docs/instrukcja/aktualizacje.md).
+**[Wydanie 0.8.3](docs/wydania/v0.8.3.md)** dodaje import ZIP z Zigbee2MQTT i sterowanie bez kanału SUPLA. Poprawia import z ESP i obsługę tras Thread w kontenerach Proxmox. Z wersji 0.8.0 i 0.8.1 przejdź na 0.10.0 [z konsoli hosta](docs/instrukcja/aktualizacje.md).
 
 **[Wydanie 0.8.1](docs/wydania/v0.8.1.md)** pozwala [przenieść sieć Thread i sparowane urządzenia Matter](docs/instrukcja/import-z-esp.md#który-tryb-wybrać) także z ESP 0.1.39 i 0.1.40. Dodaje grupy świateł z samą regulacją jasności oraz wybór anteny na XIAO ESP32-C6 z odpowiednim firmware.
 
