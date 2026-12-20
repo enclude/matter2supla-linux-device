@@ -2,6 +2,8 @@
 
 „Energia” w panelu pokazuje moc i zużycie energii każdego kanału licznika (np. gniazdka IKEA GRILLPLATS). Historię zapisuje sam łącznik na dysku hosta, niezależnie od SUPLA Cloud.
 
+[Licznik DTSU](dtsu.md) pokazuje moc trzech faz łącznie. Dodatnia oznacza pobór, ujemna oddawanie. Dla energii pobranej i oddanej zobaczysz osobne wykresy. Ich historia rozpoczyna się po dodaniu kanału. Same bieżące wskazania sprawdzisz wcześniej w „Ustawienia” → „System”.
+
 Na telefonie wybierz [„Menu”](panel.md#zakładki) → „Energia”.
 
 ![Zakładka „Energia”: moc z ostatnich 24 godzin i energia na godzinę (przykładowe dane)](../img/panel-energia.png)

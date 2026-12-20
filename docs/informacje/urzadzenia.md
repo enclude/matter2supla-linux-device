@@ -131,6 +131,10 @@ Od wersji 0.13.0 [integracja Midea](../instrukcja/midea.md) obsługuje klimatyza
 
 Prędkość wentylatora ustawisz w panelu bramki, zależnie od modelu i trybu. Na sprzęcie potwierdzono wykrycie AC V3 po IP. [Zakres prób](../instrukcja/midea.md#stan-sprawdzenia) obejmuje też odczyty z atrap, panel i protokół SUPLA.
 
+## Licznik DTSU przez HTTP
+
+Od 0.13.1 [DTSU666CT](../instrukcja/dtsu.md) z adapterem zwracającym `data.tblDTSU` może dostarczać pomiary faz i częstotliwość do jednego kanału `dtsu_meter`. Funkcję włącza się w ustawieniach systemu. Energię pobraną i oddaną dla całego licznika widać w panelu bramki.
+
 ## Urządzenia Matter na Wi-Fi
 
 Urządzenia Matter na Wi-Fi (np. moduł rolet Sonoff MINI-RBS) paruje się przez Bluetooth tak jak urządzenia Thread, ale kontroler przekazuje im nazwę i hasło sieci Wi-Fi zapisane wcześniej w panelu. Muszą trafić do tej samej podsieci co host. Wymagania i stan sprawdzenia: [Parowanie](../pierwsze-kroki/parowanie.md#urządzenia-matter-na-wi-fi).

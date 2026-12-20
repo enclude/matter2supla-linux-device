@@ -9,7 +9,7 @@ Bramka to usługi w kontenerach Dockera na jednym hoście. Liczba usług zależy
 | `otbr` | `openthread/border-router` | border router Thread tylko w profilu `usb-thread`; rozmawia z donglem przez port szeregowy. Przy pudełku Thread router działa na płytce |
 | `matter-server` | `ghcr.io/matter-js/matterjs-server:stable` | kontroler Matter z API WebSocket |
 | `mqtt` | `eclipse-mosquitto:2` | broker dla lokalnych usług stosu |
-| `bridge` | budowany z `bridge/` | łącznik Matter, Zigbee i Midea ⇄ MQTT, generator konfiguracji SUPLA, panel WWW |
+| `bridge` | budowany z `bridge/` | łącznik Matter, Zigbee, Midea i DTSU ⇄ MQTT, generator konfiguracji SUPLA, panel WWW |
 | `supla` | budowany z `supla-device/` | `supla-device` dla Linuksa - wirtualne urządzenie w SUPLA Cloud |
 | `zigbee-serial`, `ziggurat` | obraz łącznika, `ghcr.io/zigpy/ziggurat-addon` | tylko z dodatkiem `docker-compose.zigbee-esp.yml`: port płytki ESP jako gniazdo TCP i stos radiowy Zigbee nad nim ([Zigbee](../instrukcja/zigbee.md)) |
 
@@ -31,6 +31,8 @@ Sprawdzone uruchomieniem `supla-device`: offline po `{"state": -1}` i po 120 s b
 Restart `supla-device` nie wyłącza włączonego gniazdka (potwierdzone na GRILLPLATS).
 
 Kanały czujników (`...Parsed`) zachowują się inaczej: przy braku danych pomiar jest niedostępny, ale sam kanał nie przechodzi w offline. Licznik energii (`MatterMeter`) przechodzi w offline przy nieważnych danych. Szczegóły dla każdego rodzaju: [Tematy MQTT](../dla-rozwijajacych/tematy-mqtt.md).
+
+Z [DTSU](../instrukcja/dtsu.md) łącznik pobiera JSON co 5 s. Zmiana czasu próbki w danych źródłowych potwierdza świeżość odczytu. Po 15 s bez aktualnej próbki kanał jest offline. Użytkownik osobno zatwierdza dodanie kanału.
 
 Łącznik odczytuje stan klimatyzatora Midea niezależnie od kontrolera Matter, co około 15 s. Gdy odczyt się nie uda, zgłasza niedostępność. Przy utracie połączenia z łącznikiem stan termostatu i termometru wygasa po 45 s. Brak samego pomiaru temperatury w pokoju wpływa tylko na termometr.
 

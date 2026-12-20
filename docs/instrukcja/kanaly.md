@@ -84,6 +84,10 @@ Połącz [klimatyzator w zakładce „Midea”](midea.md) i wybierz „Dodaj do 
 
 Wyłączenie integracji lub zapomnienie klimatyzatora pozostawia kanały offline. Przycisk „Usuń z SUPLA…” usuwa całe podurządzenie wraz z historią. [Sprawdź zasady usuwania](#usuwanie-kanału).
 
+## Licznik trójfazowy DTSU
+
+Włącz [odczyt DTSU](dtsu.md) w „Ustawienia” → „System”. Gdy pojawi się świeży pomiar, w „Urządzenia bez kanału” wybierz „Dodaj kanał SUPLA”. Wszystkie fazy zajmują jeden numer. Pomiary faz i częstotliwość trafią do SUPLA. Sumy energii pobranej i oddanej oraz ich historię sprawdzisz w zakładce [Energia](energia.md).
+
 ## Nazwy kanałów
 
 **Zmień nazwę** (w szczegółach kanału) zapisuje nazwę lokalną w panelu. Samodzielny kanał dostaje tę nazwę w SUPLA przy pierwszej rejestracji, np. po zmianie konta lub serwera. Dla podurządzenia bramka aktualizuje również wspólny nagłówek w SUPLA podczas rejestracji. Nazwać możesz też urządzenie bez kanału. Po dodaniu kanału bramka wykorzysta tę nazwę.

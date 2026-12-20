@@ -104,6 +104,12 @@ W kanale HVAC (`422`) `Mode=0` oznacza zmianę nastawy. Dla aktywnego trybu i ob
 
 Konfiguracja typu 2 przenosi cztery programy i 672 kwadranse. `Mode=9` włącza program tygodniowy, `Mode=10` przywraca ostatni tryb ręczny. Plan i poprzednie ustawienie są w pamięci trwałej klienta SUPLA, związane z numerem kanału i tematem poleceń. Program korzysta z tych samych poleceń MQTT. Flaga programu opisuje wybór sterowania, a tryb i temperaturę potwierdza klimatyzator. Po utracie sesji MQTT wymagany jest nowy odczyt. Prędkość nawiewu ustawia bezpośrednio łącznik przez LAN.
 
+## Licznik trójfazowy DTSU
+
+Po dodaniu kanału `DtsuMeter` łącznik publikuje na `m2s/dtsu/state` jeden obiekt JSON na pomiar, bez `retain`. Zawiera `frequency` w Hz i pola `voltage_N` (V), `current_N` (A), `power_active_N` (W) i `power_factor_N` dla N od 1 do 3, z uwzględnieniem wybranego profilu faz. Sumy kWh dotyczą całego licznika i pozostają w bramce. [Opis pomiarów](plan-licznik-dtsu.md#dane-z-dtsu).
+
+Wiadomość `{"online":false}`, niepełna próbka, utrata sesji MQTT albo upływ 15 s bez nowej próbki powodują przejście w stan offline. Powrót wymaga pomiaru z bieżącej sesji. Ten kanał służy wyłącznie do odczytu.
+
 ## Licznik energii
 
 Licznik energii (`meter`) publikuje na `m2s/<node>/<endpoint>/meter/state` (retained) JSON z pomiarami, np. `{"voltage": 230.0, "current": 8.002, "power": 1840.5, "energy": 2.5}` (V, A, W, kWh), albo pusty komunikat, gdy urządzenie jest niedostępne. Licznik nie ma tematu komend.

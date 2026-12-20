@@ -14,6 +14,7 @@ flowchart LR
   W["Matter przez Wi-Fi"] <-->|IPv6 przez LAN| MS
   MS <-->|WebSocket| B["bridge i panel WWW"]
   A["Klimatyzator Midea"] <-->|LAN| B
+  DT["Adapter DTSU"] -->|HTTP w LAN| B
   PB <-->|HTTPS| B
   B <-->|MQTT| Q["mqtt"]
   Q <-->|MQTT| S["supla"]
@@ -30,6 +31,7 @@ Schemat pokazuje warianty. Dla każdej sieci wybierz jedno radio. Usługi Compos
 
 - **Thread.** [Pudełko Thread](../pierwsze-kroki/pudelko-radiowe.md) samo pełni rolę routera granicznego. Kontroler korzysta z ogłoszonej trasy IPv6, a łącznik wykrywa pudełko przez mDNS i zarządza nim przez HTTPS z przypiętym certyfikatem. Przy donglu USB profil `usb-thread` uruchamia kontener `otbr`.
 - **Zigbee.** Łącznik używa `zha` i `zigpy`. Koordynator `zigbee-ncp` prowadzi sieć na płytce. Protokół M2S-ZNCP działa przez TLS na porcie 6639 lub łącze szeregowe USB. Dla ESP z `ot_rcp` przy USB dodatek Compose uruchamia `zigbee-serial` i `ziggurat`. [Warianty Zigbee](../instrukcja/zigbee.md#radio).
+- **DTSU.** Moduł `dtsu.py` obsługuje [lokalny licznik trójfazowy](../instrukcja/dtsu.md). Jeden odczyt zasila panel i po dodaniu kanału także historię energii i rozszerzenie `dtsu_meter` przez [lokalny MQTT](tematy-mqtt.md#licznik-trójfazowy-dtsu).
 - **Midea.** [Integracja opcjonalna](../instrukcja/midea.md) komunikuje się bezpośrednio z klimatyzatorem. Po połączeniu panel działa również bez MQTT i bez kontrolera Matter. Bramka łączy się z usługą producenta tylko na żądanie przy autoryzacji V3 przez konto.
 - **Parowanie Matter.** Dodatki Compose dla Bluetooth serwera i [Bluetooth telefonu](ble-przez-telefon.md) wzajemnie się wykluczają. Przy udostępnianiu urządzenia już obecnego w sieci lokalnej można pominąć Bluetooth.
 

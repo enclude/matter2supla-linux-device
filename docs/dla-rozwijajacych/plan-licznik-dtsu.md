@@ -1,14 +1,20 @@
 # Plan licznika DTSU 3F przez HTTP
 
-Bramka ma odczytywać trójfazowy licznik DTSU z lokalnego serwera HTTP. Użytkownik zobaczy pomiary w panelu i będzie mógł dodać jeden kanał licznika energii w SUPLA.
+Bramka odczytuje trójfazowy licznik DTSU666CT z lokalnego serwera HTTP. Pomiary pokazuje w panelu i pozwala dodać jeden kanał licznika energii w SUPLA. [Instrukcja obsługi](../instrukcja/dtsu.md) opisuje funkcję od wersji 0.13.1.
 
-!!! note "Stan prac na 20 grudnia 2026"
-    Sprawdzono odczyt z urządzenia. Parser SUPLA, MQTT i zapis historii przetestowano osobno w izolacji. W wersji 0.12.0 nie ma jeszcze tej opcji w panelu.
+## Stan realizacji
 
-## Jak ma wyglądać konfiguracja
+| Obszar | Stan |
+| --- | --- |
+| Odczyt i ustawienia | Osobny moduł `dtsu.py` i plik `config/dtsu.json`. Panel udostępnia próbny odczyt, zapis źródła i podgląd bieżących pomiarów. |
+| SUPLA | Osobny kanał `DtsuMeter` dodawany po potwierdzeniu i dopiero przy świeżej próbce. Publikacja obejmuje pomiary trzech faz i częstotliwość. Sumy poboru i oddawania są dostępne w panelu. |
+| Historia | Panel pokazuje moc oraz osobno energię pobraną i oddaną. Historia rozpoczyna się po dodaniu kanału. |
+| Sprawdzenia na sprzęcie | 20 grudnia 2026 sprawdzono źródło DTSU666CT, a następnie pięć kolejnych pomiarów modułem łącznika z WSL co 5 s w profilu A, C, B. Zapis kanału, utratę i powrót sesji MQTT oraz ramki SRPC sprawdzono na atrapach. Do potwierdzenia pozostają pełny tor na urządzeniu, widok kanału w SUPLA Cloud oraz skala oddawania na rzeczywistych pomiarach. |
 
-1. W sekcji „Ustawienia / System” użytkownik włącza „Licznik trójfazowy DTSU”. Domyślnie opcja jest wyłączona. Konfiguracja pozostaje dostępna także wtedy, gdy bramka ukrywa zakładkę „Energia”.
-2. Użytkownik wpisuje adres IP w sieci lokalnej i ścieżkę (domyślnie `/public`). Wybiera kolejność faz. Proponowana kolejność początkowa to A, B, C. Profil zgodny ze starszym plikiem YAML to **A, C, B**.
+## Konfiguracja
+
+1. W sekcji „Menu → Ustawienia → System” użytkownik włącza „Licznik trójfazowy DTSU”. Domyślnie opcja jest wyłączona. Konfiguracja pozostaje dostępna także wtedy, gdy bramka ukrywa zakładkę „Energia”.
+2. Użytkownik wpisuje prywatny adres IPv4 w sieci lokalnej i ścieżkę (domyślnie `/public`). Wybiera kolejność faz. Domyślna kolejność to A, B, C. Profil zgodny ze starszym plikiem YAML to **A, C, B**.
 3. „Sprawdź połączenie” pokazuje model, stan, wiek próbki, tabelę L1-L3, częstotliwość, moc łączną oraz osobno pobraną i oddaną energię. Próba nie zapisuje ustawień i nie przydziela kanału.
 4. „Zapisz” uruchamia odczyt **co 5 s**. Bramka pobiera pomiary także po zamknięciu przeglądarki. Licznik pojawia się też na liście „Urządzenia bez kanału”.
 5. Osobne „Dodaj kanał SUPLA” wymaga potwierdzenia. Dopiero wtedy powstaje jeden licznik trójfazowy i staje się dostępna jego [historia energii](../instrukcja/energia.md).
@@ -65,7 +71,7 @@ Porównaj `em_Pt` z sumą mocy faz oraz wartość bezwzględną mocy każdej faz
 
 ## Jeden kanał SUPLA
 
-Łącznik ma używać tej samej sprawdzonej próbki w panelu, historii i lokalnym [MQTT](tematy-mqtt.md). Proponowany temat przy domyślnym prefiksie to `m2s/<id-źródła>/state`. Wyślij wszystkie fazy w jednym komunikacie bez `retain`. Ustaw `expiration_time_sec` na 15. Zmiana pomiarów nie wymaga przepisywania pliku YAML ani restartu usługi.
+Łącznik używa tej samej sprawdzonej próbki w panelu, historii i lokalnym [MQTT](tematy-mqtt.md). Temat przy domyślnym prefiksie to `m2s/dtsu/state`. Kanał odbiera wszystkie fazy w jednym komunikacie bez `retain`, z ważnością 15 s. Zmiana pomiarów nie wymaga przepisywania pliku YAML ani restartu usługi.
 
 W kontenerze bez sieci sprawdzono `ElectricityMeterParsed` z [wersji supla-device użytej przez projekt](https://github.com/SUPLA/supla-device/blob/4e7240ccceb4ec4e49cc8c455eb1f0d9166aed0f/extras/porting/linux/supla/sensor/electricity_meter_parsed.cpp). Syntetyczny JSON z pliku i ścieżki takie jak `/data/tblDTSU/0/em_Ua` dały poprawne wartości wszystkich trzech faz w kolejności A, C, B, w tym ujemną moc. Próba nie obejmowała SUPLA Cloud.
 
@@ -79,6 +85,8 @@ W teście z dodatkową kontrolą odbiornika zadziałały dwie reguły.
 Test sprawdzał połączenie co 250 ms. Standardowy licznik robi to co 5 s. Zmianę sesji trzeba więc wykrywać w kliencie MQTT, aby krótka przerwa nie umknęła między odczytami. Sprawdź restart brokera trwający poniżej 5 s. Po upływie 15 s ważności odbiornik rozpozna brak danych przy kolejnym odczycie.
 
 ### Jak przekazać energię
+
+W 0.13.1 sumy poboru i oddawania pozostają w podglądzie oraz w historii panelu. Profil A, C, B przestawia wyłącznie pomiary faz.
 
 **Energię całego licznika przekaż tylko raz.** Nie dziel jej po równo ani nie powielaj na trzech fazach. W starszym YAML obie sumy umieszczono na L3. W teście suma faz była wtedy poprawna, ale cała energia widniała na L3. Taki zapis można zachować jako wyraźnie oznaczony tryb zgodności. Sam wybór kolejności A, C, B nie powinien go uruchamiać.
 
@@ -94,7 +102,7 @@ W serii odczytów co 5 s `em_ImpEp` wzrósł siedem razy po około **0,15 kWh**.
 
 Gdy do historii trafiały tylko zmiany licznika, odzyskano pełne 150 Wh, także po ponownym otwarciu bazy. Jednak skok po pierwszych 10 s nadal został odrzucony. Licznik mógł być tuż przed zmianą wskazania w chwili uruchomienia bramki.
 
-### Proponowany filtr dla DTSU
+### Filtr dla DTSU
 
 Zostaw margines najwyżej jednego kroku rejestru. Wykorzystany margines odbudowuje się w miarę upływu czasu. Dzięki temu seria szybkich skoków nie dostaje pełnego dodatkowego kroku przy każdej próbce.
 
@@ -108,7 +116,9 @@ Zapisuj stan, czas i pozostały margines osobno dla poboru i oddawania w jednej 
 
 W historii rozróżnij stałe wskazanie i przerwę w łączności. Do wykresu mocy używaj `em_Pt`. Baza wymaga osobnego zapisu dla energii oddanej. Pomiary poszczególnych faz można najpierw pokazać na żywo.
 
-## Kolejność realizacji i sprawdzenia
+## Pierwotna kolejność realizacji i sprawdzenia
+
+Poniższa lista opisuje założenia sprzed implementacji. Bieżące ustawienia źródła są w osobnym pliku `config/dtsu.json`.
 
 ### 1. Łącznik i panel
 
