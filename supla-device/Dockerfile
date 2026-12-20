@@ -22,7 +22,8 @@ RUN git init -q supla-device && cd supla-device \
 # midea_ac - termostat i termometr klimatyzatora Midea, dtsu_meter - trójfazowy licznik DTSU.
 COPY extensions /src/m2s-extensions
 RUN git -C /src/supla-device apply /src/m2s-extensions/midea_ac/mqtt-retained.patch \
-    && git -C /src/supla-device apply /src/m2s-extensions/dtsu_meter/mqtt-session.patch
+    && git -C /src/supla-device apply /src/m2s-extensions/dtsu_meter/mqtt-session.patch \
+    && git -C /src/supla-device apply /src/m2s-extensions/m2s_device/supla-autodiscover.patch
 WORKDIR /src/supla-device/extras/examples/linux/build
 RUN cmake -DCMAKE_BUILD_TYPE=Release \
           "-DSUPLA_LINUX_EXTENSION_DIRS=/src/m2s-extensions/matter_light;/src/m2s-extensions/matter_meter;/src/m2s-extensions/matter_cover;/src/m2s-extensions/matter_relay_cover;/src/m2s-extensions/m2s_device;/src/m2s-extensions/midea_ac;/src/m2s-extensions/dtsu_meter" .. \

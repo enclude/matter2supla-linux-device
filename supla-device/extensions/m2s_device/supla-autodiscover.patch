@@ -1,0 +1,135 @@
+# SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Powiąż wynik natywnego autodiscover z kontem i tożsamością bramki.
+
+diff --git a/extras/porting/linux/linux_yaml_config.h b/extras/porting/linux/linux_yaml_config.h
+--- a/extras/porting/linux/linux_yaml_config.h
++++ b/extras/porting/linux/linux_yaml_config.h
+@@ -113,6 +113,7 @@
+   bool setEmail(const char* email) override;                // disabled
+
+   bool isSuplaCommProtocolEnabled() override;
++  bool setSuplaServer(const char* server) override;
+   bool getSuplaServer(char* result) override;
+   int32_t getSuplaServerPort() override;
+   bool getEmail(char* result) override;
+@@ -267,6 +268,8 @@
+
+   void logError(const std::string& filename, const YAML::Exception& ex) const;
+
++  std::string autodiscoverCachePrefix();
++
+   std::string file;
+   YAML::Node config;
+   std::string stateFilesLocaltion;
+diff --git a/extras/porting/linux/linux_yaml_config.cpp b/extras/porting/linux/linux_yaml_config.cpp
+--- a/extras/porting/linux/linux_yaml_config.cpp
++++ b/extras/porting/linux/linux_yaml_config.cpp
+@@ -94,6 +94,7 @@
+
+ const char GuidAuthFileName[] = "/guid_auth.yaml";
+ const char ReadWriteConfigStorage[] = "/config_storage.bin";
++const char AutodiscoverCacheKey[] = "m2s_ad_cache";
+ const char GuidKey[] = "guid";
+ const char AuthKeyKey[] = "authkey";
+ };  // namespace Supla
+@@ -469,15 +470,55 @@
+   return true;
+ }
+
++std::string Supla::LinuxYamlConfig::autodiscoverCachePrefix() {
++  char email[SUPLA_EMAIL_MAXSIZE] = {};
++  if (guid.empty() || !getEmail(email) || email[0] == '\0') {
++    return {};
++  }
++  return guid + '\n' + email + '\n';
++}
++
++bool Supla::LinuxYamlConfig::setSuplaServer(const char* server) {
++  if (config["supla"] && config["supla"]["server"] &&
++      config["supla"]["server"].as<std::string>().empty()) {
++    // Bind one native autodiscovery result to the account and device identity.
++    const auto prefix = autodiscoverCachePrefix();
++    return !prefix.empty() && server && server[0] != '\0' &&
++           strlen(server) < SUPLA_SERVER_NAME_MAXSIZE &&
++           setString(Supla::AutodiscoverCacheKey, (prefix + server).c_str());
++  }
++  return Supla::Config::setSuplaServer(server);
++}
++
+ bool Supla::LinuxYamlConfig::getSuplaServer(char* result) {
+   try {
+     if (config["supla"] && config["supla"]["server"]) {
+       auto server = config["supla"]["server"].as<std::string>();
++      char cache[SUPLA_GUID_HEXSIZE + SUPLA_EMAIL_MAXSIZE +
++                 SUPLA_SERVER_NAME_MAXSIZE + 2] = {};
++      const bool cached = getString(Supla::AutodiscoverCacheKey, cache,
++                                    sizeof(cache)) && cache[0] != '\0';
++      if (server.empty() && cached) {
++        const auto prefix = autodiscoverCachePrefix();
++        const std::string saved(cache);
++        if (!prefix.empty() && saved.compare(0, prefix.size(), prefix) == 0) {
++          const auto host = saved.substr(prefix.size());
++          if (!host.empty() && host.size() < SUPLA_SERVER_NAME_MAXSIZE) {
++            strcpy(result, host.c_str());
++            return true;
++          }
++        }
++      }
+       strncpy(result, server.c_str(), SUPLA_SERVER_NAME_MAXSIZE);
+-      char tmp[SUPLA_SERVER_NAME_MAXSIZE] = {};
+-      if (Supla::Config::getSuplaServer(tmp)) {
+-        SUPLA_LOG_DEBUG("Cleaning Config Supla server name: %s", tmp);
+-        setSuplaServer("");
++      char legacy[SUPLA_SERVER_NAME_MAXSIZE] = {};
++      const bool old = Supla::Config::getSuplaServer(legacy) && legacy[0] != '\0';
++      if (old) {
++        Supla::Config::setSuplaServer("");
++      }
++      if (cached) {
++        setString(Supla::AutodiscoverCacheKey, "");
++      }
++      if (old || cached) {
+         saveWithDelay(1000);
+       }
+       return true;
+diff --git a/src/supla/protocol/supla_srpc.cpp b/src/supla/protocol/supla_srpc.cpp
+--- a/src/supla/protocol/supla_srpc.cpp
++++ b/src/supla/protocol/supla_srpc.cpp
+@@ -2146,8 +2146,6 @@
+     delete adClient;
+     adClient = nullptr;
+
+-    SUPLA_LOG_DEBUG("Data: %s", buf);
+-
+     // get http return code from string
+     if (strncmp(buf, "HTTP/1.1 404", 12) == 0) {
+       SUPLA_LOG_DEBUG("HTTP/1.1 404 not found");
+@@ -2420,23 +2418,10 @@
+     return;
+   }
+
+-  const char errorKey[] = "\"error\":\"";
+-
+-  auto error = strstr(buf, errorKey);
+-  if (error != nullptr) {
+-    error += sizeof(errorKey) - 1;
+-    auto errorEnd = strchr(error, '"');
+-    if (errorEnd != nullptr) {
+-      *errorEnd = 0;
+-      char tmp[200] = {};
+-      snprintf(tmp, sizeof(tmp), "AD error: %s", error);
+-      sdc->addLastStateLog(tmp);
+-      adErrorLogged = true;
+-    } else {
+-      sdc->addLastStateLog("AD error: unknown");
+-      adErrorLogged = true;
+-    }
+-  }
++  sdc->addLastStateLog(strncmp(buf, "HTTP/1.1 404", 12) == 0
++                           ? "AD error: account not found"
++                           : "AD error: server unavailable");
++  adErrorLogged = true;
+ }
+
+ void Supla::Protocol::SuplaSrpc::disconnect() {
