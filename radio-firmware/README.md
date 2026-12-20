@@ -330,7 +330,22 @@ Wariant XIAO dodaje do `GET /api/status` obiekt `antenna` z polami `active`, `pe
 
 Osobny wariant dla C5 z UART używa esp-zigbee-lib 2.1.1 i przy starcie wybiera wyłącznie Wi-Fi 5 GHz. Wymaga działającego połączenia z tym pasmem. Ma te same ograniczenia dotyczące urządzeń na baterii co eksperymentalny wariant XIAO. Przy tworzeniu sieci Zigbee dostaje pierwszeństwo na 5 s.
 
-W tym wariancie po 60 s aktywnej sesji TLS z łącznikiem, z odebranym PING i działającym Wi-Fi 5 GHz, priorytet nadawania i odbioru Zigbee rośnie z niskiego do średniego. Zamknięcie sesji, utrata Wi-Fi lub 65 s bez PING wyłączają tę zmianę. Flaga `coex_medium` w stanie koordynatora opisuje działanie tego mechanizmu. Ręczne polecenia z konsoli i okno parowania mają własne priorytety. Wariant z commitu `cb7f600` sprawdzono 20 grudnia 2026 r. na C5. Po OTA połączenie z bramką wróciło, a po minucie sesji priorytet wzrósł. Wyłączenie po braku PING sprawdzono w testach logiki, bez celowego przerwania łączności na sprzęcie.
+Od `7920a89` wariant doświadczalny podnosi priorytet **tylko na czas zwykłego nadawania** (`IEEE802154_SCENE_TX`). Wybiera średni priorytet przed oceną zajętości kanału i utrzymuje go na czas oczekiwania na potwierdzenie MAC. Każda ponowna próba nadania dostaje własne okno. Przy kolejnym przejściu do odbioru sterownik stosuje zwykły niski priorytet, także po błędzie TX. Oczekiwanie na odpowiedź APS nie wydłuża okna. Pozostałe tryby sterownika, w tym nadawanie o wyznaczonym czasie, zachowują ustawienia ESP-IDF.
+
+Warunkiem jest 60 s aktywnej sesji TLS z łącznikiem, odebrany PING i działające Wi-Fi 5 GHz. Zamknięcie sesji, przejście na port szeregowy, utrata Wi-Fi lub 65 s bez PING wyłączają automatyczne podnoszenie priorytetu. Ręczne polecenia `coex`, tworzenie sieci i dołączanie urządzeń mają własne ustawienia.
+
+W `GET /api/status` w sekcji `zigbee` dostępne są dodatkowe dane.
+
+| Pole | Znaczenie |
+| --- | --- |
+| `coex_medium` | Gotowość do podniesienia priorytetu przy następnym zwykłym nadaniu. |
+| `coex_tx_active` | Ostatni wybór trybu w sterowniku objęto automatycznym podniesieniem priorytetu. Przy odbiorze zwykle `false`, także gdy `coex_medium` ma wartość `true`. |
+| `coex_tx_total`, `coex_tx_boosted` | Liczba prób nadawania (w tym zaplanowanych) oraz prób z automatycznie podniesionym priorytetem. |
+| `coex_tx_break`, `coex_tx_boosted_break` | Przerwania nadawania przez koegzystencję oraz podzbiór podczas prób z podniesionym priorytetem. |
+
+Liczniki 32-bitowe działają od uruchomienia ESP niezależnie od `radio-stat clear`. Dziel przyrost `coex_tx_boosted_break` przez przyrost `coex_tx_boosted` z tego samego okresu bez restartu, o ile wystąpiły nadania. Wynik dotyczy prób radiowych. Osobno licz błędy APS. [Wyniki porównania na C5](../docs/dla-rozwijajacych/plan-zigbee-koordynator-esp.md#priorytet-zigbee-na-c5).
+
+**Zależność od ESP-IDF.** Publiczne ustawienie `txrx` jest wspólne dla obu kierunków. [Kod wariantu C5](thread-br/main/zncp_tx.c) korzysta z mechanizmu linkera `--wrap` dla dwóch wewnętrznych funkcji sterownika IEEE 802.15.4. Po zmianie IDF sprawdź miejsca wywołań przed nadawaniem i powrotu do odbioru. [Kontrola ELF](thread-br/test/check-tx-elf.py) przerywa budowę, gdy nie odnajduje oczekiwanych wywołań. Zwykłe obrazy C5 i C6 nie używają tego mechanizmu.
 
 ```bash
 M2S_Z2M_KEYS=1 M2S_TARGETS=esp32c5 M2S_KINDS=zigbee-ncp bash radio-firmware/build-docker.sh /tmp/m2s-c5-5g
