@@ -29,7 +29,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import time
+from pathlib import Path
 from typing import Any, Callable
 
 import zigpy.application
@@ -122,6 +124,66 @@ def _eui(raw: bytes) -> t.EUI64:
     return t.EUI64(raw)
 
 
+class _Radar:
+    """Korelacja jednej odpowiedzi ZCL z ostatnim raportem Tuya. Stan osobny dla każdego IEEE."""
+
+    def __init__(self, enabled: bool):
+        self.stats = dict(distance=0, presence=0, light=0, other=0, repeats=0, skipped=0, enabled=enabled, retry=False)
+        self.pending = None
+        self.confirmed = None
+        self.skipped = {}
+        self.last = None
+        self.ready_at = None
+
+    def receive(self, raw: bytes, now: float) -> None:
+        self.pending = None
+        # TS0601: Data Report, jeden DP. Nie interpretuj mieszanych raportów jako odległości.
+        key = "other"
+        if len(raw) >= 9 and raw[0] == 9 and raw[2] == 2 and int.from_bytes(raw[7:9], "big") == len(raw) - 9:
+            key = {104: "light", 105: "presence", 109: "distance"}.get(raw[5], "other")
+        self.stats[key] += 1
+        # Po połączeniu mogą przychodzić całe serie powtórzeń. Zaczekaj na stabilny ruch.
+        repeated = self.last is not None and self.last[0] == raw and now - self.last[1] < 10
+        self.last = (raw, now)
+        if repeated:
+            self.stats["repeats"] += 1
+        if repeated or self.ready_at is None:
+            self.ready_at = now + 20
+        if not self.stats["enabled"]:
+            return
+        self.skipped = {seq: at for seq, at in self.skipped.items() if now - at < 10}
+        if len(raw) >= 2 and raw[1] in self.skipped:
+            # Możliwe ponowienie po braku Default Response. Wróć do pełnej obsługi do restartu.
+            self.stats.update(enabled=False, retry=True)
+            return
+        if now < self.ready_at:
+            self.confirmed = None
+            return
+        if key == "distance" and raw[3] == 0 and raw[6:9] == b"\x02\x00\x04":
+            value = raw[9:]
+            if self.confirmed and self.confirmed[0] != value:
+                self.confirmed = None
+            self.pending = (raw[1], value, now)
+        else:
+            self.confirmed = None
+
+    def reply(self, raw: bytes, now: float) -> bool:
+        """Pomiń tylko sukces dla niezmienionej odległości po udanej wysyłce."""
+        if not self.pending:
+            return False
+        seq, value, received = self.pending
+        if raw != bytes((0x10, seq, 0x0B, 2, 0)):
+            return False
+        self.pending = None
+        if now - received >= 2:
+            return False
+        if self.confirmed and self.confirmed[0] == value and now - self.confirmed[1] < 10:
+            self.skipped[seq] = now
+            self.stats["skipped"] += 1
+            return True
+        return False
+
+
 class ControllerApplication(zigpy.application.ControllerApplication):
     DISPLAY_NAME = DISPLAY_NAME
     DESCRIPTION = "Matter2Supla: koordynator Zigbee na ESP32 (esp-zigbee-sdk), protokół M2S-ZNCP"
@@ -134,6 +196,9 @@ class ControllerApplication(zigpy.application.ControllerApplication):
         super().__init__(config)
         self._client: zncp.NcpClient | None = None
         self._annce_seen: dict[t.EUI64, float] = {}
+        self._radars: dict[str, _Radar] = {}
+        data = os.getenv("M2S_ZIGBEE_DATA")
+        self._limit_radar = bool(data and (Path(data) / "limit-tuya-dp109").is_file())
         self.device_transmission: dict[str, dict[str, Any]] = {}
         self.resync_requests = 0
         self.link_retries = 0  # ponowne połączenia z pudełkiem po PING bez odpowiedzi
@@ -425,9 +490,19 @@ class ControllerApplication(zigpy.application.ControllerApplication):
             asdu=packet.data.serialize(), tx_options=tx, radius=int(packet.radius or 0))
         async with self._limit_concurrency(priority=packet.priority):
             ieee = self._destination_ieee(dst)
+            radar = self._radars.get(ieee) if ieee and params.profile == 0x0104 and params.cluster == 0xEF00 else None
+            pending = None
+            if radar and params.dst_ep == 1 and radar.pending:
+                candidate = radar.pending
+                if radar.reply(params.asdu, time.monotonic()):
+                    return
+                if radar.pending is None:
+                    pending = candidate
             for attempt in range(3):
                 try:
                     await self.client.send(params)
+                    if pending and radar and radar.pending is None and time.monotonic() - pending[2] < 2:
+                        radar.confirmed = (pending[1], pending[2])
                     self._record_delivery(ieee)
                     return
                 except zncp.NcpError as err:
@@ -545,6 +620,21 @@ class ControllerApplication(zigpy.application.ControllerApplication):
             lqi=t.uint8_t(aps.lqi), rssi=t.int8s(aps.rssi),
             tx_options=t.TransmitOptions.APS_Encryption if aps.security else t.TransmitOptions.NONE,
             data=t.SerializableBytes(aps.asdu))
+        if aps.profile == 0x0104 and aps.cluster == 0xEF00:
+            try:
+                device = self.get_device_with_address(src)
+            except KeyError:
+                device = None
+            if device and device.manufacturer == "_TZE204_sxm7l9xa" and device.model == "TS0601":
+                ieee = str(device.ieee)
+                if ieee not in self._radars:
+                    self._radars[ieee] = _Radar(self._limit_radar)
+                    stats = self.device_transmission.setdefault(ieee, {"sent": 0, "failed": 0})
+                    stats["radar"] = self._radars[ieee].stats
+                radar = self._radars[ieee]
+                radar.pending = None
+                if aps.src_ep == 1 and dst.addr_mode == t.AddrMode.NWK and not event.replayed:
+                    radar.receive(aps.asdu, time.monotonic())
         self.packet_received(packet)
 
 

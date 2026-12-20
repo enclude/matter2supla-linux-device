@@ -243,6 +243,14 @@ Lista pochodzi z `GET /api/zigbee/devices` (tylko odczyt, bez klucza sieci) i od
 
 Wariant `_TZE204_sxm7l9xa` przekazuje obecność jako raport Tuya DP 105. Po otrzymaniu pierwszego raportu bramka rozpoznaje go jako czujnik ruchu. Dopóki raport nie nadejdzie, stan pozostaje nieznany. Inne urządzenia z oznaczeniem TS0601 mogą mieć inne funkcje.
 
+W **Parowanie → Urządzenia Zigbee → Szczegóły** z radiem `m2s-ncp` widać liczbę raportów odległości (DP 109), obecności (DP 105), światła (DP 104) i innych ramek Tuya od startu obsługi Zigbee. Identyczne powtórzenia to kolejne ramki o tej samej treści i numerze w odstępie poniżej 10 sekund. Wliczają się do sumy. Dużo raportów odległości nie oznacza wielu wykryć ruchu.
+
+[Ustawienia tego wariantu](https://www.zigbee2mqtt.io/devices/ZY-M100-S_1.html) nie przewidują zmiany interwału raportowania. Opóźnienie wykrycia i czas zaniku dotyczą obecności.
+
+Eksperymentalnie można ograniczyć odpowiedzi bramki na niezmienioną odległość. Domyślnie bramka odpowiada normalnie. W katalogu instalacji z dodatkiem NCP wykonaj `docker compose exec -T bridge touch /zigbee/limit-tuya-dp109 && docker compose restart bridge`. Żeby wyłączyć, zamień `touch` na `rm -f` i wykonaj polecenie ponownie. Restart na chwilę przerywa pracę łącznika.
+
+Po 20 sekundach bez identycznych powtórzeń bramka może pomijać przez 10 sekund kolejne odpowiedzi ZCL o sukcesie dla tej samej odległości po udanej wysyłce. Wszystkie raporty nadal trafiają do ZHA. Potwierdzenia APS pozostają bez zmian. Czujnik może ponowić transmisję, gdy nie dostanie odpowiedzi ZCL. Jeśli wróci numer pominiętego raportu w ciągu 10 sekund, bramka wraca do pełnych odpowiedzi dla tego czujnika do restartu obsługi Zigbee.
+
 ## Ustawienia w urządzeniu
 
 Zachowanie po powrocie zasilania, jasność po włączeniu i czas włączania ustawia się w szczegółach kanału, tak samo dla Zigbee i Matter - opis: [Ustawienia w urządzeniu](kanaly.md#ustawienia-w-urządzeniu). Dla Zigbee to standardowe atrybuty ZCL (On/Off `0x4003`, Level Control `0x0010`, `0x0011`, `0x4000`, Color Control `0x4010`), zapisywane wprost i potwierdzane odczytem. Przycisk **Odczytaj z urządzenia** pyta urządzenie o wszystkie te atrybuty - także o te, których łącznik jeszcze nie zna; których urządzenie nie ma, znikają z listy. Ustawienia producentów zapisane we własnych atrybutach (np. „power on state” w gniazdkach Tuya, opcje Aqara) nie są obsługiwane.

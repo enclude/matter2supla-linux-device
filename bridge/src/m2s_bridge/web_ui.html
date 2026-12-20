@@ -4099,6 +4099,12 @@ function zbDetails(d) {
   if (d.transmission) {
     const tx = d.transmission;
     addFact(channels, "Wysyłki do urządzenia", `${tx.sent} od startu obsługi Zigbee, w tym błędów: ${tx.failed}`);
+    if (tx.radar) {
+      const r = tx.radar;
+      addFact(channels, "Raporty Tuya", `odległość: ${r.distance}, obecność: ${r.presence}, światło: ${r.light}, pozostałe: ${r.other} · w tym identyczne ramki: ${r.repeats}`);
+      const mode = r.retry ? "wyłączone po możliwym ponowieniu" : r.enabled ? "włączone" : "wyłączone";
+      addFact(channels, "Ograniczenie odpowiedzi na tę samą odległość", `${mode} · pominięto: ${r.skipped}`);
+    }
     if (tx.last_error) addFact(channels, "Ostatni błąd wysyłki", `${tx.last_error} · ${timeAgo(tx.last_error_at)}`);
   }
   if (d.remote) addFact(channels, "Pilot", "przyciski przypisuje się w Automatyzacjach (na telefonie w Akcjach)");

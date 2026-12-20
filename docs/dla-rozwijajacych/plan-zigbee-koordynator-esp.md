@@ -85,7 +85,7 @@ Decyzje właściciela do realizacji (2026-12-18): płytka ESP32-C5 z bramki test
 
 | Punkt | Stan |
 | --- | --- |
-| Diagnostyka APS na C5 | 2026-12-20. Sprawdzono OTA wariantu 2.1.1 z Wi-Fi 5 GHz, powrót sieci oraz odczyt liczników radia i statystyk poszczególnych urządzeń w łączniku. |
+| Diagnostyka APS na C5 | 2026-12-20. Sprawdzono OTA wariantu 2.1.1 z Wi-Fi 5 GHz, powrót sieci oraz odczyt liczników radia i statystyk poszczególnych urządzeń w łączniku. Dla radaru Tuya łącznik rozróżnia raporty i identyczne powtórzenia. |
 | [Antena XIAO ESP32-C6](../pierwsze-kroki/pudelko-radiowe.md#antena-xiao-esp32-c6) | Po 0.8.0. Na XIAO z `zigbee-ncp` sprawdzono 2026-12-19 zmianę w obie strony przez HTTPS i powrót po 30 s bez potwierdzenia. Panel sprawdzono w Chromium z atrapą. Zasięgu Zigbee nie mierzono. |
 | [Układ panelu](../instrukcja/panel.md#zakładki) | 2026-12-19. Parowanie Zigbee w „Urządzeniach”, konfiguracja sieci w „Sieć” → „Zigbee”. Na RPi 4B po wdrożeniu `014243d` sprawdzono usługi, rejestrację SUPLA i stronę logowania. Formularz z widocznym wyborem kanału i tabele parametrów sprawdzono w Chromium na danych przykładowych. W 0.8.4 na Proxmox LXC potwierdzono nazwy z Zigbee2MQTT na liście bez kanału i w grupach oraz opis zasilania sieciowego dla TS0011 `_TZ3000_gzvniqjb`. Bez zmiany kanałów. [Zrzuty na danych przykładowych](dokumentacja.md#zrzuty-panelu). |
 | Etap 0 | pominięty (decyzja właściciela) |

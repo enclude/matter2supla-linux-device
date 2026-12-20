@@ -317,3 +317,61 @@ async def test_discovery_requests_current_nwk_and_waits_for_response(box, tmp_pa
         assert joins[0]["ieee"] == BULB and joins[0]["nwk"] == 0x1234
     finally:
         await app.shutdown()
+
+
+async def test_radar_distance(box, tmp_path, monkeypatch):
+    monkeypatch.setenv("M2S_ZIGBEE_DATA", str(tmp_path))
+    (tmp_path / "limit-tuya-dp109").touch()
+    app = await _app(tmp_path)
+    try:
+        dev = app.add_device(BULB, t.NWK(0xA228))
+        dev.manufacturer, dev.model = "_TZE204_sxm7l9xa", "TS0601"
+        received = []
+        monkeypatch.setattr(app, "packet_received", received.append)
+
+        async def report(seq, dp=109, value=0, status=0):
+            raw = bytes([9, seq, 2, 0, seq, dp, 2, 0, 4, 0, 0, 0, value])
+            aps = zncp.ApsEvent(0xA228, None, None, 0, 1, 1, 260, 0xEF00, 99, -50, 1, raw)
+            app._on_aps(zncp.Event(seq, 0, 0, aps))
+            assert received[-1].data.serialize() == raw
+            await app.send_packet(t.ZigbeePacket(
+                dst=received[-1].src, src_ep=1, dst_ep=1, profile_id=260, cluster_id=0xEF00,
+                data=t.SerializableBytes(bytes([16, seq, 11, 2, status]))))
+
+        await report(0)
+        app._radars[str(BULB)].ready_at = 0
+        start = len(box.sent)
+        await report(1)
+        await report(2)
+        assert len(box.sent) == start + 1
+        await report(3, status=1)
+        await report(4, value=1)
+        await report(5, dp=105)
+        await report(6, dp=105)
+        await report(7)
+        await report(8)
+        await report(8)  # ponowienie wyłącza ograniczenie
+        await report(9)
+        stats = app.device_transmission[str(BULB)]
+        assert stats["sent"] == 9
+        assert len(box.sent) == start + 8
+        assert stats["radar"]["retry"] and stats["radar"]["presence"] == 2
+        assert stats["radar"]["skipped"] == 2
+        assert len(received) == 11
+    finally:
+        await app.shutdown()
+
+
+def test_radar_strict_matching():
+    raw = bytes.fromhex("09 44 02 00 04 6d 02 0004 00000000")
+    reply = bytes.fromhex("10 44 0b 02 00")
+    for enabled, frame, now, response in [
+        (False, raw, 1, reply), (True, raw, 10, reply), (True, raw, 3, reply),
+        (True, raw + raw[5:], 1, reply), (True, raw, 1, b"\x10\x45\x0b\x02\x00"),
+        (True, raw[:6], 1, reply), (True, raw, 1, reply + b"\x00"),
+    ]:
+        radar = zncp_radio._Radar(enabled)
+        radar.ready_at = 0
+        radar.confirmed = (raw[-4:], 0)
+        radar.receive(frame, 1 if now < 10 else 10)
+        assert not radar.reply(response, now)
