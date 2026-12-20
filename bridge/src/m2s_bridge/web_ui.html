@@ -3763,11 +3763,13 @@ let routeDetailsOpen = false;
 function renderRadios(data) {
   const boxes = data.boxes || [];
   const visibleBoxes = boxes.filter((b) => (b.seen_age_s ?? 0) <= 15 * 60);
-  const problems = boxes.filter((b) => b.problem).length;
+  // Zapasowe radio może być celowo odłączone. Inne problemy (np. certyfikat) nadal zgłaszamy.
+  const alerts = boxes.filter(b => b.problem && (b.problem !== "missing" || b.thread_radio || b.zigbee_radio));
+  const problems = alerts.length;
   $("count-radia").textContent = problems ? "!" : (visibleBoxes.length || "");
   $("count-radia").className = "count" + (problems ? " alert" : "");
   if (problems) {
-    const bad = boxes.filter((b) => b.problem).map((b) => `${b.name}: ${(RADIO_PROBLEM[b.problem] || b.problem).split(/ - |, choć|\. /)[0].replace(/\.$/, "")}`).join("; ");
+    const bad = alerts.map((b) => `${b.name}: ${(RADIO_PROBLEM[b.problem] || b.problem).split(/ - |, choć|\. /)[0].replace(/\.$/, "")}`).join("; ");
     $("pills").append(el("span", "pill bad", "Radio - " + bad));
   }
   const disc = data.discovery || {};

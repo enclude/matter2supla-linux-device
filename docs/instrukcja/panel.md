@@ -34,7 +34,7 @@ Na szerokim ekranie zakładki znajdziesz po lewej. Na telefonie na górze znajdz
 
 Zakładka „Energia” znika z menu, gdy bramka nie ma kanałów liczników. Odłączony licznik, którego kanał i historia zostały zachowane, nadal jest uwzględniany.
 
-Lista „Radia” ukrywa pudełko po ponad 15 minutach bez kontaktu. Przypisanie pudełka pozostaje zapisane.
+Lista „Radia” ukrywa pudełko po ponad 15 minutach bez kontaktu. Przypisanie pudełka pozostaje zapisane. Nagłówek i wykrzyknik przy zakładce ostrzegają o utracie kontaktu tylko z radiem wybranym do Thread lub Zigbee. Inne ostrzeżenia, np. o zmianie certyfikatu, obejmują też zapasowe radia.
 
 Przy pierwszym uruchomieniu bez konta SUPLA panel pokazuje formularz konta. Po skonfigurowaniu konta otwiera „Kanały”. Adres z nazwą zakładki (np. `#grupy`) prowadzi od razu do wybranego widoku. Panel dostosowuje jasny lub ciemny motyw do ustawień systemu.
 

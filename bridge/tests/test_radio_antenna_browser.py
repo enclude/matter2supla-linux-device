@@ -33,6 +33,7 @@ async def test_radios_hide_after_quarter_hour(tmp_path, monkeypatch):
             await cards.nth(1).wait_for()
             assert await page.locator("#count-radia").text_content() == "2"
 
+            service.problems[OTHER_ID] = "missing"
             now += 1
             await page.evaluate("refresh()")
             assert await cards.count() == 0
@@ -41,6 +42,18 @@ async def test_radios_hide_after_quarter_hour(tmp_path, monkeypatch):
             assert known[BOX_ID]["seen_mdns"]
             assert known[OTHER_ID]["seen_at"] is None
             assert OTHER_ID in service.store.radios
+            pills = page.locator("#pills")
+            assert "Zapamiętane pudełko" not in await pills.inner_text()
+            for role in ("zigbee_radio", "thread_radio"):
+                setattr(service.store, role, OTHER_ID)
+                await page.evaluate("refresh()")
+                assert await page.locator("#count-radia").text_content() == "!"
+                assert "Zapamiętane pudełko" in await pills.inner_text()
+                setattr(service.store, role, None)
+            service.problems[OTHER_ID] = "cert_changed"
+            await page.evaluate("refresh()")
+            assert "Zapamiętane pudełko" in await pills.inner_text()
+            service.problems[OTHER_ID] = "missing"
 
             service.on_record(radios.SERVICE_TYPE, record["name"], record)
             await page.evaluate("refresh()")
