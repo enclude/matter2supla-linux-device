@@ -492,6 +492,7 @@ class SerialLink(Link):
         def _open() -> Any:
             port = serial.Serial()
             port.port, port.baudrate, port.timeout, port.write_timeout = self.path, self.baudrate, 0, 2
+            port.exclusive = True
             # Mostek USB-UART płytek ESP32 (CH340, CP210x) steruje resetem przez DTR/RTS, a jądro przy otwarciu
             # portu podnosi obie linie. Na ESP32-C5 z CH340 trzyma to układ w resecie, a zgaszenie linii go
             # uruchamia - otwarcie portu zawsze restartuje pudełko (sieć jest w jego pamięci, wraca sama).

@@ -57,7 +57,7 @@ def radio(tmp_path, monkeypatch):
         return SimpleNamespace(as_open_coordinator_json=lambda: data)
 
     @asynccontextmanager
-    async def controller(self):
+    async def controller(settings, directory):
         yield SimpleNamespace(
             client=SimpleNamespace(net_info=net_info, box_identity=state.box_identity),
             backups=SimpleNamespace(create_backup=create_backup),
@@ -82,7 +82,7 @@ def radio(tmp_path, monkeypatch):
         return zb.ZigbeeService(settings, core, root, restorer=restorer)
 
     monkeypatch.setattr(zb, "create_gateway", factory)
-    monkeypatch.setattr(zb.ZigbeeService, "_z2s_controller", controller)
+    monkeypatch.setattr(zb, "diagnostic_controller", controller)
     return SimpleNamespace(root=root, make_service=service, state=state, config=radio_config, payload=payload)
 
 

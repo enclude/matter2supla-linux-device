@@ -314,6 +314,7 @@ def build_parser() -> argparse.ArgumentParser:
         "zigbee-backup", help="spójna kopia bazy sieci Zigbee (dla host/backup.sh, także przy działającym łączniku)"
     )
     zb_backup.add_argument("target", help="plik kopii, np. /zigbee/zigbee-backup.db")
+    sub.add_parser("zigbee-checkpoint", help="dla host/switch-radio.sh po zatrzymaniu usługi bridge")
 
     serial_cmd = sub.add_parser(
         "serial-tcp", help="port szeregowy radia jako gniazdo TCP dla serwera Ziggurat (bez resetu przy otwarciu)"
@@ -428,6 +429,15 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Błąd: kopia bazy sieci Zigbee: {err}", file=sys.stderr)
                 return 1
             print(f"Zapisano {args.target}")
+        elif command == "zigbee-checkpoint":
+            from . import zigbee_transfer
+
+            try:
+                asyncio.run(zigbee_transfer.prepare(args.config))
+            except Exception as err:  # wyjątki sterownika mogą zawierać dane sieci
+                print(f"Błąd kontroli koordynatora ({type(err).__name__}). Sprawdź sieć, kopię i parowanie.",
+                      file=sys.stderr)
+                return 1
         elif command == "serial-tcp":
             from .serial_tcp import main as serial_main
 

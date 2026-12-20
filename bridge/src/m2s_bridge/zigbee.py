@@ -43,6 +43,7 @@ from typing import Any, AsyncIterator, Awaitable, Callable, Coroutine
 
 from . import light
 from . import zigbee_model as zm
+from . import zigbee_transfer
 from . import zigbee_z2s as z2s
 from .config import ieee_of, is_zigbee, zigbee_key
 from .zigbee_model import ZigbeeError, ZigbeeSettings
@@ -424,6 +425,20 @@ def quiet_identify_on_join(gateway: Any) -> None:
     gateway.async_create_task = create_task
 
 
+@asynccontextmanager
+async def diagnostic_controller(settings: ZigbeeSettings, directory: Path) -> AsyncIterator[Any]:
+    """Połączenie diagnostyczne bez bazy i bez inicjalizacji sieci przez zigpy."""
+    config = _zigpy_config(settings, directory, None)
+    config.pop("database_path")
+    config["device"] = {"path": settings.path, "baudrate": settings.baudrate}
+    app = _controller_class(settings.radio)(config)
+    try:
+        await app.connect()
+        yield app
+    finally:
+        await app.shutdown()
+
+
 async def create_gateway(
     settings: ZigbeeSettings, data_dir: Path, channel: int | None, *, auto_form: bool = True,
 ) -> Any:
@@ -432,8 +447,14 @@ async def create_gateway(
         from .zncp_radio import ControllerApplication, gateway_class
 
         Gateway = gateway_class()
-        if not auto_form:
+        guard = zigbee_transfer.load_guard(data_dir)
+        if not auto_form or guard is not None:
             class ExistingNetworkController(ControllerApplication):
+                async def initialize(self, *, auto_form: bool = False) -> None:
+                    if guard is not None:
+                        await zigbee_transfer.verify(self, guard, settings.path.startswith("box://"))
+                    await super().initialize(auto_form=False)
+
                 async def startup(self, *, auto_form: bool = False) -> None:
                     # ZHA wywołuje startup(auto_form=True), także gdy sieć została już przejęta.
                     await super().startup(auto_form=False)
@@ -724,19 +745,6 @@ class ZigbeeService:
             self._busy, self._z2s_busy = None, False
             self._wake.set()
 
-    @asynccontextmanager
-    async def _z2s_controller(self) -> AsyncIterator[Any]:
-        """Połączenie diagnostyczne bez bazy i bez inicjalizacji sieci przez zigpy."""
-        config = _zigpy_config(self.settings, self.data_dir, None)
-        config.pop("database_path")
-        config["device"] = {"path": self.settings.path, "baudrate": self.settings.baudrate}
-        app = _controller_class(self.settings.radio)(config)
-        try:
-            await app.connect()
-            yield app
-        finally:
-            await app.shutdown()
-
     async def _z2s_live_backup(self, replace: bool, box_identity: tuple[str, str]) -> dict[str, Any] | None:
         from . import zncp
 
@@ -760,7 +768,7 @@ class ZigbeeService:
 
         if self.gateway is not None:
             return await read(self.gateway.application_controller)
-        async with self._z2s_controller() as app:
+        async with diagnostic_controller(self.settings, self.data_dir) as app:
             return await read(app)
 
     async def import_z2s(self, *, replace: bool, radio_id: str, upload: Callable[[], Awaitable[None]]) -> dict[str, Any]:
@@ -809,7 +817,7 @@ class ZigbeeService:
         """Przywrócenie radia, na którym przed importem nie było sieci Zigbee."""
         from . import zncp
 
-        async with self._z2s_controller() as app:
+        async with diagnostic_controller(self.settings, self.data_dir) as app:
             client = app.client
             _check_box_identity(app, box_identity)
             info = await client.net_info()
@@ -984,6 +992,11 @@ class ZigbeeService:
     ) -> None:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         takeover = self._path(TAKEOVER_NAME)
+        switching = zigbee_transfer.load_guard(self.data_dir) is not None
+        if switching:
+            if takeover.exists() or self.settings.radio != "m2s-ncp":
+                raise ZigbeeError("zmiana łącza Zigbee wymaga tego samego koordynatora i braku importu")
+            auto_form = False
         if takeover.exists() and auto_form:
             backup = json.loads(takeover.read_text(encoding="utf-8"))
             zm.check_backup(backup)
@@ -1014,6 +1027,9 @@ class ZigbeeService:
         await self.core.zigbee_connected(self, nodes)
         if self.on_connected is not None:
             await self.on_connected()
+        if switching:
+            via = "wifi" if self.settings.path.startswith("box://") else "usb"
+            self._write_private(zigbee_transfer.READY, {"via": via})
         # status() pokazuje sieć dopiero w stanie „running”, a ten zaczyna się po powrocie z _start
         info = self._network_info() or {}
         log.info(
