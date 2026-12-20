@@ -200,9 +200,12 @@ async def test_phone_pairing_page_end_to_end(tmp_path):
             assert writes[1] == [0x05, 0x00, 0x01]
             assert await page.evaluate("window.__requestOptions") == {"acceptAllDevices": True, "optionalServices": [0xFFF6]}
             assert ("commission_with_code", {"code": CODE}) in manager.matter_client.calls
-            # zakładka System: HTTPS z odciskiem urzędu
+            # Ustawienia odsyłają do odcisku urzędu na stronie diagnostycznej.
             await page.goto(base + "/#system")
-            await page.wait_for_function("!document.getElementById('tls-ca').hidden")
+            assert await page.locator("#tls-section").count() == 0
+            await page.get_by_role("link", name="certyfikat HTTPS", exact=True).click()
+            await page.wait_for_url(base + "/dev#tls-section")
+            await page.locator("#tls-ca").wait_for()
             assert ca.ca_fingerprint in await page.locator("#tls-fingerprint").inner_text()
             await browser.close()
     finally:
@@ -249,7 +252,10 @@ async def test_page_without_web_bluetooth_and_server_bluetooth(tmp_path):
             await page.click("#ble-probe")
             await page.wait_for_function("document.getElementById('ble-probe-status').textContent.includes('Wynik')")
             await page.goto(base + "/#system")
-            await page.wait_for_function("document.getElementById('tls-status').textContent.includes('wyłączone')")
+            await page.get_by_role("link", name="certyfikat HTTPS", exact=True).click()
+            await page.wait_for_url(base + "/dev#tls-section")
+            await page.locator("#tls-status", has_text="wyłączone").wait_for()
+            assert await page.locator("#tls-ca").is_hidden()
             await browser.close()
     finally:
         await listener.close()
