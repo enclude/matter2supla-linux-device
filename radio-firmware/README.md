@@ -326,6 +326,18 @@ Wariant XIAO dodaje do `GET /api/status` obiekt `antenna` z polami `active`, `pe
 1. `POST /api/antenna` z `{"active":"internal","trial_id":123}` rozpoczyna próbę zmiany. Dozwolone wartości to `internal` i `external`. Łącznik losuje numer od 1 do 2147483647.
 2. Po 3 s łącznik otwiera nowe połączenie, sprawdza stan i numer próby. Wysyła `POST /api/antenna/confirm` z `{"trial_id":123}`. Dopiero wtedy pudełko zapisuje wybór w NVS. Błędny lub wygasły numer daje HTTP 409. Brak potwierdzenia przez 30 s lub restart w czasie próby przywraca poprzedni wybór.
 
+### ESP32-C5 z Wi-Fi 5 GHz i kluczami Zigbee2MQTT
+
+Osobny wariant dla C5 z UART używa esp-zigbee-lib 2.1.1 i przy starcie wybiera wyłącznie Wi-Fi 5 GHz. Wymaga działającego połączenia z tym pasmem. Ma te same ograniczenia dotyczące urządzeń na baterii co eksperymentalny wariant XIAO. Przy tworzeniu sieci Zigbee dostaje pierwszeństwo na 5 s.
+
+```bash
+M2S_Z2M_KEYS=1 M2S_TARGETS=esp32c5 M2S_KINDS=zigbee-ncp bash radio-firmware/build-docker.sh /tmp/m2s-c5-5g
+```
+
+W panelu do aktualizacji OTA wybierz `m2s-zigbee-ncp-esp32c5-z2m211-5g-ota.bin`. Przed zmianą zachowaj kopię sieci. Standardowe wydanie nie zawiera tego wariantu.
+
+W `GET /api/status` sekcja `zigbee` zlicza od startu radia poprawne potwierdzenia (`aps_confirmed`), potwierdzenia z błędem (`send_failed`, ostatni kod w `last_aps_error`), brak potwierdzenia w terminie (`aps_timeout`) i odrzucenia przy przekazaniu do stosu (`aps_rejected`). Nie wszystkie wysyłki wymagają potwierdzenia. Oddzielne statystyki w panelu dotyczą wysyłek do znanych urządzeń od startu kontrolera w łączniku.
+
 ## Wgranie
 
 - **Przez przeglądarkę (ESP Web Tools):** strona wgrywania (`webflasher/`, <https://matter2supla.zjawa.tech>) publikuje obrazy z wydań i z gałęzi `main` - opis w `webflasher/README.md`. Po wgraniu ESP Web Tools sam zapyta przez Improv o sieć Wi-Fi. Przy pierwszej instalacji warto zgodzić się na kasowanie (czyści stare dane, np. po `ot_rcp`); przy aktualizacji kasowanie usuwa Wi-Fi, token i sieć Thread.

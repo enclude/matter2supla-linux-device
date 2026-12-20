@@ -279,13 +279,16 @@ Urządzenie Zigbee bez znaku życia przechodzi w stan „niedostępne”, a jego
 **Urządzenia zasilane z sieci** (gniazdka, żarówki, przekaźniki - w sieci Zigbee to routery) łącznik sprawdza sam:
 
 - każda ramka od urządzenia (raport, odpowiedź, ogłoszenie) to znak życia;
-- urządzenie, które milczy 60 s (`M2S_ZIGBEE_PING`), dostaje pytanie - odczyt jednego atrybutu (wersja ZCL z klastra Basic, a gdy go nie ma - stan On/Off). Gniazdko, które samo raportuje np. moc co kilka sekund, nie dostaje pytań wcale;
-- bez odpowiedzi łącznik pyta ponownie po 30 s; **po dwóch nieudanych pytaniach z rzędu** (`M2S_ZIGBEE_PING_FAILURES`) urządzenie jest niedostępne. Odłączone z prądu urządzenie przechodzi w offline po **ok. 1,5-2 minutach** (dokładnie: od ostatniej ramki 60 s + do 8 s na odpowiedź + 30 s + do 8 s, plus do 5 s taktu);
-- komenda, zapis ustawienia albo odczyt, na które urządzenie nie odpowiedziało, to mocna przesłanka: łącznik od razu wysyła jedno pytanie i gdy też zostanie bez odpowiedzi, urządzenie jest niedostępne bez czekania. Błąd komendy widać w panelu („komenda nie została wykonana”), a SUPLA dostaje z powrotem faktyczny stan. Odmowa urządzenia (odpowiedź z kodem błędu) to znak życia, nie brak dostępności;
-- niedostępne urządzenie łącznik sprawdza dalej co 5 minut (na wypadek powrotu bez ogłoszenia się) i odrzuca komendy do niego od razu;
+- urządzenie, które milczy 180 s (`M2S_ZIGBEE_PING`), dostaje pytanie - odczyt jednego atrybutu (wersja ZCL z klastra Basic, a gdy go nie ma - stan On/Off). Gniazdko, które samo raportuje np. moc co kilka sekund, nie dostaje pytań wcale;
+- bez odpowiedzi łącznik ponawia pytanie co 90 s. **Po czterech nieudanych pytaniach z rzędu** (`M2S_ZIGBEE_PING_FAILURES`) oznacza urządzenie jako niedostępne. Przy domyślnych ustawieniach i bez poleceń trwa to zwykle około 7,5-8 minut od ostatniej ramki;
+- po nieudanej komendzie, zapisie lub odczycie łącznik od razu zleca dodatkowe sprawdzenie. Liczy się ono jak jedno pytanie. Błąd polecenia widać od razu. Odpowiedź urządzenia z odmową to znak życia;
+- niedostępne urządzenie łącznik sprawdza dalej co 60 s (na wypadek powrotu bez ogłoszenia się) i odrzuca komendy do niego od razu;
 - **powrót:** urządzenie po powrocie zasilania ogłasza się w sieci (w dzienniku zigpy „Device 0x... joined the network”). Łącznik po ok. 1 s odczytuje wprost z urządzenia jego stan (włączone/wyłączone, jasność, barwa, pozycja rolety - te atrybuty, które urządzenie już zgłaszało) i dopiero ze świeżym stanem przywraca kanał, zwykle w 1-2 s. To ważne przy ustawieniu „Po powrocie zasilania”: żarówka mogła się zapalić albo zgasić inaczej, niż pamięta łącznik. Ten sam odczyt jest po każdym ponownym dołączeniu, także gdy łącznik nie zdążył uznać urządzenia za niedostępne (krótka przerwa w zasilaniu). W dzienniku: „stan odczytany po ponownym dołączeniu”.
 
-Żeby nie zalać sieci przy wielu urządzeniach: najwyżej 5 nowych pytań co 5 s, startujących co sekundę, najwyżej 2 naraz; przy ponad 60 urządzeniach zasilanych z sieci próg ciszy rośnie do 1 s na urządzenie (np. 120 s przy 120 urządzeniach). Pytanie trafia tylko do urządzenia, które milczy - urządzenie odpowiadające odzywa się więc raz na minutę.
+Łącznik rozpoczyna najwyżej pięć sprawdzeń w ciągu 5 s, po jednym na sekundę. Jednocześnie mogą trwać dwa. Odstęp przed pierwszym pytaniem wynosi co najmniej tyle sekund, ile urządzeń podlega sprawdzaniu. Kolejne próby przed oznaczeniem urządzenia jako niedostępnego mają o połowę krótszy odstęp.
+
+W **Parowanie → Urządzenia Zigbee → Szczegóły** dla koordynatora `m2s-ncp` pojawia się wiersz **Wysyłki do urządzenia** po pierwszej zakończonej wysyłce do znanego urządzenia. Liczniki dotyczą bieżącego uruchomienia kontrolera Zigbee w łączniku. Obejmują też pytania o dostępność. Wewnętrzne ponowienia po zajętości radia liczą się jako jedna wysyłka. Ruch grupowy i rozgłoszeniowy jest pomijany. Przy błędzie widać ostatni kod APS, ZNCP lub opis problemu z połączeniem oraz czas zdarzenia. Sam błąd wysyłki nie przesądza o niedostępności urządzenia.
+
 
 **Urządzenia na baterii** (czujniki, piloty) śpią i budzą się tylko na chwilę, więc pytanie i tak by do nich nie doszło - łącznik ich nie pyta. Zostaje im czas biblioteki `zha`: niedostępne po 6 godzinach bez żadnej ramki (`M2S_ZIGBEE_BATTERY_TIMEOUT`). Krótszego progu celowo nie ustawiamy: wiele czujników odzywa się tylko przy zdarzeniu albo raporcie co godzinę lub rzadziej, więc krótszy próg dawałby fałszywe „niedostępne”.
 
@@ -324,8 +327,8 @@ Zmienne w `.env` (dodatki compose ustawiają radio i ścieżkę same):
 | `M2S_ZIGBEE_RADIO` | `znp`, `ezsp` (dodatek usb) albo `ziggurat` (dodatek esp); puste = Zigbee wyłączone |
 | `M2S_ZIGBEE_CHANNEL` | kanał proponowany w kreatorze nowej sieci (11-26) |
 | `ZIGBEE_DEVICE`, `ZIGBEE_RCP_DEVICE` | port radia na hoście, domyślnie `/dev/zigbee` i `/dev/zigbee-rcp` |
-| `M2S_ZIGBEE_PING` | cisza (s), po której łącznik pyta urządzenie zasilane z sieci; domyślnie 60, 30-3600, `0` wyłącza ([Dostępność](#dostępność)) |
-| `M2S_ZIGBEE_PING_FAILURES` | nieudane pytania z rzędu do stanu „niedostępne”, domyślnie 2 (1-10) |
+| `M2S_ZIGBEE_PING` | cisza (s), po której łącznik pyta urządzenie zasilane z sieci; domyślnie 180, 30-3600, `0` wyłącza ([Dostępność](#dostępność)) |
+| `M2S_ZIGBEE_PING_FAILURES` | nieudane pytania z rzędu do stanu „niedostępne”, domyślnie 4 (1-10) |
 | `M2S_ZIGBEE_MAINS_TIMEOUT`, `M2S_ZIGBEE_BATTERY_TIMEOUT` | czas bez znaku życia do stanu „niedostępne” według biblioteki `zha` (s), domyślnie 600 (zabezpieczenie dla zasilanych z sieci) i 21600 (na baterii) |
 
 ## Licencje bibliotek Zigbee

@@ -86,7 +86,7 @@ Odmiana wariantu (b) bez własnego protokołu - firmware NCP Espressifa (ZNSP) i
 
 ## 4. Granica protokołu a nasz łącznik
 
-Dziś `bridge/src/m2s_bridge/zigbee.py` stoi na `zha`: baza urządzeń i `zha-quirks`, obsługa klastrów, grupy z natywną grupą Zigbee, OTA przez `zigpy` (`zigbee_ota.py`, `zigbee_updates.py`), własna logika dostępności (pytanie urządzeń po 60 s ciszy), mapa sieci, a `zigbee_model.py` tłumaczy ZCL na nasz model podobny do Matter. Wariant (a) wyrzuca to wszystko albo wymaga, żeby pudełko było przezroczyste dla ZCL - a wtedy jest już wariantem (b).
+Dziś `bridge/src/m2s_bridge/zigbee.py` stoi na `zha`: baza urządzeń i `zha-quirks`, obsługa klastrów, grupy z natywną grupą Zigbee, OTA przez `zigpy` (`zigbee_ota.py`, `zigbee_updates.py`), własna logika dostępności (pytanie urządzeń po 180 s ciszy), mapa sieci, a `zigbee_model.py` tłumaczy ZCL na nasz model podobny do Matter. Wariant (a) wyrzuca to wszystko albo wymaga, żeby pudełko było przezroczyste dla ZCL - a wtedy jest już wariantem (b).
 
 **Proponowana granica: pudełko = NCP, czyli wszystko poniżej ZCL.** Sterownik radia dla `zigpy` musi dostarczyć (sprawdzone w kodzie `zigpy` 2.5.2: metody abstrakcyjne `zigpy.application.ControllerApplication`):
 

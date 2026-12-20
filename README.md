@@ -2,6 +2,8 @@
 
 Bramka na Linuksie łączy urządzenia **Matter** (Thread i Wi-Fi) oraz **Zigbee** z SUPLA Cloud. Sterujesz nimi w aplikacji SUPLA i w lokalnym panelu WWW. Kanały należą do jednego urządzenia „Matter2Supla”.
 
+**Na gałęzi main** panel pokazuje [błędy wysyłek do urządzeń Zigbee](docs/instrukcja/zigbee.md#dostępność). Łącznik sprawdza urządzenie po 180 s ciszy i oznacza je jako niedostępne po czterech nieudanych sprawdzeniach.
+
 **[Wydanie 0.10.2](docs/wydania/v0.10.2.md)** pokazuje gniazdko IKEA GRILLPLATS i jego licznik w jednym wpisie w sekcji „Urządzenia bez kanału”.
 
 **[Wydanie 0.10.1](docs/wydania/v0.10.1.md)** zachowuje rozwinięte grupy i zaznaczenie tekstu podczas odświeżania panelu. Ułatwia też kopiowanie grup i akcji pilotów do Markdown. Po aktualizacji przeładuj otwarte karty panelu.

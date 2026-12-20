@@ -22,7 +22,7 @@ Przy pudełku Zigbee `zigbee-ncp` sieć i koordynator działają na płytce, a `
 Kanał SUPLA przechodzi w offline, gdy:
 
 - węzeł Matter jest nieosiągalny albo `matter-server` nie działa → łącznik publikuje `{"state": -1}`;
-- urządzenie Zigbee zasilane z sieci nie odpowiada na dwa pytania z rzędu (łącznik pyta je po 60 s ciszy) albo na pytanie zaraz po nieudanej komendzie → po ok. 1,5-2 min od odłączenia, urządzenie na baterii - po 6 h bez żadnej ramki ([Zigbee - Dostępność](../instrukcja/zigbee.md#dostępność)). Po powrocie łącznik najpierw odczytuje stan z urządzenia, potem przywraca kanał;
+- urządzenie Zigbee zasilane z sieci nie odpowiada na cztery pytania z rzędu (pierwsze po 180 s ciszy, następne co 90 s) → zwykle po ok. 7,5-8 min od odłączenia, urządzenie na baterii - po 6 h bez żadnej ramki ([Zigbee - Dostępność](../instrukcja/zigbee.md#dostępność)). Po powrocie łącznik najpierw odczytuje stan z urządzenia, potem przywraca kanał;
 - łącznik został zatrzymany → przy zamykaniu publikuje `-1`;
 - łącznik padł bez sprzątania → stan wygasa w `supla-device` po `state_expiration_sec` (łącznik w normalnej pracy ponawia publikację co `heartbeat_sec`).
 
