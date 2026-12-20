@@ -50,11 +50,21 @@ def options(**changes):
     {"thread": "usb"}, {"zigbee": "ncp-usb"}, {"thread": "box", "threadPort": "/dev/ttyUSB0"},
     {"iface": "eth1"}, {"panel": "local"}, {"password": "dane-do-testu\nSUPLA_MAIL=x"},
     {"flashPorts": ["ttyUSB0"]}, {"extra": "nieznane ustawienie"}, {"zigbeePort": None},
-    {"suplaMail": "test@example", "suplaServer": "example.org"},
+    {"suplaMail": "test@example", "suplaServer": "example.org"}, {"suplaServer": "example.org"},
+    {"importEsp": True, "maintenance": True, "suplaMail": "test@example.org"},
 ])
 def test_incomplete_or_conflicting_plan(changes):
     with pytest.raises(setup.SetupError):
         setup.validate(options(**changes), NET, {})
+
+
+@pytest.mark.parametrize("server", ["", "example.org"])
+def test_supla_mail_and_optional_host_are_passed_over_stdin(server):
+    data = options(suplaMail="test@example.org", suplaServer=server)
+    setup.validate(data, NET, {})
+    flags, stdin = setup.arguments(data, {})
+    assert "test@example.org" not in str(flags)
+    assert f"SUPLA_SERVER={server}\nSUPLA_MAIL=test@example.org\n" in stdin
 
 
 def test_only_selected_free_and_identified_radios():

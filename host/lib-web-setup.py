@@ -139,12 +139,14 @@ def validate(data, net, inventory):
     if not 10 <= len(pw) <= 128 or re.search(unsafe, pw):
         raise SetupError("Hasło panelu musi mieć 10-128 znaków bez spacji, cudzysłowów i znaków specjalnych powłoki.")
     server, mail = data["suplaServer"], data["suplaMail"]
-    if (server or mail) and (not re.fullmatch(r"[a-zA-Z0-9]([a-zA-Z0-9.-]{0,251}[a-zA-Z0-9])?", server)
-                             or not re.fullmatch(r"[^@]+@[^@]+\.[^@]+", mail) or re.search(unsafe, mail)):
-        raise SetupError("Uzupełnij poprawny serwer i e-mail SUPLA lub pozostaw oba pola puste.")
+    if server and not re.fullmatch(r"[a-zA-Z0-9]([a-zA-Z0-9.-]{0,62}[a-zA-Z0-9])?", server):
+        raise SetupError("Podaj nazwę serwera SUPLA bez https:// i portu.")
+    if (server or mail) and (len(mail.encode("utf-8")) > 254 or not re.fullmatch(r"[^@]+@[^@]+\.[^@]+", mail)
+                             or re.search(unsafe, mail)):
+        raise SetupError("Podaj poprawny e-mail konta SUPLA albo pozostaw oba pola puste.")
     if not re.fullmatch(r"off|(?:[01]\d|2[0-3]):[0-5]\d", data["backup"], re.ASCII):
         raise SetupError("Podaj godzinę kopii w formacie GG:MM.")
-    if data["importEsp"] and (not data["maintenance"] or server or data["boxThread"] != "none"):
+    if data["importEsp"] and (not data["maintenance"] or mail or data["boxThread"] != "none"):
         raise SetupError("Import ESP wymaga zgody na odtwarzanie z panelu. Odłóż konto SUPLA i tworzenie sieci Thread.")
     if data["importZigbee"] == "z2s" and data["zigbee"] != "ncp":
         raise SetupError("Z2S wymaga pudełka Zigbee z koordynatorem przez Wi-Fi.")
@@ -216,7 +218,7 @@ def arguments(data, paths):
     lines = ["M2S_WEB_PASSWORD=" + data["password"]]
     if data["wifiSsid"]:
         lines += ["BOX_WIFI_SSID=" + data["wifiSsid"], "BOX_WIFI_PASSWORD=" + data["wifiPassword"]]
-    if data["suplaServer"]:
+    if data["suplaMail"]:
         lines += ["SUPLA_SERVER=" + data["suplaServer"], "SUPLA_MAIL=" + data["suplaMail"]]
     return flags, "\n".join(lines) + "\n"
 

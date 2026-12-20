@@ -93,8 +93,11 @@ env_value_ok() { ! [[ "$1" =~ $ENV_UNSAFE ]]; }   # bez grep i <<<: sekret nie t
 if [ -n "$NEW_PASSWORD" ] && { [ "${#NEW_PASSWORD}" -lt 10 ] || [ "${#NEW_PASSWORD}" -gt 128 ] || ! env_value_ok "$NEW_PASSWORD"; }; then
   echo "Hasło panelu: 10-128 znaków, bez spacji, cudzysłowów i znaków \$ # \\ \`" >&2; exit 2
 fi
-if [ -n "$NEW_SUPLA_SERVER" ] && ! [[ "$NEW_SUPLA_SERVER" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$ ]]; then
+if [ -n "$NEW_SUPLA_SERVER" ] && ! [[ "$NEW_SUPLA_SERVER" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]{0,62}[A-Za-z0-9])?$ ]]; then
   echo "Serwer SUPLA: sama nazwa hosta, np. svr1.supla.org" >&2; exit 2
+fi
+if [ -n "$NEW_SUPLA_SERVER" ] && [ -z "$NEW_SUPLA_MAIL" ]; then
+  echo "Podaj e-mail konta SUPLA albo pozostaw oba pola puste." >&2; exit 2
 fi
 if [ -n "$NEW_SUPLA_MAIL" ] && { [ "${#NEW_SUPLA_MAIL}" -gt 254 ] || ! env_value_ok "$NEW_SUPLA_MAIL" || ! [[ "$NEW_SUPLA_MAIL" =~ ^[^@]+@[^@]+\.[^@]+$ ]]; }; then
   echo "Adres e-mail konta SUPLA wygląda na niepoprawny" >&2; exit 2
@@ -342,8 +345,11 @@ fi
 [ "$ZIGBEE" = esp ] && [ -n "$ZIGBEE_DEVICE" ] && env_set ZIGBEE_RCP_DEVICE "$ZIGBEE_DEVICE"
 [ -n "$ZIGBEE_RADIO" ] && env_set M2S_ZIGBEE_RADIO "$ZIGBEE_RADIO"
 if [ -n "$NEW_PASSWORD" ]; then env_set M2S_WEB_PASSWORD "$NEW_PASSWORD"; echo "Plik .env: hasło panelu zapisane (M2S_WEB_PASSWORD)."; fi
-if [ -n "$NEW_SUPLA_SERVER" ]; then env_set SUPLA_SERVER "$NEW_SUPLA_SERVER"; echo "Plik .env: serwer SUPLA zapisany."; fi
-if [ -n "$NEW_SUPLA_MAIL" ]; then env_set SUPLA_MAIL "$NEW_SUPLA_MAIL"; echo "Plik .env: e-mail konta SUPLA zapisany."; fi
+if [ -n "$NEW_SUPLA_MAIL" ]; then
+  env_set SUPLA_SERVER "$NEW_SUPLA_SERVER"
+  env_set SUPLA_MAIL "$NEW_SUPLA_MAIL"
+  echo "Plik .env: konto SUPLA zapisane."
+fi
 case "$MAINTENANCE" in
   on) env_set M2S_HOST_MAINTENANCE 1 ;;
   off) env_unset M2S_HOST_MAINTENANCE ;;
@@ -451,7 +457,7 @@ elif [ "$TLS" = off ] || [ "$TLS" = 0 ] || [ "$TLS" = no ] || [ "$TLS" = false ]
 else
   echo "Gotowe. Panel: https://$SHOWN_HOST:8099"
   if [ -z "$(env_value M2S_WEB_TLS_CERT)" ]; then
-    echo "Przeglądarka ostrzeże o certyfikacie, dopóki nie zainstalujesz urzędu bramki (panel: System → HTTPS i certyfikat)."
+    echo "Przeglądarka ostrzeże o certyfikacie, dopóki nie zainstalujesz urzędu bramki (Diagnostyka → HTTPS i certyfikat)."
   fi
 fi
 if [ -n "$PASSWORD" ]; then

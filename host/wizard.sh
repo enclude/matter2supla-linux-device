@@ -809,26 +809,30 @@ fi
 
 section "7. Konto SUPLA"
 HAS_ACCOUNT=0
-{ [ -n "$(env_now SUPLA_SERVER)" ] || m2s_bridge_exists config/supla/account.json; } && HAS_ACCOUNT=1
+{ [ -n "$(env_now SUPLA_MAIL)" ] || m2s_bridge_exists config/supla/account.json; } && HAS_ACCOUNT=1
 if [ "$IMPORT_ESP" = on ]; then
   out "Przy pełnej migracji konto SUPLA pochodzi z kopii ESP. Przy imporcie samej sieci wpiszesz je w panelu po migracji."
-elif [ -z "$SUPLA_SERVER" ] && [ "$TTY" = 1 ]; then
+elif [ -n "$SUPLA_SERVER" ] && [ -z "$SUPLA_MAIL" ]; then
+  echo "Podaj e-mail konta SUPLA albo pozostaw oba pola puste." >&2; exit 2
+elif [ -z "$SUPLA_MAIL" ] && [ "$TTY" = 1 ]; then
   if [ "$HAS_ACCOUNT" = 1 ]; then
     out "Konto SUPLA jest już wpisane - bez zmian (zmiana w panelu, sekcja „Konto SUPLA”)."
   else
-    out "Serwer i e-mail konta SUPLA możesz podać teraz albo później w panelu (Enter = później)."
+    out "E-mail konta SUPLA możesz podać teraz albo później w panelu (Enter = później)."
     while :; do
-      ask SUPLA_SERVER "Serwer SUPLA (np. svr1.supla.org)" ""
-      [ -z "$SUPLA_SERVER" ] && break
-      SUPLA_SERVER="${SUPLA_SERVER#https://}"; SUPLA_SERVER="${SUPLA_SERVER%%/*}"
-      [[ "$SUPLA_SERVER" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$ ]] && break
-      out "To nie wygląda na nazwę serwera."
+      ask SUPLA_MAIL "E-mail konta SUPLA" ""
+      [ -z "$SUPLA_MAIL" ] && break
+      env_value_ok "$SUPLA_MAIL" && [[ "$SUPLA_MAIL" =~ ^[^@]+@[^@]+\.[^@]+$ ]] && break
+      out "To nie wygląda na adres e-mail."
     done
-    if [ -n "$SUPLA_SERVER" ]; then
+    if [ -n "$SUPLA_MAIL" ]; then
+      out "Zostaw pusty serwer dla SUPLA Cloud. Klient wyszuka go przez HTTPS, wysyłając e-mail i identyfikator bramki (GUID)."
       while :; do
-        ask SUPLA_MAIL "E-mail konta SUPLA" ""
-        env_value_ok "$SUPLA_MAIL" && [[ "$SUPLA_MAIL" =~ ^[^@]+@[^@]+\.[^@]+$ ]] && break
-        out "To nie wygląda na adres e-mail."
+        ask SUPLA_SERVER "Serwer SUPLA (opcjonalny, wpisz dla prywatnej instancji)" ""
+        [ -z "$SUPLA_SERVER" ] && break
+        SUPLA_SERVER="${SUPLA_SERVER#https://}"; SUPLA_SERVER="${SUPLA_SERVER%%/*}"
+        [[ "$SUPLA_SERVER" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]{0,62}[A-Za-z0-9])?$ ]] && break
+        out "To nie wygląda na nazwę serwera."
       done
     fi
   fi
@@ -915,7 +919,7 @@ SUMMARY=(
   "Radio Thread:      $(describe_thread)"
   "Zigbee:            $(case "$ZIGBEE" in none) echo bez ;; usb) echo "dongle USB ${ZIGBEE_DEVICE:-/dev/zigbee} (${ZIGBEE_RADIO:-znp})" ;; esp) echo "płytka ESP $ZIGBEE_DEVICE" ;; ncp-usb) echo "płytka z koordynatorem Zigbee $ZIGBEE_DEVICE" ;; ncp|box) echo "pudełko Zigbee w sieci Wi-Fi, $(describe_box "$BOX_ZIGBEE_PORT")" ;; esac)"
   "Bluetooth:         $(case "$BLUETOOTH" in phone) echo "telefon" ;; host) echo "adapter tego komputera" ;; *) echo "bez" ;; esac)"
-  "Konto SUPLA:       $(if [ "$IMPORT_ESP" = on ]; then echo "z kopii ESP albo później w panelu"; elif [ -n "$SUPLA_SERVER" ]; then echo "$SUPLA_SERVER, e-mail podany"; elif [ "$HAS_ACCOUNT" = 1 ]; then echo "bez zmian"; else echo "później w panelu"; fi)"
+  "Konto SUPLA:       $(if [ "$IMPORT_ESP" = on ]; then echo "z kopii ESP albo później w panelu"; elif [ -n "$SUPLA_MAIL" ]; then echo "${SUPLA_SERVER:-SUPLA Cloud (automatycznie)}, e-mail podany"; elif [ "$HAS_ACCOUNT" = 1 ]; then echo "bez zmian"; else echo "później w panelu"; fi)"
   "Kopia zapasowa:    $(case "${BACKUP:-}" in off) echo "bez harmonogramu" ;; '') [ "$TIMER_INSTALLED" = 1 ] && echo "bez zmian" || echo "codziennie 03:30" ;; *) echo "codziennie $BACKUP" ;; esac)"
   "Import .m2s i odtwarzanie z panelu: $([ "$MAINTENANCE" = on ] && echo włączone || echo wyłączone); aktualizacja z panelu: $([ "$PANEL_UPDATE" = on ] && echo włączona || echo wyłączona)"
   "Nowe wydania:      $([ "$UPDATE_CHECK" = on ] && echo "informacja w panelu" || echo "bez sprawdzania"); usuwanie kanałów: $DELETION"
@@ -1040,7 +1044,7 @@ echo "host/install.sh ${ARGS[*]}"
 # Sekrety potokiem z wbudowanego printf: nie ma ich w argumentach procesów ani w plikach.
 {
   [ "$PASSWORD_MODE" = keep ] || printf 'M2S_WEB_PASSWORD=%s\n' "$PW"
-  [ -z "$SUPLA_SERVER" ] || printf 'SUPLA_SERVER=%s\nSUPLA_MAIL=%s\n' "$SUPLA_SERVER" "$SUPLA_MAIL"
+  [ -z "$SUPLA_MAIL" ] || printf 'SUPLA_SERVER=%s\nSUPLA_MAIL=%s\n' "$SUPLA_SERVER" "$SUPLA_MAIL"
 } | ./host/install.sh "${ARGS[@]}"
 [ "$PASSWORD_MODE" = keep ] && PW="$(env_now M2S_WEB_PASSWORD)"
 
@@ -1118,7 +1122,7 @@ if [ "$IMPORT_ESP" = on ]; then
   fi
   NEXT+=("  - sprawdź urządzenia Matter. Jeśli import obejmował tylko sieć, konto SUPLA ustaw w panelu.")
 else
-  [ -n "$SUPLA_SERVER" ] || [ "$HAS_ACCOUNT" = 1 ] || NEXT+=("  - w panelu wpisz konto SUPLA (serwer i e-mail)")
+  [ -n "$SUPLA_MAIL" ] || [ "$HAS_ACCOUNT" = 1 ] || NEXT+=("  - w panelu wpisz e-mail konta SUPLA (dla prywatnej instancji podaj też jej serwer)")
 fi
 if [ "$THREAD" = box ] && { [ -z "$BOX_THREAD_PORT" ] || [ "${BOX_ADOPT[$BOX_THREAD_PORT]}" = 0 ] || [ "$PANEL_OK" = 0 ]; }; then
   NEXT+=("  - pudełko radiowe: podłącz je kablem i uruchom sudo $DIR/host/radio-box.sh (albo zakładka Radia w panelu)")

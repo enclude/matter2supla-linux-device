@@ -419,8 +419,11 @@ function panelFields() {
         hint: "SUPLA zapamiętuje przyjęte ustawienie na stałe.",
       })));
   const account = model.importEsp ? notice("Przy pełnej migracji konto SUPLA pochodzi z kopii .m2s. Przy imporcie samej sieci ustawisz je później w panelu.")
-    : group("cols", field("suplaServer", "Serwer SUPLA", { placeholder: "svrXX.supla.org" }),
-      field("suplaMail", "E-mail konta SUPLA", { type: "email" }));
+    : group("cols", field("suplaMail", "E-mail konta SUPLA", { type: "email" }),
+      field("suplaServer", "Serwer SUPLA (opcjonalny)", {
+        placeholder: "Automatyczny wybór SUPLA Cloud",
+        hint: "Przy pustym polu klient SUPLA wysyła e-mail i GUID bramki przez HTTPS, aby poznać serwer publicznej chmury. Dla prywatnej instancji wpisz nazwę jej serwera.",
+      }));
   return group("stack",
     field("panel", "Dostęp do panelu", { choices: [["lan", "W sieci lokalnej · HTTPS"], ["local", "Tylko na bramce"]], redraw: true }),
     password, group("port-tools", generate, visibility), passwordHint,
@@ -458,7 +461,7 @@ function reviewFields() {
     reviewRow("Zigbee", radioSummary("zigbee"), 1),
     reviewRow("Sieć lokalna", model.iface, 2),
     reviewRow("Panel", model.panel === "lan" ? "HTTPS w sieci lokalnej" : "Dostęp wyłącznie na bramce", 3),
-    reviewRow("Konto SUPLA", model.suplaServer || (model.importEsp ? "Z kopii lub później w panelu" : "Do ustawienia w panelu"), 3),
+    reviewRow("Konto SUPLA", model.suplaMail ? (model.suplaServer || "SUPLA Cloud (automatycznie)") : (model.importEsp ? "Z kopii lub później w panelu" : "Do ustawienia w panelu"), 3),
     reviewRow("Import ESP, odtwarzanie i reset", model.maintenance ? "Dozwolone z panelu" : "Tylko na hoście", model.importEsp ? 0 : 3),
     reviewRow("Kopia zapasowa", model.backup === "off" ? "Bez harmonogramu" : "Codziennie o " + model.backup, 3));
   const flash = flashPorts().map((id) => state.ports.find((port) => port.id === id)?.path).filter(Boolean);
@@ -541,8 +544,8 @@ function checkStep(index) {
   if (index === 3) {
     if (model.password.length < 10 || model.password.length > 128 || /[\s\x00-\x1f\x7f"'#$`\\]/u.test(model.password)) {
       problem = "Ustaw hasło panelu zgodne z wymaganiami pod polem hasła.";
-    } else if (Boolean(model.suplaServer) !== Boolean(model.suplaMail)) {
-      problem = "Podaj serwer i e-mail SUPLA albo pozostaw oba pola puste.";
+    } else if (model.suplaServer && !model.suplaMail) {
+      problem = "Podaj e-mail konta SUPLA albo pozostaw oba pola puste.";
     } else if (model.suplaServer && !/^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$/.test(model.suplaServer)) {
       problem = "Wpisz nazwę serwera SUPLA bez adresu https://.";
     } else if (model.suplaMail && !/^[^@\s"'#$`\\]+@[^@\s"'#$`\\]+\.[^@\s"'#$`\\]+$/u.test(model.suplaMail)) {

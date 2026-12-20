@@ -765,9 +765,10 @@ def test_wizard_unattended_rerun_is_idempotent(env):
     assert "istniejąca instalacja" in second.stdout
 
 
-def test_wizard_secrets_never_in_arguments_or_logs(env):
+@pytest.mark.parametrize("server", ["", "svr9.supla.example"])
+def test_wizard_secrets_never_in_arguments_or_logs(env, server):
     panel = FakePanel(env)
-    secrets = f"M2S_WEB_PASSWORD={PANEL_PASSWORD}\nSUPLA_SERVER=svr9.supla.example\nSUPLA_MAIL={MAIL}\n"
+    secrets = f"M2S_WEB_PASSWORD={PANEL_PASSWORD}\nSUPLA_SERVER={server}\nSUPLA_MAIL={MAIL}\n"
     try:
         r = run_plain(env, wizard(env), "--yes", "--secrets-stdin", "--bluetooth=none", "--backup=04:15",
                       "--host-maintenance=on", "--channel-deletion=off", "--update-check=off", f"--log={env.log}",
@@ -777,7 +778,7 @@ def test_wizard_secrets_never_in_arguments_or_logs(env):
     assert r.returncode == 0, r.stdout + r.stderr
     values = env.env_file()
     assert values["M2S_WEB_PASSWORD"] == PANEL_PASSWORD and values["SUPLA_MAIL"] == MAIL
-    assert values["SUPLA_SERVER"] == "svr9.supla.example" and values["M2S_HOST_MAINTENANCE"] == "1"
+    assert values["SUPLA_SERVER"] == server and values["M2S_HOST_MAINTENANCE"] == "1"
     assert values["M2S_CHANNEL_DELETION"] == "off" and "COMPOSE_FILE" not in values
     assert "update_check: false" in env.text("config/devices.yaml")
     assert "OnCalendar=*-*-* 04:15:00" in (env.units / "m2s-backup.timer").read_text()
@@ -806,7 +807,7 @@ def test_wizard_interactive_box_wifi_and_adoption(env):
             ("Przejąć pudełko na", ""),
             ("Wybór", ""),                       # sieć Thread na pudełku: nowa
             ("Wybór", ""),                       # Bluetooth: telefon
-            ("Serwer SUPLA", ""),                # później w panelu
+            ("E-mail konta SUPLA", ""),                # później w panelu
             ("Włączyć import .m2s", "t"),
             ("Zmienić te ustawienia", ""),
             ("Zainstalować z tymi ustawieniami", ""),
@@ -849,7 +850,7 @@ def test_wizard_interactive_migrations_defer_setup(env):
         assert term.finish() == 0, term.output[-4000:]
     finally:
         panel.close()
-    assert "Serwer SUPLA (np." not in term.output
+    assert "E-mail konta SUPLA" not in term.output
     assert "https://192.0.2.10:8099/#start-esp-z2m" in term.output
     assert term.output.index("host/import-esp.sh <plik.m2s>") < term.output.index("Przejęcie sieci z Zigbee2MQTT")
     assert "sparuj pierwsze urządzenie" not in term.output
@@ -1122,7 +1123,7 @@ def test_wizard_programs_thread_box_with_optional_adoption(env, flash_marker, ad
             ("Czy przenosisz sieć Zigbee?", ""),
             ("Zaplanować wgranie thread-br", "t"),
             ("Przejąć pudełko na", "t" if adopt else "n"),
-            ("Serwer SUPLA", ""),
+            ("E-mail konta SUPLA", ""),
             ("Zmienić te ustawienia", ""),
         ])
         term.expect("Zainstalować z tymi ustawieniami")
@@ -1151,7 +1152,7 @@ def test_wizard_final_refusal_leaves_planned_zigbee_flash_untouched(env, flash_m
             ("Czy przenosisz kopię z Matter2Supla ESP", ""),
             ("Czy przenosisz sieć Zigbee?", ""),
             ("Zaplanować wgranie zigbee-ncp", "t"),
-            ("Serwer SUPLA", ""),
+            ("E-mail konta SUPLA", ""),
             ("Zmienić te ustawienia", ""),
         ])
         term.expect("Zainstalować z tymi ustawieniami")
