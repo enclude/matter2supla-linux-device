@@ -168,6 +168,10 @@ class MideaThermostat : public MideaChannel {
         thermometerAvailable ? thermometerChannel : ownNumber;
     hvacConfig.AuxThermometerChannelNo = ownNumber;
     hvacConfig.BinarySensorChannelNo = ownNumber;
+    // SUPLA Server odtwarza brak powiązania (null) jako numer własny.
+    hvacConfig.MasterThermostatChannelNo = ownNumber;
+    hvacConfig.HeatOrColdSourceSwitchChannelNo = ownNumber;
+    hvacConfig.PumpSwitchChannelNo = ownNumber;
 
     auto &flags = hvacConfig.ParameterFlags;
     flags.MainThermometerChannelNoReadonly = true;
@@ -210,6 +214,11 @@ class MideaThermostat : public MideaChannel {
                                     kSetpointMax - kSetpointMin);
   }
 
+  void onRegistered(Supla::Protocol::SuplaSrpc *srpc) override {
+    configOffered = false;
+    MideaChannel::onRegistered(srpc);
+  }
+
   uint8_t handleChannelConfig(TSD_ChannelConfig *config, bool local) override {
     if (!config) {
       return SUPLA_CONFIG_RESULT_DATA_ERROR;
@@ -221,8 +230,14 @@ class MideaThermostat : public MideaChannel {
   }
 
   int32_t handleNewValueFromServer(TSD_SuplaChannelNewValue *request) override {
-    if (!request || request->DurationSec != 0 ||
+    if (!request) {
+      return 0;
+    }
+    if (request->DurationSec != 0 ||
         channel.getDefaultFunction() != kHvacFunction || !refreshState()) {
+      SUPLA_LOG_WARNING("MideaThermostat[%d] command rejected: %s",
+                        getChannelNumber(), request->DurationSec != 0
+                        ? "timer" : "inactive or offline");
       return 0;
     }
     THVACValue value{};
@@ -230,6 +245,8 @@ class MideaThermostat : public MideaChannel {
     std::memcpy(&value, request->value, sizeof(value));
     const auto command = getCommand(value);
     if (command.empty()) {
+      SUPLA_LOG_WARNING("MideaThermostat[%d] unsupported mode or setpoint (mode %d, flags %u)",
+                        getChannelNumber(), value.Mode, static_cast<unsigned>(value.Flags));
       return 0;
     }
 
@@ -240,22 +257,42 @@ class MideaThermostat : public MideaChannel {
                         getChannelNumber());
       return 0;
     }
+    SUPLA_LOG_INFO("MideaThermostat[%d] command sent (mode %d)",
+                   getChannelNumber(), value.Mode);
     return 1;
   }
 
  private:
   Supla::ApplyConfigResult applyChannelConfig(TSD_ChannelConfig *config,
                                             bool) override {
-    // Sprzęt sam reguluje temperaturę. Możliwości oraz wiązanie termometru
-    // wynikają z konfiguracji bramki.
+    if (config->ConfigSize != 0 && config->ConfigSize != sizeof(hvacConfig)) {
+      return Supla::ApplyConfigResult::DataError;
+    }
+    // Serwer przelicza konfigurację przez JSON. Nieużywane odwołania,
+    // pola ukryte i zarezerwowane nie muszą wrócić bajt w bajt. Wysyłamy
+    // korektę najwyżej raz na rejestrację, także przy pustym echu serwera.
+    if (configOffered) {
+      return Supla::ApplyConfigResult::Success;
+    }
     if (config->ConfigSize == 0) {
       return Supla::ApplyConfigResult::SetChannelConfigNeeded;
     }
-    if (config->ConfigSize != sizeof(hvacConfig)) {
-      return Supla::ApplyConfigResult::DataError;
-    }
-    if (std::memcmp(config->Config, &hvacConfig, sizeof(hvacConfig)) != 0) {
+    TChannelConfig_HVAC remote{};
+    std::memcpy(&remote, config->Config, sizeof(remote));
+    if (remote.MainThermometerChannelNo != hvacConfig.MainThermometerChannelNo ||
+        !remote.ParameterFlags.MainThermometerChannelNoReadonly ||
+        remote.ParameterFlags.MainThermometerChannelNoHidden !=
+            hvacConfig.ParameterFlags.MainThermometerChannelNoHidden) {
       return Supla::ApplyConfigResult::SetChannelConfigNeeded;
+    }
+    for (auto index : {TEMPERATURE_ROOM_MIN, TEMPERATURE_ROOM_MAX,
+                       TEMPERATURE_HEAT_COOL_OFFSET_MIN,
+                       TEMPERATURE_HEAT_COOL_OFFSET_MAX}) {
+      if (!HvacBase::isTemperatureSetInStruct(&remote.Temperatures, index) ||
+          HvacBase::getTemperatureFromStruct(&remote.Temperatures, index) !=
+              HvacBase::getTemperatureFromStruct(&hvacConfig.Temperatures, index)) {
+        return Supla::ApplyConfigResult::SetChannelConfigNeeded;
+      }
     }
     return Supla::ApplyConfigResult::Success;
   }
@@ -264,6 +301,7 @@ class MideaThermostat : public MideaChannel {
     *size = type == SUPLA_CONFIG_TYPE_DEFAULT ? sizeof(hvacConfig) : 0;
     if (*size != 0) {
       std::memcpy(config, &hvacConfig, sizeof(hvacConfig));
+      configOffered = true;
     }
   }
 
@@ -375,6 +413,7 @@ class MideaThermostat : public MideaChannel {
   const std::string setTopic;
   const int thermometerChannel;
   TChannelConfig_HVAC hvacConfig{};
+  bool configOffered = false;
   uint8_t confirmedMode = SUPLA_HVAC_MODE_OFF;
   int confirmedTarget = 0;
 };

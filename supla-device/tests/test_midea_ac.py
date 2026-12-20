@@ -125,6 +125,26 @@ def check_config(connection: socket.socket, number: int, thermometer: int) -> No
     assert struct.unpack_from("<hh", config, len(config) - 48 + 20) == (1600, 3000)
     assert struct.unpack_from("<hh", config, len(config) - 48 + 32) == (0, 1400)
     send(connection, 52, 691, bytes([1, 0, number]))
+    # SUPLA Server odtwarza nieużywane odwołania z JSON null jako numer
+    # własny, również gdy odpowiednia flaga IsSet wynosi 0.
+    echo = bytearray(payload)
+    links = len(echo) - 52 - 48 + 8
+    for offset in range(links, links + 12, 4):
+        assert echo[offset] == 0
+        echo[offset + 1] = number
+    send(connection, 53, 682, bytes(echo))
+    # Inne wersje serwera mogą zerować również pola zarezerwowane.
+    echo[-53] = 1
+    send(connection, 54, 682, bytes(echo))
+    connection.settimeout(0.7)
+    try:
+        receive(connection, 681)
+    except TimeoutError:
+        pass
+    else:
+        raise AssertionError("Termostat zapętlił wymianę konfiguracji po odpowiedzi serwera")
+    finally:
+        connection.settimeout(10)
 
 
 def exercise(
