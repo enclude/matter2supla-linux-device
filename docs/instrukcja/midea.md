@@ -10,7 +10,11 @@ Integracja jest domyślnie wyłączona. Zaloguj się do [panelu WWW](panel.md#ht
 
 ## 2. Połącz swój klimatyzator
 
-W sekcji „Wyszukiwanie w sieci lokalnej” użyj „Szukaj”, aby powtórzyć wyszukiwanie. Jeśli znasz prywatny adres IPv4 klimatyzatora, wpisz go w polu „Adres IP (opcjonalnie)” i wybierz „Szukaj”. W wynikach odszukaj własne urządzenie, wybierz „Połącz…” i wpisz nazwę. Samo wyszukiwanie działa lokalnie.
+Wybierz „Szukaj” z pustym polem adresu. Bramka wyśle zapytanie do sieci lokalnej i sprawdzi IP zapisanych klimatyzatorów. Pokaże tylko urządzenia, które odpowiedziały.
+
+**Pusta lista przy pierwszym połączeniu?** Wpisz prywatny adres IPv4 klimatyzatora w polu „Adres IP (opcjonalnie)” i wybierz „Szukaj”. Znajdziesz go np. na liście klientów Wi-Fi routera. Niektóre moduły odpowiadają tylko na zapytanie po IP. Po połączeniu bramka zapamięta adres i sprawdzi go przy kolejnych wyszukiwaniach.
+
+W wynikach odszukaj własne urządzenie, wybierz „Połącz…” i wpisz nazwę. Samo wyszukiwanie działa lokalnie.
 
 | Protokół | Jak połączyć urządzenie |
 | --- | --- |
@@ -71,4 +75,4 @@ Sterowanie i odczyty działają w sieci lokalnej. Bramka zapisuje dane dostępu 
 
 ## Stan sprawdzenia
 
-20 grudnia 2026 r. bramka wykryła fizyczny klimatyzator V3 typu AC po adresie IP. Panel sprawdzono w Chromium z API bramki i atrapą klimatyzatora. Kanały sprawdzono z lokalnym brokerem MQTT i testowym serwerem protokołu SUPLA. Zrzuty pokazują dane przykładowe. Logowanie do rzeczywistego konta Midea, działanie pilota razem z bramką i sterowanie z aplikacji SUPLA wymagają potwierdzenia na sprzęcie.
+20 grudnia 2026 r. klimatyzator AC V3 odpowiedział po IP z WSL i kontenera Proxmox LXC. Samo rozgłoszenie nie dało odpowiedzi w tej sieci. Wyszukiwanie w WSL z tym adresem na liście znanych urządzeń wykryło moduł w 3 s. Panel sprawdzono w Chromium z API bramki i atrapą klimatyzatora. Kanały sprawdzono z lokalnym brokerem MQTT i testowym serwerem protokołu SUPLA. Zrzuty pokazują dane przykładowe. Logowanie do rzeczywistego konta Midea, działanie pilota razem z bramką i sterowanie z aplikacji SUPLA wymagają potwierdzenia na sprzęcie.

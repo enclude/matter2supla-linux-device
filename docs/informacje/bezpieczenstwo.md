@@ -118,7 +118,7 @@ Do przekazania hasła konta lub pary token i klucz użyj panelu przez HTTPS. Po�
 
 Plik `config/midea.json` (prawa `0600`) zawiera adresy IP i identyfikatory urządzeń, a dla V3 także tokeny i klucze LAN. Kto ma te dane i dostęp do sieci, może sterować klimatyzatorem. „Zapomnij klimatyzator…” usuwa wpis z bieżącej konfiguracji. Stare [kopie zapasowe](../instrukcja/kopia-zapasowa.md) wciąż mogą go zawierać.
 
-Wyszukiwanie działa przez UDP. Przed otwarciem połączenia TCP łącznik sprawdza, czy pod danym adresem zgłasza się zapamiętany klimatyzator. To pomaga po zmianie adresów przez DHCP. Odpowiedzi UDP można podrobić, dlatego używaj integracji w zaufanej sieci domowej.
+Wyszukiwanie z pustym polem IP wysyła zapytanie UDP do sieci lokalnej oraz na adresy zapisanych klimatyzatorów. Po wpisaniu adresu bramka pyta wyłącznie ten adres. Przed otwarciem połączenia TCP łącznik sprawdza, czy pod danym adresem zgłasza się zapamiętany klimatyzator. To pomaga po zmianie adresów przez DHCP. Odpowiedzi UDP można podrobić, dlatego używaj integracji w zaufanej sieci domowej.
 
 ## Czego bramka nie chroni
 
