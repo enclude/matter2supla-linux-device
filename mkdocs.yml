@@ -80,6 +80,7 @@ nav:
       - Wybierz sprzęt: pierwsze-kroki/sprzet.md
       - Radio Thread: pierwsze-kroki/radio.md
       - Pudełko radiowe w sieci: pierwsze-kroki/pudelko-radiowe.md
+      - Instalacja w przeglądarce: pierwsze-kroki/instalacja-www.md
       - Instalacja bramki skryptem: pierwsze-kroki/instalacja.md
       - Maszyna wirtualna na Proxmox: pierwsze-kroki/proxmox-vm.md
       - Pierwsze uruchomienie: pierwsze-kroki/pierwsze-uruchomienie.md
@@ -104,6 +105,7 @@ nav:
       - Bezpieczeństwo: informacje/bezpieczenstwo.md
       - Dane diagnostyczne: informacje/dane-diagnostyczne.md
   - Wydania:
+      - "0.12.0": wydania/v0.12.0.md
       - "0.11.1": wydania/v0.11.1.md
       - "0.11.0": wydania/v0.11.0.md
       - "0.10.2": wydania/v0.10.2.md

@@ -2,6 +2,8 @@
 
 Bramka na Linuksie łączy urządzenia **Matter** (Thread i Wi-Fi) oraz **Zigbee** z SUPLA Cloud. Sterujesz nimi w aplikacji SUPLA i w lokalnym panelu WWW. Kanały należą do jednego urządzenia „Matter2Supla”.
 
+**[Wydanie 0.12.0](docs/wydania/v0.12.0.md)** dodaje [pierwszą instalację w przeglądarce](docs/pierwsze-kroki/instalacja-www.md), prowadzi przez przeniesienie Matter i Zigbee oraz pokazuje rodzaje wysyłek i ponowienia w diagnostyce Zigbee.
+
 **[Wydanie 0.11.1](docs/wydania/v0.11.1.md)** rozpoznaje GLEDOPTO GL-SD-001P jako ściemniacz z regulacją jasności (WW).
 
 **[Wydanie 0.11.0](docs/wydania/v0.11.0.md)** dodaje wykrywanie i przygotowanie radia USB w kreatorze instalacji. Panel pokazuje [błędy wysyłek do urządzeń Zigbee](docs/instrukcja/zigbee.md#dostępność). Łącznik sprawdza urządzenie po 180 s ciszy i oznacza je jako niedostępne po czterech nieudanych sprawdzeniach. Wtedy stopniowo wydłuża odstęp między pytaniami do 5 min. Na wiadomość z urządzenia reaguje od razu.
@@ -44,11 +46,19 @@ Wszystkie usługi działają w kontenerach (`docker compose`) w sieci hosta - Ma
 
 - **Host:** Raspberry Pi z 64-bitowym systemem (sprawdzone na RPi 4B, Raspberry Pi OS / Debian 13 arm64), podłączony do LAN. Inny Linux też się nadaje, ale nie WSL2.
 - **Radio Thread:** pudełko ESP32-C6/C5 po Wi-Fi albo płytka ESP32-C5/C6 z firmware `ot_rcp`, podłączona portem **UART** przez przedłużacz do USB 2.0.
-- **Radio Zigbee przez Wi-Fi:** polecamy [ESP32-C5](docs/pierwsze-kroki/sprzet.md#radio-zigbee). Wi-Fi może działać na 5 GHz, a Zigbee na 2,4 GHz. Nawet przy różnych pasmach znaczenie ma [priorytet radia](docs/dla-rozwijajacych/plan-zigbee-koordynator-esp.md#priorytet-zigbee-na-c5).
+- **Radio Zigbee przez Wi-Fi:** polecamy [ESP32-C5](docs/pierwsze-kroki/sprzet.md#radio-zigbee). Wi-Fi może działać na 5 GHz, a Zigbee na 2,4 GHz. Nawet przy różnych pasmach znaczenie ma priorytet radia. [Pomiary na C5](docs/dla-rozwijajacych/plan-zigbee-koordynator-esp.md#priorytet-zigbee-na-c5) obejmują eksperymentalny wariant, który podnosi go tylko podczas nadawania Zigbee.
 - **Bluetooth:** adapter hosta albo telefon z Web Bluetooth w panelu; bieżący poligon RPi używa telefonu.
 - Konto SUPLA z włączonym dodawaniem urządzeń (cloud.supla.org → „Moja SUPLA” → rejestracja urządzeń).
 
 ## Szybki start
+
+**Nowa instalacja z telefonu lub komputera.** Uruchom [instalator WWW](docs/pierwsze-kroki/instalacja-www.md) na świeżym hoście z Linuksem.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/enclude/matter2supla-linux-device/main/install.sh | sudo bash -s -- --web
+```
+
+W terminalu odczytaj adres HTTPS i jednorazowy kod. Porównaj odcisk certyfikatu z pokazanym w terminalu. W przeglądarce wybierzesz radia, ustawisz panel i zatwierdzisz instalację. Oba kreatory pytają o import z Matter2Supla ESP oraz z Zigbee2MQTT albo Z2S. Pliki wczytasz po zalogowaniu do zainstalowanej bramki.
 
 [Instrukcja instalacji skryptem](docs/pierwsze-kroki/instalacja.md) zawiera zrzuty kreatora i schematy połączeń [przez USB](docs/pierwsze-kroki/instalacja.md#oba-radia-przez-usb), [przez Wi-Fi](docs/pierwsze-kroki/instalacja.md#oba-radia-przez-wi-fi) i [z jednym radiem przy hoście](docs/pierwsze-kroki/instalacja.md#thread-przez-usb-zigbee-przez-wi-fi).
 
@@ -146,7 +156,7 @@ Ta sama dokumentacja jako strona: <https://enclude.github.io/matter2supla-linux-
 
 | Dział | Strony |
 | --- | --- |
-| Pierwsze kroki | [Wybierz sprzęt](docs/pierwsze-kroki/sprzet.md), [Radio Thread](docs/pierwsze-kroki/radio.md) (wgranie `ot_rcp`), [Pudełko radiowe w sieci](docs/pierwsze-kroki/pudelko-radiowe.md), [Instalacja bramki skryptem](docs/pierwsze-kroki/instalacja.md), [Maszyna wirtualna na Proxmox](docs/pierwsze-kroki/proxmox-vm.md), [Pierwsze uruchomienie](docs/pierwsze-kroki/pierwsze-uruchomienie.md), [Parowanie](docs/pierwsze-kroki/parowanie.md) |
+| Pierwsze kroki | [Wybierz sprzęt](docs/pierwsze-kroki/sprzet.md), [Radio Thread](docs/pierwsze-kroki/radio.md) (wgranie `ot_rcp`), [Pudełko radiowe w sieci](docs/pierwsze-kroki/pudelko-radiowe.md), [Instalacja w przeglądarce](docs/pierwsze-kroki/instalacja-www.md), [Instalacja bramki skryptem](docs/pierwsze-kroki/instalacja.md), [Maszyna wirtualna na Proxmox](docs/pierwsze-kroki/proxmox-vm.md), [Pierwsze uruchomienie](docs/pierwsze-kroki/pierwsze-uruchomienie.md), [Parowanie](docs/pierwsze-kroki/parowanie.md) |
 | Instrukcja | [Panel WWW](docs/instrukcja/panel.md), [Kanały i grupy świateł](docs/instrukcja/kanaly.md), [Wykresy energii](docs/instrukcja/energia.md), [Mapa sieci](docs/instrukcja/mapa-sieci.md), [Akcje lokalne](docs/instrukcja/akcje-lokalne.md), [Powiadomienia](docs/instrukcja/powiadomienia.md), [Zigbee](docs/instrukcja/zigbee.md), [Kopia zapasowa](docs/instrukcja/kopia-zapasowa.md), [Przeniesienie z bramki ESP](docs/instrukcja/import-z-esp.md), [Aktualizacje](docs/instrukcja/aktualizacje.md), [Rozwiązywanie problemów](docs/instrukcja/rozwiazywanie-problemow.md) |
 | Informacje | [Obsługiwane urządzenia](docs/informacje/urzadzenia.md), [Widok w SUPLA](docs/informacje/widok-w-supla.md), [Jak działa bramka](docs/informacje/jak-to-dziala.md) (dostępność, trwałość kanałów, pliki, porty), [Polecenia CLI](docs/informacje/cli.md) |
 | Dla rozwijających | [Architektura](docs/dla-rozwijajacych/architektura.md), [Tematy MQTT](docs/dla-rozwijajacych/tematy-mqtt.md), [Testy i wydania](docs/dla-rozwijajacych/rozwoj.md), [Pisanie dokumentacji](docs/dla-rozwijajacych/dokumentacja.md), [plan prac](docs/dla-rozwijajacych/plan-esp-import-zigbee.md), [Zigbee: ustalenia](docs/dla-rozwijajacych/zigbee-ustalenia.md) |
