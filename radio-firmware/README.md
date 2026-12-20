@@ -330,7 +330,7 @@ Wariant XIAO dodaje do `GET /api/status` obiekt `antenna` z polami `active`, `pe
 
 Osobny wariant dla C5 z UART używa esp-zigbee-lib 2.1.1 i przy starcie wybiera wyłącznie Wi-Fi 5 GHz. Wymaga działającego połączenia z tym pasmem. Ma te same ograniczenia dotyczące urządzeń na baterii co eksperymentalny wariant XIAO. Przy tworzeniu sieci Zigbee dostaje pierwszeństwo na 5 s.
 
-W tym wariancie po 60 s aktywnej sesji TLS z łącznikiem, z odebranym PING i działającym Wi-Fi 5 GHz, priorytet nadawania i odbioru Zigbee rośnie z niskiego do średniego. Zamknięcie sesji, utrata Wi-Fi lub 65 s bez PING wyłączają tę zmianę. Flaga `coex_medium` w stanie koordynatora opisuje działanie tego mechanizmu. Ręczne polecenia z konsoli i okno parowania mają własne priorytety. Wariant testowy wymaga jeszcze próby na sprzęcie.
+W tym wariancie po 60 s aktywnej sesji TLS z łącznikiem, z odebranym PING i działającym Wi-Fi 5 GHz, priorytet nadawania i odbioru Zigbee rośnie z niskiego do średniego. Zamknięcie sesji, utrata Wi-Fi lub 65 s bez PING wyłączają tę zmianę. Flaga `coex_medium` w stanie koordynatora opisuje działanie tego mechanizmu. Ręczne polecenia z konsoli i okno parowania mają własne priorytety. Wariant z commitu `cb7f600` sprawdzono 20 grudnia 2026 r. na C5. Po OTA połączenie z bramką wróciło, a po minucie sesji priorytet wzrósł. Wyłączenie po braku PING sprawdzono w testach logiki, bez celowego przerwania łączności na sprzęcie.
 
 ```bash
 M2S_Z2M_KEYS=1 M2S_TARGETS=esp32c5 M2S_KINDS=zigbee-ncp bash radio-firmware/build-docker.sh /tmp/m2s-c5-5g

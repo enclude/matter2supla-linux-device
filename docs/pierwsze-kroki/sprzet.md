@@ -51,6 +51,8 @@ Pudełko potrzebuje zasilania i tej samej sieci lokalnej co host. Gdy do parowan
 
 **Do Zigbee przez Wi-Fi polecamy ESP32-C5.** Jeśli w miejscu montażu masz dobry zasięg 5 GHz, połącz płytkę z tym pasmem. Zigbee pozostanie na 2,4 GHz. ESP32-C6 obsługuje Wi-Fi tylko na 2,4 GHz. Przy połączeniu przez USB pasmo Wi-Fi nie ma znaczenia.
 
+Jeżeli koordynator C5 używa [specjalnej wersji z kluczami Zigbee2MQTT](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#esp32-c5-z-wi-fi-5-ghz-i-kluczami-zigbee2mqtt), do OTA używaj obrazu z końcówką `-z2m211-5g-ota.bin`. Standardowy zestaw plików wydania nie zawiera tego wariantu. W wersji z gałęzi `main` po minucie aktywnego połączenia z bramką przez Wi-Fi 5 GHz rośnie [priorytet Zigbee](../dla-rozwijajacych/plan-zigbee-koordynator-esp.md#priorytet-zigbee-na-c5).
+
 Zigbee wymaga osobnego radia; jedna płytka nie obsługuje jednocześnie sieci Thread i Zigbee. Dostępne warianty, wymagane dodatki Compose i stan sprawdzenia opisuje [instrukcja Zigbee](../instrukcja/zigbee.md). Pudełko `zigbee-ncp` na ESP32-C5 sprawdzono z żarówką i pilotem E1743 (2026-12-18-19). Na XIAO ESP32-C6 sprawdzono [przejęcie sieci z Zigbee2MQTT](../instrukcja/zigbee.md#przejęcie-sieci-z-zigbee2mqtt) ze specjalnym firmware.
 
 ## Co jeszcze jest potrzebne
