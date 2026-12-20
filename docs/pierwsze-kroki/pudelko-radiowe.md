@@ -173,6 +173,8 @@ Firmware może być zbudowany z **podpisem obrazów**: wtedy pudełko przyjmuje 
 
 ## Pudełko Zigbee
 
+**Polecamy ESP32-C5 z Wi-Fi 5 GHz.** Zigbee pracuje wtedy w osobnym paśmie 2,4 GHz. ESP32-C6 łączy się z Wi-Fi tylko na 2,4 GHz. [Jak sprawdzić pasmo w panelu](../instrukcja/zigbee.md#pudełko-zigbee-z-koordynatorem).
+
 Ten sam szkielet pudełka (Wi-Fi, HTTPS z przypiętym certyfikatem, mDNS, przejęcie z odciskiem, aktualizacja z anty-rollbackiem) ma rodzaj **`zigbee-ncp`** (pliki `m2s-zigbee-ncp-<układ>.bin`): płytka jest **koordynatorem Zigbee** - stos Zigbee Espressifa na płytce prowadzi sieć, a bramka dostaje przez Wi-Fi gotowe wiadomości urządzeń. Pełny opis, włączenie i ponowne parowanie: [Zigbee](../instrukcja/zigbee.md#pudełko-zigbee-z-koordynatorem). Pierwsze uruchomienie na ESP32-C5 2026-12-18. Różnice w zakładce „Sieć” → „Radia”:
 
 - zamiast roli w sieci Thread pudełko pokazuje sieć Zigbee (kanał, PAN ID, liczba sąsiadów) i stan połączenia z łącznikiem,

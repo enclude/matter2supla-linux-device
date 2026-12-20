@@ -28,10 +28,14 @@ Firmware płytki wgrywa się tak samo jak dla radia Thread: [Radio Thread](../pi
 
 ### Pudełko Zigbee z koordynatorem
 
+**Do pracy przez Wi-Fi polecamy ESP32-C5.** Wybierz Wi-Fi 5 GHz, jeśli przy koordynatorze jest dobry zasięg. Wtedy Wi-Fi płytki i Zigbee (2,4 GHz) korzystają z różnych pasm. ESP32-C6 obsługuje tylko Wi-Fi 2,4 GHz.
+
+Jeśli oba pasma mają tę samą nazwę, C5 może wybrać 2,4 GHz. W panelu otwórz „Radia” i sprawdź wiersz „Wi-Fi” na karcie koordynatora. Przykładowo kanał 48 oznacza 5 GHz, a kanał 11 oznacza 2,4 GHz. Jeśli router udostępnia osobną nazwę sieci dla 5 GHz, wybierz ją podczas konfiguracji płytki.
+
 !!! info "Nowe 2026-12-18 - sprawdzone na ESP32-C5"
     Na Raspberry Pi bramki testowej z płytką ESP32-C5: przejęcie działającej sieci Zigbee (wcześniej na `ot_rcp` z Ziggurat) **bez ponownego parowania** żarówki Adeo ZBEK-5, sterowanie (włącz, wyłącz, jasność, biel) przez kabel: 18 z 18 poleceń, mediana 271 ms, p95 529 ms; Wi-Fi płytki obok sieci Zigbee bez strat; przez Wi-Fi (TLS) w pomiarze 2 h 50 min 335 z 338 poleceń (mediana 218 ms, p95 555 ms), bez żadnego offline kanału - trzy nieudane polecenia to jedna przerwa Wi-Fi pudełka i jedno nadanie bez potwierdzenia. Szczegóły - [opis firmware](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#pudełko-zigbee-z-koordynatorem-rodzaj-zigbee-ncp). Na ESP32-C5 sprawdzono również parowanie pilota E1743 przy koordynatorze. Do sprawdzenia pozostają dołączanie przez routery (instrukcja próby [niżej](#próba-urządzeń-na-baterii-i-dołączania-przez-router)), praca przez wiele dni.
 
-Na XIAO ESP32-C6 z wbudowaną anteną sprawdzono 2026-12-19 połączenie USB i Wi-Fi z bramką. Próba używała specjalnej kompilacji z konsolą USB Serial/JTAG. Standardowy obraz wydania 0.6.0 ma konsolę na UART0. Nie sprawdzono jeszcze obsługi rzeczywistych urządzeń Zigbee przez XIAO.
+Na XIAO ESP32-C6 z wbudowaną anteną sprawdzono 2026-12-19 połączenie USB i Wi-Fi z bramką. Próba używała specjalnej kompilacji z konsolą USB Serial/JTAG. Standardowy obraz wydania 0.6.0 ma konsolę na UART0. Później na XIAO z firmware `z2m211` sprawdzono [import z Zigbee2MQTT](#przejęcie-sieci-z-zigbee2mqtt).
 
 Płytka z firmware `m2s-zigbee-ncp-<układ>.bin` jest **koordynatorem Zigbee**: stos Zigbee Espressifa (esp-zigbee-lib) na płytce prowadzi sieć - radio, dołączanie, klucze, trasy, kolejkę ramek dla urządzeń uśpionych i liczniki ramek. Łącznik (`zha`, `zigpy`) dalej rozpoznaje urządzenia i obsługuje ich klastry, przez własny sterownik radia `m2s-ncp`. Między nimi idą tylko gotowe wiadomości urządzeń, zdarzenia (dołączenie, opuszczenie sieci) i polecenia (otwarcie sieci, kopia sieci) - protokołem M2S-ZNCP przez TLS z przypiętym certyfikatem pudełka i tokenem albo przez kabel ([opis protokołu](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#protokół-m2s-zncp-wersja-1)). Okna czasowe rzędu milisekund (odpowiedź na dołączenie, ramka dla budzącego się urządzenia) obsługuje płytka, więc Wi-Fi ich nie psuje.
 

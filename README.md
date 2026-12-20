@@ -36,6 +36,7 @@ Wszystkie usługi działają w kontenerach (`docker compose`) w sieci hosta - Ma
 
 - **Host:** Raspberry Pi z 64-bitowym systemem (sprawdzone na RPi 4B, Raspberry Pi OS / Debian 13 arm64), podłączony do LAN. Inny Linux też się nadaje, ale nie WSL2.
 - **Radio Thread:** pudełko ESP32-C6/C5 po Wi-Fi albo płytka ESP32-C5/C6 z firmware `ot_rcp`, podłączona portem **UART** przez przedłużacz do USB 2.0.
+- **Radio Zigbee przez Wi-Fi:** polecamy [ESP32-C5](docs/pierwsze-kroki/sprzet.md#radio-zigbee). Wi-Fi może działać na 5 GHz, a Zigbee na 2,4 GHz.
 - **Bluetooth:** adapter hosta albo telefon z Web Bluetooth w panelu; bieżący poligon RPi używa telefonu.
 - Konto SUPLA z włączonym dodawaniem urządzeń (cloud.supla.org → „Moja SUPLA” → rejestracja urządzeń).
 
