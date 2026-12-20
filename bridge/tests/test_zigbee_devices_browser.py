@@ -35,6 +35,12 @@ async def panel(tmp_path, password):
     fresh = {**contact_snapshot(), "ieee": FRESH_IEEE, "model": None, "initialized": False}
     gateway = FakeGateway([plug_snapshot(), other, fresh])
     manager, service, task = await make(tmp_path, gateway)
+    gateway.application_controller.device_transmission = {PLUG_IEEE: {
+        "sent": 9, "failed": 3, "traffic": {
+            "basic_read": {"sent": 7, "failed": 3, "APS 0xA7": 1, "APS 0xD0": 2},
+            "default_response": {"sent": 2, "failed": 0},
+        },
+    }}
     await manager.start_zigbee_join(60, "none", "Lampka")
     await join(gateway, bulb_snapshot())
     runner = web.AppRunner(create_app(manager, password))
@@ -109,6 +115,9 @@ async def test_zigbee_device_list(tmp_path):
             assert await plug.locator("button", has_text="Usuń z sieci Zigbee").is_disabled()
             details = await plug.locator(".details").inner_text()
             assert "LQI 200" in details and "kanał 1 „Plug Z1 - licznik”" in details and "object" not in details
+            assert "Odczyt Basic" in details and "Błędy: 3 z 7 wysyłek" in details
+            assert "brak potwierdzenia: 1" in details and "nie znaleziono trasy: 2" in details
+            assert "Odpowiedź domyślna ZCL" not in details
             # rozwinięcie przetrwa odświeżenie listy (co 2 s)
             await page.wait_for_timeout(2500)
             assert await lamp.locator(".details").count() == 1

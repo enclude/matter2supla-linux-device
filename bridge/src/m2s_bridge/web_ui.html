@@ -4086,7 +4086,7 @@ function zbDetails(d) {
   facts.push(["Rozpoznanie", zbInterview(d)]);
   const avail = zbAvailability(d).text;
   facts.push(["Dostępność", d.zha_available === d.available ? avail : `${avail} (biblioteka zha: ${d.zha_available ? "dostępne" : "niedostępne"})`]);
-  facts.push(["Sprawdzanie", d.pinged ? "bramka pyta urządzenie po minucie ciszy" : d.power_source === "Battery"
+  facts.push(["Sprawdzanie", d.pinged ? "bramka sprawdza urządzenie po okresie ciszy" : d.power_source === "Battery"
     ? "na baterii - tylko komunikaty od urządzenia" : "bez pytań bramki"]);
   facts.push(["Ostatnio widziane", d.last_seen ? timeAgo(d.last_seen) : "brak danych od startu łącznika"]);
   if (d.endpoints.length) facts.push(["Endpointy", d.endpoints.join(", ")]);
@@ -4100,6 +4100,22 @@ function zbDetails(d) {
     const tx = d.transmission;
     addFact(channels, "Wysyłki do urządzenia", `${tx.sent} od startu obsługi Zigbee, w tym błędów: ${tx.failed}`);
     if (tx.late) addFact(channels, "Wyniki po zakończeniu oczekiwania", String(tx.late));
+    if (tx.traffic) {
+      const categories = {
+        basic_read: "Odczyt Basic", read: "Odczyt atrybutów", default_response: "Odpowiedź domyślna ZCL",
+        zdo: "Zarządzanie siecią (ZDO)", groups: "Członkostwo w grupach", on_off: "Włączanie i wyłączanie",
+        level: "Jasność", color: "Barwa", ota: "Aktualizacja OTA", general: "Inne ogólne ZCL",
+        cluster: "Inne polecenia klastrów", other: "Pozostałe ramki"
+      };
+      for (const [key, label] of Object.entries(categories)) {
+        const c = tx.traffic[key];
+        if (!c || !c.failed) continue;
+        const codes = [];
+        if (c["APS 0xA7"]) codes.push("brak potwierdzenia: " + c["APS 0xA7"]);
+        if (c["APS 0xD0"]) codes.push("nie znaleziono trasy: " + c["APS 0xD0"]);
+        addFact(channels, label, [`Błędy: ${c.failed} z ${c.sent} wysyłek`, ...codes].join(" · "));
+      }
+    }
     if (tx.radar) {
       const r = tx.radar;
       addFact(channels, "Raporty Tuya", `odległość: ${r.distance}, obecność: ${r.presence}, światło: ${r.light}, pozostałe: ${r.other} · w tym identyczne ramki: ${r.repeats}`);

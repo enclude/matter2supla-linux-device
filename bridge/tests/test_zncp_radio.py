@@ -128,7 +128,7 @@ async def test_late_confirm_after_cancellation_counted_once(box, tmp_path, monke
         monkeypatch.setattr(app.client, "send", delayed)
         request = asyncio.create_task(app.send_packet(t.ZigbeePacket(
             dst=t.AddrModeAddress(addr_mode=t.AddrMode.NWK, address=t.NWK(0xA228)), src_ep=1, dst_ep=1,
-            profile_id=0x0104, cluster_id=0, data=t.SerializableBytes(b"abc"))))
+            profile_id=0x0104, cluster_id=0, data=t.SerializableBytes(bytes.fromhex("00 01 00 00 00")))))
         await asyncio.wait_for(started.wait(), 1)
         request.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -139,6 +139,8 @@ async def test_late_confirm_after_cancellation_counted_once(box, tmp_path, monke
         stats = app.device_transmission[str(BULB)]
         assert len(calls) == stats["sent"] == stats["late"] == 1
         assert stats["failed"] == int(failed)
+        assert stats["traffic"]["basic_read"]["failed"] == int(failed)
+        assert stats["traffic"]["basic_read"]["sent"] == 1
         if failed:
             assert stats["last_error"] == "APS 0xD0"
     finally:
@@ -180,6 +182,31 @@ async def test_send_packet_mapping_and_errors(box, tmp_path):
         stats = app.device_transmission[str(BULB)]
         assert (stats["sent"], stats["failed"], stats["last_error"]) == (3, 1, "APS 0xA7")
         assert stats["last_error_at"] > 0
+    finally:
+        await app.shutdown()
+
+
+async def test_traffic_categories_and_retry(box, tmp_path):
+    app = await _app(tmp_path)
+    try:
+        app.add_device(BULB, t.NWK(0xA228))
+        for cluster, data, kind in [
+            (0, bytes.fromhex("00 01 00 00 00"), "basic_read"),
+            (6, bytes.fromhex("00 02 00 00 00"), "read"),
+            (6, bytes.fromhex("10 03 0b 0a 00"), "default_response"),
+            (8, bytes.fromhex("01 04 00 02 00 00"), "level"),
+            (0x300, bytes.fromhex("05 34 12 05 0a"), "color"),
+            (4, b"", "other"),
+        ]:
+            box.send_status, box.send_stack_code = zncp.E_DELIVERY, 0xA7
+            with pytest.raises(zigpy.exceptions.DeliveryError):
+                await app.send_packet(t.ZigbeePacket(
+                    dst=t.AddrModeAddress(addr_mode=t.AddrMode.NWK, address=t.NWK(0xA228)), src_ep=1, dst_ep=1,
+                    profile_id=0x0104, cluster_id=cluster, data=t.SerializableBytes(data),
+                    tx_options=t.TransmitOptions.ACK | t.TransmitOptions.FORCE_ROUTE_DISCOVERY))
+            stats = app.device_transmission[str(BULB)]
+            assert stats["traffic"][kind] == {"sent": 1, "failed": 1, "retry": 1, "APS 0xA7": 1}
+        assert stats["sent"] == stats["failed"] == 6
     finally:
         await app.shutdown()
 

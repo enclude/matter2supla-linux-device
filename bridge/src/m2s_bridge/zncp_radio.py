@@ -60,6 +60,30 @@ DEFAULT_TC_LINK_KEY = t.KeyData(b"ZigBeeAlliance09")
 MFG_ID = 0x134B  # jak w zigpy-ziggurat (Open Home Foundation)
 SEND_RETRY_STATUSES = (zncp.E_BUSY, zncp.E_NO_MEM)
 
+
+def _traffic_kind(params: zncp.SendParams) -> str:
+    """Stała lista kategorii. Nie zapisujemy treści poleceń, atrybutów ani numerów transakcji."""
+    if params.profile == 0:
+        return "zdo"
+    if params.profile not in (0x0104, 0xC05E):
+        return "other"
+    try:
+        header, _ = zcl_f.ZCLHeader.deserialize(params.asdu)
+    except (ValueError, IndexError):
+        return "other"
+    if header.frame_control.is_general:
+        if header.command_id == zcl_f.GeneralCommand.Default_Response:
+            return "default_response"
+        if header.command_id == zcl_f.GeneralCommand.Read_Attributes:
+            return "basic_read" if params.cluster == 0 else "read"
+        return "general"
+    if header.frame_control.is_cluster:
+        return {4: "groups", 6: "on_off", 8: "level", 0x0300: "color", 0x0019: "ota"}.get(
+            params.cluster, "cluster"
+        )
+    return "other"
+
+
 # Zapytania ZDO, na które odpowiada stos w pudełku - zigpy ich nie dostaje (inaczej odpowiedź poszłaby dwa razy).
 _ZDO_ANSWERED_BY_BOX = frozenset({
     0x0000,  # NWK_addr_req
@@ -457,12 +481,18 @@ class ControllerApplication(zigpy.application.ControllerApplication):
         except KeyError:
             return None
 
-    def _record_delivery(self, ieee: str | None, error: str | None = None) -> None:
+    def _record_delivery(self, ieee: str | None, kind: str, retry: bool, error: str | None = None) -> None:
         if ieee is None:
             return
         stats = self.device_transmission.setdefault(ieee, {"sent": 0, "failed": 0})
+        counts = stats.setdefault("traffic", {}).setdefault(kind, {"sent": 0, "failed": 0, "retry": 0})
+        counts["sent"] += 1
+        counts["retry"] += int(retry)
         stats["sent"] += 1
         if error is not None:
+            counts["failed"] += 1
+            if error in ("APS 0xA7", "APS 0xD0"):
+                counts[error] = counts.get(error, 0) + 1
             stats["failed"] += 1
             stats["last_error"] = error
             stats["last_error_at"] = time.time()
@@ -477,22 +507,22 @@ class ControllerApplication(zigpy.application.ControllerApplication):
             reason = "łącze z radiem"
         return reason
 
-    def _late_delivery(self, ieee: str, task: asyncio.Task[None]) -> None:
+    def _late_delivery(self, ieee: str, kind: str, retry: bool, task: asyncio.Task[None]) -> None:
         self._bg_tasks.discard(task)
         if task.cancelled():
             return
         err = task.exception()
         if err is None:
-            self._record_delivery(ieee)
+            self._record_delivery(ieee, kind, retry)
         elif isinstance(err, zncp.NcpError):
-            self._record_delivery(ieee, self._delivery_reason(err))
+            self._record_delivery(ieee, kind, retry, self._delivery_reason(err))
         else:
             log.warning("Zigbee: błąd oczekiwania na potwierdzenie (%s)", type(err).__name__)
             return
         stats = self.device_transmission[ieee]
         stats["late"] = stats.get("late", 0) + 1
 
-    async def _send_once(self, params: zncp.SendParams, ieee: str | None) -> None:
+    async def _send_once(self, params: zncp.SendParams, ieee: str | None, kind: str, retry: bool) -> None:
         if ieee is None:
             await self.client.send(params)
             return
@@ -503,7 +533,7 @@ class ControllerApplication(zigpy.application.ControllerApplication):
             await asyncio.shield(task)
         except asyncio.CancelledError:
             self._bg_tasks.add(task)
-            task.add_done_callback(lambda done: self._late_delivery(ieee, done))
+            task.add_done_callback(lambda done: self._late_delivery(ieee, kind, retry, done))
             raise
 
     async def send_packet(self, packet: t.ZigbeePacket) -> None:
@@ -537,23 +567,26 @@ class ControllerApplication(zigpy.application.ControllerApplication):
                     return
                 if radar.pending is None:
                     pending = candidate
+            kind = _traffic_kind(params)
+            # zigpy ustawia tę flagę przy ponowieniu. Samo radio może niezależnie ponawiać na poziomie APS.
+            retry = t.TransmitOptions.FORCE_ROUTE_DISCOVERY in packet.tx_options
             for attempt in range(3):
                 try:
-                    await self._send_once(params, ieee)
+                    await self._send_once(params, ieee, kind, retry)
                     if pending and radar and radar.pending is None and time.monotonic() - pending[2] < 2:
                         radar.confirmed = (pending[1], pending[2])
-                    self._record_delivery(ieee)
+                    self._record_delivery(ieee, kind, retry)
                     return
                 except zncp.NcpError as err:
                     if err.status in SEND_RETRY_STATUSES and attempt < 2:
                         await asyncio.sleep(0.2 * (attempt + 1))
                         continue
                     reason = self._delivery_reason(err)
-                    self._record_delivery(ieee, reason)
+                    self._record_delivery(ieee, kind, retry, reason)
                     raise zigpy.exceptions.DeliveryError(f"pudełko Zigbee: {err}",
                                                          status=err.stack_code or err.status) from None
                 except zigpy.exceptions.ControllerException as err:
-                    self._record_delivery(ieee, "połączenie z kontrolerem")
+                    self._record_delivery(ieee, kind, retry, "połączenie z kontrolerem")
                     raise zigpy.exceptions.DeliveryError(str(err)) from None
 
     # --- odbiór ---
