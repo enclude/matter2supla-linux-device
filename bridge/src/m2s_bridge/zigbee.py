@@ -39,8 +39,9 @@ import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, AsyncIterator, Awaitable, Callable
+from typing import Any, AsyncIterator, Awaitable, Callable, Coroutine
 
+from . import light
 from . import zigbee_model as zm
 from . import zigbee_z2s as z2s
 from .config import ieee_of, is_zigbee, zigbee_key
@@ -94,6 +95,8 @@ PINGS_PER_TICK = 5  # najwyżej tyle nowych pytań na takt ...
 PING_SPACING_SEC = 1.0  # ... startujących co sekundę; przy wielu urządzeniach odstęp rośnie (1 s na urządzenie)
 PING_CONCURRENCY = 2
 PING_TIMEOUT_SEC = 8.0
+LEVEL_REPORT_GRACE_SEC = 1.1  # TRADFRI potrafi wysłać raport końcowy sekundę po rozjaśnieniu
+LEVEL_READ_TIMEOUT_SEC = 2.0
 OFFLINE_PING_DELAYS = (60.0, 120.0, 240.0, 300.0)  # powrót bez ogłoszenia się
 REFRESH_DELAY_SEC = 1.0  # po ponownym dołączeniu urządzenie kończy start, zanim zapytamy o stan
 REFRESH_TIMEOUT_SEC = 5.0
@@ -579,6 +582,7 @@ class ZigbeeService:
         self._unsubs: list[Callable[[], None]] = []
         self._cluster_unsubs: dict[str, list[Callable[[], None]]] = {}
         self._tasks: set[asyncio.Task[Any]] = set()
+        self._level_changes: dict[tuple[str, int], tuple[int, asyncio.Task[Any]]] = {}
         self._desired_groups: dict[str, set[tuple[str, int]]] = {}
         self._group_lock = asyncio.Lock()
         self._busy: str | None = None  # długa operacja (zmiana kanału, skan) - drugiej nie zaczynamy
@@ -1112,6 +1116,7 @@ class ZigbeeService:
         for task in tasks:
             task.cancel()
         self._tasks.clear()
+        self._level_changes.clear()
         for unsub in self._unsubs:
             with contextlib.suppress(Exception):
                 unsub()
@@ -1143,10 +1148,11 @@ class ZigbeeService:
             await self._shutdown(final=True)
             self.state = "disabled" if not self.enabled else "stopped"
 
-    def _spawn(self, coro: Awaitable[Any], name: str) -> None:
-        task = asyncio.ensure_future(coro)
+    def _spawn(self, coro: Coroutine[Any, Any, Any], name: str) -> asyncio.Task[Any]:
+        task = asyncio.create_task(coro, name=f"Zigbee: {name}")
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
+        return task
 
     async def _periodic(self) -> None:
         last_backup = time.monotonic() - BACKUP_EVERY_SEC + BACKUP_FIRST_SEC
@@ -1184,6 +1190,8 @@ class ZigbeeService:
 
     def _unwatch(self, ieee: str) -> None:
         """Wypisuje słuchaczy zdarzeń urządzenia (samo usunięcie listy zostawiłoby je w obiektach zha)."""
+        for key in [key for key in self._level_changes if key[0] == ieee]:
+            self._level_changes.pop(key)[1].cancel()
         for unsub in self._cluster_unsubs.pop(ieee, []):
             with contextlib.suppress(Exception):
                 unsub()
@@ -1387,6 +1395,13 @@ class ZigbeeService:
     def _snap(self, device: Any) -> dict[str, Any]:
         """Zrzut urządzenia z dostępnością według łącznika (zha nie wie o naszym sprawdzaniu)."""
         snapshot = snapshot_of(device)
+        # W trakcie przejścia supla-device mógłby zapamiętać chwilowe 6% jako
+        # jasność następnego włączenia. Pamięć zigpy dalej przyjmuje raporty.
+        if self._level_changes:
+            for ep, data in snapshot["endpoints"].items():
+                pending = self._level_changes.get((snapshot["ieee"], int(ep)))
+                if pending and str(zm.LEVEL) in data["in"]:
+                    data["in"][str(zm.LEVEL)]["0"] = pending[0]
         if self._down(snapshot["ieee"]):
             snapshot["available"] = False
         return snapshot
@@ -1703,7 +1718,7 @@ class ZigbeeService:
             self._delivery_failed(device)
             raise ZigbeeError(_describe(err)) from None
         self._check_status(result, f"{ieee_of(node_id)} {command.name}")
-        self._expect(device, endpoint_id, command.expected)
+        self._expect(device, endpoint_id, command)
         return result
 
     def _check_status(self, result: Any, what: str) -> None:
@@ -1724,12 +1739,66 @@ class ZigbeeService:
             raise ZigbeeError(f"urządzenie {device.ieee} nie ma klastra 0x{cluster_id:04x} na endpoincie {endpoint_id}")
         return cluster
 
-    def _expect(self, device: Any, endpoint_id: int, expected: dict[tuple[int, int], Any]) -> None:
+    def _expect(self, device: Any, endpoint_id: int, command: zm.ZclCommand) -> None:
         """Po udanej komendzie: przewidywany stan do pamięci urządzenia (raport z urządzenia go potwierdzi)."""
-        for (cluster_id, attr_id), value in expected.items():
+        key = (str(device.ieee), endpoint_id)
+        if command.cluster in (zm.LEVEL, zm.ONOFF):
+            previous = self._level_changes.pop(key, None)
+            if previous:
+                previous[1].cancel()
+                if command.cluster == zm.ONOFF:
+                    # OFF w trakcie rozjaśniania nie może utrwalić próbki pośredniej.
+                    with contextlib.suppress(Exception):
+                        self._cluster(device, endpoint_id, zm.LEVEL).update_attribute(0, previous[0])
+        for (cluster_id, attr_id), value in command.expected.items():
             with contextlib.suppress(Exception):
                 self._cluster(device, endpoint_id, cluster_id).update_attribute(attr_id, value)
-        self._mark(str(device.ieee))
+        if command.cluster == zm.LEVEL:
+            level = command.args["level"]
+            delay = command.args["transition_time"] / 10 + LEVEL_REPORT_GRACE_SEC
+            task = self._spawn(self._settle_level(device, key, level, delay), "jasność")
+            self._level_changes[key] = (level, task)
+        self._mark(key[0])
+
+    async def _settle_level(self, device: Any, key: tuple[str, int], target: int, delay: float) -> None:
+        """Tylko sprzeczny raport wymaga jednego odczytu CurrentLevel po zakończeniu przejścia."""
+        ieee, ep = key
+        try:
+            await asyncio.sleep(delay)
+            cluster = self._cluster(device, ep, zm.LEVEL)
+
+            def matches(value: Any) -> bool:
+                return (isinstance(value, int) and 0 <= value <= light.MAX_LEVEL
+                        and light.level_to_percent(value) == light.level_to_percent(target))
+
+            report = cluster.get(0)
+            if matches(report):
+                return
+            try:
+                async with asyncio.timeout(LEVEL_READ_TIMEOUT_SEC), self._ping_slots:
+                    report = cluster.get(0)
+                    if matches(report):
+                        return
+                    if not self._down(ieee) and device.available:
+                        result, _ = await cluster.read_attributes([0], allow_cache=False, retries=0)
+                        final = result.get(0)
+                        if isinstance(final, int) and 0 <= final <= light.MAX_LEVEL:
+                            # zigpy zapisał wynik. Pilot mógł już zmienić jasność.
+                            log.info("Zigbee: %s ep %d - jasność po przejściu: cel %d, raport %s, odczyt %d",
+                                     ieee, ep, target, report, final)
+                            return
+            except Exception as err:  # noqa: BLE001 - bez retransmisji i bez zmiany dostępności urządzenia
+                log.debug("Zigbee: %s ep %d - nie odczytano jasności: %s", ieee, ep, err)
+            # Po utracie odpowiedzi utrzymujemy stan przewidywany do kolejnego
+            # raportu. Nie nadpisujemy świeżej wartości z innego źródła.
+            if self._level_changes.get(key) == (target, asyncio.current_task()) and cluster.get(0) == report:
+                cluster.update_attribute(0, target)
+        except Exception as err:  # noqa: BLE001 - urządzenie mogło zniknąć lub zmienić klastry
+            log.debug("Zigbee: %s ep %d - sprawdzenie jasności: %s", ieee, ep, err)
+        finally:
+            if self._level_changes.get(key) == (target, asyncio.current_task()):
+                del self._level_changes[key]
+                self._mark(ieee)
 
     async def write_attribute(self, node_id: int, attribute_path: str, value: Any) -> Any:
         """Zapis ustawienia urządzenia (device_settings.py) podany jak w Matter; ZigbeeError, gdy urządzenie odmówi."""
@@ -1879,7 +1948,7 @@ class ZigbeeService:
             raise ZigbeeError(_describe(err)) from None
         for node_id, endpoint_id in members:
             with contextlib.suppress(ZigbeeError):
-                self._expect(self._device(node_id), endpoint_id, command.expected)
+                self._expect(self._device(node_id), endpoint_id, command)
 
     # --- parowanie, usuwanie, kanał ------------------------------------------------------------------
 

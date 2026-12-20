@@ -78,6 +78,14 @@ W szczegółach kanału, w bloku **Ustawienia w urządzeniu**, są ustawienia za
 
 **Stan sprawdzenia:** napisane i sprawdzone testami (atrapa kontrolera Matter na zrzutach prawdziwych żarówek KAJPLATS i gniazdka GRILLPLATS, atrapa sieci Zigbee: brak atrybutu, wartość „poprzednia”, odmowa zapisu, inna wartość po zapisie, brak odpowiedzi, grupa) oraz w prawdziwym Chromium na atrapie łącznika. **Na sprzęcie (2026-12-17, właściciel, żarówka Zigbee Adeo ZBEK-5):** „Po powrocie zasilania” działa w obie strony - ustawione „wyłączona”: po powrocie prądu żarówka zostaje zgaszona, ustawione „włączona”: zapala się; zapis potwierdzony odczytem w ok. 200 ms, żarówka wróciła do sieci w ciągu kilku sekund. Pozostałe ustawienia (jasność i barwa po powrocie zasilania, jasność po włączeniu, czas włączania i wyłączania) żarówka zwraca przy odczycie, ale ich działania nie sprawdzano. Urządzenia Matter i grupy niesprawdzone.
 
+### Dlaczego jasność po włączeniu mogła spaść ze 100% do kilku procent?
+
+Niektóre żarówki Zigbee zgłaszają jasność w trakcie rozjaśniania i pomijają raport końcowy. SUPLA mogła zapamiętać taką wartość na kolejne włączenie. W grupie o wskazaniu decyduje pierwsze świecące urządzenie.
+
+Od wersji 0.13.1 bramka pokazuje zadaną jasność w czasie przejścia i przez dodatkowe 1,1 s. Jeśli raport nadal się różni, jeden raz pyta o jasność tylko tę żarówkę Zigbee. Pokazuje wynik odczytu, także gdy ktoś zmienił jasność pilotem. Przy braku odpowiedzi pozostawia wartość z polecenia do następnego raportu. Nowe polecenie jasności lub zgaszenie światła przerywa poprzednie sprawdzenie.
+
+Jeśli lampa nadal włącza się na zapamiętanym niskim poziomie, ustaw suwakiem żądaną jasność i sprawdź „Jasność po włączeniu” w ustawieniach urządzenia.
+
 ## Termostat i termometr Midea
 
 Połącz [klimatyzator w zakładce „Midea”](midea.md) i wybierz „Dodaj do SUPLA…”. Termometr pokojowy jest opcjonalny. Pojawi się pod termostatem tego samego urządzenia. „Steruj w Midea” otwiera kartę z trybem i nastawą. Możesz używać tej karty również bez kanałów SUPLA.
