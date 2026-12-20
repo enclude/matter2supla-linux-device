@@ -508,7 +508,7 @@ async def test_remote_last_gesture_while_editing(tmp_path):
             await page.evaluate("actionsLoad(false)")
             assert "Brak gestów" in await page.evaluate("getSelection().toString()")
             await page.evaluate("getSelection().removeAllRanges()")
-            await card.locator("summary").click()
+            await card.get_by_text("Przypisania (0/5)", exact=True).click()
             picker = card.locator(".bind select").first
             await picker.focus()
             handle = await picker.element_handle()

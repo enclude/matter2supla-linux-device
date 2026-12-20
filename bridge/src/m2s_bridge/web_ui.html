@@ -364,30 +364,46 @@
   #tab-akcje h2:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 3px; }
   #tab-akcje [hidden] { display: none; }
   #tab-akcje .actions { justify-content: flex-start; }
-  .act-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; }
-  .act-card h3 { font-size: 15px; margin: 0 0 4px; display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
-  .act-card .actions { justify-content: flex-start; flex-wrap: wrap; margin-top: 8px; }
-  .act-card.off { opacity: 0.75; }
-  .remote-last { margin: 6px 0; font-size: 14px; }
+  .act-card { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 10px; }
+  .act-card header { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; justify-content: space-between; }
+  .act-card h3 { font-size: 15px; margin: 0 0 4px; overflow-wrap: anywhere; }
+  .remote-info { margin: 0 0 5px; }
+  .act-card summary, #tab-akcje .rule-editor summary { font-weight: 600; }
+  .act-card details, #tab-akcje .rule-editor { border-top: 1px solid var(--line); margin-top: 8px; }
+  .act-card .actions { margin-top: 8px; }
+  .remote-last { margin: 8px 0; padding: 7px 9px; border-radius: 6px; background: var(--soft); font-size: 13px; }
   .remote-last strong { margin-right: 6px; }
-  .bind { display: grid; grid-template-columns: minmax(150px, 1.1fr) minmax(150px, 1.4fr) minmax(130px, 1fr) 72px auto; gap: 6px 8px; align-items: center; padding: 4px 0; border-top: 1px solid var(--line); font-size: 13px; }
-  .bind:first-of-type { border-top: 0; }
-  .bind select, .bind input { padding: 5px 7px; font-size: 13px; }
-  .bind input[type=number] { width: 100%; font: inherit; border-radius: 6px; border: 1px solid var(--field-line); background: var(--field); color: var(--ink); }
-  .bind.head { font-size: 12px; color: var(--muted); border-top: 0; }
-  .rule-line { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
-  .rule-line:first-child { border-top: 0; }
-  .rule-line.off .title { color: var(--muted); }
-  .rule-form { display: grid; gap: 10px; padding-top: 8px; }
-  .rule-form .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px 12px; align-items: end; }
-  .rule-form .field { margin: 0; }
-  .rule-form input[type=number] { font: inherit; width: 100%; padding: 7px 9px; border-radius: 6px; border: 1px solid var(--field-line); background: var(--field); color: var(--ink); }
+  .bind { min-width: 0; margin: 8px 0; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
+  .bind legend, .rule-form legend { font-weight: 600; padding-inline: 5px; }
+  .bind-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 84px auto; align-items: end; gap: 6px 8px; }
+  .bind.hot { background: var(--ok-bg); border-color: var(--on); }
+  .rule-line { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 12px; align-items: center; padding: 10px 0; }
+  .action-rule + .action-rule { border-top: 1px solid var(--line); }
+  .rule-line .switch { align-self: start; }
+  .rule-line .meta { margin-top: 3px; }
+  .rule-form { display: grid; gap: 10px; padding: 8px 0 10px; }
+  .rule-form .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 8px 12px; align-items: end; }
+  .rule-form fieldset { min-width: 0; margin: 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
+  .rule-form .field, .bind .field { min-width: 0; margin: 0; }
+  .rule-form .field > span { display: block; font-size: 14px; font-weight: 600; margin-bottom: 4px; }
+  .rule-form input[type=number], .bind input[type=number] { font: inherit; width: 100%; padding: 7px 9px; border-radius: 6px; border: 1px solid var(--field-line); background: var(--field); color: var(--ink); }
+  .rule-options > :not(summary) { margin-top: 10px; }
   .days { display: flex; flex-wrap: wrap; gap: 4px 12px; }
   .days label { font-weight: 400; display: flex; gap: 4px; align-items: center; margin: 0; }
-  .bind.hot { background: var(--ok-bg); border-radius: 6px; }
-  #actions-log .row { grid-template-columns: 120px 90px 1fr; padding: 6px 0; font-size: 13px; }
+  #actions-log ol { list-style: none; padding: 0; margin: 0; }
+  #actions-log li { display: grid; grid-template-columns: minmax(9em, auto) minmax(0, 1fr); gap: 8px 14px; padding: 8px 0; overflow-wrap: anywhere; }
+  #actions-log li + li { border-top: 1px solid var(--line); }
   #actions-log .bad { color: var(--bad); }
-  @media (max-width: 760px) { .bind { grid-template-columns: 1fr 1fr; } .bind.head { display: none; } }
+  @media (max-width: 900px) {
+    .rule-line { grid-template-columns: auto minmax(0, 1fr); }
+    .rule-line .actions { grid-column: 1 / -1; }
+  }
+  @media (max-width: 520px) {
+    .bind-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .bind-controls .bind-target { grid-column: 1 / -1; }
+    #actions-log li { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+    #tab-akcje input[type=number] { min-height: 44px; font-size: 16px; }
+  }
   /* Aktualizacje urządzeń i okno potwierdzenia (kopia, stan początkowy, tożsamość SUPLA) */
   .ota-row { display: grid; grid-template-columns: minmax(200px, 1.2fr) minmax(180px, 1fr) auto; gap: 6px 14px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
   .ota-row:first-child { border-top: 0; padding-top: 0; }
@@ -444,8 +460,6 @@
     .row { grid-template-columns: 44px 1fr; } .actions { grid-column: 1 / -1; justify-content: flex-start; }
     .line > .actions { grid-area: actions; justify-content: flex-end; }
     .line.no-sum > .actions, .line.cand > .actions { justify-content: flex-start; }
-    #actions-log .row { grid-template-columns: auto 1fr; gap: 0 10px; }
-    #actions-log .row > :nth-child(3) { grid-column: 1 / -1; }
     header .pills { order: 3; flex-basis: 100%; }
   }
   #tab-parowanie [hidden] { display: none !important; }
@@ -6286,7 +6300,42 @@ window.addEventListener("resize", () => {
 });
 
 // --- Akcje lokalne: piloty ------------------------------------------------------------------------
-const actionsUi = { data: null, editing: new Set(), open: new Set() };
+const actionsUi = { data: null, editing: new Set(), open: new Set(), reset: new Set(), request: 0, loading: false, saving: false };
+
+function actionText(box, text) {
+  if (box.textContent !== text) box.textContent = text;
+}
+
+function actionProtected(box, key) {
+  return actionsUi.editing.has(key) || (!actionsUi.reset.has(key) &&
+    (box.contains(document.activeElement) || readingSelection(box)));
+}
+
+function renderActionRows(box, rows, empty) {
+  const previous = new Map(Array.from(box.children, row => [row.dataset.actionKey, row]));
+  for (const [index, item] of rows.entries()) {
+    let row = previous.get(item.key);
+    const config = JSON.stringify([readOnly(), item.config]);
+    if (!row || (row.actionConfig !== config || actionsUi.reset.has(item.key)) && !actionProtected(row, item.key)) {
+      const next = item.build();
+      next.dataset.actionKey = item.key;
+      next.actionConfig = config;
+      if (row) keepFocus(box, () => row.replaceWith(next));
+      row = next;
+      actionsUi.reset.delete(item.key);
+    }
+    if (box.children[index] !== row) box.insertBefore(row, box.children[index] || null);
+    if (item.update) item.update(row);
+    previous.delete(item.key);
+  }
+  for (const [key, row] of previous) {
+    if (!key && !rows.length) continue;
+    row.remove();
+    actionsUi.editing.delete(key);
+    actionsUi.reset.delete(key);
+  }
+  if (!rows.length && box.firstElementChild?.textContent !== empty) box.replaceChildren(el("p", "empty", empty));
+}
 
 function channelOptions(select, channels, chosen, filter, emptyLabel) {
   // Lista kanałów bramki: „numer: nazwa”; kanał spoza filtra zostaje widoczny, gdy jest już wybrany.
@@ -6310,23 +6359,24 @@ function channelOptions(select, channels, chosen, filter, emptyLabel) {
 function actionPicker(data, binding, onChange) {
   // Kanał, akcja (tylko obsługiwane przez kanał) i wartość dla akcji „jasność / biel / pozycja”.
   const channel = el("select"), action = el("select"), value = el("input");
-  channel.setAttribute("aria-label", "Kanał");
-  action.setAttribute("aria-label", "Akcja");
-  value.type = "number"; value.setAttribute("aria-label", "Wartość w procentach");
+  value.type = "number";
   channelOptions(channel, data.channels, binding ? binding.target : null, (c) => c.actions.length > 0, "- brak -");
   const fillActions = () => {
     const c = data.channels.find((x) => String(x.channel) === channel.value);
     const chosen = action.value || (binding ? binding.action : "");
     action.replaceChildren(...(c ? c.actions : []).map((a) => { const o = el("option", null, data.action_labels[a]); o.value = a; return o; }));
-    action.disabled = !c;
+    action.disabled = !c || readOnly();
     if (c && c.actions.includes(chosen)) action.value = chosen;
     const range = data.value_actions[action.value];
     value.hidden = !range;
+    value.disabled = !range || readOnly();
+    value.required = !!range;
     const holder = value.closest(".field");
     if (holder) holder.hidden = !range;
     if (range) { value.min = range[0]; value.max = range[1]; if (!value.value) value.value = binding && binding.value != null ? binding.value : 50; }
   };
   fillActions();
+  channel.disabled = readOnly();
   if (binding && binding.value != null) value.value = binding.value;
   channel.onchange = () => { action.value = ""; fillActions(); onChange(); };
   action.onchange = () => { value.value = ""; fillActions(); onChange(); };
@@ -6341,165 +6391,190 @@ function actionPicker(data, binding, onChange) {
 }
 
 async function actionsLoad(force) {
-  if ($("tab-akcje").hidden) return;
+  if ($("tab-akcje").hidden || (actionsUi.loading && !force)) return;
+  actionsUi.loading = true;
+  const request = ++actionsUi.request;
   try {
     const response = await fetch("/api/actions");
     if (response.status === 401) { location.href = "/login"; return; }
     if (!response.ok) throw new Error("błąd " + response.status);
     const data = await response.json();
-    if (!force && readingSelection($("tab-akcje"))) return;
-    // Edycja mogła się zacząć w trakcie pobierania. Zachowaj formularz i otwartą listę.
-    const focused = document.activeElement;
-    if (!force && (actionsUi.editing.size || ($("tab-akcje").contains(focused) && ["SELECT", "INPUT"].includes(focused.tagName)))) {
-      const byId = new Map(data.remotes.remotes.map(r => [r.node_id, r]));
-      for (const card of $("remotes-list").children) {
-        const remote = byId.get(card.dataset.remote);
-        if (remote) updateRemoteStatus(card, remote);
-      }
-      return;
-    }
-    actionsUi.data = data;
+    if (request !== actionsUi.request || $("tab-akcje").hidden) return;
+    if ($("actions-fetch-status").textContent) notice($("actions-fetch-status"), "ok", "");
+    // Bieżące wartości kanałów nie wpływają na listy wyboru w formularzach.
+    const firstLoad = !actionsUi.data;
+    actionsUi.data = { ...data, channels: data.channels.map(({ value, ...channel }) => channel) };
     actionsRender();
+    // Przy otwarciu linku listy nad wybraną sekcją były jeszcze puste.
+    const target = firstLoad && $(location.hash.slice(1));
+    if (target && target.matches("#tab-akcje > section[id]") && document.activeElement === target.querySelector("h2")) {
+      target.scrollIntoView({ block: "start" });
+    }
   } catch (err) {
-    notice($("remotes-status"), "bad", "Nie udało się pobrać akcji: " + err.message);
+    if (request === actionsUi.request) notice($("actions-fetch-status"), "bad", "Nie udało się pobrać automatyzacji. " + err.message);
+  } finally {
+    if (request === actionsUi.request) actionsUi.loading = false;
   }
 }
 
-async function actionsAct(fn, statusBox, editKey) {
+async function actionsAct(fn, statusBox, editKey, success = "Zapisano.") {
+  if (readOnly() || actionsUi.saving) return false;
+  actionsUi.saving = true;
   try {
     await fn();
-    if (editKey) actionsUi.editing.delete(editKey);
-    notice(statusBox, "ok", "Zapisano.");
+    if (editKey) {
+      actionsUi.editing.delete(editKey);
+      actionsUi.reset.add(editKey);
+    }
+    notice(statusBox, "ok", success);
+    await actionsLoad(true);
+    return true;
   } catch (err) {
     notice(statusBox, "bad", err.message);
+    return false;
+  } finally {
+    actionsUi.saving = false;
   }
-  actionsLoad(true);
 }
 
 function updateRemoteStatus(card, r) {
-  card.classList.toggle("off", !r.online);
-  const state = r.online ? "dostępny" : r.known ? "niedostępny (śpi albo poza zasięgiem)"
-    : r.transport === "zigbee" ? "oczekuje na kontakt z pilotem" : "brak w kontrolerze";
-  const facts = [r.model_label || r.layout_label, nodeName(r.node_id), state];
+  const status = card.querySelector(".remote-state");
+  status.classList.toggle("ready", r.online);
+  status.classList.toggle("off", !r.online);
+  actionText(status, r.online ? "Dostępny" : r.known ? "Niedostępny" :
+    r.transport === "zigbee" ? "Oczekuje na kontakt" : "Brak w kontrolerze");
+  const info = card.querySelector(".remote-info");
+  const facts = [r.model_label || r.layout_label, nodeName(r.node_id)];
   if (r.battery != null) facts.push(`bateria ${r.battery}%`);
-  card.querySelector(".meta").textContent = facts.join(" · ");
-  card.querySelector(".remote-last span").textContent = r.last
-    ? `${r.last.label} · ${gwWhen(r.last.time)}` : "Brak gestów od uruchomienia łącznika";
+  if (!readingSelection(info)) actionText(info, facts.filter(Boolean).join(" · "));
+  const last = card.querySelector(".remote-last");
+  if (!readingSelection(last)) actionText(last.querySelector("span"), r.last
+    ? `${r.last.label} · ${gwWhen(r.last.time)}` : "Brak gestów od uruchomienia łącznika");
   for (const row of card.querySelectorAll("[data-gesture]")) {
     row.classList.toggle("hot", !!r.last && row.dataset.gesture === r.last.key && Date.now() / 1000 - r.last.time < 5);
   }
 }
 
-function remoteCard(r, data) {
-  const key = "remote/" + r.node_id;
-  const card = el("div", "act-card");
-  const head = el("h3", null, r.name || (r.transport === "zigbee" ? "Pilot Zigbee" : "Pilot Matter"));
-  head.append(...transportBadges(transportsOf(r)));
-  card.append(head);
-  card.dataset.remote = r.node_id;
-  const last = el("p", "remote-last");
-  last.append(el("strong", null, "Ostatnia akcja "), el("span"));
-  card.append(el("div", "meta"), last);
-  const details = el("details");
-  details.open = actionsUi.open.has(key);
-  const bound = r.gestures.filter((g) => g.binding).length;
-  details.append(el("summary", null, `Przypisania (${bound})`));
-  const inner = el("div");
-  const status = el("div");
-  const pickers = [];
-  if (!r.gestures.length) inner.append(el("p", "empty", "Naciśnij przyciski pilota - każdy pojawi się tu po pierwszym naciśnięciu."));
-  else {
-    const headRow = el("div", "bind head");
-    for (const t of ["Gest", "Kanał", "Akcja", "%", ""]) headRow.append(el("div", null, t));
-    inner.append(headRow);
-  }
-  for (const g of r.gestures) {
-    const row = el("div", "bind");
-    row.dataset.gesture = g.key;
-    const picker = actionPicker(data, g.binding, () => actionsUi.editing.add(key));
-    pickers.push([g.key, picker]);
-    const test = el("button", null, "Próba");
-    test.disabled = !g.binding;
-    test.title = "Wykonaj przypisaną akcję tak, jakby gest został wykonany";
-    test.onclick = () => actionsAct(() => post(`/api/remotes/${r.node_id}/test`, { gesture: g.key }), status);
-    row.append(el("div", null, g.label), picker.channel, picker.action, picker.value, test);
-    inner.append(row);
-  }
-  const buttons = el("div", "actions");
-  const save = el("button", "primary", "Zapisz przypisania");
-  save.disabled = !r.gestures.length;
-  save.onclick = () => {
-    const bindings = {};
-    for (const [gesture, picker] of pickers) bindings[gesture] = picker.read();
-    actionsAct(() => post(`/api/remotes/${r.node_id}/bindings`, { bindings }), status, key);
-  };
-  const cancel = el("button", null, "Anuluj zmiany");
-  cancel.onclick = () => { actionsUi.editing.delete(key); actionsLoad(true); };
-  buttons.append(save, cancel);
-  inner.append(buttons, status);
-  // Zamknięty formularz nie trafia do eksportu razem z listami wszystkich opcji.
-  if (details.open) details.append(inner);
-  details.ontoggle = () => {
-    if (details.open) {
+function actionDisclosure(label, key, content, detach = false) {
+  const box = el("details");
+  box.append(el("summary", null, label));
+  box.open = actionsUi.open.has(key);
+  if (!detach || box.open) box.append(content);
+  box.ontoggle = () => {
+    if (box.open) {
       actionsUi.open.add(key);
-      if (!inner.parentNode) details.append(inner);
+      if (detach && !content.parentNode) box.append(content);
     } else {
       actionsUi.open.delete(key);
-      inner.remove();
+      if (detach) content.remove();
     }
   };
-  card.append(details);
+  return box;
+}
 
-  // Eksport HTML do Markdown może wypisać wszystkie opcje formularza zamiast wybranej.
-  if (bound) {
-    const preview = el("details");
-    const previewKey = "saved/" + r.node_id;
-    preview.open = actionsUi.open.has(previewKey);
-    preview.ontoggle = () => {
-      if (preview.open) actionsUi.open.add(previewKey); else actionsUi.open.delete(previewKey);
-    };
-    const table = factsTable(["Gest", "Zapisana akcja"]);
-    for (const {label, binding} of r.gestures) {
-      if (!binding) continue;
-      const target = data.channels.find(c => c.channel === binding.target);
-      const value = binding.value == null ? "" : ` ${binding.value}%`;
-      const action = data.action_labels[binding.action] || binding.action;
-      addFact(table, label, `Kanał ${binding.target} · ${target?.caption || "niedostępny"} · ${action}${value}`);
+function remoteCard(r, data) {
+  const key = "remote/" + r.node_id;
+  const card = el("article", "act-card");
+  card.dataset.remote = r.node_id;
+  const header = el("header");
+  const head = el("h3", null, r.name || (r.transport === "zigbee" ? "Pilot Zigbee" : "Pilot Matter"));
+  head.id = "remote-heading-" + r.node_id;
+  head.append(...transportBadges(transportsOf(r)));
+  header.append(head, el("span", "remote-state state"));
+  card.setAttribute("aria-labelledby", head.id);
+  const last = el("p", "remote-last");
+  last.append(el("strong", null, "Ostatni gest "), el("span"));
+  card.append(header, el("p", "remote-info meta"), last);
+
+  const status = $("remotes-status");
+  const bound = r.gestures.filter(g => g.binding);
+  if (!readOnly()) {
+    const form = el("form");
+    const pickers = [];
+    if (!r.gestures.length) form.append(el("p", "empty", "Naciśnij przycisk pilota, aby pojawił się pierwszy gest."));
+    for (const g of r.gestures) {
+      const row = el("fieldset", "bind");
+      row.dataset.gesture = g.key;
+      const picker = actionPicker(data, g.binding, () => actionsUi.editing.add(key));
+      pickers.push([g.key, picker]);
+      const test = el("button", null, "Próba");
+      test.type = "button";
+      test.disabled = !g.binding;
+      test.setAttribute("aria-label", "Próba zapisanej akcji - " + g.label);
+      test.onclick = () => actionsAct(() => post("/api/remotes/" + r.node_id + "/test", { gesture: g.key }), status, null, "Zlecono próbę.");
+      const controls = el("div", "bind-controls");
+      const target = field("Kanał celu", picker.channel);
+      target.classList.add("bind-target");
+      controls.append(target, field("Akcja", picker.action), field("Wartość (%)", picker.value), test);
+      picker.refresh();
+      row.append(el("legend", null, g.label), controls);
+      form.append(row);
     }
-    preview.append(el("summary", null, "Zapisane akcje w tabeli"), table);
-    card.append(preview);
+    const buttons = el("div", "actions");
+    const save = el("button", "primary", "Zapisz przypisania");
+    save.type = "submit";
+    save.id = "remote-save-" + r.node_id;
+    save.disabled = !r.gestures.length;
+    form.onsubmit = (event) => {
+      event.preventDefault();
+      const bindings = Object.fromEntries(pickers.map(([gesture, picker]) => [gesture, picker.read()]));
+      actionsAct(() => post("/api/remotes/" + r.node_id + "/bindings", { bindings }), status, key);
+    };
+    const cancel = el("button", null, "Anuluj zmiany");
+    cancel.type = "button";
+    cancel.id = "remote-cancel-" + r.node_id;
+    cancel.onclick = () => {
+      actionsUi.editing.delete(key);
+      actionsUi.reset.add(key);
+      actionsRender();
+    };
+    buttons.append(save, cancel);
+    form.append(buttons);
+    card.append(actionDisclosure("Przypisania (" + bound.length + "/" + r.gestures.length + ")", key, form, true));
   }
+
+  if (bound.length) {
+    const table = factsTable(["Gest", "Zapisana akcja"]);
+    for (const { label, binding } of bound) {
+      const target = data.channels.find(c => c.channel === binding.target);
+      const value = binding.value == null ? "" : " " + binding.value + "%";
+      const action = data.action_labels[binding.action] || binding.action;
+      addFact(table, label, action + value + " · " + binding.target + " " + (target?.caption || "kanał niedostępny"));
+    }
+    card.append(actionDisclosure("Zapisane akcje w tabeli", "saved/" + r.node_id, table));
+  }
+  if (readOnly()) return card;
 
   const tools = el("div", "actions");
   const rename = el("button", null, "Zmień nazwę");
+  rename.id = "remote-rename-" + r.node_id;
   rename.onclick = () => {
-    const name = prompt("Nazwa pilota (tylko w panelu):", r.name || "");
-    if (name !== null) actionsAct(() => post(`/api/remotes/${r.node_id}/name`, { name }), status);
+    const name = prompt("Nazwa pilota w panelu", r.name || "");
+    if (name !== null) actionsAct(() => post("/api/remotes/" + r.node_id + "/name", { name }), status);
   };
   tools.append(rename);
-  const others = data.remotes.remotes.filter((o) => o.node_id !== r.node_id && o.layout === r.layout);
+  const others = data.remotes.remotes.filter(o => o.node_id !== r.node_id && o.layout === r.layout);
   if (others.length) {
-    const from = el("select");
-    from.setAttribute("aria-label", "Pilot, z którego skopiować przypisania");
+    const from = selectOf(others.map(o => [o.node_id, o.name || nodeName(o.node_id)]));
+    from.setAttribute("aria-label", "Źródło przypisań");
     from.style.width = "auto";
-    from.append(...others.map((o) => { const opt = el("option", null, o.name || nodeName(o.node_id)); opt.value = o.node_id; return opt; }));
-    const copy = el("button", null, "Skopiuj przypisania z");
+    from.style.maxWidth = "100%";
+    const copy = el("button", null, "Skopiuj przypisania");
     copy.onclick = () => {
-      if (confirm("Zastąpić przypisania tego pilota przypisaniami wybranego? Przydaje się po wymianie pilota na nowy.")) {
-        actionsAct(() => post(`/api/remotes/${r.node_id}/copy`, { from: from.value }), status);
+      if (confirm("Zastąpić przypisania tego pilota przypisaniami wybranego pilota?")) {
+        actionsAct(() => post("/api/remotes/" + r.node_id + "/copy", { from: from.value }), status, key);
       }
     };
-    tools.append(copy, from);
+    tools.append(from, copy);
   }
   const remove = el("button", "danger", "Usuń pilota");
   remove.onclick = () => {
-    if (confirm("Usunąć pilota z bramki? Przypisania przepadną, a pilot trafi na listę pominiętych (nie wróci sam). Z kontrolera Matter albo sieci Zigbee usuwa się go osobno, w zakładce Kanały.")) {
-      actionsAct(() => post(`/api/remotes/${r.node_id}/remove`, {}), status);
+    if (confirm("Pilot trafi na listę pominiętych i straci przypisania. Pozostanie w sieci Matter lub Zigbee. Usunąć go z listy?")) {
+      actionsAct(() => post("/api/remotes/" + r.node_id + "/remove", {}), status, key);
     }
   };
   tools.append(remove);
-  card.append(tools);
-  updateRemoteStatus(card, r);
+  card.append(actionDisclosure("Zarządzaj pilotem", "manage/" + r.node_id, tools, true));
   return card;
 }
 
@@ -6507,26 +6582,32 @@ function actionsRender() {
   const data = actionsUi.data;
   if (!data) return;
   const rd = data.remotes;
-  $("remotes-count").textContent = rd.remotes.length ? `${rd.remotes.length}/${rd.limit}` : "";
-  if (rd.error) notice($("remotes-status"), "bad", rd.error);
-  $("remotes-list").replaceChildren(...(rd.remotes.length ? rd.remotes.map((r) => remoteCard(r, data))
-    : [el("p", "empty", "Brak pilotów. Dodaj pilota w zakładce Urządzenia. Po sparowaniu pilota Zigbee naciśnij jego przycisk.")]));
+  actionText($("remotes-count"), rd.remotes.length ? rd.remotes.length + "/" + rd.limit : "");
+  if (rd.error && $("remotes-status").textContent !== rd.error) notice($("remotes-status"), "bad", rd.error);
+  const pilotChoices = rd.remotes.map(r => [r.node_id, r.name, r.layout]);
+  renderActionRows($("remotes-list"), rd.remotes.map(r => ({
+    key: "remote/" + r.node_id,
+    config: [r.name, r.transport, r.gestures, pilotChoices, data.channels, data.action_labels, data.value_actions],
+    build: () => remoteCard(r, data),
+    update: card => updateRemoteStatus(card, r),
+  })), "Brak pilotów. Dodaj pilot w zakładce Urządzenia, a po sparowaniu naciśnij jego przycisk.");
+
   const ignored = $("remotes-ignored");
-  ignored.replaceChildren();
-  if (rd.ignored.length) {
-    const box = el("details");
-    box.append(el("summary", null, `Pominięte piloty (${rd.ignored.length})`));
+  const ignoredConfig = JSON.stringify([readOnly(), rd.ignored]);
+  if (ignored.actionConfig !== ignoredConfig && !actionProtected(ignored, "ignored")) {
+    ignored.actionConfig = ignoredConfig;
     const inner = el("div");
     for (const nodeId of rd.ignored) {
       const row = el("div", "row");
-      row.style.gridTemplateColumns = "1fr auto";
+      row.style.gridTemplateColumns = "minmax(0, 1fr) auto";
       const back = el("button", null, "Przywróć");
-      back.onclick = () => actionsAct(() => post(`/api/remotes/${nodeId}/restore`, {}), $("remotes-status"));
-      row.append(el("div", null, nodeName(nodeId)), back);
+      back.disabled = readOnly();
+      back.onclick = () => actionsAct(() => post("/api/remotes/" + nodeId + "/restore", {}), $("remotes-status"), "ignored");
+      row.append(el("div", "meta", nodeName(nodeId)), back);
       inner.append(row);
     }
-    box.append(inner);
-    ignored.append(box);
+    ignored.replaceChildren(...(rd.ignored.length ? [actionDisclosure("Pominięte piloty (" + rd.ignored.length + ")", "ignored", inner)] : []));
+    actionsUi.reset.delete("ignored");
   }
   renderRules(data);
   renderNotify(data);
@@ -6537,12 +6618,56 @@ function actionsRender() {
 const DAY_LABELS = ["pn", "wt", "śr", "cz", "pt", "sb", "nd"];
 const minuteText = (m) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
 
+let actionFieldId = 0;
 function field(label, control, hint) {
   const box = el("div", "field");
-  const l = el("label", null, label);
+  const grouped = control.tagName === "DIV";
+  const l = el(grouped ? "span" : "label", null, label);
+  const id = "action-field-" + ++actionFieldId;
+  if (grouped) {
+    l.id = id;
+    control.setAttribute("role", "group");
+    control.setAttribute("aria-labelledby", id);
+  } else {
+    control.id = id;
+    l.htmlFor = id;
+  }
   box.append(l, control);
-  if (hint) box.append(el("p", "hint", hint));
+  if (hint) {
+    const help = el("p", "hint", hint);
+    help.id = id + "-hint";
+    control.setAttribute("aria-describedby", help.id);
+    box.append(help);
+  }
   return box;
+}
+
+function actionFieldset(label, content) {
+  const box = el("fieldset");
+  box.append(el("legend", null, label), content);
+  return box;
+}
+
+const actionForms = new Map(["rule-form", "level-form", "notify-account", "notify-settings", "notify-form"].map(id => {
+  const content = $(id);
+  const details = $(id + "-box");
+  content.remove();
+  details.addEventListener("toggle", () => {
+    if (details.open) actionsRender();
+    else content.remove();
+  });
+  return [id, { details, content }];
+}));
+
+function renderActionForm(id, signature, build, key) {
+  const { details, content } = actionForms.get(id);
+  if (!details.open) return;
+  if (!content.parentNode) details.append(content);
+  const config = JSON.stringify([readOnly(), signature]);
+  if ((content.actionConfig === config && !actionsUi.reset.has(key)) || actionProtected(content, key)) return;
+  content.replaceChildren(build());
+  content.actionConfig = config;
+  actionsUi.reset.delete(key);
 }
 
 function selectOf(options, chosen) {
@@ -6554,7 +6679,8 @@ function selectOf(options, chosen) {
 
 function windowEditor(win) {
   // Okno godzinowe: pole wyboru, od-do (koniec poza oknem; równe = cała doba) i dni rozpoczęcia.
-  const box = el("div", "grid");
+  const box = el("div");
+  const times = el("div", "grid");
   const use = el("input"); use.type = "checkbox"; use.checked = !!win;
   const useLabel = el("label", "check"); useLabel.append(use, el("span", null, "Tylko w godzinach"));
   // Pole tekstowe GG:MM zamiast type=time: zawsze zapis 24-godzinny, niezależnie od języka przeglądarki.
@@ -6571,9 +6697,13 @@ function windowEditor(win) {
     const l = el("label"); l.append(c, d); days.append(l);
     return c;
   });
-  const sync = () => { for (const x of [from, to, ...boxes]) x.disabled = !use.checked; };
+  const sync = () => {
+    times.hidden = !use.checked;
+    for (const x of [from, to, ...boxes]) x.disabled = !use.checked;
+  };
   use.onchange = sync; sync();
-  box.append(useLabel, field("Od", from), field("Do (już poza oknem)", to), field("Dni (w które okno się zaczyna)", days));
+  times.append(field("Od", from), field("Do (już poza oknem)", to), field("Dni rozpoczęcia", days));
+  box.append(useLabel, times);
   const read = () => {
     if (!use.checked) return null;
     const mask = boxes.reduce((m, c, i) => m | (c.checked ? 1 << i : 0), 0);
@@ -6584,6 +6714,7 @@ function windowEditor(win) {
 
 function conditionEditor(data, cond) {
   const channel = el("select"), state = el("select");
+  const stateField = field("Stan kanału", state);
   channelOptions(channel, data.channels, cond ? cond.channel : null, (c) => c.binary, "- bez warunku -");
   const fill = () => {
     const c = data.channels.find((x) => String(x.channel) === channel.value);
@@ -6592,21 +6723,26 @@ function conditionEditor(data, cond) {
     state.replaceChildren(...[["1", names[0]], ["0", names[1]]].map(([v, t]) => { const o = el("option", null, t); o.value = v; return o; }));
     state.value = chosen;
     state.disabled = !c;
+    stateField.hidden = !c;
   };
   channel.onchange = fill; fill();
   const box = el("div", "grid");
-  box.append(field("Tylko gdy kanał", channel), field("jest w stanie", state));
+  box.append(field("Tylko gdy kanał", channel), stateField);
   return { box, read: () => (channel.value ? { channel: Number(channel.value), state: Number(state.value) } : null) };
 }
 
 function ruleForm(data, kind, rule, onDone) {
   // Formularz reguły czujnika (kind = "sensor") albo progowej ("level"); rule = edytowana reguła albo null.
-  const form = el("div", "rule-form");
+  const key = rule ? "rule/" + rule.id : "form/" + kind;
+  const sectionStatus = $(kind === "sensor" ? "rules-status" : "level-status");
+  const form = el("form", "rule-form");
   const status = el("div");
+  status.setAttribute("role", "status");
   const top = el("div", "grid");
   let readCause;
   if (kind === "sensor") {
     const source = el("select"), event = el("select");
+    source.required = true;
     channelOptions(source, data.channels, rule ? rule.source : null, (c) => c.binary, "- wybierz kanał -");
     const fill = () => {
       const c = data.channels.find((x) => String(x.channel) === source.value);
@@ -6616,10 +6752,11 @@ function ruleForm(data, kind, rule, onDone) {
       event.value = chosen;
     };
     source.onchange = fill; fill();
-    top.append(field("Gdy kanał", source), field("zgłosi", event));
+    top.append(field("Kanał źródłowy", source), field("Zdarzenie", event));
     readCause = () => ({ source: Number(source.value), event: event.value });
   } else {
     const source = el("select"), measure = el("select");
+    source.required = measure.required = true;
     channelOptions(source, data.channels, rule ? rule.source : null, (c) => c.measures.length > 0, "- wybierz kanał -");
     const fill = () => {
       const c = data.channels.find((x) => String(x.channel) === source.value);
@@ -6629,7 +6766,7 @@ function ruleForm(data, kind, rule, onDone) {
     };
     source.onchange = fill; fill();
     const direction = selectOf([["above", "powyżej"], ["below", "poniżej"]], rule ? rule.direction : "above");
-    const level = el("input"); level.type = "text"; level.inputMode = "decimal"; level.value = rule ? String(rule.level).replace(".", ",") : "";
+    const level = el("input"); level.type = "text"; level.inputMode = "decimal"; level.required = true; level.value = rule ? String(rule.level).replace(".", ",") : "";
     const minutes = el("input"); minutes.type = "number"; minutes.min = 0; minutes.max = 240; minutes.value = rule ? rule.minutes : 0;
     top.append(field("Kanał pomiaru", source), field("Pomiar", measure), field("Gdy wartość", direction), field("Próg", level),
       field("Przez (minuty, 0 = od razu)", minutes));
@@ -6637,85 +6774,168 @@ function ruleForm(data, kind, rule, onDone) {
   }
   const effect = el("div", "grid");
   const picker = actionPicker(data, rule ? { target: rule.target, action: rule.action, value: rule.value } : null, () => {});
+  picker.channel.required = true;
   effect.append(field("Kanał celu", picker.channel), field("Akcja", picker.action), field("Wartość (%)", picker.value));
   picker.refresh();
+  const optional = el("details", "rule-options");
+  const extra = el("div", "grid");
   let autoOff = null;
   if (kind === "sensor") {
     autoOff = el("input"); autoOff.type = "number"; autoOff.min = 0; autoOff.max = 86400; autoOff.value = rule && rule.auto_off ? rule.auto_off : "";
     autoOff.placeholder = "bez";
-    effect.append(field("Wyłącz cel po (s)", autoOff, "Liczone od ostatniego wyzwolenia; czeka, dopóki źródło trwa w stanie wyzwalającym (np. ruch nadal wykryty)."));
+    extra.append(field("Wyłącz cel po (s)", autoOff, "Od ostatniego wyzwolenia. Cel pozostaje włączony, dopóki trwa zdarzenie."));
   }
   const cond = conditionEditor(data, rule ? rule.condition : null);
   const win = windowEditor(rule ? rule.window : null);
+  optional.open = !!(rule?.condition || rule?.window || rule?.auto_off);
+  optional.append(el("summary", null, "Dodatkowe warunki"), cond.box, win.box);
+  if (extra.children.length) optional.append(extra);
   const buttons = el("div", "actions");
   buttons.style.justifyContent = "flex-start";
   const save = el("button", "primary", rule ? "Zapisz zmiany" : "Dodaj regułę");
-  save.onclick = () => {
+  save.type = "submit";
+  form.onsubmit = async event => {
+    event.preventDefault();
     const target = picker.read();
     if (!target) { notice(status, "bad", "Wybierz kanał celu i akcję."); return; }
-    const payload = { ...(rule ? { id: rule.id, enabled: rule.enabled } : {}), ...readCause(), ...target, condition: cond.read(), window: win.read() };
+    const current = actionsUi.data.rules[kind === "sensor" ? "rules" : "level_rules"].find(r => r.id === rule?.id);
+    const payload = { ...(rule ? { id: rule.id, enabled: current?.enabled ?? rule.enabled } : {}),
+      ...readCause(), ...target, condition: cond.read(), window: win.read() };
     if (autoOff) payload.auto_off = Number(autoOff.value || 0);
-    actionsAct(async () => { await post(kind === "sensor" ? "/api/rules" : "/api/level-rules", payload); onDone(); }, status, "form/" + kind);
+    const saved = await actionsAct(async () => {
+      await post(kind === "sensor" ? "/api/rules" : "/api/level-rules", payload);
+      onDone();
+    }, status, key);
+    if (saved) notice(sectionStatus, "ok", rule ? "Zapisano regułę." : "Dodano regułę.");
   };
   const cancel = el("button", null, "Anuluj");
-  cancel.onclick = () => { actionsUi.editing.delete("form/" + kind); onDone(); actionsLoad(true); };
+  cancel.type = "button";
+  cancel.onclick = () => {
+    actionsUi.editing.delete(key);
+    actionsUi.reset.add(key);
+    onDone();
+    actionsRender();
+  };
   buttons.append(save, cancel);
-  form.append(top, effect, cond.box, win.box, buttons, status);
-  form.addEventListener("input", () => actionsUi.editing.add("form/" + kind));
-  form.addEventListener("change", () => actionsUi.editing.add("form/" + kind));
+  form.append(actionFieldset("Wyzwalacz", top), actionFieldset("Działanie", effect), optional, buttons, status);
+  form.addEventListener("input", () => actionsUi.editing.add(key));
+  form.addEventListener("change", () => actionsUi.editing.add(key));
   return form;
 }
 
-function ruleLine(r, data, kind) {
-  const line = el("div", "rule-line" + (r.enabled ? "" : " off"));
-  const sw = el("label", "switch");
-  const input = el("input"); input.type = "checkbox"; input.checked = r.enabled;
-  input.setAttribute("aria-label", r.enabled ? "Reguła włączona" : "Reguła wyłączona");
-  input.onchange = () => actionsAct(() => post(`/api/rules/${r.id}/enable`, { enabled: input.checked }), $("remotes-status"));
-  sw.append(input, el("span", "knob"));
-  const info = el("div");
-  info.append(el("div", "title", r.text));
+function updateRuleLine(wrap, r) {
+  const info = wrap.querySelector(".rule-info");
+  if (readingSelection(info)) return;
+  const state = info.querySelector(".state");
+  actionText(info.querySelector(".title"), r.text.replace(" -> ", " → "));
+  actionText(state, r.enabled ? "Włączona" : "Wyłączona");
+  state.classList.toggle("ready", r.enabled);
+  state.classList.toggle("off", !r.enabled);
   const meta = [...r.extra];
   if (!r.usable) meta.push("kanał niedostępny");
   if (r.paused) meta.push("wstrzymana na 10 min (zbyt częste uruchomienia)");
   if (r.blocked) meta.push(r.blocked);
   if (r.waiting) meta.push("odliczanie czasu trwania");
-  if (r.last_fired) meta.push(`ostatnio: ${timeAgo(r.last_fired)}`);
-  if (meta.length) info.append(el("div", "meta", meta.join(" · ")));
+  if (r.last_fired) meta.push("ostatnio " + timeAgo(r.last_fired));
+  const detail = info.querySelector(".rule-meta");
+  actionText(detail, meta.join(" · "));
+  detail.hidden = !meta.length;
+  const input = wrap.querySelector("input[role=switch]");
+  if (input) input.checked = r.enabled;
+}
+
+function ruleLine(r, data, kind) {
+  const key = "rule/" + r.id;
+  const endpoint = "/api/rules/" + r.id;
+  const status = $(kind === "sensor" ? "rules-status" : "level-status");
+  const wrap = el("article", "action-rule");
+  const line = el("div", "rule-line");
+  const sw = el("label", "switch");
+  const input = el("input");
+  input.type = "checkbox";
+  input.id = "rule-enable-" + r.id;
+  input.setAttribute("role", "switch");
+  input.setAttribute("aria-label", "Reguła aktywna - " + r.text);
+  input.disabled = readOnly();
+  input.onchange = async () => {
+    const saved = await actionsAct(() => post(endpoint + "/enable", { enabled: input.checked }), status);
+    if (!saved) input.checked = !input.checked;
+  };
+  sw.append(input, el("span", "knob"));
+  const info = el("div", "rule-info");
+  const title = el("div", "title");
+  title.id = "rule-heading-" + r.id;
+  wrap.setAttribute("aria-labelledby", title.id);
+  info.append(title, el("div", "state"), el("div", "meta rule-meta"));
   const buttons = el("div", "actions");
   const edit = el("button", null, "Edytuj");
+  edit.id = "rule-edit-" + r.id;
+  edit.setAttribute("aria-label", "Edytuj regułę - " + r.text);
+  edit.setAttribute("aria-expanded", "false");
   const editBox = el("div");
+  editBox.id = "rule-editor-" + r.id;
+  edit.setAttribute("aria-controls", editBox.id);
+  const close = () => {
+    editBox.replaceChildren();
+    edit.setAttribute("aria-expanded", "false");
+    edit.focus({ preventScroll: true });
+  };
   edit.onclick = () => {
-    actionsUi.editing.add("form/" + kind);
-    editBox.replaceChildren(ruleForm(data, kind, r, () => editBox.replaceChildren()));
+    if (editBox.firstChild) {
+      editBox.querySelector("select").focus();
+      return;
+    }
+    const currentData = actionsUi.data;
+    const current = currentData.rules[kind === "sensor" ? "rules" : "level_rules"].find(rule => rule.id === r.id);
+    if (!current) return;
+    actionsUi.editing.add(key);
+    editBox.append(ruleForm(currentData, kind, current, close));
+    edit.setAttribute("aria-expanded", "true");
+    editBox.querySelector("select").focus();
   };
   const test = el("button", null, "Próba");
-  test.title = "Wykonaj akcję reguły teraz (bez sprawdzania warunku i okna)";
-  test.onclick = () => actionsAct(() => post(`/api/rules/${r.id}/test`, {}), $("remotes-status"));
+  test.id = "rule-test-" + r.id;
+  test.title = "Wykonaj akcję teraz, także poza oknem czasowym";
+  test.setAttribute("aria-label", "Próba reguły - " + r.text);
+  test.onclick = () => actionsAct(() => post(endpoint + "/test", {}), status, null, "Zlecono próbę.");
   const remove = el("button", "danger", "Usuń");
-  remove.onclick = () => { if (confirm("Usunąć regułę?")) actionsAct(() => post(`/api/rules/${r.id}/remove`, {}), $("remotes-status")); };
-  buttons.append(edit, test, remove);
+  remove.setAttribute("aria-label", "Usuń regułę - " + r.text);
+  remove.onclick = async () => {
+    if (!confirm("Usunąć regułę „" + r.text + "”?")) return;
+    const saved = await actionsAct(() => post(endpoint + "/remove", {}), status, key, "Usunięto regułę.");
+    if (saved) $(kind === "sensor" ? "actions-rules-heading" : "actions-level-heading").focus({ preventScroll: true });
+  };
+  if (!readOnly()) buttons.append(edit, test, remove);
   line.append(sw, info, buttons);
-  const wrap = el("div");
   wrap.append(line, editBox);
   return wrap;
 }
 
 function renderRules(data) {
   const rd = data.rules;
-  $("rules-count").textContent = rd.rules.length ? `${rd.rules.length}/${rd.limits.rules}` : "";
-  $("level-rules-count").textContent = rd.level_rules.length ? `${rd.level_rules.length}/${rd.limits.level_rules}` : "";
-  if (rd.error) notice($("remotes-status"), "bad", rd.error);
-  $("rules-list").replaceChildren(...(rd.rules.length ? rd.rules.map((r) => ruleLine(r, data, "sensor")) : [el("p", "empty", "Brak reguł czujników.")]));
-  $("level-rules-list").replaceChildren(...(rd.level_rules.length ? rd.level_rules.map((r) => ruleLine(r, data, "level")) : [el("p", "empty", "Brak reguł progowych.")]));
-  for (const [kind, box, details] of [["sensor", "rule-form", "rule-form-box"], ["level", "level-form", "level-form-box"]]) {
-    $(box).replaceChildren(ruleForm(data, kind, null, () => { $(details).open = false; }));
+  for (const [kind, rules, limit, countId, listId, formId, empty] of [
+    ["sensor", rd.rules, rd.limits.rules, "rules-count", "rules-list", "rule-form", "Brak reguł zmiany stanu."],
+    ["level", rd.level_rules, rd.limits.level_rules, "level-rules-count", "level-rules-list", "level-form", "Brak reguł progowych."],
+  ]) {
+    actionText($(countId), rules.length ? rules.length + "/" + limit : "");
+    renderActionRows($(listId), rules.map(r => {
+      const { last_fired, usable, paused, waiting, blocked, ...config } = r;
+      return { key: "rule/" + r.id, config, build: () => ruleLine(r, data, kind), update: row => updateRuleLine(row, r) };
+    }), empty);
+    const details = $(formId + "-box");
+    details.hidden = readOnly();
+    renderActionForm(formId, [data.channels, data.action_labels, data.value_actions, rd.measures],
+      () => ruleForm(data, kind, null, () => {
+        details.open = false;
+        details.querySelector("summary").focus();
+      }), "form/" + kind);
   }
+  if (rd.error && $("rules-status").textContent !== rd.error) notice($("rules-status"), "bad", rd.error);
 }
 
 // --- Akcje lokalne: powiadomienia -----------------------------------------------------------------
 function notifyAccount(nd) {
-  const box = el("div", "rule-form");
+  const box = el("form", "rule-form");
   const grid = el("div", "grid");
   const token = el("input"); token.type = "password"; token.autocomplete = "off"; token.placeholder = nd.token_hint ? `zapisany (${nd.token_hint})` : "30 znaków";
   const user = el("input"); user.type = "password"; user.autocomplete = "off"; user.placeholder = nd.user_hint ? `zapisany (${nd.user_hint})` : "30 znaków";
@@ -6724,31 +6944,45 @@ function notifyAccount(nd) {
   const buttons = el("div", "actions");
   buttons.style.justifyContent = "flex-start";
   const save = el("button", "primary", "Zapisz klucze");
-  save.onclick = () => actionsAct(async () => {
-    await post("/api/notify/account", { token: token.value, user: user.value, device: device.value });
-    token.value = ""; user.value = "";
-  }, $("notify-status"), "notify/account");
+  save.type = "submit";
+  box.onsubmit = event => {
+    event.preventDefault();
+    actionsAct(async () => {
+      await post("/api/notify/account", { token: token.value, user: user.value, device: device.value });
+      token.value = ""; user.value = "";
+    }, $("notify-status"), "notify/account");
+  };
   const test = el("button", null, "Wyślij wiadomość próbną");
+  test.type = "button";
   test.disabled = !nd.configured;
   test.onclick = () => actionsAct(() => post("/api/notify/test", {}), $("notify-status"));
   buttons.append(save, test);
   if (nd.configured) {
     const clear = el("button", "danger", "Usuń klucze");
-    clear.onclick = () => { if (confirm("Usunąć klucze Pushover z bramki?")) actionsAct(() => post("/api/notify/account/clear", {}), $("notify-status")); };
+    clear.type = "button";
+    clear.onclick = () => { if (confirm("Usunąć klucze Pushover z bramki?")) actionsAct(() => post("/api/notify/account/clear", {}), $("notify-status"), "notify/account"); };
     buttons.append(clear);
   }
-  box.append(grid, buttons);
+  box.append(grid, buttons, el("div", "meta notify-result"), el("p", "notice bad notify-blocked"));
   box.addEventListener("input", () => actionsUi.editing.add("notify/account"));
-  const st = nd.status;
-  const parts = [`wysłane: ${st.sent}`, `nieudane: ${st.failed}`, `pominięte: ${st.dropped}`];
-  if (st.last_time) parts.push(`ostatnia próba: ${timeAgo(st.last_time)}${st.last_error ? " - " + st.last_error : ""}`);
-  box.append(el("div", "meta", parts.join(" · ")));
-  if (st.blocked) box.append(el("div", "notice bad", "Pushover odrzucił wiadomość (złe klucze albo limit konta). Wysyłka wstrzymana do zmiany kluczy albo udanej wiadomości próbnej."));
+  if (readOnly()) for (const control of box.elements) control.disabled = true;
   return box;
 }
 
+function updateNotifyAccount(nd) {
+  const result = actionForms.get("notify-account").content.querySelector(".notify-result");
+  if (!result) return;
+  const st = nd.status;
+  const parts = [`wysłane: ${st.sent}`, `nieudane: ${st.failed}`, `pominięte: ${st.dropped}`];
+  if (st.last_time) parts.push(`ostatnia próba: ${timeAgo(st.last_time)}${st.last_error ? " - " + st.last_error : ""}`);
+  if (!readingSelection(result)) actionText(result, parts.join(" · "));
+  const blocked = result.nextElementSibling;
+  blocked.hidden = !st.blocked;
+  actionText(blocked, "Pushover wstrzymał wysyłkę. Zaktualizuj klucze lub wyślij wiadomość próbną.");
+}
+
 function notifySettings(nd) {
-  const box = el("div", "rule-form");
+  const box = el("form", "rule-form");
   const master = el("input"); master.type = "checkbox"; master.checked = nd.enabled;
   const masterLabel = el("label", "check"); masterLabel.append(master, el("span", null, "Powiadomienia włączone"));
   const events = el("div", "days");
@@ -6768,22 +7002,28 @@ function notifySettings(nd) {
   const buttons = el("div", "actions");
   buttons.style.justifyContent = "flex-start";
   const save = el("button", "primary", "Zapisz ustawienia");
-  save.onclick = () => actionsAct(() => post("/api/notify/settings", {
-    enabled: master.checked,
-    events: Object.fromEntries(Object.entries(boxes).map(([k, c]) => [k, c.checked])),
-    offline_min: Number(offline.value), battery_pct: Number(battery.value), quiet: quiet.read(),
-  }), $("notify-status"), "notify/settings");
+  save.type = "submit";
+  box.onsubmit = event => {
+    event.preventDefault();
+    actionsAct(() => post("/api/notify/settings", {
+      enabled: master.checked,
+      events: Object.fromEntries(Object.entries(boxes).map(([k, c]) => [k, c.checked])),
+      offline_min: Number(offline.value), battery_pct: Number(battery.value), quiet: quiet.read(),
+    }), $("notify-status"), "notify/settings");
+  };
   buttons.append(save);
   box.append(masterLabel, field("Zdarzenia bramki", events), grid, quiet.box, hint, buttons);
   box.addEventListener("input", () => actionsUi.editing.add("notify/settings"));
   box.addEventListener("change", () => actionsUi.editing.add("notify/settings"));
+  if (readOnly()) for (const control of box.elements) control.disabled = true;
   return box;
 }
 
 function notifyForm(data) {
   const nd = data.notify;
-  const form = el("div", "rule-form");
+  const form = el("form", "rule-form");
   const status = el("div");
+  status.setAttribute("role", "status");
   const kind = selectOf([["sensor", "zdarzenie czujnika"], ["level", "próg pomiaru"], ["remote", "gest pilota"]], "sensor");
   const cause = el("div", "grid");
   let readCause = () => ({});
@@ -6791,6 +7031,7 @@ function notifyForm(data) {
     cause.replaceChildren();
     if (kind.value === "sensor") {
       const source = el("select"), event = el("select");
+      source.required = true;
       channelOptions(source, data.channels, null, (c) => c.binary, "- wybierz kanał -");
       const fill = () => {
         const c = data.channels.find((x) => String(x.channel) === source.value);
@@ -6802,6 +7043,7 @@ function notifyForm(data) {
       readCause = () => ({ source: Number(source.value), event: event.value });
     } else if (kind.value === "level") {
       const source = el("select"), measure = el("select");
+      source.required = measure.required = true;
       channelOptions(source, data.channels, null, (c) => c.measures.length > 0, "- wybierz kanał -");
       const fill = () => {
         const c = data.channels.find((x) => String(x.channel) === source.value);
@@ -6809,12 +7051,13 @@ function notifyForm(data) {
       };
       source.onchange = fill; fill();
       const direction = selectOf([["above", "powyżej"], ["below", "poniżej"]], "above");
-      const level = el("input"); level.type = "text"; level.inputMode = "decimal";
+      const level = el("input"); level.type = "text"; level.inputMode = "decimal"; level.required = true;
       const minutes = el("input"); minutes.type = "number"; minutes.min = 0; minutes.max = 240; minutes.value = 0;
       cause.append(field("Kanał pomiaru", source), field("Pomiar", measure), field("Gdy wartość", direction), field("Próg", level), field("Przez (minuty)", minutes));
       readCause = () => ({ source: Number(source.value), measure: measure.value, direction: direction.value, level: level.value, minutes: Number(minutes.value || 0) });
     } else {
       const remote = el("select"), gesture = el("select");
+      remote.required = gesture.required = true;
       const remotesList = data.remotes.remotes;
       remote.replaceChildren(...remotesList.map((r) => { const o = el("option", null, r.name || nodeName(r.node_id)); o.value = r.node_id; return o; }));
       const fill = () => {
@@ -6823,7 +7066,7 @@ function notifyForm(data) {
       };
       remote.onchange = fill; fill();
       cause.append(field("Pilot", remote), field("Gest", gesture));
-      readCause = () => ({ node_id: Number(remote.value), gesture: gesture.value });
+      readCause = () => ({ node_id: remote.value, gesture: gesture.value });
     }
   };
   kind.onchange = fillCause; fillCause();
@@ -6834,11 +7077,27 @@ function notifyForm(data) {
   const buttons = el("div", "actions");
   buttons.style.justifyContent = "flex-start";
   const save = el("button", "primary", "Dodaj regułę");
-  save.onclick = () => actionsAct(async () => {
-    await post("/api/notify/rules", { type: kind.value, ...readCause(), priority: Number(priority.value), text: text.value });
+  save.type = "submit";
+  const close = () => {
     $("notify-form-box").open = false;
-  }, status, "form/notify");
-  buttons.append(save);
+    $("notify-form-box").querySelector("summary").focus();
+  };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const saved = await actionsAct(async () => {
+      await post("/api/notify/rules", { type: kind.value, ...readCause(), priority: Number(priority.value), text: text.value });
+      close();
+    }, status, "form/notify");
+    if (saved) notice($("notify-status"), "ok", "Dodano regułę powiadomienia.");
+  };
+  const cancel = el("button", null, "Anuluj");
+  cancel.type = "button";
+  cancel.onclick = () => {
+    actionsUi.editing.delete("form/notify");
+    actionsUi.reset.add("form/notify");
+    close();
+  };
+  buttons.append(save, cancel);
   form.append(field("Rodzaj", kind), cause, effect, buttons, status);
   form.addEventListener("input", () => actionsUi.editing.add("form/notify"));
   form.addEventListener("change", () => actionsUi.editing.add("form/notify"));
@@ -6846,47 +7105,88 @@ function notifyForm(data) {
 }
 
 let notifyAccountShown = false;
+
+function notifyRuleLine(r, nd) {
+  const line = el("article", "action-rule rule-line");
+  const sw = el("label", "switch");
+  const input = el("input");
+  input.type = "checkbox"; input.id = "notify-enable-" + r.id; input.checked = r.enabled;
+  input.setAttribute("role", "switch");
+  input.setAttribute("aria-label", "Powiadomienie aktywne - " + (r.text || r.description));
+  input.disabled = readOnly();
+  const status = $("notify-status");
+  input.onchange = async () => {
+    const saved = await actionsAct(() => post("/api/notify/rules/" + r.id + "/enable", { enabled: input.checked }),
+      status, "notify/" + r.id);
+    if (!saved) input.checked = !input.checked;
+  };
+  sw.append(input, el("span", "knob"));
+  const info = el("div");
+  const title = el("div", "title", r.text || r.description);
+  title.id = "notify-rule-heading-" + r.id;
+  line.setAttribute("aria-labelledby", title.id);
+  info.append(title, el("div", "state " + (r.enabled ? "ready" : "off"), r.enabled ? "Włączona" : "Wyłączona"));
+  info.append(el("div", "meta", (r.text ? r.description + " · " : "") + "priorytet " + nd.priorities[String(r.priority)]));
+  const buttons = el("div", "actions");
+  const test = el("button", null, "Próba");
+  test.id = "notify-test-" + r.id;
+  test.disabled = !nd.configured;
+  test.setAttribute("aria-label", "Próba powiadomienia - " + title.textContent);
+  test.onclick = () => actionsAct(() => post("/api/notify/test", { rule: r.id }), status, null, "Zlecono wiadomość próbną.");
+  const remove = el("button", "danger", "Usuń");
+  remove.setAttribute("aria-label", "Usuń powiadomienie - " + title.textContent);
+  remove.onclick = async () => {
+    if (!confirm("Usunąć regułę powiadomienia „" + title.textContent + "”?")) return;
+    if (await actionsAct(() => post("/api/notify/rules/" + r.id + "/remove", {}), status, "notify/" + r.id, "Usunięto regułę powiadomienia.")) {
+      $("actions-notify-heading").focus({ preventScroll: true });
+    }
+  };
+  if (!readOnly()) buttons.append(test, remove);
+  line.append(sw, info, buttons);
+  return line;
+}
+
 function renderNotify(data) {
   const nd = data.notify;
-  if (nd.error) notice($("notify-status"), "bad", nd.error);
-  $("notify-account").replaceChildren(notifyAccount(nd));
-  $("notify-account-summary").textContent = nd.configured ? `zapisane${nd.token_hint ? " (" + nd.token_hint + ")" : ""}` : "nie wpisane";
-  if (!nd.configured && !notifyAccountShown) $("notify-account-box").open = true;   // bez kluczy formularz od razu widać
+  if (nd.error && $("notify-status").textContent !== nd.error) notice($("notify-status"), "bad", nd.error);
+  actionText($("notify-account-summary"), nd.configured ? "zapisane" + (nd.token_hint ? " (" + nd.token_hint + ")" : "") : "niewpisane");
+  if (!nd.configured && !notifyAccountShown && !readOnly()) $("notify-account-box").open = true;
   notifyAccountShown = true;
-  $("notify-settings").replaceChildren(notifySettings(nd));
-  $("notify-rules-count").textContent = nd.rules.length ? `${nd.rules.length}/${nd.limit}` : "";
-  $("notify-rules").replaceChildren(...(nd.rules.length ? nd.rules.map((r) => {
-    const line = el("div", "rule-line" + (r.enabled ? "" : " off"));
-    const sw = el("label", "switch");
-    const input = el("input"); input.type = "checkbox"; input.checked = r.enabled;
-    input.setAttribute("aria-label", r.enabled ? "Reguła włączona" : "Reguła wyłączona");
-    input.onchange = () => actionsAct(() => post(`/api/notify/rules/${r.id}/enable`, { enabled: input.checked }), $("notify-status"));
-    sw.append(input, el("span", "knob"));
-    const info = el("div");
-    info.append(el("div", "title", r.text || r.description));
-    info.append(el("div", "meta", `${r.text ? r.description + " · " : ""}priorytet: ${nd.priorities[String(r.priority)]}`));
-    const buttons = el("div", "actions");
-    const test = el("button", null, "Próba");
-    test.disabled = !nd.configured;
-    test.onclick = () => actionsAct(() => post("/api/notify/test", { rule: r.id }), $("notify-status"));
-    const remove = el("button", "danger", "Usuń");
-    remove.onclick = () => { if (confirm("Usunąć regułę powiadomienia?")) actionsAct(() => post(`/api/notify/rules/${r.id}/remove`, {}), $("notify-status")); };
-    buttons.append(test, remove);
-    line.append(sw, info, buttons);
-    return line;
-  }) : [el("p", "empty", "Brak reguł powiadomień.")]));
-  $("notify-form").replaceChildren(notifyForm(data));
+
+  renderActionForm("notify-account", [nd.configured, nd.token_hint, nd.user_hint, nd.device],
+    () => notifyAccount(nd), "notify/account");
+  updateNotifyAccount(nd);
+  renderActionForm("notify-settings", [nd.enabled, nd.events, nd.event_labels, nd.offline_min, nd.battery_pct, nd.quiet],
+    () => notifySettings(nd), "notify/settings");
+  actionText($("notify-rules-count"), nd.rules.length ? nd.rules.length + "/" + nd.limit : "");
+  renderActionRows($("notify-rules"), nd.rules.map(r => ({
+    key: "notify/" + r.id, config: [r, nd.configured, nd.priorities], build: () => notifyRuleLine(r, nd),
+  })), "Brak reguł powiadomień.");
+  $("notify-form-box").hidden = readOnly();
+  const remoteGestures = data.remotes.remotes.map(r => [r.node_id, r.name, r.gestures.map(g => [g.key, g.label])]);
+  renderActionForm("notify-form", [data.channels, data.rules.measures, nd.priorities, remoteGestures],
+    () => notifyForm(data), "form/notify");
 }
 
 function renderActionsLog(entries) {
   const box = $("actions-log");
+  const config = JSON.stringify(entries);
+  if (box.actionConfig === config || readingSelection(box)) return;
+  box.actionConfig = config;
   if (!entries.length) { box.replaceChildren(el("p", "empty", "Brak zdarzeń od startu łącznika.")); return; }
-  box.replaceChildren(...entries.map((e) => {
-    const row = el("div", "row");
-    row.append(el("div", "meta", new Date(e.time * 1000).toLocaleString("pl-PL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" })),
-      el("div", "meta", e.kind), el("div", e.ok ? null : "bad", e.text));
-    return row;
-  }));
+  const list = el("ol");
+  list.setAttribute("aria-label", "Zdarzenia od najnowszego");
+  for (const e of entries) {
+    const row = el("li");
+    const timestamp = new Date(e.time * 1000);
+    const time = el("time", null, timestamp.toLocaleString("pl-PL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" }));
+    time.dateTime = timestamp.toISOString();
+    const meta = el("div", "meta");
+    meta.append(time, " · " + e.kind);
+    row.append(meta, el("div", e.ok ? null : "bad", e.ok ? e.text : "Niepowodzenie - " + e.text));
+    list.append(row);
+  }
+  box.replaceChildren(list);
 }
 
 // --- Licznik DTSU -------------------------------------------------------------------------------
