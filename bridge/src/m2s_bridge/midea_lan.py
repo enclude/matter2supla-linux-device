@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import aiohttp
+from msmart.const import DISCOVERY_MSG
 from msmart.device import AirConditioner, CommercialAirConditioner
 from msmart.device.AC.command import StateResponse
 from msmart.device.CC.command import QueryResponse
@@ -124,13 +125,22 @@ class _Discovery(_DiscoverProtocol):
         return list(devices.values())
 
 
-async def discover(ip: str | None = None) -> list[Endpoint]:
+async def discover(ip: str | None = None, *, known_ips: tuple[str, ...] = ()) -> list[Endpoint]:
     """Wykrywanie bez logowania. Przy podanym IP kończy się po odpowiedzi tego modułu."""
     protocol = _Discovery(local_ip(ip) if ip is not None else None)
+    targets = dict.fromkeys(local_ip(addr) for addr in known_ips) if ip is None else ()
     try:
         transport, _ = await asyncio.get_running_loop().create_datagram_endpoint(
             lambda: protocol, local_addr=("0.0.0.0", 0))
         try:
+            # Część modułów odpowiada tylko po IP. W tym samym oknie 3 s sprawdź
+            # zapisane adresy. Wyniki wciąż pochodzą wyłącznie z odpowiedzi UDP.
+            for addr in targets:
+                for port in (6445, 20086):
+                    try:
+                        transport.sendto(DISCOVERY_MSG, (addr, port))
+                    except OSError:
+                        continue
             return await protocol.collect()
         finally:
             transport.close()

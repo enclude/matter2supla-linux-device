@@ -47,6 +47,26 @@ async def test_user_selected_discovery_only(monkeypatch):
     closed.assert_called_once()
 
 
+async def test_broadcast_also_queries_saved_addresses_without_reusing_old_results(monkeypatch):
+    transport = Mock()
+    unused = "10.0.0.18"
+
+    async def open_socket(factory, local_addr):
+        protocol = factory()
+        assert protocol._target == "255.255.255.255"
+        protocol.responses.get = AsyncMock(side_effect=[(IP, b"\x83\x70"), TimeoutError()])
+        return transport, protocol
+
+    monkeypatch.setattr(asyncio.get_running_loop(), "create_datagram_endpoint", open_socket)
+    record = {"device_type": lan.AC, "port": 6444, "device_id": 123}
+    monkeypatch.setattr(lan.Discover, "_get_device_info", AsyncMock(return_value=record))
+    assert await lan.discover(known_ips=(IP, unused, IP)) == [UNIT]
+    assert transport.sendto.call_args_list == [
+        call(lan.DISCOVERY_MSG, (ip, port)) for ip in (IP, unused) for port in (6445, 20086)
+    ]
+    transport.close.assert_called_once()
+
+
 async def test_broadcast_keeps_both_types_only_once(monkeypatch):
     protocol = lan._Discovery(None)
     assert protocol._target == "255.255.255.255"

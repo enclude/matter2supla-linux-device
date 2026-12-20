@@ -177,7 +177,10 @@ class MideaService:
         async with self._setup:
             self._require_enabled()
             self._found.clear()
-            units = await lan.discover(ip)
+            if ip is None and self.saved:
+                units = await lan.discover(known_ips=tuple(item.unit.ip for item in self.saved.values()))
+            else:
+                units = await lan.discover(ip)
             self._found = {unit.id: unit for unit in units[:MAX_UNITS]}
             self._scan_time = time.monotonic()
             return [{"id": unit.id, "ip": unit.ip, "version": unit.version, "paired": unit.id in self.saved}

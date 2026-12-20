@@ -136,6 +136,20 @@ async def test_bad_store_blocks_overwrite(tmp_path):
     assert "sekret" in path.read_text()
 
 
+async def test_automatic_search_uses_saved_ips_until_forgotten(service):
+    await pair(service)
+    restored = midea.MideaService(service.path, AsyncMock())
+    lan.discover.return_value = []
+    assert await restored.discover() == []
+    lan.discover.assert_awaited_with(known_ips=(V3.ip,))
+    await restored.discover(V2.ip)
+    lan.discover.assert_awaited_with(V2.ip)
+    await restored.forget(V3.id)
+    await restored.discover()
+    lan.discover.assert_awaited_with(None)
+    lan.owner_keys.assert_not_awaited()
+
+
 async def test_disable_and_forget_close_offline_and_do_not_erase_other_units(service):
     await pair(service)
     await service.pair(V2.id, "Poddasze", "local")
