@@ -1396,7 +1396,13 @@
       <button type="button" id="backup-now">Zrób kopię teraz</button>
     </div>
     <div id="backup-status"></div>
-    <div id="backups"><p class="empty">Wczytywanie…</p></div>
+    <div id="backups">
+      <div id="backups-recent"><p class="empty">Wczytywanie…</p></div>
+      <details id="backups-older" hidden>
+        <summary id="backups-older-summary">Starsze kopie</summary>
+        <div id="backups-older-list"></div>
+      </details>
+    </div>
     <p class="hint">Kopia zawiera sekrety (parowania Matter, klucze Thread, tożsamość SUPLA) - trzymaj ją w bezpiecznym miejscu. Kopie ręczne: najwyżej trzy, każda znika po 3 dniach.</p>
     <details class="more"><summary>Jak to działa?</summary><p>Kopia zawiera wszystko, czego nie da się odtworzyć, także konfigurację kanałów. Kopie z harmonogramu mają własną rotację. Odtwarzanie: „Odtwórz…” przy kopii, sekcja niżej albo na hoście <code>sudo ./host/restore.sh plik.tar.gz</code>.</p></details>
   </section>
@@ -1494,7 +1500,9 @@
 
 <script>
 function renderBackups(state) {
-  const box = $("backups");
+  const recent = $("backups-recent");
+  const older = $("backups-older");
+  const olderList = $("backups-older-list");
   const request = state.backup_request || {};
   $("backup-now").disabled = !!request.pending && !request.stale;
   $("backup-now").textContent = request.pending && !request.stale ? "Kopia w toku…" : "Zrób kopię teraz";
@@ -1508,14 +1516,16 @@ function renderBackups(state) {
     notice($("backup-status"), "ok", null);
   }
   if (!state.backups.length) {
-    box.replaceChildren(el("p", "empty", "Brak kopii. Pierwsza powstanie zgodnie z harmonogramem (domyślnie codziennie o 03:30)."));
+    recent.replaceChildren(el("p", "empty", "Brak kopii. Pierwsza powstanie zgodnie z harmonogramem (domyślnie codziennie o 03:30)."));
+    older.hidden = true;
+    olderList.replaceChildren();
     return;
   }
   const maint = state.maintenance || {};
   const canRestore = maint.supported && !maintBusy(maint);
   const identityBlocked = !!(state.supla_identity || {}).blocked;
   const shortDate = (t) => new Date(t * 1000).toLocaleString("pl-PL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
-  box.replaceChildren(...state.backups.map((b) => {
+  const rows = state.backups.map((b) => {
     const row = el("div", "row");
     row.style.gridTemplateColumns = "1fr auto";
     const info = el("div");
@@ -1547,7 +1557,12 @@ function renderBackups(state) {
     }
     row.append(info, actions);
     return row;
-  }));
+  });
+  recent.replaceChildren(...rows.slice(0, 3));
+  const rest = rows.slice(3);
+  $("backups-older-summary").textContent = rest.length ? `Starsze kopie (${rest.length})` : "Starsze kopie";
+  olderList.replaceChildren(...rest);
+  older.hidden = !rest.length;
 }
 
 // --- Odtworzenie, stan początkowy, tożsamość SUPLA (maintenance.py, host/maintenance.sh) ---------
