@@ -90,7 +90,7 @@ PINGS_PER_TICK = 5  # najwyżej tyle nowych pytań na takt ...
 PING_SPACING_SEC = 1.0  # ... startujących co sekundę; przy wielu urządzeniach odstęp rośnie (1 s na urządzenie)
 PING_CONCURRENCY = 2
 PING_TIMEOUT_SEC = 8.0
-OFFLINE_PING_SEC = 60.0  # sprawdzanie powrotu niedostępnego urządzenia bez ogłoszenia się
+OFFLINE_PING_DELAYS = (60.0, 120.0, 240.0, 300.0)  # powrót bez ogłoszenia się
 REFRESH_DELAY_SEC = 1.0  # po ponownym dołączeniu urządzenie kończy start, zanim zapytamy o stan
 REFRESH_TIMEOUT_SEC = 5.0
 ZDO_DEVICE_ANNCE = 0x0013
@@ -1326,7 +1326,8 @@ class ZigbeeService:
             if health.pinging or health.refreshing:
                 continue
             if health.offline:
-                wait = OFFLINE_PING_SEC
+                missed = max(0, health.failures - self.settings.ping_failures)
+                wait = OFFLINE_PING_DELAYS[min(missed, len(OFFLINE_PING_DELAYS) - 1)]
             elif health.failures:
                 wait = interval / 2
             else:
@@ -1449,7 +1450,10 @@ class ZigbeeService:
                 health.last_try = self.clock()
                 try:
                     async with asyncio.timeout(PING_TIMEOUT_SEC):
-                        await cluster.read_attributes([attr_id], allow_cache=False)
+                        # Po potwierdzeniu niedostępności pytamy raz. Ponowienia zigpy
+                        # niepotrzebnie uruchamiają kolejne próby szukania trasy.
+                        options = {"retries": 0} if health.offline else {}
+                        await cluster.read_attributes([attr_id], allow_cache=False, **options)
                 except Exception as err:  # noqa: BLE001 - brak odpowiedzi, błąd dostarczenia, błąd radia
                     error = err
         finally:

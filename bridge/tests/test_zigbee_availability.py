@@ -138,6 +138,34 @@ async def test_unplugged_mains_device_goes_offline_after_four_missed_pings(data_
     await stop(task)
 
 
+async def test_offline_probes_back_off_and_stop_retrying_until_return(data_dir, monkeypatch):
+    _, _, gateway, service, clock, task = await start(data_dir, [plug_snapshot(on=True)])
+    plug = gateway.devices[PLUG_IEEE]
+    cluster = plug.cluster(1, 0)
+    read = cluster.read_attributes
+    attempts = []
+
+    async def record(*args, **kwargs):
+        attempts.append(kwargs.get("retries"))
+        return await read(*args, **kwargs)
+
+    monkeypatch.setattr(cluster, "read_attributes", record)
+    plug.unplug()
+    now = clock.now
+    for delay in (180, 90, 90, 90, 60, 120, 240, 300, 300):
+        now += delay
+        assert await tick(service, clock, now - 1) == []
+        assert await tick(service, clock, now) == [(PLUG_IEEE, 0)]
+    assert attempts == [None] * 4 + [0] * 5
+    service._alive(PLUG_IEEE, refresh=False)
+    await settle()
+    assert not service._health[PLUG_IEEE].offline
+    assert service._health[PLUG_IEEE].failures == 0
+    assert await tick(service, clock, now + 180) == [(PLUG_IEEE, 0)]
+    assert attempts[-1] is None
+    await stop(task)
+
+
 async def test_silent_but_answering_device_stays_available(data_dir):
     core, recorder, gateway, service, clock, task = await start(data_dir, [plug_snapshot(on=True)])
     for index in range(1, 6):

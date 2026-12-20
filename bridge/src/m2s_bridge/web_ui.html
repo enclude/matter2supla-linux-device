@@ -4099,6 +4099,7 @@ function zbDetails(d) {
   if (d.transmission) {
     const tx = d.transmission;
     addFact(channels, "Wysyłki do urządzenia", `${tx.sent} od startu obsługi Zigbee, w tym błędów: ${tx.failed}`);
+    if (tx.late) addFact(channels, "Wyniki po zakończeniu oczekiwania", String(tx.late));
     if (tx.radar) {
       const r = tx.radar;
       addFact(channels, "Raporty Tuya", `odległość: ${r.distance}, obecność: ${r.presence}, światło: ${r.light}, pozostałe: ${r.other} · w tym identyczne ramki: ${r.repeats}`);

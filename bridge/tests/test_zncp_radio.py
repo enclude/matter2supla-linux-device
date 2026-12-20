@@ -110,6 +110,42 @@ async def test_restores_backup_with_keys(box, tmp_path, keys_api):
         await app.shutdown()
 
 
+@pytest.mark.parametrize("failed", [False, True])
+async def test_late_confirm_after_cancellation_counted_once(box, tmp_path, monkeypatch, failed):
+    app = await _app(tmp_path)
+    started, release = asyncio.Event(), asyncio.Event()
+    calls = []
+
+    async def delayed(params):
+        calls.append(params)
+        started.set()
+        await release.wait()
+        if failed:
+            raise zncp.NcpError("brak trasy", zncp.E_DELIVERY, 0xD0)
+
+    try:
+        app.add_device(BULB, t.NWK(0xA228))
+        monkeypatch.setattr(app.client, "send", delayed)
+        request = asyncio.create_task(app.send_packet(t.ZigbeePacket(
+            dst=t.AddrModeAddress(addr_mode=t.AddrMode.NWK, address=t.NWK(0xA228)), src_ep=1, dst_ep=1,
+            profile_id=0x0104, cluster_id=0, data=t.SerializableBytes(b"abc"))))
+        await asyncio.wait_for(started.wait(), 1)
+        request.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await request
+        assert str(BULB) not in app.device_transmission
+        release.set()
+        await asyncio.gather(*app._bg_tasks, return_exceptions=True)
+        stats = app.device_transmission[str(BULB)]
+        assert len(calls) == stats["sent"] == stats["late"] == 1
+        assert stats["failed"] == int(failed)
+        if failed:
+            assert stats["last_error"] == "APS 0xD0"
+    finally:
+        release.set()
+        await app.shutdown()
+
+
 async def test_send_packet_mapping_and_errors(box, tmp_path):
     app = await _app(tmp_path)
     try:

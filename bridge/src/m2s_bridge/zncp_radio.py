@@ -467,6 +467,45 @@ class ControllerApplication(zigpy.application.ControllerApplication):
             stats["last_error"] = error
             stats["last_error_at"] = time.time()
 
+    @staticmethod
+    def _delivery_reason(err: zncp.NcpError) -> str:
+        if err.status == zncp.E_DELIVERY and err.stack_code:
+            reason = f"APS 0x{err.stack_code:02X}"
+        elif err.status is not None:
+            reason = f"ZNCP 0x{err.status:02X}"
+        else:
+            reason = "łącze z radiem"
+        return reason
+
+    def _late_delivery(self, ieee: str, task: asyncio.Task[None]) -> None:
+        self._bg_tasks.discard(task)
+        if task.cancelled():
+            return
+        err = task.exception()
+        if err is None:
+            self._record_delivery(ieee)
+        elif isinstance(err, zncp.NcpError):
+            self._record_delivery(ieee, self._delivery_reason(err))
+        else:
+            log.warning("Zigbee: błąd oczekiwania na potwierdzenie (%s)", type(err).__name__)
+            return
+        stats = self.device_transmission[ieee]
+        stats["late"] = stats.get("late", 0) + 1
+
+    async def _send_once(self, params: zncp.SendParams, ieee: str | None) -> None:
+        if ieee is None:
+            await self.client.send(params)
+            return
+        # Anulowanie pytania po 8 s nie cofa ramki w radiu. Zachowaj odbiór
+        # potwierdzenia do limitu SEND, bez ponawiania anulowanego polecenia.
+        task = asyncio.create_task(self.client.send(params))
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            self._bg_tasks.add(task)
+            task.add_done_callback(lambda done: self._late_delivery(ieee, done))
+            raise
+
     async def send_packet(self, packet: t.ZigbeePacket) -> None:
         dst = packet.dst
         assert dst is not None and dst.address is not None
@@ -500,7 +539,7 @@ class ControllerApplication(zigpy.application.ControllerApplication):
                     pending = candidate
             for attempt in range(3):
                 try:
-                    await self.client.send(params)
+                    await self._send_once(params, ieee)
                     if pending and radar and radar.pending is None and time.monotonic() - pending[2] < 2:
                         radar.confirmed = (pending[1], pending[2])
                     self._record_delivery(ieee)
@@ -509,12 +548,7 @@ class ControllerApplication(zigpy.application.ControllerApplication):
                     if err.status in SEND_RETRY_STATUSES and attempt < 2:
                         await asyncio.sleep(0.2 * (attempt + 1))
                         continue
-                    if err.status == zncp.E_DELIVERY and err.stack_code:
-                        reason = f"APS 0x{err.stack_code:02X}"
-                    elif err.status is not None:
-                        reason = f"ZNCP 0x{err.status:02X}"
-                    else:
-                        reason = "łącze z radiem"
+                    reason = self._delivery_reason(err)
                     self._record_delivery(ieee, reason)
                     raise zigpy.exceptions.DeliveryError(f"pudełko Zigbee: {err}",
                                                          status=err.stack_code or err.status) from None
