@@ -152,6 +152,24 @@ Przy pierwszym starcie łącznik nie uruchamia radia, tylko czeka na wybór w pa
 
 [Co zawiera kopia i co sprawdzono na sprzęcie](../dla-rozwijajacych/zigbee-koordynator-na-esp.md#8-import-z-kopii-z2s).
 
+#### Jak odczytać IEEE koordynatora Z2S na ESP32-C6
+
+W Z2S 1.9.8 pole „Network extended PAN ID” identyfikuje sieć. Do importu potrzebujesz adresu radia, które utworzyło tę sieć. Sam plik `zb_storage` nie pozwala go wiarygodnie ustalić.
+
+Jeśli Z2S używało fabrycznego adresu, odczytaj [EUI-64 z układu](https://docs.espressif.com/projects/esp-idf/en/latest/esp32c6/api-reference/system/misc_system_api.html#mac-address). W zestawie S3 + C6 potrzebujesz dostępu do portu programowania C6. Odczyt przerywa pracę bramki, ale nie kasuje pamięci.
+
+1. Zamknij monitor portu i upewnij się, że port jest wolny. Na oryginalnym C6 przytrzymaj BOOT podczas podłączania USB, potem puść przycisk. W ten sposób płytka uruchomi się w trybie programowania.
+2. W Windows sprawdź numer portu w Menedżerze urządzeń. W PowerShellu zastąp `COM7` właściwym portem i wykonaj poniższe polecenia.
+
+    ```powershell
+    py -m pip install "esptool>=5,<6"
+    py -m esptool --port COM7 --no-stub --after no-reset read-mac
+    ```
+
+3. Odszukaj wiersz `MAC` z **8 parami cyfr szesnastkowych**. Usuń dwukropki, zachowując kolejność wszystkich 16 znaków. Pomiń `BASE MAC` (6 par) i `MAC_EXT` (2 pary). Odłącz płytkę.
+
+Jeśli adres koordynatora został kiedyś nadpisany, odczyt fabryczny może być inny. Wtedy potwierdź używany IEEE w dokumentacji poprzedniej instalacji lub w tablicy powiązań urządzenia, które wysyłało raporty bezpośrednio do koordynatora.
+
 ### Przejęcie sieci z Zigbee2MQTT
 
 Urządzenia zostają w dotychczasowej sieci - bez ponownego parowania, o ile przejęcie się uda.
