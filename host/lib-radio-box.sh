@@ -44,7 +44,10 @@ declare -A M2S_PORT_KIND=()       # port -> esp | zigbee-znp | zigbee-ezsp | oth
 declare -A M2S_PORT_BUSY=()       # port -> 0 wolny, 1 otwarty przez inny proces, 2 używany przez tę instalację,
                                   #         3 nie da się sprawdzić (nie root); niewolnych porty nie otwieramy
 declare -A M2S_PORT_WHO=()        # port -> kto go trzyma (proces, pid, kontener) albo klucze z .env
-declare -A M2S_PORT_FW=()         # port -> thread-br | zigbee-rcp | ot_rcp | "" (po m2s_ports_probe)
+declare -A M2S_PORT_FW=()         # port -> thread-br | zigbee-ncp | zigbee-rcp | ot_rcp | "" (po m2s_ports_probe)
+declare -A M2S_PORT_CHIP=()       # port -> esp32c5 | esp32c6 | esp32h2 | "" (rodzaj podany przez firmware)
+declare -A M2S_PORT_CLAIMED=()    # port -> 0 | 1 | "" (czy pudełko ma właściciela)
+declare -A M2S_PORT_NETWORK=()    # port -> 0 | 1 | "" (czy pudełko ma sieć Thread/Zigbee)
 declare -A M2S_PORT_INFO=()       # port -> opis firmware dla człowieka
 
 m2s_configured_ports() {   # wiersze KLUCZ=ścieżka: porty radiowe, których używa ta instalacja (z .env)
@@ -69,7 +72,7 @@ m2s_ports_scan() {   # wypełnia tablice M2S_PORT_*; portów nie otwiera
   local line port stable usb product kind busy who configured
   M2S_PORTS=()
   M2S_PORT_STABLE=(); M2S_PORT_USB=(); M2S_PORT_PRODUCT=(); M2S_PORT_KIND=(); M2S_PORT_BUSY=(); M2S_PORT_WHO=()
-  M2S_PORT_FW=(); M2S_PORT_INFO=()
+  M2S_PORT_FW=(); M2S_PORT_INFO=(); M2S_PORT_CHIP=(); M2S_PORT_CLAIMED=(); M2S_PORT_NETWORK=()
   command -v python3 >/dev/null 2>&1 || return 0
   configured="$(m2s_configured_ports)"
   while IFS= read -r line; do
@@ -80,6 +83,7 @@ m2s_ports_scan() {   # wypełnia tablice M2S_PORT_*; portów nie otwiera
     M2S_PORT_STABLE[$port]="$stable"; M2S_PORT_USB[$port]="$usb"; M2S_PORT_PRODUCT[$port]="$product"
     M2S_PORT_KIND[$port]="$kind"; M2S_PORT_BUSY[$port]="${busy:-3}"; M2S_PORT_WHO[$port]="$who"
     M2S_PORT_FW[$port]=""; M2S_PORT_INFO[$port]="$(m2s_port_busy_text "$port")"
+    M2S_PORT_CHIP[$port]=""; M2S_PORT_CLAIMED[$port]=""; M2S_PORT_NETWORK[$port]=""
   done < <(M2S_CONFIGURED_PORTS="$configured" m2s_radio scan 2>/dev/null || true)
 }
 
@@ -92,25 +96,35 @@ m2s_port_busy_text() {   # m2s_port_busy_text <port>: dlaczego port jest pomini�
 }
 
 m2s_ports_probe() {   # rozpoznaje firmware wolnych płytek ESP: ot_rcp (Spinel, najpierw) albo pudełko (konsola)
-  local port out rc
-  for port in "${M2S_PORTS[@]}"; do
+  local port out rc chip
+  # Bez listy radio-box.sh sprawdza wszystkie wolne porty. Kreator podaje tylko wybrane.
+  if [ "$#" -eq 0 ]; then set -- "${M2S_PORTS[@]}"; fi
+  for port in "$@"; do
     [ "${M2S_PORT_KIND[$port]}" = esp ] || continue
     [ "${M2S_PORT_BUSY[$port]}" = 0 ] || continue
     m2s_box_clear PROBE
     rc=0
     out="$(m2s_radio identify "$port" 2>/dev/null)" || rc=$?
     m2s_kv PROBE "$out"
+    M2S_PORT_FW[$port]=""; M2S_PORT_CHIP[$port]=""; M2S_PORT_CLAIMED[$port]=""; M2S_PORT_NETWORK[$port]=""
     if [ "$rc" = 7 ] || [ "$rc" = 8 ]; then
       M2S_PORT_BUSY[$port]=$((rc == 7 ? 1 : 3)); M2S_PORT_WHO[$port]="$PROBE_busy"
       M2S_PORT_INFO[$port]="$(m2s_port_busy_text "$port")"
     elif [ "$rc" = 0 ] && [ "$PROBE_firmware" = ot_rcp ]; then
       M2S_PORT_FW[$port]=ot_rcp
+      M2S_PORT_CHIP[$port]="$PROBE_chip"
       M2S_PORT_INFO[$port]="ot_rcp: ${PROBE_rcp:-?}"
     elif [ "$rc" = 0 ]; then
       M2S_PORT_FW[$port]="$PROBE_firmware"
+      M2S_PORT_CLAIMED[$port]="$PROBE_claimed"
+      M2S_PORT_NETWORK[$port]="$PROBE_network"
+      chip="${PROBE_chip,,}"; chip="${chip//-/}"
+      case "$chip" in esp32c5|esp32c6|esp32h2) M2S_PORT_CHIP[$port]="$chip" ;; esac
       M2S_PORT_INFO[$port]="pudełko $PROBE_firmware $PROBE_version ($PROBE_chip), id $PROBE_id"
+    elif [ "$rc" = 3 ]; then
+      M2S_PORT_INFO[$port]="stan firmware nieustalony (brak odpowiedzi na Spinel i status)"
     else
-      M2S_PORT_INFO[$port]="płytka bez firmware pudełka ani ot_rcp (albo inny firmware)"
+      M2S_PORT_INFO[$port]="stan firmware nieustalony (błąd odczytu portu)"
     fi
   done
 }
@@ -137,18 +151,18 @@ m2s_box_probe() {   # m2s_box_probe <port>: pola BOX_* z polecenia status; kod 0
   m2s_kv BOX "$out"
 }
 
-m2s_box_wifi() {   # m2s_box_wifi <port> <nazwa sieci> <hasło>: Wi-Fi z konsoli; pola BOX_* po połączeniu
+m2s_box_wifi() {   # m2s_box_wifi <port> <nazwa sieci> <hasło> <id> <odcisk>: Wi-Fi z konsoli; pola BOX_* po połączeniu
   # Argumenty funkcji to zmienne powłoki, nie argumenty procesu; do pomocnika tylko potokiem.
   local out rc=0
   m2s_box_clear BOX
-  out="$(printf '%s\n%s\n' "$2" "$3" | m2s_radio wifi "$1")" || rc=$?
+  out="$(printf '%s\n%s\n' "$2" "$3" | m2s_radio wifi "$1" "$4" "$5")" || rc=$?
   m2s_kv BOX "$out"
   return "$rc"
 }
 
-m2s_box_claim_window() {   # m2s_box_claim_window <port>: otwiera okno przejęcia z konsoli (fizyczny dostęp)
+m2s_box_claim_window() {   # m2s_box_claim_window <port> <id> <odcisk>: otwiera okno przejęcia z konsoli (fizyczny dostęp)
   local out
-  out="$(m2s_radio claim-window "$1")" || return $?
+  out="$(m2s_radio claim-window "$1" "$2" "$3")" || return $?
   m2s_box_clear BOX
   m2s_kv BOX "$out"
 }
@@ -184,7 +198,7 @@ m2s_box_adopt() {   # m2s_box_adopt <hasło panelu> <id> <odcisk z konsoli> [por
   local password="$1" id="$2" fp="$3" port="${4:-}" out rc=0
   if [ -n "$port" ] && [ -e "$port" ] && m2s_box_probe "$port" 2>/dev/null && [ "$BOX_id" = "$id" ] \
       && [ "$BOX_claimed" = 0 ] && [ "${BOX_window:-0}" -lt 120 ]; then
-    m2s_box_claim_window "$port" >/dev/null 2>&1 || true
+    m2s_box_claim_window "$port" "$id" "$fp" >/dev/null 2>&1 || true
   fi
   out="$(m2s_panel "$password" panel-adopt "$id" "$fp")" || rc=$?
   m2s_kv ADOPT "$out"

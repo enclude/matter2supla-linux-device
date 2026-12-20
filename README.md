@@ -50,7 +50,7 @@ Wszystkie usługi działają w kontenerach (`docker compose`) w sieci hosta - Ma
 
 Skrót dla Raspberry Pi; wersja krok po kroku, z wyjaśnieniami: [docs/pierwsze-kroki/instalacja.md](docs/pierwsze-kroki/instalacja.md).
 
-1. **Radio.** Wgraj potrzebny firmware na płytkę prosto z przeglądarki: **<https://matter2supla.zjawa.tech>**. Strona obsługuje radio Thread po USB, radio Zigbee i pudełko radiowe Thread lub Zigbee po Wi-Fi. Uwaga: wgranie kasuje dotychczasowy firmware płytki. Wybór płytki: [docs/pierwsze-kroki/sprzet.md](docs/pierwsze-kroki/sprzet.md); samodzielna budowa i wgranie przez esptool: [docs/pierwsze-kroki/radio.md](docs/pierwsze-kroki/radio.md).
+1. **Radio.** Od wersji 0.11.0 [kreator](docs/pierwsze-kroki/instalacja.md#wykrywanie-i-przygotowanie-radia-przez-usb) wykrywa radia USB, proponuje użycie gotowej płytki lub wgranie firmware po potwierdzeniu. Możesz też wgrać potrzebny firmware na płytkę prosto z przeglądarki: **<https://matter2supla.zjawa.tech>**. Strona obsługuje radio Thread po USB, radio Zigbee i pudełko radiowe Thread lub Zigbee po Wi-Fi. Uwaga: wgranie kasuje dotychczasowy firmware płytki. Wybór płytki: [docs/pierwsze-kroki/sprzet.md](docs/pierwsze-kroki/sprzet.md); samodzielna budowa i wgranie przez esptool: [docs/pierwsze-kroki/radio.md](docs/pierwsze-kroki/radio.md).
 
 2. **Instalacja.** Na Raspberry Pi (Debian, Ubuntu albo Raspberry Pi OS, 64-bit, w sieci lokalnej) jedno polecenie:
 
@@ -58,7 +58,7 @@ Skrót dla Raspberry Pi; wersja krok po kroku, z wyjaśnieniami: [docs/pierwsze-
    curl -fsSL https://raw.githubusercontent.com/enclude/matter2supla-linux-device/main/install.sh | sudo bash
    ```
 
-   Skrypt pobiera najnowsze wydanie jako root do `/opt/matter2supla` i uruchamia kreator: pyta o interfejs sieci, panel, radio Thread (pudełko w Wi-Fi albo dongle USB), Zigbee, Bluetooth i konto SUPLA, pokazuje podsumowanie i dopiero po potwierdzeniu instaluje Dockera, ustawia system, tworzy sieć Thread, uruchamia usługi i włącza codzienną kopię zapasową. Pudełku radiowemu podłączonemu kablem ustawia Wi-Fi i przejmuje je. Ponowne uruchomienie niczego nie nadpisuje. Kto woli najpierw przeczytać skrypt, pobiera go `curl -fsSLo` i uruchamia `sudo bash m2s-install.sh`. Opis, pytania i opcje bez pytań: [docs/pierwsze-kroki/instalacja.md](docs/pierwsze-kroki/instalacja.md).
+   Skrypt pobiera najnowsze wydanie jako root do `/opt/matter2supla` i uruchamia kreator: pyta o interfejs sieci, panel, radio Thread (pudełko w Wi-Fi albo dongle USB), Zigbee, Bluetooth i konto SUPLA, pokazuje podsumowanie i dopiero po potwierdzeniu instaluje Dockera, ustawia system, tworzy sieć Thread, uruchamia usługi i włącza codzienną kopię zapasową. Pudełku radiowemu podłączonemu kablem ustawia Wi-Fi i przejmuje je. Przy ponownym uruchomieniu sprawdź proponowane zmiany w podsumowaniu. Kto woli najpierw przeczytać skrypt, pobiera go `curl -fsSLo` i uruchamia `sudo bash m2s-install.sh`. Opis, pytania i opcje bez pytań: [docs/pierwsze-kroki/instalacja.md](docs/pierwsze-kroki/instalacja.md).
 
    Katalog projektu musi należeć do roota (skrypty hosta działają jako root i sprawdzają to przy każdym uruchomieniu); nie instaluj w katalogu domowym. Odtwarzanie i stan początkowy z panelu są domyślnie wyłączone (`M2S_HOST_MAINTENANCE=1` w `.env` je włącza); kopie działają zawsze. Opis: [docs/informacje/bezpieczenstwo.md](docs/informacje/bezpieczenstwo.md).
 

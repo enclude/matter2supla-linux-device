@@ -124,7 +124,7 @@ elif [ "$WIFI" = ask ] && [ -z "$SSID" ]; then
 fi
 if [ "$WIFI" != keep ]; then
   say "Łączenie pudełka z siecią Wi-Fi (do 30 s)..."
-  if ! m2s_box_wifi "$PORT" "$SSID" "$PASS"; then
+  if ! m2s_box_wifi "$PORT" "$SSID" "$PASS" "$ID" "$FP"; then
     echo "Pudełko nie połączyło się z siecią (${BOX_result:-błąd}) - jego ustawienia Wi-Fi bez zmian." >&2
     exit 1
   fi

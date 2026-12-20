@@ -5,12 +5,13 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Kreator instalacji bramki: pyta (po polsku, z wykrytymi wartościami domyślnymi), pokazuje podsumowanie
 # i dopiero po potwierdzeniu instaluje - przez host/install.sh (ten sam silnik co instalacja bez pytań).
-# Pudełko radiowe podłączone kablem USB dostaje Wi-Fi z konsoli, a potem jest przejmowane przez bramkę
+# Po wyborze radia USB kreator może przygotować wgranie firmware. Pudełko radiowe podłączone kablem
+# USB dostaje Wi-Fi z konsoli, a potem jest przejmowane przez bramkę
 # z odciskiem certyfikatu odczytanym kablem. Ponowne uruchomienie jest bezpieczne: .env, dane, parowania
 # i sieć Thread zostają, zmieniają się tylko wybrane ustawienia.
 #
 # Użycie: sudo ./host/wizard.sh [opcje]           (zwykle przez ./install.sh z katalogu głównego repozytorium)
-#   --yes                  bez pytań: wartości z opcji, a poza nimi wykryte/domyślne (potrzebne bez terminala)
+#   --yes                  bez pytań i bez wgrywania firmware: opcje, wartości wykryte i domyślne
 #   --iface=NAZWA          interfejs LAN (domyślnie ten z trasy domyślnej)
 #   --panel=lan|local      panel w sieci lokalnej (domyślnie) albo tylko na tym urządzeniu
 #   --password=generate|keep  hasło panelu: wylosuj (domyślnie w nowej instalacji) albo zostaw obecne;
@@ -23,7 +24,7 @@
 #   --no-adopt             nie przejmuj pudełka automatycznie (tylko Wi-Fi; przejęcie w panelu)
 #   --zigbee=none|ncp|ncp-usb|usb|esp  Zigbee: bez, pudełko Zigbee z koordynatorem w Wi-Fi, ta sama płytka
 #                          przy USB, dongle USB, płytka ESP z ot_rcp przy USB
-#   --zigbee-port=PORT     port radia Zigbee (dongla albo płytki ESP)
+#   --zigbee-port=PORT     port dongla, płytki ESP lub pudełka Zigbee przy kablu
 #   --zigbee-radio=znp|ezsp  rodzaj dongla Zigbee (domyślnie z nazwy produktu)
 #   --bluetooth=phone|host|none  parowanie: telefon, adapter tego komputera, bez Bluetootha
 #   --backup=GG:MM|off     godzina codziennej kopii zapasowej (domyślnie 03:30)
@@ -48,6 +49,8 @@ cd "$DIR"
 . host/lib-thread-mode.sh
 # shellcheck source=host/lib-radio-box.sh
 . host/lib-radio-box.sh
+# shellcheck source=host/lib-usb-flash.sh
+. host/lib-usb-flash.sh
 m2s_require_safe_layout
 
 SYSFS="${M2S_SYSFS:-/sys}"
@@ -159,7 +162,7 @@ choose() {   # choose ZMIENNA "pytanie" domyślny-klucz klucz1 "opis1" klucz2 "o
     ask answer "Wybór (numer, Enter = domyślny)" ""
     if [ -z "$answer" ]; then printf -v "$var" '%s' "$default"; return; fi
     if [[ "$answer" =~ ^[0-9]+$ ]] && [ "$answer" -ge 1 ] && [ "$answer" -le "${#keys[@]}" ]; then
-      n=$((answer - 1)); key="${keys[$n]}"; printf -v "$var" '%s' "$key"; return
+      n=$((10#$answer - 1)); key="${keys[$n]}"; printf -v "$var" '%s' "$key"; return
     fi
     out "Wpisz numer od 1 do ${#keys[@]}."
   done
@@ -180,11 +183,18 @@ fi
 EXISTING=0
 [ -f .env ] && EXISTING=1
 env_now() { m2s_env_get "$1" 2>/dev/null || true; }
-CUR_MODE=""; CUR_COMPOSE=""; CUR_HOST=""
+CUR_MODE=""; CUR_COMPOSE=""; CUR_HOST=""; CUR_ZIGBEE=none; CUR_BLUETOOTH=none
 if [ "$EXISTING" = 1 ]; then
   CUR_MODE="$(thread_mode)"
   CUR_COMPOSE="$(env_now COMPOSE_FILE)"
   CUR_HOST="$(m2s_bridge_read config/devices.yaml 2>/dev/null | sed -n '/^web:/,/^[a-z]/ s/^  host: *//p' | head -1 | tr -d "\"' " || true)"
+  case "$CUR_COMPOSE" in
+    *zigbee-ncp-usb*) CUR_ZIGBEE=ncp-usb ;; *zigbee-ncp*) CUR_ZIGBEE=ncp ;;
+    *zigbee-usb*) CUR_ZIGBEE=usb ;; *zigbee-esp*) CUR_ZIGBEE=esp ;; *zigbee-box*) CUR_ZIGBEE=box ;;
+  esac
+  case "$CUR_COMPOSE" in
+    *ble-proxy*) CUR_BLUETOOTH=phone ;; *bluetooth.yml*) CUR_BLUETOOTH=host ;;
+  esac
 fi
 
 # --- wykrywanie ------------------------------------------------------------------------------------------
@@ -285,10 +295,38 @@ SHOW_PASSWORD=0
 # --- radia ---------------------------------------------------------------------------------------------
 section "3. Radio Thread"
 SCANNED=0
+declare -A CHECKED_PORTS=()
 scan_radios() {
-  out "Szukam płytek i dongli USB (pudełka odpowiadają na konsoli, dongle ot_rcp na zapytanie Spinel)..."
+  local port requested
+  local -a probe_ports=() other_ports=()
+  out "Szukam płytek i dongli USB..."
   m2s_ports_scan
-  m2s_ports_probe
+  CHECKED_PORTS=()
+  for port in "${M2S_PORTS[@]}"; do
+    [ "${M2S_PORT_KIND[$port]}" = esp ] && [ "${M2S_PORT_BUSY[$port]}" = 0 ] || continue
+    if [ "$EXISTING" = 0 ] || [ "${1:-}" = probe ]; then
+      probe_ports+=("$port")
+      continue
+    fi
+    for requested in "$THREAD_PORT" "$BOX_PORT" "$ZIGBEE_PORT"; do
+      if [[ -n "$requested" && "$requested" -ef "$port" ]]; then
+        probe_ports+=("$port")
+        continue 2
+      fi
+    done
+    other_ports+=("$port")
+  done
+  if [ "$TTY" = 1 ] && [ "${#other_ports[@]}" -gt 0 ]; then
+    out "Odpytanie wolnego portu może zresetować płytkę z mostkiem CH340."
+    if yesno "Sprawdzić firmware pozostałych płytek USB?" n; then
+      probe_ports+=("${other_ports[@]}")
+    fi
+  fi
+  if [ "${#probe_ports[@]}" -gt 0 ]; then
+    out "Sprawdzam odpowiedzi firmware na portach USB..."
+    m2s_ports_probe "${probe_ports[@]}"
+    for port in "${probe_ports[@]}"; do CHECKED_PORTS[$port]=1; done
+  fi
   SCANNED=1
   if [ "${#M2S_PORTS[@]}" -eq 0 ]; then
     out "  (brak portów szeregowych USB)"
@@ -296,9 +334,10 @@ scan_radios() {
     for port in "${M2S_PORTS[@]}"; do out "  $(m2s_port_label "$port")"; done
   fi
 }
-ports_with() {   # ports_with <firmware|rodzaj>: porty z danym firmware albo rodzajem USB
+ports_with() {   # ports_with <firmware|rodzaj>: dostępne porty z danym firmware albo rodzajem USB
   local port
   for port in "${M2S_PORTS[@]}"; do
+    [ "${M2S_PORT_BUSY[$port]}" = 0 ] || continue
     [ "${M2S_PORT_FW[$port]}" = "$1" ] || [ "${M2S_PORT_KIND[$port]}" = "$1" ] && echo "$port"
   done
   return 0
@@ -320,8 +359,8 @@ if [ -z "$THREAD" ]; then
   if [ "$TTY" = 1 ]; then
     [ "$EXISTING" = 1 ] && out "Ta instalacja używa: $([ "$CUR_MODE" = box ] && echo "pudełka radiowego w sieci" || echo "dongla USB z otbr")."
     choose THREAD "Skąd bramka ma radio Thread?" "$THREAD" \
-      box "pudełko radiowe w sieci Wi-Fi (ESP32-C6/C5 z firmware pudełka) - bez urządzeń USB przy serwerze, zalecane" \
       usb "dongle USB z firmware ot_rcp przy tym komputerze (sprawdzone najdłużej)" \
+      box "pudełko radiowe w sieci Wi-Fi (ESP32-C6/C5 z firmware pudełka) - bez urządzeń USB przy serwerze, zalecane" \
       none "na razie bez radia Thread (tylko urządzenia Matter over Wi-Fi; radio można dodać później)"
   fi
 fi
@@ -345,17 +384,81 @@ choose_port() {   # choose_port ZMIENNA "pytanie" port...: wybór portu z listy 
   fi
 }
 
+scanned_port() {
+  local port
+  for port in "${M2S_PORTS[@]}"; do
+    if [[ "$1" -ef "$port" ]]; then return 0; fi
+  done
+  return 1
+}
+
+FLASH_PORTS=()
+declare -A FLASH_KIND=() FLASH_DEVICE=() FLASH_ID=()
+pick_esp_port() {   # zmienna wyboru, rodzaj firmware, pytanie, porty zarezerwowane przez inne radio
+  local result="$1" kind="$2" question="$3" requested="${!1}" port selected="" other identity
+  shift 3
+  local -a compatible=() candidates=()
+  printf -v "$result" '%s' ""
+  for port in "${M2S_PORTS[@]}"; do
+    if [[ -n "$requested" && ! "$requested" -ef "$port" ]]; then
+      continue
+    fi
+    for other in "$@"; do
+      if [[ -n "$other" && "$other" -ef "$port" ]]; then
+        continue 2
+      fi
+    done
+    [ "${M2S_PORT_KIND[$port]}" = esp ] || continue
+    [ "${M2S_PORT_BUSY[$port]}" = 0 ] || continue
+    if [ "${M2S_PORT_FW[$port]}" = "$kind" ]; then
+      compatible+=("$port")
+    elif [ "$TTY" = 1 ] && [ "${CHECKED_PORTS[$port]:-0}" = 1 ]; then
+      if [ "$kind" != ot_rcp ] && [ "${M2S_PORT_USB[$port]}" = 303a:1001 ]; then
+        out "  $port: natywne USB Espressif. Firmware $kind z wydania udostępnia konsolę na UART0."
+        out "  Dla XIAO ESP32-C6 użyj zewnętrznego adaptera USB-UART podłączonego do UART0"
+        out "  albo wgraj wariant z konsolą USB Serial/JTAG ręcznie, a potem wróć do kreatora."
+        continue
+      fi
+      case "${M2S_PORT_FW[$port]}" in
+        thread-br|zigbee-ncp|zigbee-rcp)
+          if [ "${M2S_PORT_CLAIMED[$port]:-}" != 0 ] || [ "${M2S_PORT_NETWORK[$port]:-}" != 0 ]; then
+            out "  $port: do zmiany firmware pudełko musi być zwolnione i bez zapisanej sieci."
+            continue
+          fi ;;
+      esac
+      candidates+=("$port")
+    fi
+  done
+  if [ "${#compatible[@]}" -eq 0 ] && [ "${#candidates[@]}" -eq 0 ]; then return 0; fi
+  choose_port selected "$question" "${compatible[@]}" "${candidates[@]}"
+  if [ "${M2S_PORT_FW[$selected]}" = "$kind" ]; then
+    printf -v "$result" '%s' "${requested:-$selected}"
+    return 0
+  fi
+  out "  $(m2s_port_label "$selected")"
+  out "Wgranie firmware skasuje całą pamięć radia. Przed zapisem sprawdzę, czy jest pusta."
+  if yesno "Zaplanować wgranie $kind na $selected?" n; then
+    if ! identity="$(m2s_radio usb-identity "$selected")"; then
+      out "Pominięto wgrywanie. Nie udało się potwierdzić tożsamości portu $selected."
+      return 0
+    fi
+    FLASH_PORTS+=("$selected")
+    FLASH_KIND[$selected]="$kind"
+    FLASH_DEVICE[$selected]="$(m2s_port_path "$selected")"
+    FLASH_ID[$selected]="$identity"
+    printf -v "$result" '%s' "$selected"
+  fi
+}
+
 THREAD_DEVICE=""
-if [ "$THREAD" = usb ] && [ "$EXISTING" = 0 ] || { [ "$THREAD" = usb ] && [ -n "$THREAD_PORT" ]; }; then
-  if [ -z "$THREAD_PORT" ]; then
-    mapfile -t CANDIDATES < <({ ports_with ot_rcp; for p in "${M2S_PORTS[@]}"; do
-      [ "${M2S_PORT_KIND[$p]}" = esp ] && [ -z "${M2S_PORT_FW[$p]}" ] && echo "$p"; done; } | awk '!seen[$0]++')
-    if [ "${#CANDIDATES[@]}" -eq 0 ]; then
+if [ "$THREAD" = usb ] && { [ "$EXISTING" = 0 ] || [ -n "$THREAD_PORT" ]; }; then
+  if [ -z "$THREAD_PORT" ] || scanned_port "$THREAD_PORT"; then
+    pick_esp_port THREAD_PORT ot_rcp "Który port to dongle Thread?" "$ZIGBEE_PORT"
+    if [ -z "$THREAD_PORT" ]; then
       echo "Nie widzę dongla Thread (płytki ESP z ot_rcp). Podłącz go i uruchom kreator ponownie, wgraj firmware" >&2
       echo "ze strony $FLASHER („Radio Thread po USB”) albo wybierz pudełko radiowe (--thread=box)." >&2
       exit 2
     fi
-    choose_port THREAD_PORT "Który port to dongle Thread?" "${CANDIDATES[@]}"
   fi
   THREAD_DEVICE="$(m2s_port_path "$THREAD_PORT")"
 fi
@@ -363,19 +466,20 @@ fi
 # Pudełka przy kablu: Wi-Fi z konsoli i przejęcie. Pudełko Thread przy wyborze pudełka, pudełko Zigbee - niżej.
 BOX_THREAD_PORT=""
 if [ "$THREAD" = box ]; then
-  if [ -n "$BOX_PORT" ]; then
-    BOX_THREAD_PORT="$BOX_PORT"
-  elif [ "${#THREAD_BOXES[@]}" -gt 0 ]; then
-    choose_port BOX_THREAD_PORT "Które pudełko ustawić?" "${THREAD_BOXES[@]}"
-  elif [ "$TTY" = 1 ] && [ "$SCANNED" = 1 ]; then
+  BOX_THREAD_PORT="$BOX_PORT"
+  if [ -z "$BOX_PORT" ] || scanned_port "$BOX_PORT"; then
+    pick_esp_port BOX_THREAD_PORT thread-br "Które pudełko Thread ustawić?" "$ZIGBEE_PORT"
+  fi
+  if [ -z "$BOX_THREAD_PORT" ] && [ "$TTY" = 1 ] && [ "$SCANNED" = 1 ] && [ "$EXISTING" = 0 ]; then
     out "Pudełko Thread przy kablu USB nie zostało znalezione. Jeśli masz płytkę z firmware pudełka ($FLASHER,"
     out "„Pudełko radiowe Thread”), podłącz ją teraz kablem do tego komputera - kreator ustawi jej Wi-Fi i przejmie ją."
     while yesno "Sprawdzić porty ponownie?" n; do
-      scan_radios
-      mapfile -t THREAD_BOXES < <(ports_with thread-br)
+      scan_radios probe
       mapfile -t ZIGBEE_BOXES < <(ports_with zigbee-ncp)
       mapfile -t ZIGBEE_RCP_BOXES < <(ports_with zigbee-rcp)
-      if [ "${#THREAD_BOXES[@]}" -gt 0 ]; then choose_port BOX_THREAD_PORT "Które pudełko ustawić?" "${THREAD_BOXES[@]}"; break; fi
+      BOX_THREAD_PORT="$BOX_PORT"
+      pick_esp_port BOX_THREAD_PORT thread-br "Które pudełko Thread ustawić?" "$ZIGBEE_PORT"
+      [ -z "$BOX_THREAD_PORT" ] || break
     done
   fi
   [ -n "$BOX_THREAD_PORT" ] || out "Pudełko przejmiesz później: podłącz je kablem i uruchom sudo ./host/radio-box.sh (albo zakładka Radia w panelu)."
@@ -383,11 +487,7 @@ fi
 
 section "4. Zigbee"
 if [ -z "$ZIGBEE" ]; then
-  ZIGBEE=none
-  case "$CUR_COMPOSE" in
-    *zigbee-ncp-usb*) ZIGBEE=ncp-usb ;; *zigbee-ncp*) ZIGBEE=ncp ;;
-    *zigbee-usb*) ZIGBEE=usb ;; *zigbee-esp*) ZIGBEE=esp ;; *zigbee-box*) ZIGBEE=box ;;
-  esac
+  ZIGBEE="$CUR_ZIGBEE"
   mapfile -t ZB_DONGLES < <(ports_with zigbee-znp; ports_with zigbee-ezsp)
   [ "$EXISTING" = 0 ] && [ "${#ZB_DONGLES[@]}" -gt 0 ] && ZIGBEE=usb
   [ "$EXISTING" = 0 ] && [ "${#ZIGBEE_BOXES[@]}" -gt 0 ] && ZIGBEE=ncp
@@ -398,59 +498,74 @@ if [ -z "$ZIGBEE" ]; then
     [ "$ZIGBEE" = box ] && ZB_KEEP_BOX=(box "pudełko Zigbee w sieci Wi-Fi - bez zmian (wycofane; urządzenia na baterii i parowanie tylko z radiem przy USB)")
     choose ZIGBEE "Urządzenia Zigbee (przejęcie sieci z Zigbee2MQTT robi się potem w panelu):" "$ZIGBEE" \
       none "bez Zigbee" \
-      ncp "pudełko Zigbee z koordynatorem w sieci Wi-Fi (ESP32-C5/C6) - bez urządzeń USB przy serwerze" \
       ncp-usb "płytka z firmware pudełka Zigbee z koordynatorem przy USB" \
       usb "dongle USB (Sonoff ZBDongle-P albo ZBDongle-E)" \
       esp "płytka ESP32-C5/C6/H2 z ot_rcp przy USB (Ziggurat, eksperymentalne)" \
+      ncp "pudełko Zigbee z koordynatorem w sieci Wi-Fi (ESP32-C5/C6) - bez urządzeń USB przy serwerze" \
       "${ZB_KEEP_BOX[@]}"
   fi
 fi
-ZIGBEE_DEVICE=""; BOX_ZIGBEE_PORT=""
+ZIGBEE_DEVICE=""; BOX_ZIGBEE_PORT=""; KEEP_ZIGBEE=0
+if [ "$EXISTING" = 1 ] && [ "$ZIGBEE" = "$CUR_ZIGBEE" ] && [ -z "$ZIGBEE_PORT$ZIGBEE_RADIO" ]; then
+  KEEP_ZIGBEE=1
+fi
 case "$ZIGBEE" in
   usb)
-    if [ -z "$ZIGBEE_PORT" ]; then
-      mapfile -t ZB_DONGLES < <(ports_with zigbee-znp; ports_with zigbee-ezsp)
-      if [ "${#ZB_DONGLES[@]}" -gt 0 ]; then
-        choose_port ZIGBEE_PORT "Który port to dongle Zigbee?" "${ZB_DONGLES[@]}"
-      else
-        out "Nie rozpoznałem dongla Zigbee po nazwie produktu - użyję reguły udev /dev/zigbee (host/99-zigbee.rules.example)."
+    if [ "$KEEP_ZIGBEE" = 1 ]; then
+      ZIGBEE_DEVICE="$(env_now ZIGBEE_DEVICE)"
+      ZIGBEE_RADIO="$(env_now M2S_ZIGBEE_RADIO)"
+    else
+      if [ -z "$ZIGBEE_PORT" ]; then
+        mapfile -t ZB_DONGLES < <(ports_with zigbee-znp; ports_with zigbee-ezsp)
+        if [ "${#ZB_DONGLES[@]}" -gt 0 ]; then
+          choose_port ZIGBEE_PORT "Który port to dongle Zigbee?" "${ZB_DONGLES[@]}"
+        else
+          out "Nie rozpoznałem dongla Zigbee po nazwie produktu - użyję reguły udev /dev/zigbee (host/99-zigbee.rules.example)."
+        fi
       fi
-    fi
-    if [ -n "$ZIGBEE_PORT" ]; then
-      ZIGBEE_DEVICE="$(m2s_port_path "$ZIGBEE_PORT")"
-      if [ -z "$ZIGBEE_RADIO" ]; then
-        ZIGBEE_RADIO=znp
-        [ "${M2S_PORT_KIND[$ZIGBEE_PORT]:-}" = zigbee-ezsp ] && ZIGBEE_RADIO=ezsp
-        [ "$TTY" = 1 ] && choose ZIGBEE_RADIO "Rodzaj dongla:" "$ZIGBEE_RADIO" znp "Z-Stack (ZBDongle-P, CC2652) - sprawdzony" ezsp "Silicon Labs EZSP (ZBDongle-E) - niesprawdzony"
+      if [ -n "$ZIGBEE_PORT" ]; then
+        ZIGBEE_DEVICE="$(m2s_port_path "$ZIGBEE_PORT")"
+        if [ -z "$ZIGBEE_RADIO" ]; then
+          ZIGBEE_RADIO=znp
+          [ "${M2S_PORT_KIND[$ZIGBEE_PORT]:-}" != zigbee-ezsp ] || ZIGBEE_RADIO=ezsp
+          if [ "$TTY" = 1 ]; then
+            choose ZIGBEE_RADIO "Rodzaj dongla:" "$ZIGBEE_RADIO" znp "Z-Stack (ZBDongle-P, CC2652) - sprawdzony" ezsp "Silicon Labs EZSP (ZBDongle-E) - niesprawdzony"
+          fi
+        fi
       fi
     fi ;;
   esp)
-    if [ -z "$ZIGBEE_PORT" ]; then
-      mapfile -t CANDIDATES < <(for p in "${M2S_PORTS[@]}"; do
-        [ "${M2S_PORT_KIND[$p]}" = esp ] && [ "$p" != "$THREAD_PORT" ] && [ "${M2S_PORT_FW[$p]}" != thread-br ] && [ "${M2S_PORT_FW[$p]}" != zigbee-rcp ] && [ "${M2S_PORT_FW[$p]}" != zigbee-ncp ] && echo "$p"; done)
-      [ "${#CANDIDATES[@]}" -gt 0 ] || { echo "Nie widzę drugiej płytki ESP z ot_rcp dla Zigbee - podłącz ją albo podaj --zigbee-port." >&2; exit 2; }
-      choose_port ZIGBEE_PORT "Który port to płytka Zigbee?" "${CANDIDATES[@]}"
+    if [ "$KEEP_ZIGBEE" = 1 ]; then
+      ZIGBEE_DEVICE="$(env_now ZIGBEE_RCP_DEVICE)"
+    else
+      if [ -z "$ZIGBEE_PORT" ] || scanned_port "$ZIGBEE_PORT"; then
+        pick_esp_port ZIGBEE_PORT ot_rcp "Który port to płytka Zigbee z ot_rcp?" "$THREAD_PORT" "$BOX_THREAD_PORT"
+      fi
+      [ -n "$ZIGBEE_PORT" ] || { echo "Brak wybranej płytki Zigbee z ot_rcp. Podłącz płytkę lub wybierz inny tryb Zigbee." >&2; exit 2; }
+      ZIGBEE_DEVICE="$(m2s_port_path "$ZIGBEE_PORT")"
     fi
-    ZIGBEE_DEVICE="$(m2s_port_path "$ZIGBEE_PORT")"
-    [ "$(readlink -f "$ZIGBEE_DEVICE")" != "$(readlink -f "${THREAD_DEVICE:-/nonexistent}")" ] || { echo "Radio Zigbee i Thread to ten sam port." >&2; exit 2; }
     ;;
   ncp)
-    if [ "${#ZIGBEE_BOXES[@]}" -gt 0 ]; then
-      choose_port BOX_ZIGBEE_PORT "Które pudełko Zigbee ustawić?" "${ZIGBEE_BOXES[@]}"
-    else
-      out "Pudełko Zigbee z koordynatorem przy kablu nie zostało znalezione - przejmiesz je później (sudo ./host/radio-box.sh albo panel)."
-    fi ;;
-  ncp-usb)
-    if [ -z "$ZIGBEE_PORT" ]; then
-      [ "${#ZIGBEE_BOXES[@]}" -gt 0 ] || { echo "Nie widzę płytki z firmware pudełka Zigbee z koordynatorem - podłącz ją albo podaj --zigbee-port." >&2; exit 2; }
-      choose_port ZIGBEE_PORT "Który port to płytka Zigbee?" "${ZIGBEE_BOXES[@]}"
+    BOX_ZIGBEE_PORT="$ZIGBEE_PORT"
+    if [ -z "$ZIGBEE_PORT" ] || scanned_port "$ZIGBEE_PORT"; then
+      pick_esp_port BOX_ZIGBEE_PORT zigbee-ncp "Które pudełko Zigbee ustawić?" "$THREAD_PORT" "$BOX_THREAD_PORT"
     fi
-    ZIGBEE_DEVICE="$(m2s_port_path "$ZIGBEE_PORT")"
-    [ "$(readlink -f "$ZIGBEE_DEVICE")" != "$(readlink -f "${THREAD_DEVICE:-/nonexistent}")" ] || { echo "Radio Zigbee i Thread to ten sam port." >&2; exit 2; }
+    [ -n "$BOX_ZIGBEE_PORT" ] || out "Pudełko Zigbee możesz przejąć później w zakładce Radia."
+    ;;
+  ncp-usb)
+    if [ "$KEEP_ZIGBEE" = 1 ]; then
+      ZIGBEE_DEVICE="$(env_now ZIGBEE_DEVICE)"
+    else
+      if [ -z "$ZIGBEE_PORT" ] || scanned_port "$ZIGBEE_PORT"; then
+        pick_esp_port ZIGBEE_PORT zigbee-ncp "Który port to płytka Zigbee z koordynatorem?" "$THREAD_PORT" "$BOX_THREAD_PORT"
+      fi
+      [ -n "$ZIGBEE_PORT" ] || { echo "Brak wybranej płytki Zigbee z koordynatorem. Podłącz płytkę lub wybierz inny tryb Zigbee." >&2; exit 2; }
+      ZIGBEE_DEVICE="$(m2s_port_path "$ZIGBEE_PORT")"
+    fi
     ;;
   box)
-    out "Pudełko Zigbee po Wi-Fi jest wycofane (2026-12-18): urządzenia na baterii nie dają się przez nie sparować,"
-    out "a łącze zrywa się przy parowaniu. Urządzenia zasilane z sieci działają dalej; do parowania - radio przy USB."
+    echo "Pudełko zigbee-rcp po Wi-Fi jest wycofane. Urządzenia na baterii nie dają się przez nie sparować." >&2
+    out "Urządzenia zasilane z sieci działają dalej. Do parowania użyj koordynatora Zigbee."
     out "Opis: $DOCS/instrukcja/zigbee/"
     if [ "${#ZIGBEE_RCP_BOXES[@]}" -gt 0 ]; then
       choose_port BOX_ZIGBEE_PORT "Które pudełko Zigbee ustawić?" "${ZIGBEE_RCP_BOXES[@]}"
@@ -459,21 +574,58 @@ case "$ZIGBEE" in
     fi ;;
 esac
 
-# Wi-Fi dla pudełek (wspólne dla pudełka Thread i Zigbee).
+# Zakończ wybór portów przed pytaniami o Wi-Fi.
+RADIO_THREAD_PORT="${THREAD_DEVICE:-$BOX_THREAD_PORT}"
+RADIO_ZIGBEE_PORT="${ZIGBEE_DEVICE:-$BOX_ZIGBEE_PORT}"
+if [ "$THREAD" = usb ] && [ -z "$RADIO_THREAD_PORT" ]; then
+  RADIO_THREAD_PORT="$(env_now RCP_DEVICE)"
+  RADIO_THREAD_PORT="${RADIO_THREAD_PORT:-/dev/thread-rcp}"
+fi
+case "$ZIGBEE" in
+  usb|ncp-usb) RADIO_ZIGBEE_PORT="${RADIO_ZIGBEE_PORT:-/dev/zigbee}" ;;
+  esp) RADIO_ZIGBEE_PORT="${RADIO_ZIGBEE_PORT:-/dev/zigbee-rcp}" ;;
+esac
+if [[ -n "$RADIO_THREAD_PORT" && -n "$RADIO_ZIGBEE_PORT" && "$RADIO_THREAD_PORT" -ef "$RADIO_ZIGBEE_PORT" ]]; then
+  echo "Radio Zigbee i Thread to ten sam port." >&2
+  exit 2
+fi
+
 BOX_PORTS=()
 [ -n "$BOX_THREAD_PORT" ] && BOX_PORTS+=("$BOX_THREAD_PORT")
 [ -n "$BOX_ZIGBEE_PORT" ] && BOX_PORTS+=("$BOX_ZIGBEE_PORT")
-declare -A BOX_ID=() BOX_FP=() BOX_NEEDS_WIFI=()
+declare -A BOX_ID=() BOX_FP=() BOX_NEEDS_WIFI=() BOX_ADOPT=() BOX_KIND=() BOX_SERIAL=()
+[ -z "$BOX_THREAD_PORT" ] || BOX_KIND[$BOX_THREAD_PORT]=thread-br
+if [ -n "$BOX_ZIGBEE_PORT" ]; then
+  case "$ZIGBEE" in ncp) BOX_KIND[$BOX_ZIGBEE_PORT]=zigbee-ncp ;; box) BOX_KIND[$BOX_ZIGBEE_PORT]=zigbee-rcp ;; esac
+fi
+read_box_status() {   # port z wyboru użytkownika; BOX_SERIAL przechowuje ścieżkę po ewentualnym flashowaniu
+  local selected="$1"
+  m2s_box_probe "${BOX_SERIAL[$selected]}" 2>/dev/null && [ "$BOX_firmware" = "${BOX_KIND[$selected]}" ] ||
+    { echo "Pudełko na ${BOX_SERIAL[$selected]} nie odpowiada jako ${BOX_KIND[$selected]}." >&2; return 1; }
+  BOX_ID[$selected]="$BOX_id"
+  BOX_FP[$selected]="$BOX_fingerprint"
+}
 if [ "${#BOX_PORTS[@]}" -gt 0 ]; then
   section "5. Wi-Fi dla pudełek radiowych"
   NEED_WIFI=0
   for port in "${BOX_PORTS[@]}"; do
-    m2s_box_probe "$port" 2>/dev/null || { echo "Pudełko na $port przestało odpowiadać." >&2; exit 2; }
-    BOX_ID[$port]="$BOX_id"; BOX_FP[$port]="$BOX_fingerprint"; BOX_NEEDS_WIFI[$port]=0
+    BOX_SERIAL[$port]="$(m2s_port_path "$port")"
+    BOX_ADOPT[$port]="$ADOPT"
+    BOX_NEEDS_WIFI[$port]=0
+    if [ -n "${FLASH_KIND[$port]:-}" ]; then
+      BOX_ID[$port]="$port po wgraniu"
+      if [ "$BOX_WIFI" != keep ] && [ "$BOX_WIFI" != skip ]; then
+        BOX_NEEDS_WIFI[$port]=1; NEED_WIFI=1
+      fi
+      continue
+    fi
+    read_box_status "$port" || exit 2
     out "Pudełko $BOX_id ($BOX_firmware, $BOX_chip): Wi-Fi $(case "$BOX_wifi" in connected) echo "połączone, adres $BOX_ip" ;; unset) echo "nieustawione" ;; *) echo "bez połączenia" ;; esac)."
     [ "$BOX_claimed" = 1 ] && out "  Pudełko ma już właściciela - jeśli to ta bramka (ponowna instalacja), zostanie rozpoznane; jeśli nie: \`unclaim yes\` w jego konsoli (kasuje sieć Thread pudełka)."
     [ "$BOX_https" = 1 ] || out "  Uwaga: pudełko nie ma działającego API HTTPS (status w konsoli podaje przyczynę) - przejęcie się nie uda."
-    if [ "$BOX_wifi" != connected ] || [ "$BOX_WIFI" = ask ] || [ "$BOX_WIFI" = matter ]; then
+    if [ "$BOX_WIFI" = keep ] || [ "$BOX_WIFI" = skip ]; then
+      continue
+    elif [ "$BOX_wifi" != connected ] || [ "$BOX_WIFI" = ask ] || [ "$BOX_WIFI" = matter ]; then
       BOX_NEEDS_WIFI[$port]=1; NEED_WIFI=1
     elif [ "$TTY" = 1 ] && [ -z "$BOX_WIFI" ] && yesno "  Zmienić sieć Wi-Fi tego pudełka?" n; then
       BOX_NEEDS_WIFI[$port]=1; NEED_WIFI=1
@@ -506,7 +658,18 @@ if [ "${#BOX_PORTS[@]}" -gt 0 ]; then
       unset WIFI_PASS2
     fi
   fi
-  if [ -z "$BOX_THREAD" ] && [ -n "$BOX_THREAD_PORT" ]; then
+  if [ "$TTY" = 1 ] && [ "$ADOPT" = 1 ]; then
+    ADOPT_DEFAULT=t
+    [ "$EXISTING" = 0 ] || ADOPT_DEFAULT=n
+    for port in "${BOX_PORTS[@]}"; do
+      if ! yesno "Przejąć pudełko na $port w panelu po instalacji?" "$ADOPT_DEFAULT"; then
+        BOX_ADOPT[$port]=0
+      fi
+    done
+  fi
+  if [ -n "$BOX_THREAD_PORT" ] && [ "${BOX_ADOPT[$BOX_THREAD_PORT]}" = 0 ]; then
+    BOX_THREAD=none
+  elif [ -z "$BOX_THREAD" ] && [ -n "$BOX_THREAD_PORT" ]; then
     BOX_THREAD=new
     [ "$MOVE_TO_BOX" = 1 ] && BOX_THREAD=move
     if [ "$TTY" = 1 ]; then
@@ -519,15 +682,19 @@ if [ "${#BOX_PORTS[@]}" -gt 0 ]; then
   fi
 fi
 [ "$MOVE_TO_BOX" = 1 ] && [ "${BOX_THREAD:-none}" != move ] && MOVE_TO_BOX=0
+ADOPT_REQUESTED=0
+for port in "${BOX_PORTS[@]}"; do
+  if [ "${BOX_ADOPT[$port]}" = 1 ]; then ADOPT_REQUESTED=1; fi
+done
 
 section "6. Bluetooth do parowania"
 HAS_BT=0
 [ -d "$SYSFS/class/bluetooth/hci0" ] && HAS_BT=1
 if [ -z "$BLUETOOTH" ]; then
-  case "$CUR_COMPOSE" in
-    *ble-proxy*) BLUETOOTH=phone ;; *bluetooth.yml*) BLUETOOTH=host ;;
-    *) if [ "$EXISTING" = 1 ]; then BLUETOOTH=none; elif [ "$PANEL" = lan ]; then BLUETOOTH=phone; elif [ "$HAS_BT" = 1 ]; then BLUETOOTH=host; else BLUETOOTH=none; fi ;;
-  esac
+  if [ "$EXISTING" = 1 ]; then BLUETOOTH="$CUR_BLUETOOTH"
+  elif [ "$PANEL" = lan ]; then BLUETOOTH=phone
+  elif [ "$HAS_BT" = 1 ]; then BLUETOOTH=host
+  else BLUETOOTH=none; fi
   if [ "$TTY" = 1 ]; then
     out "Adapter Bluetooth w tym komputerze: $([ "$HAS_BT" = 1 ] && echo "jest" || echo "brak")."
     choose BLUETOOTH "Przez co parować nowe urządzenia Matter?" "$BLUETOOTH" \
@@ -569,8 +736,10 @@ fi
 section "8. Ustawienia dodatkowe"
 TIMER_INSTALLED=0
 [ -f "${M2S_SYSTEMD_DIR:-/etc/systemd/system}/m2s-backup.timer" ] && TIMER_INSTALLED=1
+CUR_MAINTENANCE=off
+[ "$(env_now M2S_HOST_MAINTENANCE)" != 1 ] || CUR_MAINTENANCE=on
 if [ -z "$MAINTENANCE" ]; then
-  if [ "$(env_now M2S_HOST_MAINTENANCE)" = 1 ]; then MAINTENANCE=on; else MAINTENANCE=off; fi
+  MAINTENANCE="$CUR_MAINTENANCE"
   if [ "$TTY" = 1 ]; then
     out "Aby przenieść urządzenia z bramki ESP przez przeglądarkę, włącz import pliku .m2s."
     out "Razem z odtwarzaniem i stanem początkowym daje to posiadaczowi hasła panelu pełną kontrolę nad hostem."
@@ -583,10 +752,12 @@ if [ -z "$MAINTENANCE" ]; then
 fi
 # Aktualizacja z panelu: w nowej instalacji domyślnie włączona (tylko najnowsze oficjalne wydanie, z kopią
 # i wycofaniem); w istniejącej bez zmian - ponowne uruchomienie kreatora niczego samo nie włącza.
-if [ -z "$PANEL_UPDATE" ]; then
-  if [ "$EXISTING" = 0 ] || [ "$(env_now M2S_PANEL_UPDATE)" = 1 ]; then PANEL_UPDATE=on; else PANEL_UPDATE=off; fi
-fi
-[ -n "$DELETION" ] || { DELETION="$(env_now M2S_CHANNEL_DELETION)"; DELETION="${DELETION:-auto}"; }
+CUR_PANEL_UPDATE=off
+if [ "$EXISTING" = 0 ] || [ "$(env_now M2S_PANEL_UPDATE)" = 1 ]; then CUR_PANEL_UPDATE=on; fi
+PANEL_UPDATE="${PANEL_UPDATE:-$CUR_PANEL_UPDATE}"
+CUR_DELETION="$(env_now M2S_CHANNEL_DELETION)"
+CUR_DELETION="${CUR_DELETION:-auto}"
+DELETION="${DELETION:-$CUR_DELETION}"
 [ -n "$UPDATE_CHECK" ] || UPDATE_CHECK=on
 if [ "$TTY" = 1 ]; then
   out "Domyślnie: codzienna kopia zapasowa $([ "$TIMER_INSTALLED" = 1 ] && echo "(harmonogram bez zmian)" || echo "o 03:30"),"
@@ -611,11 +782,21 @@ if [ "$TTY" = 1 ]; then
 fi
 
 # --- podsumowanie ---------------------------------------------------------------------------------------
+describe_box() {
+  local selected="$1"
+  if [ -z "$selected" ]; then
+    echo "przejęcie później"
+    return
+  fi
+  printf '%s (USB %s), Wi-Fi%s, %s\n' "${BOX_ID[$selected]}" "$selected" \
+    "$([ "${BOX_NEEDS_WIFI[$selected]}" = 1 ] && [ -n "$WIFI_SSID" ] && echo " - nowa sieć" || echo " bez zmian")" \
+    "$([ "${BOX_ADOPT[$selected]}" = 1 ] && echo "przejęcie z odciskiem z kabla" || echo "bez przejęcia")"
+}
 describe_thread() {
   case "$THREAD" in
     usb) echo "dongle USB z ot_rcp${THREAD_DEVICE:+: $THREAD_DEVICE}" ;;
     box) if [ -n "$BOX_THREAD_PORT" ]; then
-           echo "pudełko ${BOX_ID[$BOX_THREAD_PORT]} (przy kablu $BOX_THREAD_PORT): Wi-Fi$([ "${BOX_NEEDS_WIFI[$BOX_THREAD_PORT]}" = 1 ] && [ -n "$WIFI_SSID" ] && echo " - nowa sieć" || echo " bez zmian"), $([ "$ADOPT" = 1 ] && echo "przejęcie z odciskiem z kabla" || echo "bez przejęcia"), sieć Thread: $(case "$BOX_THREAD" in new) echo nowa ;; move) echo "przeniesiona z dongla" ;; *) echo "bez zmian" ;; esac)"
+           echo "pudełko $(describe_box "$BOX_THREAD_PORT"), sieć Thread: $(case "$BOX_THREAD" in new) echo nowa ;; move) echo "przeniesiona z dongla" ;; *) echo "bez zmian" ;; esac)"
          else echo "pudełko w sieci (przejęcie później)"; fi ;;
     none) echo "na razie bez radia Thread" ;;
   esac
@@ -626,13 +807,16 @@ SUMMARY=(
   "Panel:             $([ "$PANEL" = lan ] && echo "w sieci lokalnej, HTTPS" || echo "tylko na tym urządzeniu")"
   "Hasło panelu:      $(case "$PASSWORD_MODE" in keep) echo "bez zmian" ;; generate) echo "wylosowane (pokażę na końcu)" ;; *) echo "własne" ;; esac)"
   "Radio Thread:      $(describe_thread)"
-  "Zigbee:            $(case "$ZIGBEE" in none) echo bez ;; usb) echo "dongle USB ${ZIGBEE_DEVICE:-/dev/zigbee} (${ZIGBEE_RADIO:-znp})" ;; esp) echo "płytka ESP $ZIGBEE_DEVICE" ;; ncp-usb) echo "płytka z koordynatorem Zigbee $ZIGBEE_DEVICE" ;; ncp) echo "pudełko Zigbee z koordynatorem w sieci Wi-Fi${BOX_ZIGBEE_PORT:+ (${BOX_ID[$BOX_ZIGBEE_PORT]})}" ;; box) echo "pudełko Zigbee w sieci Wi-Fi${BOX_ZIGBEE_PORT:+ (${BOX_ID[$BOX_ZIGBEE_PORT]})}" ;; esac)"
+  "Zigbee:            $(case "$ZIGBEE" in none) echo bez ;; usb) echo "dongle USB ${ZIGBEE_DEVICE:-/dev/zigbee} (${ZIGBEE_RADIO:-znp})" ;; esp) echo "płytka ESP $ZIGBEE_DEVICE" ;; ncp-usb) echo "płytka z koordynatorem Zigbee $ZIGBEE_DEVICE" ;; ncp|box) echo "pudełko Zigbee w sieci Wi-Fi, $(describe_box "$BOX_ZIGBEE_PORT")" ;; esac)"
   "Bluetooth:         $(case "$BLUETOOTH" in phone) echo "telefon" ;; host) echo "adapter tego komputera" ;; *) echo "bez" ;; esac)"
   "Konto SUPLA:       $(if [ -n "$SUPLA_SERVER" ]; then echo "$SUPLA_SERVER, e-mail podany"; elif [ "$HAS_ACCOUNT" = 1 ]; then echo "bez zmian"; else echo "później w panelu"; fi)"
   "Kopia zapasowa:    $(case "${BACKUP:-}" in off) echo "bez harmonogramu" ;; '') [ "$TIMER_INSTALLED" = 1 ] && echo "bez zmian" || echo "codziennie 03:30" ;; *) echo "codziennie $BACKUP" ;; esac)"
   "Import .m2s i odtwarzanie z panelu: $([ "$MAINTENANCE" = on ] && echo włączone || echo wyłączone); aktualizacja z panelu: $([ "$PANEL_UPDATE" = on ] && echo włączona || echo wyłączona)"
   "Nowe wydania:      $([ "$UPDATE_CHECK" = on ] && echo "informacja w panelu" || echo "bez sprawdzania"); usuwanie kanałów: $DELETION"
 )
+for port in "${FLASH_PORTS[@]}"; do
+  SUMMARY+=("Wgranie firmware: ${FLASH_KIND[$port]} na $port. Wgranie skasuje całą pamięć radia.")
+done
 section "Podsumowanie"
 for line in "${SUMMARY[@]}"; do out "  $line"; done
 if [ "$TTY" = 1 ] && ! yesno "Zainstalować z tymi ustawieniami?" t; then
@@ -644,45 +828,102 @@ printf '  %s\n' "${SUMMARY[@]}"
 
 # --- wykonanie -------------------------------------------------------------------------------------------
 CURRENT_STEP=""
+FLASH_STARTED=0
+FLASH_DONE=0
 on_exit() {
   local code=$?
+  if [ "$code" -ne 0 ] && [ "$FLASH_DONE" -gt 0 ]; then
+    echo "Liczba już zaprogramowanych płytek: $FLASH_DONE. Przerwanie instalacji nie cofa zapisu." >&2
+  fi
   if [ "$code" -ne 0 ] && [ "$code" -ne 4 ] && [ -n "$CURRENT_STEP" ]; then
     echo >&2
     echo "BŁĄD w kroku: $CURRENT_STEP (kod $code)." >&2
-    echo "Ponowienie jest bezpieczne (niczego nie nadpisuje): sudo $DIR/host/wizard.sh${LOG:+ - dziennik: $LOG}" >&2
+    if [ "$FLASH_STARTED" = 1 ]; then echo "Odczytaj stan radia przed ewentualnym ponowieniem wgrywania." >&2; fi
+    echo "Aby wrócić do kreatora: sudo $DIR/host/wizard.sh${LOG:+ - dziennik: $LOG}" >&2
   fi
 }
 trap on_exit EXIT
+m2s_host_lock || exit 1
 step() { CURRENT_STEP="$1"; echo; echo "== $1"; }
+
+for port in "${FLASH_PORTS[@]}"; do
+  step "Wgranie ${FLASH_KIND[$port]} na $port"
+  device="${FLASH_DEVICE[$port]}"
+  if [ "$(m2s_radio usb-identity "$device")" != "${FLASH_ID[$port]}" ]; then
+    echo "Port $device zmienił tożsamość. Podłącz wybraną płytkę i uruchom kreator ponownie." >&2
+    exit 1
+  fi
+  FLASH_STARTED=1
+  m2s_usb_flash "$device" "${FLASH_KIND[$port]}" "${FLASH_ID[$port]}"
+  FLASH_DONE=$((FLASH_DONE + 1))
+  if [ -n "${BOX_KIND[$port]:-}" ]; then
+    BOX_SERIAL[$port]="$M2S_USB_FLASH_PORT"
+    read_box_status "$port" || exit 1
+  else
+    status="$(m2s_radio identify "$M2S_USB_FLASH_PORT")" || exit 1
+    m2s_box_clear FLASH_STATUS
+    m2s_kv FLASH_STATUS "$status"
+    if [ "$FLASH_STATUS_firmware" != "${FLASH_KIND[$port]}" ]; then
+      echo "Radio na $M2S_USB_FLASH_PORT nie odpowiada jako ${FLASH_KIND[$port]}." >&2
+      exit 1
+    fi
+    if [ "$port" = "$THREAD_PORT" ]; then THREAD_DEVICE="$M2S_USB_FLASH_PORT"; fi
+    if [ "$port" = "$ZIGBEE_PORT" ]; then ZIGBEE_DEVICE="$M2S_USB_FLASH_PORT"; fi
+  fi
+done
 
 for port in "${BOX_PORTS[@]}"; do
   [ "${BOX_NEEDS_WIFI[$port]}" = 1 ] && [ -n "$WIFI_SSID" ] || continue
   step "Wi-Fi pudełka ${BOX_ID[$port]} ($port)"
   echo "Łączenie pudełka z siecią Wi-Fi (do 30 s)..."
-  if ! m2s_box_wifi "$port" "$WIFI_SSID" "$WIFI_PASS"; then
+  if ! m2s_box_wifi "${BOX_SERIAL[$port]}" "$WIFI_SSID" "$WIFI_PASS" "${BOX_ID[$port]}" "${BOX_FP[$port]}"; then
     case "$BOX_result" in
       fail) echo "Pudełko nie połączyło się z siecią (złe hasło, sieć 5 GHz dla ESP32-C6, zasięg) - ustawienia pudełka bez zmian." >&2 ;;
       *) echo "Konsola pudełka nie potwierdziła ustawienia Wi-Fi ($BOX_result)." >&2 ;;
     esac
     exit 1
   fi
+  if [ "$BOX_id" != "${BOX_ID[$port]}" ] ||
+     { [ -n "${BOX_FP[$port]}" ] && [ "$BOX_fingerprint" != "${BOX_FP[$port]}" ]; }; then
+    echo "Pudełko na ${BOX_SERIAL[$port]} zmieniło tożsamość. Przejęcie zostało przerwane." >&2
+    exit 1
+  fi
   echo "Pudełko ${BOX_ID[$port]} w sieci Wi-Fi, adres ${BOX_ip:-?}."
   BOX_FP[$port]="$BOX_fingerprint"
 done
 unset WIFI_PASS
-[ "${#BOX_PORTS[@]}" -eq 0 ] || echo "Nie odłączaj pudełka do końca instalacji - przy przejęciu kreator otworzy w nim okno przejęcia z konsoli."
+[ "$ADOPT_REQUESTED" = 0 ] || echo "Pozostaw pudełko podłączone do końca instalacji - kreator otworzy w nim okno przejęcia z konsoli."
 
 step "Instalacja (host/install.sh)"
+if [ "$THREAD" = usb ] && [ -n "$THREAD_DEVICE" ]; then
+  m2s_radio check "$THREAD_DEVICE" >/dev/null || exit 1
+fi
+if [ "$KEEP_ZIGBEE" = 0 ]; then
+  case "$ZIGBEE" in
+    usb|ncp-usb) CHECK_ZIGBEE="${ZIGBEE_DEVICE:-/dev/zigbee}" ;;
+    esp) CHECK_ZIGBEE="${ZIGBEE_DEVICE:-/dev/zigbee-rcp}" ;;
+    *) CHECK_ZIGBEE="" ;;
+  esac
+  if [ -n "$CHECK_ZIGBEE" ] && [ -e "$CHECK_ZIGBEE" ]; then
+    m2s_radio check "$CHECK_ZIGBEE" >/dev/null || exit 1
+  fi
+fi
 ARGS=()
 [ "$PANEL" = lan ] && ARGS+=(--lan)
 if [ "$EXISTING" = 0 ]; then
   case "$THREAD" in usb) ARGS+=(--thread=usb) ;; *) ARGS+=(--thread=box) ;; esac
 fi
 [ -n "$THREAD_DEVICE" ] && ARGS+=("--thread-device=$THREAD_DEVICE")
-ARGS+=("--zigbee=$ZIGBEE")
-[ -n "$ZIGBEE_DEVICE" ] && ARGS+=("--zigbee-device=$ZIGBEE_DEVICE")
-[ -n "$ZIGBEE_RADIO" ] && [ "$ZIGBEE" = usb ] && ARGS+=("--zigbee-radio=$ZIGBEE_RADIO")
-ARGS+=("--bluetooth=$BLUETOOTH" "--host-maintenance=$MAINTENANCE" "--panel-update=$PANEL_UPDATE" "--update-check=$UPDATE_CHECK" "--channel-deletion=$DELETION")
+if [ "$KEEP_ZIGBEE" = 0 ]; then
+  ARGS+=("--zigbee=$ZIGBEE")
+  [ -n "$ZIGBEE_DEVICE" ] && ARGS+=("--zigbee-device=$ZIGBEE_DEVICE")
+  [ -n "$ZIGBEE_RADIO" ] && [ "$ZIGBEE" = usb ] && ARGS+=("--zigbee-radio=$ZIGBEE_RADIO")
+fi
+[ "$EXISTING" = 1 ] && [ "$BLUETOOTH" = "$CUR_BLUETOOTH" ] || ARGS+=("--bluetooth=$BLUETOOTH")
+[ "$EXISTING" = 1 ] && [ "$MAINTENANCE" = "$CUR_MAINTENANCE" ] || ARGS+=("--host-maintenance=$MAINTENANCE")
+[ "$EXISTING" = 1 ] && [ "$PANEL_UPDATE" = "$CUR_PANEL_UPDATE" ] || ARGS+=("--panel-update=$PANEL_UPDATE")
+[ "$EXISTING" = 1 ] && [ "$DELETION" = "$CUR_DELETION" ] || ARGS+=("--channel-deletion=$DELETION")
+ARGS+=("--update-check=$UPDATE_CHECK")
 [ -n "$BACKUP" ] && ARGS+=("--backup=$BACKUP")
 ARGS+=(--secrets-stdin "$IFACE")
 echo "host/install.sh ${ARGS[*]}"
@@ -695,7 +936,7 @@ echo "host/install.sh ${ARGS[*]}"
 
 step "Panel WWW - czekam, aż odpowie"
 PANEL_OK=0
-if [ -z "$PW" ] && [ "$PANEL_SET_PASSWORD" = 1 ] && [ "$TTY" = 1 ] && [ "${#BOX_PORTS[@]}" -gt 0 ] && [ "$ADOPT" = 1 ]; then
+if [ -z "$PW" ] && [ "$PANEL_SET_PASSWORD" = 1 ] && [ "$TTY" = 1 ] && [ "$ADOPT_REQUESTED" = 1 ]; then
   ask_secret PW "Hasło panelu (ustawione w panelu; potrzebne do przejęcia pudełka)"
 fi
 if [ -z "$PW" ]; then
@@ -708,13 +949,14 @@ else
 fi
 
 for port in "${BOX_PORTS[@]}"; do
-  [ "$ADOPT" = 1 ] && [ "$PANEL_OK" = 1 ] || break
+  [ "$PANEL_OK" = 1 ] || break
+  [ "${BOX_ADOPT[$port]}" = 1 ] || continue
   id="${BOX_ID[$port]}"; fp="${BOX_FP[$port]}"
   step "Przejęcie pudełka $id"
   [ -n "$fp" ] || { echo "Pudełko nie podało odcisku certyfikatu (API HTTPS wyłączone) - przejmij je w panelu po naprawie." >&2; exit 1; }
   echo "Odcisk certyfikatu odczytany kablem: $(sed 's/../&:/g; s/:$//' <<<"${fp^^}")"
   echo "Czekam, aż łącznik zobaczy pudełko w sieci (mDNS, do 3 min)..."
-  m2s_box_adopt "$PW" "$id" "$fp" "$port" || exit 1
+  m2s_box_adopt "$PW" "$id" "$fp" "${BOX_SERIAL[$port]}" || exit 1
   if [ "$port" = "$BOX_THREAD_PORT" ] && [ "${BOX_THREAD:-none}" != none ]; then
     step "Sieć Thread na pudełku $id ($BOX_THREAD)"
     m2s_panel "$PW" panel-thread "$id" "$BOX_THREAD" >/dev/null
@@ -744,10 +986,10 @@ fi
 unset PW
 NEXT=("Dalej:")
 [ -n "$SUPLA_SERVER" ] || [ "$HAS_ACCOUNT" = 1 ] || NEXT+=("  - w panelu wpisz konto SUPLA (serwer i e-mail)")
-if [ "$THREAD" = box ] && { [ -z "$BOX_THREAD_PORT" ] || [ "$ADOPT" = 0 ] || [ "$PANEL_OK" = 0 ]; }; then
+if [ "$THREAD" = box ] && { [ -z "$BOX_THREAD_PORT" ] || [ "${BOX_ADOPT[$BOX_THREAD_PORT]}" = 0 ] || [ "$PANEL_OK" = 0 ]; }; then
   NEXT+=("  - pudełko radiowe: podłącz je kablem i uruchom sudo $DIR/host/radio-box.sh (albo zakładka Radia w panelu)")
 fi
-if [ "$ZIGBEE" = ncp ] && { [ -z "$BOX_ZIGBEE_PORT" ] || [ "$ADOPT" = 0 ] || [ "$PANEL_OK" = 0 ]; }; then
+if [ "$ZIGBEE" = ncp ] && { [ -z "$BOX_ZIGBEE_PORT" ] || [ "${BOX_ADOPT[$BOX_ZIGBEE_PORT]}" = 0 ] || [ "$PANEL_OK" = 0 ]; }; then
   NEXT+=("  - pudełko Zigbee: przejmij je w panelu (zakładka Radia) i wybierz „Użyj jako radio Zigbee” (albo sudo $DIR/host/radio-box.sh --zigbee)")
 fi
 NEXT+=("  - sparuj pierwsze urządzenie: zakładka Parowanie ($DOCS/pierwsze-kroki/parowanie/)"

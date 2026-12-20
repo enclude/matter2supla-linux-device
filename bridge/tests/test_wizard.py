@@ -157,12 +157,14 @@ def env(tmp_path):
 class FakeBox(threading.Thread):
     """Konsola pudełka radiowego po drugiej stronie pseudoterminala (albo dongle ot_rcp: `rcp=True`)."""
 
-    def __init__(self, kind: str = "thread-br", wifi: str = "nieustawione", fp: str = FP, rcp: bool = False) -> None:
+    def __init__(self, kind: str = "thread-br", wifi: str = "nieustawione", fp: str = FP, rcp: bool = False,
+                 flash_marker: Path | None = None) -> None:
         super().__init__(daemon=True)
         self.master, slave = pty.openpty()
         self.path = os.ttyname(slave)
         os.close(slave)   # port „wolny”: drugą stronę otwiera dopiero pomocnik
         self.kind, self.wifi, self.fp, self.rcp = kind, wifi, fp, rcp
+        self.flash_marker = flash_marker
         self.received: list[str] = []
         self.raw = bytearray()   # wszystko, co przyszło na port (także ramki Spinel)
         self.wifi_set: tuple[str, str] | None = None
@@ -201,6 +203,9 @@ class FakeBox(threading.Thread):
                 continue
             buffer += data
             self.raw += data
+            if self.flash_marker is not None and not self.flash_marker.exists():
+                buffer = b""
+                continue
             if self.rcp:
                 if b"\x7e" in buffer and buffer.count(b"\x7e") >= 2:
                     payload = bytes((0x81, 0x06, 0x02)) + b"OPENTHREAD/1.4.0; ESP32C6; Dec 17 2026\0"
@@ -529,6 +534,28 @@ def test_helper_holders_with_fake_proc(env, tmp_path):
         dongle.close()
 
 
+def test_usb_identity_renumbering_and_lxc_visibility(env):
+    target = env.base / "serial"
+    target.touch()
+    env.add_port("ttyUSB0", str(target), "1a86:7523", "USB Serial")
+    old = env.dev / "ttyUSB0"
+    new = env.dev / "ttyUSB3"
+    sysfs = env.sys / "class/tty"
+
+    def run(*args):
+        return subprocess.run([*HELPER, *args], env=env.env(), capture_output=True, text=True)
+
+    identity = run("usb-identity", old).stdout.strip()
+    assert re.fullmatch("[0-9a-f]{64}", identity)
+    old.rename(new)
+    (sysfs / old.name).rename(sysfs / new.name)
+    assert run("usb-resolve", identity).stdout.strip() == str(new)
+    # Sysfs hosta może być widoczny w kontenerze bez przekazanego węzła urządzenia.
+    new.unlink()
+    assert run("usb-resolve", identity).returncode != 0
+    assert not run("scan").stdout.strip()
+
+
 def test_helper_scan_marks_ports_used_by_this_install(env):
     targets = []
     for name in ("a", "b"):
@@ -667,7 +694,15 @@ def test_helper_probe_and_wifi_over_console(env):
         fields = dict(line.split("=", 1) for line in r.stdout.splitlines())
         assert fields["firmware"] == "thread-br" and fields["id"] == BOX_ID and fields["fingerprint"] == FP
         assert fields["wifi"] == "unset" and fields["claimed"] == "0" and fields["https"] == "1"
-        r = subprocess.run([*helper, "wifi", port], input=f'Dom "Test"\n{WIFI_PASSWORD}\n', capture_output=True,
+        for wrong_id, wrong_fp in (("other", FP), (BOX_ID, "a" * 64)):
+            rejected = subprocess.run([*helper, "wifi", port, wrong_id, wrong_fp], input=f"Dom\n{WIFI_PASSWORD}\n",
+                                      capture_output=True, text=True, env=env.env(), timeout=30)
+            assert rejected.returncode == 3 and box.wifi_set is None
+            assert WIFI_PASSWORD.encode() not in box.raw
+            denied = subprocess.run([*helper, "claim-window", port, wrong_id, wrong_fp],
+                                    capture_output=True, text=True, env=env.env(), timeout=30)
+            assert denied.returncode == 3 and box.claim_windows == 0
+        r = subprocess.run([*helper, "wifi", port, BOX_ID, FP], input=f'Dom "Test"\n{WIFI_PASSWORD}\n', capture_output=True,
                            text=True, env=env.env(), timeout=60)
         assert r.returncode == 0, r.stderr
         assert box.wifi_set == ('Dom "Test"', WIFI_PASSWORD)
@@ -766,6 +801,7 @@ def test_wizard_interactive_box_wifi_and_adoption(env):
             ("Nazwa sieci Wi-Fi", "Dom-Test"),
             ("Hasło sieci Wi-Fi", WIFI_PASSWORD, True),
             ("Powtórz hasło", WIFI_PASSWORD, True),
+            ("Przejąć pudełko na", ""),
             ("Wybór", ""),                       # sieć Thread na pudełku: nowa
             ("Wybór", ""),                       # Bluetooth: telefon
             ("Serwer SUPLA", ""),                # później w panelu
@@ -833,17 +869,34 @@ def test_wizard_moves_existing_usb_install_to_box(env):
     assert first.returncode == 0, first.stdout + first.stderr
     assert env.env_file()["COMPOSE_PROFILES"] == "usb-thread"
     box = FakeBox(wifi="połączone")
+    other = FakeBox(kind="zigbee-ncp")
     panel = FakePanel(env)
     try:
         env.add_port("ttyUSB0", box.path, "1a86:55d3", "USB Single Serial")
-        r = run_plain(env, wizard(env), "--yes", "--thread=box", extra={"M2S_PANEL_URL": panel.url})
+        env.add_port("ttyUSB1", other.path, "1a86:7523", "USB Serial")
+        r = run_plain(env, wizard(env), "--yes", "--thread=box", f"--box-port={env.dev}/ttyUSB0", extra={"M2S_PANEL_URL": panel.url})
     finally:
         panel.close()
         box.close()
+        other.close()
+    assert not other.raw
     assert r.returncode == 0, r.stdout + r.stderr
     assert panel.posts("/adopt") == [{"console_fingerprint": FP, "cert_sha256": FP}]
     assert panel.posts("/thread") == [{"mode": "move"}]
     assert "use-radio-box --yes" in env.calls.read_text()
+
+
+def test_wizard_existing_thread_port_cannot_double_as_zigbee(env):
+    target = env.base / "tty-dongle"
+    target.touch()
+    alias = env.base / "second-name"
+    alias.symlink_to(target)
+    result = run_plain(env, env.root / "host/install.sh", "--thread=usb", f"--thread-device={target}", "eth0")
+    assert result.returncode == 0
+    before = env.text(".env")
+    result = run_plain(env, wizard(env), "--yes", "--zigbee=usb", f"--zigbee-port={alias}")
+    assert result.returncode == 2 and "ten sam port" in result.stderr
+    assert env.text(".env") == before
 
 
 def test_wizard_rejects_bad_options(env):
@@ -956,6 +1009,112 @@ def test_wizard_picks_ncp_box_on_cable_for_zigbee(env):
     assert r.returncode == 0, r.stdout + r.stderr
     assert env.env_file()["COMPOSE_FILE"].endswith(":docker-compose.zigbee-ncp.yml")
     assert panel.posts("/zigbee") == [{"use": True}]
+
+
+@pytest.fixture
+def flash_marker(env):
+    """Granica wgrywania. Zamiast pobierać obrazy lub używać esptool, zapisuje port i rodzaj firmware."""
+    fake(env.root / "host/lib-usb-flash.sh", r'''#!/bin/bash
+m2s_usb_flash() {
+  M2S_USB_FLASH_PORT="$1"
+  if [ -n "${FAKE_USB_PORT_AFTER_FLASH:-}" ]; then
+    M2S_USB_FLASH_PORT="$FAKE_USB_PORT_AFTER_FLASH"
+    mv -- "$1" "$M2S_USB_FLASH_PORT" || return 1
+    mv -- "$M2S_SYSFS/class/tty/${1##*/}" "$M2S_SYSFS/class/tty/${M2S_USB_FLASH_PORT##*/}" || return 1
+  fi
+  printf '%s\t%s\n' "$1" "$2" > "${FAKE_LOG%/*}/flashed"
+}
+''')
+    return env.base / "flashed"
+
+
+@pytest.mark.parametrize("adopt", [True, False], ids=["przejmij", "pomiń-przejęcie"])
+def test_wizard_programs_thread_box_with_optional_adoption(env, flash_marker, adopt):
+    box = FakeBox(wifi="połączone", flash_marker=flash_marker)
+    panel = FakePanel(env)
+    port_after_flash = env.dev / "ttyACM1"
+    try:
+        env.add_port("ttyACM0", box.path, "1a86:55d3", "USB Single Serial")
+        term = Terminal(
+            env, wizard(env), f"--log={env.log}", "--iface=eth0", "--panel=local", "--password=generate",
+            "--thread=box", "--zigbee=none", "--box-wifi=keep", "--box-thread=none", "--bluetooth=none",
+            "--host-maintenance=off", extra={"M2S_PANEL_URL": panel.url,
+                                            "FAKE_USB_PORT_AFTER_FLASH": str(port_after_flash)},
+        )
+        term.dialog([
+            ("Zaplanować wgranie thread-br", "t"),
+            ("Przejąć pudełko na", "t" if adopt else "n"),
+            ("Serwer SUPLA", ""),
+            ("Zmienić te ustawienia", ""),
+        ])
+        term.expect("Zainstalować z tymi ustawieniami")
+        assert not flash_marker.exists() and not (env.root / ".env").exists()
+        assert not panel.requests and box.claim_windows == 0
+        term.answer("")
+        assert term.finish() == 0, term.output[-4000:]
+    finally:
+        panel.close()
+        box.close()
+    assert flash_marker.read_text().split() == [str(env.dev / "ttyACM0"), "thread-br"]
+    assert not (env.dev / "ttyACM0").is_symlink() and port_after_flash.readlink() == Path(box.path)
+    assert "status" in box.received and box.wifi_set is None
+    assert panel.posts("/adopt") == ([{"console_fingerprint": FP, "cert_sha256": FP}] if adopt else [])
+
+
+def test_wizard_final_refusal_leaves_planned_zigbee_flash_untouched(env, flash_marker):
+    box = FakeBox(kind="zigbee-ncp", flash_marker=flash_marker)
+    try:
+        env.add_port("ttyACM0", box.path, "1a86:55d3", "USB Single Serial")
+        term = Terminal(
+            env, wizard(env), f"--log={env.log}", "--iface=eth0", "--panel=local", "--password=generate",
+            "--thread=none", "--zigbee=ncp-usb", "--bluetooth=none", "--host-maintenance=off",
+        )
+        term.dialog([
+            ("Zaplanować wgranie zigbee-ncp", "t"),
+            ("Serwer SUPLA", ""),
+            ("Zmienić te ustawienia", ""),
+        ])
+        term.expect("Zainstalować z tymi ustawieniami")
+        assert str(env.dev / "ttyACM0") in term.output
+        term.answer("n")
+        assert term.finish() == 4, term.output[-4000:]
+    finally:
+        box.close()
+    assert not flash_marker.exists() and not (env.root / ".env").exists()
+
+
+def test_wizard_yes_never_programs_unrecognized_thread_box(env, flash_marker):
+    box = FakeBox(flash_marker=flash_marker)
+    panel = FakePanel(env)
+    try:
+        env.add_port("ttyACM0", box.path, "1a86:55d3", "USB Single Serial")
+        r = run_plain(env, wizard(env), f"--log={env.log}", "--yes", "--thread=box", "--zigbee=none",
+                      extra={"M2S_PANEL_URL": panel.url})
+    finally:
+        panel.close()
+        box.close()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not flash_marker.exists()
+    assert panel.posts("/adopt") == []
+
+
+def test_wizard_uses_existing_zigbee_ncp_directly_over_usb(env, flash_marker):
+    box = FakeBox(kind="zigbee-ncp")
+    panel = FakePanel(env)
+    stable_id = "usb-Espressif_USB_JTAG-if00"
+    try:
+        env.add_port("ttyACM0", box.path, "303a:1001", "USB JTAG/serial debug unit", by_id=stable_id)
+        r = run_plain(env, wizard(env), f"--log={env.log}", "--yes", "--thread=none", "--zigbee=ncp-usb",
+                      extra={"M2S_PANEL_URL": panel.url})
+    finally:
+        panel.close()
+        box.close()
+    assert r.returncode == 0, r.stdout + r.stderr
+    values = env.env_file()
+    assert values["COMPOSE_FILE"].endswith(":docker-compose.zigbee-ncp-usb.yml")
+    assert values["ZIGBEE_DEVICE"] == str(env.dev / "serial/by-id" / stable_id)
+    assert not flash_marker.exists() and box.wifi_set is None and box.claim_windows == 0
+    assert panel.posts("/adopt") == []
 
 
 def test_install_ncp_usb_uses_given_port(env):

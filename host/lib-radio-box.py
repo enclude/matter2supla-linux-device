@@ -10,6 +10,8 @@ Polecenia:
   scan                      porty USB: port, ścieżka stała, VID:PID, produkt, rodzaj (esp/zigbee-znp/zigbee-ezsp/other),
                             stan (0 wolny, 1 zajęty przez proces, 2 używany przez tę instalację, 3 nie da się sprawdzić), kto
   identify PORT             rozpoznanie płytki: ot_rcp (Spinel) albo pudełko (jak probe); jedno otwarcie portu
+  usb-identity PORT         identyfikator portu USB z sysfs, bez otwierania portu
+  usb-resolve ID            aktualny port o danym identyfikatorze, bez otwierania portu
   check PORT                czy port jest wolny - bez otwierania
   probe PORT                konsola pudełka (115200): firmware, id, Wi-Fi, właściciel, odcisk certyfikatu TLS
   wifi PORT                 standardowe wejście: nazwa sieci, hasło (dwa wiersze); polecenie `wifi` w konsoli
@@ -44,6 +46,7 @@ from __future__ import annotations
 import base64
 import errno
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -104,19 +107,88 @@ def _read(path: str) -> str:
         return ""
 
 
+def serial_ports() -> list[str]:
+    """Porty widoczne w /dev. W kontenerze sysfs może zawierać też porty hosta."""
+    try:
+        return sorted(tty for tty in os.listdir(DEV) if re.fullmatch(r"tty(USB|ACM)\d+", tty)
+                      and os.path.exists(os.path.join(DEV, tty)))
+    except OSError:
+        return []
+
+
 def usb_info(tty: str) -> dict[str, str]:
-    """VID, PID, produkt i ścieżka USB portu z sysfs (pierwszy przodek z idVendor)."""
-    path = os.path.realpath(os.path.join(SYSFS, "class", "tty", tty, "device"))
+    """Metadane z pierwszego przodka USB urządzenia i jego interfejsu w sysfs."""
+    tty_class = os.path.join(SYSFS, "class", "tty", tty)
+    key = device_key(os.path.join(DEV, tty))
+    if key is None:
+        return {}
+    if key[0] == "chr":
+        number = f"{os.major(key[1])}:{os.minor(key[1])}"
+        by_number = os.path.join(SYSFS, "dev", "char", number)
+        if os.path.exists(by_number):
+            tty_class = by_number
+        else:
+            class_number = _read(os.path.join(tty_class, "dev"))
+            if class_number != number and (SYSFS == "/sys" or class_number):
+                return {}
+    elif SYSFS == "/sys":
+        return {}
+    path = os.path.realpath(os.path.join(tty_class, "device"))
+    interface = ""
+    port_number = ""
     for _ in range(8):
         if os.path.exists(os.path.join(path, "idVendor")):
-            return {"vid": _read(os.path.join(path, "idVendor")).lower(), "pid": _read(os.path.join(path, "idProduct")).lower(),
-                    "product": _read(os.path.join(path, "product")), "manufacturer": _read(os.path.join(path, "manufacturer")),
-                    "serial": _read(os.path.join(path, "serial"))}
+            return {
+                "vid": _read(os.path.join(path, "idVendor")).lower(),
+                "pid": _read(os.path.join(path, "idProduct")).lower(),
+                "product": _read(os.path.join(path, "product")),
+                "manufacturer": _read(os.path.join(path, "manufacturer")),
+                "serial": _read(os.path.join(path, "serial")),
+                "topology": path,
+                "interface": interface,
+                "port_number": port_number,
+            }
+        port_number = port_number or _read(os.path.join(path, "port_number"))
+        interface = interface or _read(os.path.join(path, "bInterfaceNumber"))
+        if not interface and re.fullmatch(r"[^:]+:\d+\.\d+", os.path.basename(path)):
+            interface = os.path.basename(path).split(":")[1]
         parent = os.path.dirname(path)
         if parent == path:
             break
         path = parent
     return {}
+
+
+def _usb_port_identity(tty: str) -> str:
+    info = usb_info(tty)
+    if not info or not info["interface"] or not re.fullmatch(r"[a-f0-9]{4}:[a-f0-9]{4}", f"{info['vid']}:{info['pid']}"):
+        return ""
+    fields = ("topology", "interface", "port_number", "vid", "pid", "serial")
+    data = json.dumps([info[field] for field in fields], separators=(",", ":"))
+    return hashlib.sha256(data.encode("ascii")).hexdigest()
+
+
+def usb_identity(path: str) -> str:
+    """Identyfikator fizycznego USB i jego interfejsu, niezależny od nazwy tty."""
+    key = device_key(path)
+    if key is not None:
+        for tty in serial_ports():
+            if device_key(os.path.join(DEV, tty)) == key:
+                identity = _usb_port_identity(tty)
+                if identity:
+                    usb_resolve(identity)
+                    return identity
+    raise ValueError(f"{path}: brak danych USB tego portu w sysfs")
+
+
+def usb_resolve(identity: str) -> str:
+    """Znajduje bieżącą nazwę portu, także bez reguł udev i stałych dowiązań."""
+    if not re.fullmatch(r"[a-f0-9]{64}", identity):
+        raise ValueError("nieprawidłowy identyfikator portu USB")
+    ports = [os.path.join(DEV, tty) for tty in serial_ports() if _usb_port_identity(tty) == identity]
+    if len(ports) != 1:
+        raise ValueError("nie można jednoznacznie odnaleźć wybranego portu USB")
+    return ports[0]
 
 
 def classify(usb: str, product: str) -> str:
@@ -240,13 +312,9 @@ def configured_ports() -> list[tuple[str, tuple]]:
 def scan() -> int:
     """Wiersze: port, ścieżka stała, VID:PID, produkt, rodzaj, stan (0 wolny, 1 zajęty przez proces,
     2 używany przez tę instalację, 3 nie da się sprawdzić - nie root), szczegół (procesy albo klucze z .env)."""
-    try:
-        ttys = sorted(t for t in os.listdir(os.path.join(SYSFS, "class", "tty")) if re.fullmatch(r"tty(USB|ACM)\d+", t))
-    except OSError:
-        ttys = []
     configured = configured_ports()
     rows = []
-    for tty in ttys:
+    for tty in serial_ports():
         info = usb_info(tty)
         usb = f"{info.get('vid', '')}:{info.get('pid', '')}" if info else ""
         product = " ".join(x for x in (info.get("manufacturer", ""), info.get("product", "")) if x)
@@ -394,7 +462,7 @@ def read_status(port: Port, timeout: float = 4.0) -> dict[str, object] | None:
         elif (m := OWNER.match(line)):
             found.update(claimed=m.group(1) == "tak", window=max(0, int(m.group(2))))
         elif (m := THREAD.match(line)):
-            found.update(role=m.group(1), network=m.group(2) != "(brak)")
+            found.update(role=m.group(1), network=m.group(2) != "(brak)" or m.group(3) != "0")
         elif (m := ZIGBEE.match(line)):
             found.update(network=m.group(1) != "brak sieci")
         elif (m := CERT.match(line)):
@@ -412,7 +480,7 @@ def read_status(port: Port, timeout: float = 4.0) -> dict[str, object] | None:
 def print_status(found: dict[str, object]) -> None:
     emit(firmware=found.get("firmware"), version=found.get("version"), chip=found.get("chip"), id=found.get("id"),
          hostname=found.get("hostname"), wifi=found.get("wifi", "unknown"), ip=found.get("ip"),
-         claimed=bool(found.get("claimed")), window=found.get("window", 0), network=bool(found.get("network")),
+         claimed=found.get("claimed"), window=found.get("window", 0), network=found.get("network"),
          role=found.get("role"), fingerprint=found.get("fingerprint"), https=bool(found.get("https")))
 
 
@@ -427,7 +495,7 @@ def open_box(path: str) -> tuple[Port, dict[str, object]]:
         port.set_baud(CONSOLE_BAUD)
         found = read_status(port)
         if not found:
-            raise NotABox(f"{path}: brak odpowiedzi konsoli pudełka radiowego (inny firmware albo płytka bez firmware)")
+            raise NotABox(f"{path}: brak odpowiedzi konsoli pudełka radiowego, stan firmware nieustalony")
     except Exception:
         port.close()
         raise
@@ -458,7 +526,8 @@ def identify(path: str) -> int:
         port, found = open_box(path)
     except NotABox as err:
         if err.spinel is not None:
-            emit(firmware="ot_rcp", rcp=err.spinel)
+            chip = re.search(r"\bESP32-?(C5|C6|H2)\b", err.spinel, re.IGNORECASE)
+            emit(firmware="ot_rcp", rcp=err.spinel, chip=f"esp32{chip[1].lower()}" if chip else "")
             return 0
         say(str(err))
         return 3
@@ -483,7 +552,7 @@ def wifi_line(ssid: str, password: str) -> bytes:
     return line + b"\r\n"
 
 
-def wifi(path: str) -> int:
+def wifi(path: str, expected_id: str = "", expected_fp: str = "") -> int:
     ssid = sys.stdin.readline().rstrip("\r\n")
     password = sys.stdin.readline().rstrip("\r\n")
     try:
@@ -492,11 +561,15 @@ def wifi(path: str) -> int:
         say(f"Błąd: {err}")
         return 2
     try:
-        port, _ = open_box(path)
+        port, status = open_box(path)
     except NotABox as err:
         say(f"{err} - nie wysyłam danych sieci")
         return 3
     try:
+        if ((expected_id and status.get("id") != expected_id)
+                or (expected_fp and status.get("fingerprint") != expected_fp)):
+            say("Pudełko zmieniło tożsamość - nie wysyłam danych Wi-Fi")
+            return 3
         port.write(b"\r\n")
         port.write(line)
         del line, password
@@ -520,13 +593,17 @@ def wifi(path: str) -> int:
     return 0 if result == "ok" else 1
 
 
-def claim_window(path: str) -> int:
+def claim_window(path: str, expected_id: str = "", expected_fp: str = "") -> int:
     try:
-        port, _ = open_box(path)
+        port, status = open_box(path)
     except NotABox as err:
         say(str(err))
         return 3
     try:
+        if ((expected_id and status.get("id") != expected_id)
+                or (expected_fp and status.get("fingerprint") != expected_fp)):
+            say("Pudełko zmieniło tożsamość - nie otwieram okna przejęcia")
+            return 3
         port.write(b"\r\nclaim-window\r\n")
         for _ in port.lines(1.5):
             pass
@@ -817,7 +894,8 @@ def panel_main(command: str, args: list[str]) -> int:
     raise PanelError(f"nieznane polecenie {command}", 2)
 
 
-USAGE = {"scan": 0, "identify": 1, "check": 1, "probe": 1, "wifi": 1, "claim-window": 1, "rcp": 1, "panel-wait": 1, "panel-box": 2,
+USAGE = {"scan": 0, "identify": 1, "usb-identity": 1, "usb-resolve": 1,
+         "check": 1, "probe": 1, "wifi": 1, "claim-window": 1, "rcp": 1, "panel-wait": 1, "panel-box": 2,
          "panel-adopt": 3, "panel-thread": 3, "panel-zigbee": 2}
 
 
@@ -829,9 +907,16 @@ def main(argv: list[str]) -> int:
     try:
         if command == "scan":
             return scan()
+        if command in {"usb-identity", "usb-resolve"}:
+            lookup = usb_identity if command == "usb-identity" else usb_resolve
+            print(lookup(args[0]))
+            return 0
+        if command in {"wifi", "claim-window"}:
+            action = wifi if command == "wifi" else claim_window
+            return action(*args) if len(args) in (1, 3) else 2
         if command.startswith("panel-"):
             return panel_main(command, args)
-        return {"identify": identify, "check": check, "probe": probe, "wifi": wifi, "claim-window": claim_window,
+        return {"identify": identify, "check": check, "probe": probe,
                 "rcp": rcp}[command](args[0])
     except PanelError as err:
         say(f"Błąd: {err}")
