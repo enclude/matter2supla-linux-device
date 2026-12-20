@@ -28,6 +28,7 @@ Na szerokim ekranie zakładki znajdziesz po lewej. Na telefonie na górze znajdz
 | **Grupy** | [Połącz światła](kanaly.md#grupy-świateł) i zmieniaj skład grup. |
 | **Automatyzacje** (na telefonie **Akcje**) | Skonfiguruj [piloty i reguły](akcje-lokalne.md) oraz [powiadomienia](powiadomienia.md). Sprawdź ostatnie zdarzenia. |
 | **Energia** | Sprawdź [moc i zużycie energii](energia.md) dla wybranego okresu. |
+| **Midea** | [Wyszukaj klimatyzator](midea.md), ustaw tryb i temperaturę lub dodaj kanały SUPLA. Zakładka pojawia się po włączeniu integracji w „Ustawienia” → „System”. |
 | **Urządzenia** | Dodaj [urządzenie Matter](#parowanie-urządzenia) lub [Zigbee](zigbee.md), przejrzyj urządzenia i zapisane kody. |
 | **Sieć** | Wybierz „Radia” i skonfiguruj [radio sieciowe](../pierwsze-kroki/pudelko-radiowe.md). W „Zigbee” utwórz lub przejmij sieć i sprawdź zakłócenia. Otwórz [mapę sieci](mapa-sieci.md), żeby sprawdzić jakość łączy. |
 | **Ustawienia** | Wybierz „System” i wpisz [konto SUPLA](../pierwsze-kroki/pierwsze-uruchomienie.md#3-wpisz-konto-supla), pobierz [certyfikat](#https), wykonaj [kopię](#kopie-zapasowe) lub [import z ESP](import-z-esp.md). Tu znajdziesz też [diagnostykę](#diagnostyka-strona-dev). Osobne widoki to [Aktualizacje](aktualizacje.md) i [Logi](#logi). |

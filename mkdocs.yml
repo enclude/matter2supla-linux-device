@@ -5,7 +5,7 @@
 # Układ działów i wygląd jak w dokumentacji Matter2Supla ESP: docs/css/m2s.css, kroje i ikona w docs/wspolne/.
 # Budowa lokalna: pip install "mkdocs-material>=9.7.5,<10" && mkdocs build --strict (opis w docs/dla-rozwijajacych/dokumentacja.md).
 site_name: Matter2Supla Linux
-site_description: Bramka Matter over Thread do SUPLA na Linuksie
+site_description: Bramka Matter, Zigbee i Midea do SUPLA na Linuksie
 site_url: https://enclude.github.io/matter2supla-linux-device/
 repo_url: https://github.com/enclude/matter2supla-linux-device
 repo_name: enclude/matter2supla-linux-device
@@ -88,6 +88,7 @@ nav:
   - Instrukcja:
       - Panel WWW: instrukcja/panel.md
       - Kanały i grupy świateł: instrukcja/kanaly.md
+      - Klimatyzatory Midea: instrukcja/midea.md
       - Wykresy energii: instrukcja/energia.md
       - Mapa sieci: instrukcja/mapa-sieci.md
       - "Akcje lokalne: piloty i reguły": instrukcja/akcje-lokalne.md

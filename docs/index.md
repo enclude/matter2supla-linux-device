@@ -1,6 +1,6 @@
 # Matter2Supla Linux
 
-Matter2Supla Linux łączy urządzenia **Matter** (Thread i Wi-Fi) oraz **Zigbee** z [SUPLA](https://www.supla.org). Działa na komputerze z Linuksem w sieci domowej. Możesz użyć radia przy USB albo osobnego pudełka w sieci Wi-Fi.
+Matter2Supla Linux łączy urządzenia **Matter** (Thread i Wi-Fi), **Zigbee** oraz klimatyzatory **Midea** z [SUPLA](https://www.supla.org). Działa na komputerze z Linuksem w sieci domowej. Możesz użyć radia przy USB albo osobnego pudełka w sieci Wi-Fi.
 
 [Co nowego w wersji 0.12.0](wydania/v0.12.0.md) · [Aktualizacja działającej bramki](instrukcja/aktualizacje.md)
 
@@ -22,6 +22,7 @@ Matter2Supla Linux łączy urządzenia **Matter** (Thread i Wi-Fi) oraz **Zigbee
 
 - **Pierwszy raz?** Zacznij od [Wybierz sprzęt](pierwsze-kroki/sprzet.md), potem idź po kolei przez dział „Pierwsze kroki”.
 - **Masz już sprzęt?** Wybierz [instalację w przeglądarce](pierwsze-kroki/instalacja-www.md) (od wersji 0.12.0) albo [kreator w terminalu](pierwsze-kroki/instalacja.md). Obie instrukcje pokazują połączenia USB i Wi-Fi oraz kolejne kroki na zrzutach ekranu.
+- **Masz klimatyzator Midea?** [Połącz go w sieci lokalnej](instrukcja/midea.md) i steruj nim z panelu. Możesz też dodać termostat do SUPLA.
 - **Czy moje urządzenie jest obsługiwane?** Sprawdź [Obsługiwane urządzenia](informacje/urzadzenia.md): rodzaje kanałów i stan sprawdzenia każdego z nich.
 - **Coś nie działa?** Sprawdź „Ustawienia” → [„Logi”](instrukcja/panel.md#logi) i zajrzyj do [Rozwiązywania problemów](instrukcja/rozwiazywanie-problemow.md).
 

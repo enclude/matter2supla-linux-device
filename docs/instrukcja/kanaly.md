@@ -9,12 +9,12 @@ Kanały SUPLA bramki w zakładkach „Kanały” i „Grupy” panelu: sterowani
 
 ![Sekcja „Kanały SUPLA”: gniazdko z licznikiem, rozwinięte światło i grupa ze swoimi światłami](../img/panel-kanaly.png)
 
-Nad listą są **pigułki filtrów** z liczbą kanałów: Wszystkie, Światła, Gniazdka i przekaźniki, Rolety, Czujniki, Wirtualne, Matter i Zigbee (obie tylko wtedy, gdy są kanały obu rodzajów; grupa liczy się do rodzaju swoich świateł) i Offline (na czerwono; także kanały bez urządzenia). Widać tylko pigułki, dla których są kanały; wybór zostaje zapamiętany w przeglądarce. Gdy kanałów jest więcej, obok jest pole „Szukaj”: zawęża listę po nazwie, modelu, numerze węzła lub kanału i stanie (np. `wirtualny`, `wolny`, `odłączony`).
+Nad listą wybierz filtr według funkcji lub dostępności. Przy kilku rodzajach połączeń zobaczysz też filtry **Matter**, **Zigbee** lub **Midea**. Grupa liczy się do rodzaju swoich świateł. Filtr „Offline” obejmuje też kanały bez urządzenia. Przeglądarka zapamiętuje wybór. Przy dłuższej liście pole „Szukaj” zawęża wyniki po nazwie, modelu, numerze węzła lub kanału i stanie (np. `wirtualny`, `wolny`, `odłączony`).
 
 Każdy kanał to jeden wiersz z kolumnami **Nr**, **Kanał** i **Stan**:
 
 - **Nr** - numer kanału SUPLA w zielonym kółku (szare kółko - kanał zależny, np. licznik; „-” - bez kanału).
-- **Kanał** - nazwa z oznaczeniem rodzaju radia: **Matter** (granatowe, w ciemnym motywie jasne) albo **Zigbee** (fioletowe; nie czerwone, bo czerwień w panelu oznacza błąd). Grupa świateł ma oznaczenie swoich świateł (mieszana - oba), a światła w niej - tylko w grupie mieszanej; kanał wirtualny ma oznaczenie „wirtualny”. Kliknij nazwę, żeby sprawdzić rodzaj urządzenia, węzeł i endpoint (dla Zigbee adres IEEE), producenta, model i wersję firmware.
+- **Kanał** - nazwa i oznaczenie połączenia. Grupa świateł ma oznaczenia swoich świateł, a kanał wirtualny ma oznaczenie „wirtualny”. Kliknij nazwę, żeby sprawdzić szczegóły urządzenia.
 - **Stan** - jak w aplikacji SUPLA: „włączone”, kolor światła i wartości przy suwakach, „zgaszone (2/2 online)” dla grupy, pomiary licznika, wartości czujnika, położenie rolety. Kanał niedostępny jest wyszarzony, a stan to czerwone „offline”.
 
 Na telefonie w pierwszej linii jest numer, nazwa i przełącznik, niżej stan z przyciskami, a suwaki zajmują całą szerokość.
@@ -77,6 +77,12 @@ W szczegółach kanału, w bloku **Ustawienia w urządzeniu**, są ustawienia za
 **Czas przejścia poleceń bramki** (tylko kanały świateł i grup) to ustawienie bramki, nie urządzenia: jak długo trwa płynna zmiana jasności i barwy po poleceniu z SUPLA albo panelu. Domyślnie 0,3 s; „Domyślny” wraca do tej wartości. Zapisuje się w `config/devices.yaml` (pole `transition`, w dziesiątych częściach sekundy) i nie restartuje `supla-device`. Samo włączenie i wyłączenie nie ma czasu przejścia w poleceniu - jego płynność ustawia „Czas włączania i wyłączania” w urządzeniu.
 
 **Stan sprawdzenia:** napisane i sprawdzone testami (atrapa kontrolera Matter na zrzutach prawdziwych żarówek KAJPLATS i gniazdka GRILLPLATS, atrapa sieci Zigbee: brak atrybutu, wartość „poprzednia”, odmowa zapisu, inna wartość po zapisie, brak odpowiedzi, grupa) oraz w prawdziwym Chromium na atrapie łącznika. **Na sprzęcie (2026-12-17, właściciel, żarówka Zigbee Adeo ZBEK-5):** „Po powrocie zasilania” działa w obie strony - ustawione „wyłączona”: po powrocie prądu żarówka zostaje zgaszona, ustawione „włączona”: zapala się; zapis potwierdzony odczytem w ok. 200 ms, żarówka wróciła do sieci w ciągu kilku sekund. Pozostałe ustawienia (jasność i barwa po powrocie zasilania, jasność po włączeniu, czas włączania i wyłączania) żarówka zwraca przy odczycie, ale ich działania nie sprawdzano. Urządzenia Matter i grupy niesprawdzone.
+
+## Termostat i termometr Midea
+
+Połącz [klimatyzator w zakładce „Midea”](midea.md) i wybierz „Dodaj do SUPLA…”. Termometr pokojowy jest opcjonalny. Pojawi się pod termostatem tego samego urządzenia. „Steruj w Midea” otwiera kartę z trybem i nastawą. Możesz używać tej karty również bez kanałów SUPLA.
+
+Wyłączenie integracji lub zapomnienie klimatyzatora pozostawia kanały offline. Przycisk „Usuń z SUPLA…” usuwa całe podurządzenie wraz z historią. [Sprawdź zasady usuwania](#usuwanie-kanału).
 
 ## Nazwy kanałów
 
@@ -161,7 +167,7 @@ Od wersji 0.8.3 rozpoznanym urządzeniem możesz sterować lokalnie bez zakłada
 Na liście mogą się też pojawić
 
 - kilka czujników na jednym endpoincie (ALPSTUGA: temperatura i wilgotność, CO2, PM2.5): przy ręcznym dodawaniu przycisk dodaje ten kanał, na którym go naciśnięto, ale zdejmuje też blokadę „bez kanału” z całego endpointu, więc pozostałe czujniki dopiszą się wtedy same;
-- typy jeszcze nieobsługiwane (np. zamki, termostaty) - można je sparować i pobrać diagnostykę, na podstawie której dopisuje się obsługę;
+- typy jeszcze nieobsługiwane (np. zamki i termostaty Matter) - można je sparować i pobrać diagnostykę, na podstawie której dopisuje się obsługę;
 - światła z regulacją bieli przy `lights_as_channels: false` ([ustawienia](../informacje/jak-to-dziala.md#plik-configdevicesyaml)) - bez kanału SUPLA, ale z przełącznikiem oraz suwakami jasności i bieli w wierszu. Domyślnie takie światło dostaje kanał „ściemniacz CCT” i te same suwaki są w sekcji kanałów. Światło kolorowe (KAJPLATS CWS) dostaje kanał „ściemniacz CCT + RGB”, a w szczegółach ma dodatkowo selektor koloru: koło barwy i nasycenia (kąt to barwa, odległość od środka to nasycenie, środek jest biały), osiem gotowych kolorów i pole `#rrggbb` z podglądem. Kolor trafia do żarówki po puszczeniu myszy lub palca (w trakcie przeciągania widać tylko podgląd, a odświeżanie listy jest wstrzymane), a jasność reguluje suwak w wierszu. Wybór koloru przełącza żarówkę na tryb koloru, suwak bieli z powrotem na biel. Żarówka kolorowa sparowana przed tą funkcją jest rozpoznawana jako światło z regulacją bieli bez kanału; po aktualizacji łącznika zmienia rodzaj na „światło kolorowe” i kanał można jej dodać przyciskiem „Dodaj kanał”.
 - urządzenia sparowane z wyborem „Bez kanału SUPLA” - mają przycisk „Dodaj kanał”, a światła także suwaki w wierszu;
 - dwa przekaźniki, np. TS0002 - domyślnie widzisz dwa niezależne przełączniki. Od wersji 0.9.1 opcja **Dodaj jako roletę** jest w szczegółach każdego z tych wyjść, dopóki oba są wolne. W 0.9.0 jest w osobnym wierszu. Użyj jej tylko dla napędu rolety.
