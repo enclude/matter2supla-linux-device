@@ -86,6 +86,8 @@ Nazwę można nadać już przy parowaniu (pole „Nazwa”, [Parowanie](../pierw
 
 ## Grupy świateł
 
+Panel zapamiętuje rozwinięte grupy, podgląd pasujących świateł oraz listy „Żarówki w grupie” w zakładce **Kanały**. Możesz odświeżyć stronę w tej samej karcie przeglądarki. Przed przeładowaniem zapisz zmiany składu grupy.
+
 W podglądzie dostępnych świateł i w składzie grupy obok nazwy własnej zobaczysz model żarówki lub sterownika, jeśli urządzenie go podało. Gdy nazwa zawiera już model, panel go nie powtarza.
 
 Przy tworzeniu grupy wybierz zakres wspólnego sterowania i rozwiń „Pasujące światła”. Podgląd pokazuje pasujące lampy, których urządzenia nie należą jeszcze do żadnej grupy, także gdy chwilowo są offline. Sam podgląd niczego nie zapisuje.

@@ -158,3 +158,60 @@ async def test_rename_group_keeps_unsaved_selection(tmp_path):
     finally:
         await listener.close()
         await runner.cleanup()
+
+
+@pytest.mark.parametrize("width", [412, 1440])
+async def test_group_disclosures_survive_refresh_and_reload(tmp_path, width):
+    manager, _, runner, listener = await panel(tmp_path, PANEL_PASSWORD, auto_add=False)
+    try:
+        await manager.create_group("Salon", [(3, 1)])
+        await manager.create_group("Biuro", [])
+        async with playwright_api.async_playwright() as p:
+            browser = await browser_or_skip(p)
+            page = await browser.new_page(viewport={"width": width, "height": 915}, has_touch=width == 412)
+            base = f"http://127.0.0.1:{listener.ports[0]}"
+            await page.goto(base + "/login")
+            await page.fill("#password", PANEL_PASSWORD)
+            await page.click("button")
+            await page.wait_for_url(base + "/")
+            await page.goto(base + "/#grupy")
+            rows = page.locator("#groups details")
+            await rows.first.locator("summary").click()
+            await page.locator("#group-preview-count").click()
+            # Aktualizacja odczytów nie powinna wymieniać nagłówka ani odbierać mu fokusu.
+            head = await rows.first.locator("summary").element_handle()
+            await page.evaluate("""() => {
+              const changed = structuredClone(lastState);
+              changed.lights[0].available = false;
+              renderGroups(changed);
+            }""")
+            assert await head.evaluate("e => e.isConnected")
+            await page.evaluate("""() => {
+              renderGroups({...lastState, devices: []});
+              renderGroups(lastState);
+            }""")
+            assert await rows.evaluate_all("rows => rows.map(e => e.open)") == [True, False]
+            await page.goto(base + "/#kanaly")
+            members = page.locator("#devices details.members").first
+            await members.locator("summary").wait_for()
+            # Odświeżenie w tej samej turze, jeszcze przed dostarczeniem zdarzenia toggle.
+            assert await members.evaluate("""e => {
+              e.querySelector('summary').click();
+              renderDevices(lastState);
+              return document.querySelector('#devices details.members').open;
+            }""")
+            await page.reload()
+            await members.wait_for()
+            assert await members.evaluate("e => e.open")
+            await page.goto(base + "/#grupy")
+            await rows.first.wait_for()
+            assert await rows.evaluate_all("rows => rows.map(e => e.open)") == [True, False]
+            assert await page.locator("#group-preview").evaluate("e => e.open")
+            await rows.first.locator("summary").click()
+            await page.reload()
+            await rows.first.wait_for()
+            assert not await rows.first.evaluate("e => e.open")
+            await browser.close()
+    finally:
+        await listener.close()
+        await runner.cleanup()

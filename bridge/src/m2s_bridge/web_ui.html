@@ -2597,11 +2597,37 @@ function deviceItem(dev, options = {}) {
   return item;
 }
 
-const openMembers = new Set();   // grupy z rozwiniętą listą żarówek (lista jest przebudowywana co 2 s)
+// Zapamiętujemy tylko identyfikatory sekcji, niezależnie od danych z ostatniego odczytu.
+const expandedSections = new Set();
+try {
+  const saved = JSON.parse(sessionStorage.getItem("m2s-open-groups") || "[]");
+  if (Array.isArray(saved)) for (const id of saved) if (typeof id === "string") expandedSections.add(id);
+} catch (_) { /* Bez dostępu do pamięci karty stan zostaje w pamięci strony. */ }
+
+function rememberSection(box) {
+  const id = box.dataset.section;
+  if (!id || expandedSections.has(id) === box.open) return;
+  if (box.open) expandedSections.add(id); else expandedSections.delete(id);
+  try { sessionStorage.setItem("m2s-open-groups", JSON.stringify([...expandedSections])); } catch (_) {}
+}
+
+function bindSection(box, id) {
+  box.dataset.section = id;
+  box.open = expandedSections.has(id);
+  box.ontoggle = () => { if (box.isConnected) rememberSection(box); };
+}
+
+// Zdarzenie toggle jest asynchroniczne. Odczytaj stan przed wymianą wierszy.
+function rememberSections(root) {
+  root.querySelectorAll("details[data-section]").forEach(rememberSection);
+}
+bindSection($("group-preview"), "preview");
+window.addEventListener("pagehide", () => rememberSections(document));
+
 function membersBox(group, children, force) {
   const box = el("details", "members");
-  box.open = force || openMembers.has(group.name);
-  box.ontoggle = () => { if (box.open) openMembers.add(group.name); else if (!force) openMembers.delete(group.name); };
+  if (force) box.open = true; // Wynik wyszukiwania nie zmienia ręcznego wyboru.
+  else bindSection(box, "members/" + group.name);
   const summaryLine = el("summary", null, `Żarówki w grupie (${children.length})`);
   summaryLine.id = "mb-" + group.name;
   const inner = el("div");
@@ -2668,6 +2694,7 @@ function renderDevices(state) {
 function renderChannelRows(state, members) {
   const grouped = new Map(state.candidates.filter((c) => c.in_group && c.control).map((c) => [c.control.name, c]));
   const box = $("devices");
+  rememberSections(box);
   const top = state.devices.filter((d) => !d.caption_linked);
   $("device-filter").hidden = state.devices.length < 4;
   renderChips(top);
@@ -3037,7 +3064,7 @@ function renderGroups(state) {
   const groups = state.devices.filter(isGroup);
   const lights = state.lights || [];
   const replaceable = state.devices.filter((d) => d.replace_options);
-  const key = JSON.stringify([groupsDirty, groups.map((g) => [g.name, g.caption, g.members]), lights, replaceable.map((d) => [d.name, d.caption, d.detached])]);
+  const key = JSON.stringify([groupsDirty, groups.map(g => [g.name, g.caption, g.type, g.supla_channel, g.members.map(m => [m.node_id, m.endpoint])]), lights, replaceable.map((d) => [d.name, d.caption, d.detached])]);
   if (key === shownGroups) return;
   shownGroups = key;
   // Przy zmianie nazwy zachowaj niezapisane zaznaczenia w każdej grupie.
@@ -3064,15 +3091,20 @@ function renderGroups(state) {
 
   if (groupsDirty) return;
   const box = $("groups");
+  rememberSections(box);
   if (!groups.length) { box.replaceChildren(el("p", "empty", "Brak grup.")); return; }
-  const expanded = new Set([...box.querySelectorAll("details[open]")].map(row => row.dataset.group));
-  box.replaceChildren(...groups.map((group) => {
-    const details = el("details");
-    details.dataset.group = group.name;
-    details.open = expanded.has(group.name);
-    const summary = el("summary");
+  const rows = new Map([...box.querySelectorAll("details")].map(row => [row.dataset.group, row]));
+  groups.forEach((group, index) => {
+    let details = rows.get(group.name);
+    if (!details) {
+      details = el("details");
+      details.dataset.group = group.name;
+      bindSection(details, "group/" + group.name);
+      details.append(el("summary"));
+    }
+    const summary = details.firstElementChild;
+    summary.replaceChildren();
     summary.append(el("span", null, group.caption || group.name), ` · ${TYPE_LABEL[group.type]} · ${group.supla_channel < 0 ? "jeszcze bez kanału" : "kanał " + group.supla_channel} · świateł: ${group.members.length}`);
-    details.append(summary);
     const inner = el("div");
     const member = (l) => group.members.some((m) => m.node_id === l.node_id && m.endpoint === l.endpoint);
     const occupied = groupMemberNodes(groups.filter(g => g !== group));
@@ -3108,9 +3140,11 @@ function renderGroups(state) {
     const list = el("ul", "group-lamps");
     list.append(...boxes);
     inner.append(rename, list, save, status, el("p", "hint", "Aby przenieść urządzenie, odznacz wszystkie jego światła i zapisz skład. Osobne kanały pozostaną bez zmian."));
-    details.append(inner);
-    return details;
-  }));
+    if (details.children[1]) details.children[1].replaceWith(inner);
+    else details.append(inner);
+    if (box.children[index] !== details) box.insertBefore(details, box.children[index] || null);
+  });
+  while (box.children.length > groups.length) box.lastElementChild.remove();
 }
 
 const REPO_URL = "https://github.com/enclude/matter2supla-linux-device";
