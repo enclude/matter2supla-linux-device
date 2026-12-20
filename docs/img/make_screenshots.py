@@ -440,7 +440,7 @@ class FakeManager:
 
     def zigbee_devices_view(self) -> dict:
         devices = [
-            {"name": d["caption"], "ieee": "<adres-gniazdka>" if d["type"] == "onoff" else "<adres-czujnika>",
+            {"name": d["caption"], "node_id": d["node_id"], "ieee": "<adres-gniazdka>" if d["type"] == "onoff" else "<adres-czujnika>",
              "model": d["product"], "initialized": True,
              "available": True, "last_seen": NOW - 12, "channels": [d], "groups": [], "lqi": 176,
              "power_source": "Mains" if d["type"] == "onoff" else "Battery",
@@ -449,9 +449,11 @@ class FakeManager:
         ]
         for pilot in self.state["candidates"]:
             if pilot.get("remote"):
-                devices.append({"name": pilot["product"], "ieee": "<adres-pilota>", "remote": True, "initialized": True,
+                devices.append({"name": pilot["product"], "node_id": pilot["node_id"], "ieee": "<adres-pilota>", "remote": True, "initialized": True,
                                 "logical_type": "EndDevice", "power_source": "Battery", "available": True,
                                 "last_seen": NOW - 120, "channels": [], "groups": [], "no_channel_reason": "pilot"})
+        for device in devices:
+            device.update(endpoints=[1], pending=[])
         return {"running": True, "devices": devices}
 
     def device_updates_view(self) -> dict:

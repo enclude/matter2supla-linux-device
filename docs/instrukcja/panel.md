@@ -10,6 +10,10 @@ Zrzuty pokazują układ panelu z wersji 0.9.1 na [przykładowych danych](../dla-
 
 ## Kopiowanie do Markdown
 
+Gdy zaznaczysz tekst do skopiowania, panel wstrzymuje automatyczne odświeżanie widoku. Kliknij lub dotknij pustego miejsca, aby usunąć zaznaczenie i zobaczyć bieżące dane. Bramka nadal obsługuje urządzenia.
+
+Przy użyciu rozszerzenia **.MD This Page** rozwiń grupę. Dopisek „w grupie” wskazuje zapisanych członków także wtedy, gdy konwerter pomija pola wyboru. Po zmianie składu zapisz go przed eksportem. Przy pilocie rozwiń **Zapisane akcje w tabeli** i zamknij formularz przypisań. Tabela zawiera tylko zapisane gesty, kanały i akcje.
+
 Przed skopiowaniem strony do Markdown rozwiń szczegóły interesującego Cię urządzenia. Panel pokazuje parametry i wartości w tabelach. Wtyczka przeglądarki może pominąć zamknięte sekcje, wykresy i pola formularza. Przed udostępnieniem tekstu sprawdź, czy nie zawiera kodów parowania, danych konta, adresów lub nazw prywatnych. Do zgłaszania problemów możesz też użyć zanonimizowanego raportu z diagnostyki `/dev`.
 
 ## Zakładki

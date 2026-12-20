@@ -82,6 +82,14 @@ async def test_zigbee_device_list(tmp_path):
             assert await page.is_visible("#commission-form")
             assert await page.is_hidden("#zb-join-form")
             plug = page.locator(f'#zb-devices .item[data-ieee="{PLUG_IEEE}"]')
+            # Dwa odświeżenia w tle nie mogą usuwać tekstu zaznaczonego do skopiowania.
+            title = await plug.locator(".title").element_handle()
+            selected = await title.evaluate("e => {getSelection().selectAllChildren(e); return getSelection().toString()}")
+            assert selected
+            await page.wait_for_timeout(4300)
+            assert await page.evaluate("getSelection().toString()") == selected
+            await page.evaluate("getSelection().removeAllRanges()")
+            await page.wait_for_function("e => !e.isConnected", arg=title, timeout=6000)
             assert (await plug.locator(".chan").inner_text()).split() == ["kanał", "0,1"]
             assert "router · zasilanie sieciowe · Zigbee 00:11:22:33:44:55:66:01" in await plug.inner_text()
             assert "kanał 0 „Plug Z1”" in await plug.inner_text()

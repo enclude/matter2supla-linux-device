@@ -493,6 +493,10 @@ async def test_remote_last_gesture_while_editing(tmp_path):
             card = page.locator("#remotes-list .act-card", has_text="IKEA E1743")
             await card.wait_for(timeout=5000)
             assert "Brak gestów" in await card.locator(".remote-last").inner_text()
+            await card.locator(".remote-last").evaluate("e => getSelection().selectAllChildren(e)")
+            await page.evaluate("actionsLoad(false)")
+            assert "Brak gestów" in await page.evaluate("getSelection().toString()")
+            await page.evaluate("getSelection().removeAllRanges()")
             await card.locator("summary").click()
             picker = card.locator(".bind select").first
             await picker.focus()

@@ -465,6 +465,7 @@
   #group-kind { margin-bottom: 4px; }
   #group-caption { margin-bottom: 12px; }
   #groups .check { padding-block: 5px; }
+  .group-lamps { list-style: none; padding: 0; margin: 0; }
   #group-preview { margin: 0 0 16px; }
   #group-preview-list { overflow-wrap: anywhere; }
   h1 { font-weight: 650; font-size: 21px; letter-spacing: -.5px; }
@@ -1695,10 +1696,10 @@ const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
 // Nagłówek i etykiety wierszy zachowują znaczenie także po skopiowaniu tabeli do Markdown.
-function factsTable() {
+function factsTable(columns = ["Parametr", "Wartość"]) {
   const table = el("table", "facts");
   const head = table.createTHead().insertRow();
-  for (const label of ["Parametr", "Wartość"]) {
+  for (const label of columns) {
     const th = el("th", null, label);
     th.scope = "col";
     head.append(th);
@@ -2552,7 +2553,7 @@ function deviceItem(dev, options = {}) {
   if (dev.virtual) title.append(" ", el("span", "badge", "wirtualny"));
   if (dev.detached && !dev.virtual) title.append(" ", el("span", "badge detached", "odłączony"));
   if (!sub && !options.sameTransport) title.append(...transportBadges(transportsOf(dev)));   // światło jednorodnej grupy: oznaczenie przy grupie
-  title.onclick = toggleDetails;
+  title.onclick = () => { if (!readingSelection(title)) toggleDetails(); };
   info.append(title);
   if (!sub) for (const text of metaLines(dev)) info.append(el("div", "meta", text));
   const inlineControls = (!options.child || dev.supla_channel < 0) && !options.placeholder && !dev.detached && dev.can_command !== false;
@@ -2564,7 +2565,7 @@ function deviceItem(dev, options = {}) {
     sum.append(dot);
   }
   sum.append(state.text);
-  if (state.sub) sum.append(el("span", "sub", state.sub));
+  if (state.sub) sum.append(el("div", "sub", state.sub));
   const actions = el("div", "actions");
   const find = findButton(dev);
   if (find) actions.append(find);
@@ -2838,6 +2839,13 @@ $("main-nav").addEventListener("keydown", event => {
   }
 });
 
+// Sprawdzamy po odpowiedzi, bo zaznaczenie mogło powstać podczas pobierania danych.
+function readingSelection(root = document.body) {
+  const selection = window.getSelection();
+  return selection && !selection.isCollapsed && selection.rangeCount > 0 &&
+    selection.getRangeAt(0).intersectsNode(root);
+}
+
 async function refreshLogs(force) {
   // Dziennik pobieramy tylko, gdy zakładka jest widoczna i włączone jest odświeżanie.
   if ($("tab-logi").hidden || (!force && !$("log-follow").checked)) return;
@@ -2845,6 +2853,7 @@ async function refreshLogs(force) {
     const response = await fetch(`/api/logs?source=${$("log-source").value}&lines=600`);
     if (!response.ok) throw new Error("błąd " + response.status);
     const data = await response.json();
+    if (!force && readingSelection($("tab-logi"))) return;
     notice($("log-status"), "warn", data.available ? null : data.hint);
     const needle = $("log-filter").value.trim().toLowerCase();
     const important = $("log-important").checked;
@@ -3071,10 +3080,18 @@ function renderGroups(state) {
       const label = el("label", "check");
       const input = el("input"); input.type = "checkbox"; input.checked = member(l);
       input.dataset.node = l.node_id; input.dataset.endpoint = l.endpoint;
-      input.onchange = () => { groupsDirty = true; };
+      const membership = el("strong", null, input.checked ? " · w grupie" : "");
+      input.onchange = () => {
+        groupsDirty = true;
+        membership.textContent = input.checked ? " · zaznaczone" : " · odznaczone";
+      };
       const where = l.supla_channel != null ? `kanał ${l.supla_channel}` : "bez osobnego kanału";
-      label.append(input, el("span", null, `${groupLampLabel(l)} · ${where}` + (l.available ? "" : " · niedostępne")));
-      return label;
+      const text = el("span", null, `${groupLampLabel(l)} · ${where}` + (l.available ? "" : " · niedostępne"));
+      text.append(membership);
+      label.append(input, text);
+      const li = el("li");
+      li.append(label);
+      return li;
     });
     if (!boxes.length) inner.append(el("p", "empty", "Brak wolnych świateł pasujących do grupy."));
     const save = el("button", null, "Zapisz skład");
@@ -3088,7 +3105,9 @@ function renderGroups(state) {
     const rename = el("button", null, "Zmień nazwę");
     rename.disabled = readOnly();
     rename.onclick = () => renameGroup(lastState.devices.find(d => d.name === group.name) || group);
-    inner.append(rename, ...boxes, save, status, el("p", "hint", "Aby przenieść urządzenie, odznacz wszystkie jego światła i zapisz skład. Osobne kanały pozostaną bez zmian."));
+    const list = el("ul", "group-lamps");
+    list.append(...boxes);
+    inner.append(rename, list, save, status, el("p", "hint", "Aby przenieść urządzenie, odznacz wszystkie jego światła i zapisz skład. Osobne kanały pozostaną bez zmian."));
     details.append(inner);
     return details;
   }));
@@ -3979,7 +3998,7 @@ function zbDevicesLoad(z) {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "błąd " + response.status);
     zbDev.data = data; zbDev.error = null;
-  }).catch((err) => { zbDev.error = err.message; }).finally(() => { zbDev.busy = false; zbDevicesRender(); });
+  }).catch((err) => { zbDev.error = err.message; }).finally(() => { zbDev.busy = false; if (!readingSelection($("zigbee-devices-section"))) zbDevicesRender(); });
 }
 
 const zbTitle = (d) => d.name || d.model || "Urządzenie Zigbee";
@@ -4089,7 +4108,7 @@ function zbDeviceItem(d) {
   const toggle = () => { if (zbOpen.has(d.ieee)) zbOpen.delete(d.ieee); else zbOpen.add(d.ieee); zbDevicesRender(); };
   const info = el("div", "info");
   const title = el("h3", "title", zbTitle(d));
-  title.onclick = toggle;
+  title.onclick = () => { if (!readingSelection(title)) toggle(); };
   if (d.remote) title.append(" ", el("span", "badge", "pilot"));
   if (!d.initialized) title.append(" ", el("span", "badge detached", "nierozpoznane"));
   info.append(title);
@@ -4103,7 +4122,7 @@ function zbDeviceItem(d) {
   if (!d.channels.length && !d.groups.length) where.append("bez kanału: " + (d.no_channel_reason || "-"));
   info.append(where);
   const sum = el("div", "sum" + (avail.cls ? " " + avail.cls : ""), avail.text);
-  sum.append(el("span", "sub", [d.lqi != null ? `LQI ${d.lqi}` : null, "widziane " + timeAgo(d.last_seen)].filter(Boolean).join(" · ")));
+  sum.append(el("div", "sub", [d.lqi != null ? `LQI ${d.lqi}` : null, "widziane " + timeAgo(d.last_seen)].filter(Boolean).join(" · ")));
   const actions = el("div", "actions");
   if (d.identify) {
     const find = el("button", "dark", "Znajdź");
@@ -4234,13 +4253,14 @@ function renderWifi(w) {
   if (!wifiDirty && !["wifi-ssid", "wifi-password"].includes(document.activeElement.id)) $("wifi-ssid").value = w.ssid || "";
 }
 
-async function refresh() {
+async function refresh(periodic = false) {
   if (pickerDragging) return;  // przeciąganie po kole kolorów nie może zostać przerwane przebudową listy
   try {
     const response = await fetch("/api/state");
     if (response.status === 401) { location.href = "/login"; return; }
     if (!response.ok) throw new Error("błąd " + response.status);
-    render(await response.json());
+    const state = await response.json();
+    if (periodic !== true || !readingSelection()) render(state);
   } catch (err) {
     $("pills").replaceChildren(el("span", "pill bad", "Brak połączenia z łącznikiem"));
     renderGatewayLost();
@@ -5151,6 +5171,7 @@ async function energyLoad() {
     const response = await fetch("/api/energy");
     if (response.status === 401) { location.href = "/login"; return; }
     const list = await response.json();
+    if (readingSelection($("tab-energia"))) return;
     energyUi.meters = list;
     const meters = list.meters;
     $("energy-box").hidden = !meters.length;
@@ -5180,6 +5201,7 @@ async function energyFetch() {
   const response = await fetch(`/api/energy/${energyUi.channel}?${query}`);
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || "błąd " + response.status);
+  if (readingSelection($("tab-energia"))) return;
   energyUi.data = data;
   energyRender();
 }
@@ -5761,6 +5783,7 @@ async function actionsLoad(force) {
     if (response.status === 401) { location.href = "/login"; return; }
     if (!response.ok) throw new Error("błąd " + response.status);
     const data = await response.json();
+    if (!force && readingSelection($("tab-akcje"))) return;
     // Edycja mogła się zacząć w trakcie pobierania. Zachowaj formularz i otwartą listę.
     const focused = document.activeElement;
     if (!force && (actionsUi.editing.size || ($("tab-akcje").contains(focused) && ["SELECT", "INPUT"].includes(focused.tagName)))) {
@@ -5810,12 +5833,11 @@ function remoteCard(r, data) {
   head.append(...transportBadges(transportsOf(r)));
   card.append(head);
   card.dataset.remote = r.node_id;
-  const last = el("div", "remote-last");
+  const last = el("p", "remote-last");
   last.append(el("strong", null, "Ostatnia akcja "), el("span"));
   card.append(el("div", "meta"), last);
   const details = el("details");
   details.open = actionsUi.open.has(key);
-  details.ontoggle = () => { if (details.open) actionsUi.open.add(key); else actionsUi.open.delete(key); };
   const bound = r.gestures.filter((g) => g.binding).length;
   details.append(el("summary", null, `Przypisania (${bound})`));
   const inner = el("div");
@@ -5851,8 +5873,38 @@ function remoteCard(r, data) {
   cancel.onclick = () => { actionsUi.editing.delete(key); actionsLoad(true); };
   buttons.append(save, cancel);
   inner.append(buttons, status);
-  details.append(inner);
+  // Zamknięty formularz nie trafia do eksportu razem z listami wszystkich opcji.
+  if (details.open) details.append(inner);
+  details.ontoggle = () => {
+    if (details.open) {
+      actionsUi.open.add(key);
+      if (!inner.parentNode) details.append(inner);
+    } else {
+      actionsUi.open.delete(key);
+      inner.remove();
+    }
+  };
   card.append(details);
+
+  // Eksport HTML do Markdown może wypisać wszystkie opcje formularza zamiast wybranej.
+  if (bound) {
+    const preview = el("details");
+    const previewKey = "saved/" + r.node_id;
+    preview.open = actionsUi.open.has(previewKey);
+    preview.ontoggle = () => {
+      if (preview.open) actionsUi.open.add(previewKey); else actionsUi.open.delete(previewKey);
+    };
+    const table = factsTable(["Gest", "Zapisana akcja"]);
+    for (const {label, binding} of r.gestures) {
+      if (!binding) continue;
+      const target = data.channels.find(c => c.channel === binding.target);
+      const value = binding.value == null ? "" : ` ${binding.value}%`;
+      const action = data.action_labels[binding.action] || binding.action;
+      addFact(table, label, `Kanał ${binding.target} · ${target?.caption || "niedostępny"} · ${action}${value}`);
+    }
+    preview.append(el("summary", null, "Zapisane akcje w tabeli"), table);
+    card.append(preview);
+  }
 
   const tools = el("div", "actions");
   const rename = el("button", null, "Zmień nazwę");
@@ -6329,13 +6381,15 @@ function listBlock(items) {
 // --- Aktualizacje urządzeń ----------------------------------------------------------------------
 const otaUi = { data: null, busy: false, zbSettingsKey: null };
 
-async function otaLoad() {
+async function otaLoad(periodic = false) {
   if ($("tab-aktualizacje").hidden) return;
   try {
     const response = await fetch("/api/device-updates");
     if (response.status === 401) { location.href = "/login"; return; }
     if (!response.ok) throw new Error("błąd " + response.status);
-    otaUi.data = await response.json();
+    const data = await response.json();
+    if (periodic && readingSelection($("tab-aktualizacje"))) return;
+    otaUi.data = data;
     otaRender();
   } catch (err) {
     notice($("ota-status"), "bad", "Nie udało się pobrać listy aktualizacji: " + err.message);
@@ -6664,10 +6718,10 @@ for (const id of ["log-source", "log-important", "log-follow"]) $(id).addEventLi
 $("log-filter").addEventListener("input", () => refreshLogs(true));
 for (const button of document.querySelectorAll('.tabs button[data-tab="logi"]')) button.addEventListener("click", () => refreshLogs(true));
 refresh();
-setInterval(refresh, 2000);
+setInterval(() => refresh(true), 2000);
 setInterval(refreshLogs, 2000);
 setInterval(() => actionsLoad(false), 2000);
-setInterval(() => { if (!otaUi.busy) otaLoad(); }, 3000);
+setInterval(() => { if (!otaUi.busy) otaLoad(true); }, 3000);
 </script>
 </body>
 </html>
