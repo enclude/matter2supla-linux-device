@@ -64,6 +64,7 @@ Dobierz sprawdzenie do zmiany. Najpierw uruchom testy zmienianego obszaru. WSL2 
 
 - Po wyraźnym zleceniu wydania zastosuj [procedurę wydania](docs/dla-rozwijajacych/rozwoj.md#wydawanie-nowej-wersji). Uzgodnij numer w `bridge/pyproject.toml`, `bridge/src/m2s_bridge/__init__.py`, `docs/wydania/vX.Y.Z.md`, `mkdocs.yml` i odnośnikach w instrukcjach. W przykładach stabilnego instalatora stosuj `--web` bez `--edge`.
 - Po wypchnięciu sprawdź zgodność commitu i tagu, publikację GitHub Release, oba obrazy dla amd64 i arm64, zestaw firmware z `firmware.json` oraz działające odnośniki GitHub Pages. Wydanie projektu i wdrożenie na sprzęcie to osobne czynności.
+- Przy przekazywaniu [firmware C5 i C6](docs/pierwsze-kroki/sprzet.md#który-firmware-wybrać) rozdziel pierwsze wgranie, OTA i radio Thread USB (`ot_rcp`). Porównaj `firmware.json` i sumy SHA-256 z wydaniem. Dla pary obrazów sprawdź układ, minimalną rewizję, rolę, wersję i zgodność aplikacji w partycji `ota_0` z plikiem OTA. Kompilacje XIAO i Z2M opisz osobno, z wymaganiami dotyczącymi anteny i pasma Wi-Fi.
 
 ## Wdrożenie
 

@@ -23,6 +23,8 @@ flowchart LR
 !!! warning "Sprawdź wariant przed wgraniem"
     **Pierwsze wgranie kasuje pamięć płytki.** Do aktualizacji wybierz nowszy plik `-ota.bin` dla tego samego układu, roli i wariantu. Wersję sprawdzisz w zakładce **Radia**.
 
+    W nagłówkach obrazów z [wydania 0.12.0](https://github.com/enclude/matter2supla-linux-device/releases/tag/v0.12.0) podano obsługiwane rewizje układu **1.0-1.99 dla ESP32-C5** i **0.0-0.99 dla ESP32-C6**. Rewizja układu i numer wersji firmware to dwie różne informacje.
+
     [XIAO z przełącznikiem anteny](pudelko-radiowe.md#antena-xiao-esp32-c6) i [warianty z kluczami Zigbee2MQTT](../instrukcja/zigbee.md#przejęcie-sieci-z-zigbee2mqtt) wymagają osobnych plików spoza tabeli.
 
 | Płytka i sieć | Pierwsze wgranie (USB) | Tylko OTA |
