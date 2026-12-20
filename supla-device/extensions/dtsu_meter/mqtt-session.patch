@@ -1,0 +1,72 @@
+# SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Zakończ ważność próbek DTSU na wątku MQTT. Pomiary w pamięci nadal
+# obsługują pozostałe kanały zgodnie z dotychczasową konfiguracją.
+
+diff --git a/extras/porting/linux/linux_mqtt_client.cpp b/extras/porting/linux/linux_mqtt_client.cpp
+--- a/extras/porting/linux/linux_mqtt_client.cpp
++++ b/extras/porting/linux/linux_mqtt_client.cpp
+@@ -148,6 +148,7 @@ void Supla::LinuxMqttClient::publishCallback(void**,
+     auto& message = topics[topic_name_string];
+     message.content = application_message_string;
+     message.received = true;
+     message.retained = published->retain_flag != 0;
++    message.currentSession = true;
+     message.updatedMs = millis();
+     if (message.updatedMs == 0) message.updatedMs = 1;
+@@ -158,6 +159,14 @@ void Supla::LinuxMqttClient::publishCallback(void**,
+   SUPLA_LOG_DEBUG("Linux MQTT client received message from %s",
+                   topic_name_string.c_str());
+ }
++
++void Supla::LinuxMqttClient::invalidateSession() {
++  std::lock_guard<std::mutex> lock(topicsMutex);
++  for (auto& entry : topics) {
++    entry.second.currentSession = false;
++  }
++}
++
+ bool Supla::LinuxMqttClient::isConnected() const {
+   return mq_client != nullptr && mq_client->error == MQTT_OK;
+ }
+diff --git a/extras/porting/linux/linux_mqtt_client.h b/extras/porting/linux/linux_mqtt_client.h
+--- a/extras/porting/linux/linux_mqtt_client.h
++++ b/extras/porting/linux/linux_mqtt_client.h
+@@ -40,6 +40,7 @@ class LinuxMqttClient {
+     uint32_t updatedMs = 0;
+     uint32_t revision = 0;
+     bool retained = false;
++    bool currentSession = false;
+   };
+   // Copies all requested topics under one lock; parsing happens after return.
+   std::vector<Message> getMessages(
+@@ -47,5 +48,6 @@ class LinuxMqttClient {
+
+   static void publishCallback(void**, struct mqtt_response_publish* published);
++  static void invalidateSession();
+
+   enum MQTTErrors publish(const std::string& topic,
+                           const std::string& message,
+diff --git a/extras/porting/linux/mqtt_client.cpp b/extras/porting/linux/mqtt_client.cpp
+--- a/extras/porting/linux/mqtt_client.cpp
++++ b/extras/porting/linux/mqtt_client.cpp
+@@ -191,7 +191,9 @@ void* mqtt_client_loop(void* client) {
+   SUPLA_LOG_DEBUG("Start MQTT client loop...");
+   while (st_app_terminate == 0 && mqtt_loop_running) {
+     if (mq_client != nullptr) {
+-      mqtt_sync((struct mqtt_client*)mq_client);
++      if (mqtt_sync(mq_client) != MQTT_OK) {
++        Supla::LinuxMqttClient::invalidateSession();
++      }
+     }
+     delay(100);
+   }
+@@ -274,6 +276,7 @@ void reconnect_client(struct mqtt_client* client, void** reconnect_state_vptr) {
+   /* Close the clients socket if this isn't the initial reconnect call */
+   if (client->error != MQTT_ERROR_INITIAL_RECONNECT) {
++    Supla::LinuxMqttClient::invalidateSession();
+     BIO* bio = reinterpret_cast<BIO*>(client->socketfd);
+     if (bio != nullptr) {
+       BIO_free_all(bio);
+       client->socketfd = nullptr;

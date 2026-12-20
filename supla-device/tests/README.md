@@ -25,3 +25,12 @@ python supla-device/tests/test_midea_ac.py
 ```
 
 Test używa atrap klimatyzatora i serwera SUPLA oraz lokalnego Mosquitto w odizolowanej przestrzeni sieciowej. Sprawdza rejestrację, powiązanie z termometrem na kanale 0, pracę bez termometru, mapowanie trybów i nastaw, potwierdzanie stanu odczytem i brak retain dla poleceń. Obejmuje również odczyt temperatury, odmowę przy niedostępności, ignorowanie zachowanego stanu, wygaśnięcie danych oraz ponowne połączenie z brokerem.
+
+## Test licznika DTSU
+
+```sh
+docker build -t m2s-supla-dtsu:integration-test supla-device
+python supla-device/tests/test_dtsu_meter.py
+```
+
+Test odczytuje ramki rejestracji i pomiarów SRPC z tego samego obrazu, który przyjmuje dane z lokalnego Mosquitto. Sprawdza jeden kanał z trzema fazami, częstotliwość, pomiary ze znakiem i zakres prądu powyżej 65 A. Sumy kWh pozostają w panelu bramki. Test sprawdza brak flag tych liczników oraz stan offline przy niepełnej próbce, komunikacie `{"online":false}`, po 15 s bez danych i po krótkim restarcie brokera. Identyczną próbkę odebraną ponownie traktuje jako świeży odczyt. Po wyjęciu DTSU z konfiguracji sprawdza zachowanie numerów i definicji pozostałych kanałów.
