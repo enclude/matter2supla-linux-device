@@ -3,9 +3,11 @@
 
 """Publiczne API bibliotek Midea i odczyt przykładowych odpowiedzi bez sieci."""
 
+import asyncio
 import logging
+from dataclasses import replace
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, call
 
 import pytest
 from yarl import URL
@@ -94,6 +96,41 @@ async def test_only_https_to_provider():
     handler.assert_awaited_once()
 
 
+async def test_every_tcp_connection_checks_the_discovered_identity(monkeypatch):
+    discover = AsyncMock(side_effect=[[UNIT], [replace(UNIT, device_id=124)], [UNIT]])
+    connect = AsyncMock()
+    monkeypatch.setattr(lan, "discover", discover)
+    monkeypatch.setattr(lan.LAN, "_connect", connect)
+    transport = lan.Connection(UNIT)._lan
+
+    await transport._connect()
+    with pytest.raises(lan.MideaError, match="Wyszukaj"):
+        await transport._connect()
+    connect.assert_awaited_once()
+    await transport._connect()
+    assert connect.await_count == 2
+    assert discover.await_args_list == [call(IP)] * 3
+
+
+async def test_a_cancelled_sdk_read_stays_cancelled(monkeypatch):
+    reading = asyncio.Event()
+
+    async def sdk_send(self, data, retries):
+        reading.set()
+        try:
+            await asyncio.Future()
+        except asyncio.CancelledError:
+            raise TimeoutError("Read cancelled.") from None
+
+    monkeypatch.setattr(lan.LAN, "send", sdk_send)
+    transport = lan.Connection(UNIT)._lan
+    task = asyncio.create_task(transport.send(b"odczyt"))
+    await reading.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+
 @pytest.mark.parametrize("mode,target", [("invalid", 21), (None, None), ("HEAT", False), ("HEAT", "23"),
                                          ("COOL", 22.1), ("DRY", 22), ("ON", 22), ("OFF", 23),
                                          ("AUTO", 30.5), (None, float("nan")), ("HEAT", 15)])
@@ -133,15 +170,23 @@ async def test_actual_sdk_only_marks_fresh_state(kind, response, mode):
     conn.close()
 
 
-async def test_write_after_refresh_and_confirm_via_read():
+async def test_write_after_refresh_once_and_confirm_via_read(monkeypatch):
     conn = lan.Connection(UNIT)
     ac = conn.ac
     ac._online = ac._supported = True
     ac._send_commands_get_responses = AsyncMock(side_effect=[[_ac_state()], [_ac_state(4, 21)]])
-    ac.apply = AsyncMock()
+    sdk_send = AsyncMock(return_value=[])
+    monkeypatch.setattr(lan.LAN, "send", sdk_send)
+
+    async def apply():
+        await conn._lan.send(b"zapis")
+
+    ac.apply = AsyncMock(side_effect=apply)
     command = lan.Command("HEAT", 21.5)
     result = await conn.send(command)
     ac.apply.assert_awaited_once()
+    await conn._lan.send(b"odczyt")
+    assert sdk_send.await_args_list == [call(b"zapis", retries=1), call(b"odczyt", retries=lan.LAN.RETRIES)]
     assert result.mode == "HEAT" and result.target == 21
     assert not command.confirmed(result)
     with pytest.raises(lan.MideaError):
@@ -150,4 +195,16 @@ async def test_write_after_refresh_and_confirm_via_read():
         lan.Command("HEAT", 22.5).check(lan.Reading("OFF", 20, None, None, ("COOL",), 17, 30))
     with pytest.raises(lan.MideaError):
         lan.Command("COOL", 16).check(lan.Reading("OFF", 20, None, None, ("COOL",), 17, 30))
+    conn.close()
+
+
+async def test_invalid_target_keeps_fresh_reading_after_change_to_fan():
+    conn = lan.Connection(UNIT)
+    state = lan.Reading("FAN", 20, 21, None, ("COOL", "FAN"), 17, 30)
+    conn.read = AsyncMock(return_value=state)
+    conn.ac.apply = AsyncMock()
+    with pytest.raises(lan.CommandRejected) as rejected:
+        await conn.send(lan.Command(None, 22))
+    assert rejected.value.reading is state
+    conn.ac.apply.assert_not_awaited()
     conn.close()

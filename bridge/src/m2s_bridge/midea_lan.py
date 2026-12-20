@@ -24,6 +24,7 @@ from msmart.device import AirConditioner, CommercialAirConditioner
 from msmart.device.AC.command import StateResponse
 from msmart.device.CC.command import QueryResponse
 from msmart.discover import Discover
+from msmart.lan import LAN
 
 # Nawet przy zwykłym INFO msmart.lan wypisuje klucz sesji. Zatrzymujemy wpisy
 # bibliotek przed dziennikiem procesu, również przy włączonym DEBUG i na /dev.
@@ -160,6 +161,14 @@ class Reading:
     maximum: float
 
 
+class CommandRejected(MideaError):
+    """Odczyt się udał, lecz żądanie nie pasuje do bieżącego trybu lub możliwości urządzenia."""
+
+    def __init__(self, message: str, reading: Reading):
+        super().__init__(message)
+        self.reading = reading
+
+
 @dataclass(frozen=True)
 class Command:
     mode: str | None
@@ -219,12 +228,42 @@ def _degrees(value: Any) -> float | None:
     return float(value) if type(value) in (float, int) and -60 <= value <= 80 else None
 
 
+class _VerifiedLan(LAN):
+    """Kontroluje połączenia i ponowienia w msmart-ng 2026.11.1."""
+
+    def __init__(self, unit: Endpoint):
+        super().__init__(unit.ip, PORT, unit.device_id)
+        self.unit = unit
+        self.single_attempt = False
+
+    async def _connect(self) -> None:
+        # SDK wywołuje _connect również wewnątrz send(), np. po zamknięciu TCP przez moduł.
+        if self.unit not in await discover(self.unit.ip):
+            raise MideaError("Moduł nie odpowiada pod zapisanym adresem. Wyszukaj go ponownie.")
+        await super()._connect()
+
+    async def send(self, data: bytes, retries: int = LAN.RETRIES) -> list[bytes]:
+        try:
+            return await super().send(data, retries=1 if self.single_attempt else retries)
+        except TimeoutError:
+            # SDK zamienia przerwanie podczas odczytu na TimeoutError.
+            task = asyncio.current_task()
+            if task is not None and task.cancelling():
+                raise asyncio.CancelledError from None
+            raise
+
+    def close(self) -> None:
+        self._disconnect()
+
+
 class Connection:
     """Jedna sesja LAN na urządzenie. Wywołania szereguje usługa Midea."""
 
     def __init__(self, unit: Endpoint):
         cls = _AC if unit.kind == AC else _CC
         self.ac = cls(ip=unit.ip, port=PORT, device_id=unit.device_id, version=unit.version)
+        self._lan = _VerifiedLan(unit)
+        self.ac._lan = self._lan
 
     async def open(self, keys: Keys | None) -> Reading:
         if self.ac.version == 3:
@@ -235,8 +274,7 @@ class Connection:
         return await self.read()
 
     def close(self) -> None:
-        # msmart-ng 2026.11.1 nie udostępnia publicznego close().
-        self.ac._lan._disconnect()
+        self._lan.close()
 
     async def read(self) -> Reading:
         ac = self.ac
@@ -260,7 +298,10 @@ class Connection:
         ac = self.ac
         # AC wysyła pełny stan. Zmiany z pilota pobieramy przed zapisem.
         current = await self.read()
-        command.check(current)
+        try:
+            command.check(current)
+        except MideaError as err:
+            raise CommandRejected(str(err), current) from None
         if command.confirmed(current):
             return current
         if command.mode in MODES:
@@ -269,5 +310,9 @@ class Connection:
             ac.power_state = command.mode != "OFF"
         if command.target is not None:
             ac.target_temperature = command.target
-        await ac.apply()
+        self._lan.single_attempt = True
+        try:
+            await ac.apply()
+        finally:
+            self._lan.single_attempt = False
         return await self.read()

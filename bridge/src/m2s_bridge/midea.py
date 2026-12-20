@@ -235,18 +235,11 @@ class MideaService:
         async with live.lock:
             if not self.enabled or self.saved.get(id_) is not item:
                 raise MideaError("Zmieniono konfigurację. Odśwież widok.")
-            current = live.current()
-            if command is not None:
-                if current is None:
-                    raise MideaError("Klimatyzator jest niedostępny. Odśwież odczyt.")
-                command.check(current)
+            if command is not None and (live.current() is None or live.connection is None):
+                raise MideaError("Klimatyzator jest niedostępny. Odśwież odczyt.")
             try:
                 async with asyncio.timeout(18):
                     if live.connection is None:
-                        # DHCP mógł przydzielić adres innemu urządzeniu. Nie wysyłamy
-                        # danych logowania, dopóki moduł nie potwierdzi swojej tożsamości.
-                        if item.unit not in await lan.discover(item.unit.ip):
-                            raise MideaError("Moduł nie odpowiada pod zapisanym adresem. Wyszukaj go ponownie.")
                         live.connection = lan.Connection(item.unit)
                         state = await live.connection.open(item.keys)
                     elif command is None:
@@ -254,6 +247,11 @@ class MideaService:
                     else:
                         state = await live.connection.send(command)
                 live.accept(live.connection, state)
+            except lan.CommandRejected as err:
+                # Pilot mógł zmienić tryb tuż przed poleceniem z SUPLA.
+                live.accept(live.connection, err.reading)
+                await self.changed(id_)
+                raise
             except asyncio.CancelledError:
                 live.close()
                 raise
@@ -269,12 +267,15 @@ class MideaService:
 
     async def _poll(self, id_: str, live: Live) -> None:
         while self.enabled and self.live.get(id_) is live:
-            if live.reading is None or time.monotonic() - live.updated >= POLL_SEC:
-                try:
-                    await self.exchange(id_)
-                except MideaError:
-                    pass  # komunikat w widoku konkretnego urządzenia
-            await asyncio.sleep(POLL_SEC)
+            if live.reading is not None:
+                remaining = POLL_SEC - (time.monotonic() - live.updated)
+                if remaining > 0:
+                    await asyncio.sleep(remaining)
+                    continue
+            try:
+                await self.exchange(id_)
+            except MideaError:
+                await asyncio.sleep(POLL_SEC)  # komunikat w widoku konkretnego urządzenia
 
     async def run(self) -> None:
         """Osobny rytm odczytu dla każdego urządzenia, także gdy kontroler Matter jest wyłączony."""

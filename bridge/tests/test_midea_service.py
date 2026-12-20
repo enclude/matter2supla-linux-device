@@ -156,16 +156,19 @@ async def test_disable_and_forget_close_offline_and_do_not_erase_other_units(ser
     restored.changed.assert_awaited_with(V3.id)
 
 
-async def test_other_device_at_saved_address_cannot_receive_credentials(service, monkeypatch):
+async def test_mode_changed_by_remote_does_not_mark_unit_offline(service):
     await pair(service)
-    restored = midea.MideaService(service.path, AsyncMock())
-    lan.discover.return_value = [replace(V3, device_id=1000)]
-    opened = AsyncMock()
-    monkeypatch.setattr(FakeAC, "open", opened)
-    with pytest.raises(lan.MideaError, match="Wyszukaj"):
-        await restored.exchange(V3.id)
-    opened.assert_not_awaited()
-    assert restored.reading(V3.id) is None
+    ac = service.live[V3.id].connection
+    # Pilot włączył chłodzenie po ostatnim odczycie OFF.
+    ac.state = replace(STATE, mode="COOL")
+    await service.exchange(V3.id, lan.Command(None, 22))
+    assert service.reading(V3.id).target == 22
+    # Po wyłączeniu pilotem zapis jest odrzucony, odczyt nadal aktualny.
+    ac.send = AsyncMock(side_effect=lan.CommandRejected("Tryb zmieniony", STATE))
+    with pytest.raises(lan.MideaError, match="Tryb zmieniony"):
+        await service.exchange(V3.id, lan.Command(None, 23))
+    assert not ac.closed and service.reading(V3.id) == STATE
+    service.changed.assert_awaited_with(V3.id)
 
 
 async def test_stale_failure_unconfirmed_and_recovery(service):
