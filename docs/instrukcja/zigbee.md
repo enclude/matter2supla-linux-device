@@ -270,7 +270,7 @@ Zachowanie po powrocie zasilania, jasność po włączeniu i czas włączania us
 
 ## Grupy świateł
 
-Na gałęzi `main` [GLEDOPTO GL-SD-001P](https://www.zigbee2mqtt.io/devices/GL-SD-001P.html) jest rozpoznawany jako ściemniacz (WW). Można go włączać, wyłączać i zmieniać jasność. Wybierz grupę z regulacją jasności. Urządzenie zgłasza klaster koloru, choć nie reguluje temperatury bieli.
+Od wersji 0.11.1 [GLEDOPTO GL-SD-001P](https://www.zigbee2mqtt.io/devices/GL-SD-001P.html) jest rozpoznawany jako ściemniacz (WW). Można go włączać, wyłączać i zmieniać jasność. Wybierz grupę z regulacją jasności. Urządzenie zgłasza klaster koloru, choć nie reguluje temperatury bieli.
 
 Grupa świateł może łączyć żarówki Matter i Zigbee. Od wersji 0.9.0 grupa z samą jasnością przyjmuje światła WW, WS i CWS, grupa z regulacją bieli przyjmuje WS i CWS, a grupa kolorowa tylko CWS. Dla członków Zigbee łącznik zakłada dodatkowo **natywną grupę Zigbee** (nazwa `m2s:<nazwa grupy>`), więc gdy w grupie są co najmniej dwie żarówki Zigbee, dostają jedną ramkę grupową i reagują razem. Żarówki Matter dostają polecenie osobno. Opis grup: [Grupy świateł](kanaly.md#grupy-świateł).
 

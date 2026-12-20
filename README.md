@@ -2,6 +2,8 @@
 
 Bramka na Linuksie łączy urządzenia **Matter** (Thread i Wi-Fi) oraz **Zigbee** z SUPLA Cloud. Sterujesz nimi w aplikacji SUPLA i w lokalnym panelu WWW. Kanały należą do jednego urządzenia „Matter2Supla”.
 
+**[Wydanie 0.11.1](docs/wydania/v0.11.1.md)** rozpoznaje GLEDOPTO GL-SD-001P jako ściemniacz z regulacją jasności (WW).
+
 **[Wydanie 0.11.0](docs/wydania/v0.11.0.md)** dodaje wykrywanie i przygotowanie radia USB w kreatorze instalacji. Panel pokazuje [błędy wysyłek do urządzeń Zigbee](docs/instrukcja/zigbee.md#dostępność). Łącznik sprawdza urządzenie po 180 s ciszy i oznacza je jako niedostępne po czterech nieudanych sprawdzeniach. Wtedy stopniowo wydłuża odstęp między pytaniami do 5 min. Na wiadomość z urządzenia reaguje od razu.
 
 **[Wydanie 0.10.2](docs/wydania/v0.10.2.md)** pokazuje gniazdko IKEA GRILLPLATS i jego licznik w jednym wpisie w sekcji „Urządzenia bez kanału”.
@@ -124,7 +126,7 @@ Co obsługuje łącznik:
 | [Podurządzenia SUPLA](docs/instrukcja/kanaly.md#podurządzenia-supla), identyfikacja i parowanie Zigbee z Cloud | Na RPi 4B (2026-12-19) potwierdzono rejestrację z flagą parowania i zachowanie wszystkich 17 kanałów. Grupowanie, identyfikację i otwieranie sieci sprawdzono z atrapą serwera SUPLA. |
 | Licznik GRILLPLATS | 2026-12-19, dwa gniazdka na bramce Linux 0.8.4. Liczniki dodane osobno, potwierdzono rejestrację i pomiary. W wersji 0.9.1 wspólne dodanie w Chromium i domyślne powiązanie sprawdzone z atrapami. |
 | Grupy świateł mieszające Matter i Zigbee, z natywną grupą Zigbee dla członków Zigbee; mapa sieci Zigbee w zakładce „Sieć” → „Mapa sieci” | napisane i sprawdzone testami jednostkowymi oraz wyrenderowaniem panelu; na sprzęcie niesprawdzone |
-| Ściemniacz bez regulacji bieli (Matter i Zigbee), pojedynczy lub w grupie, jako kanał SUPLA „ściemniacz” (`MatterDimmer`) | Na `main` także GLEDOPTO GL-SD-001P (test ze zrzutem syntetycznym, bez próby na sprzęcie) |
+| Ściemniacz bez regulacji bieli (Matter i Zigbee), pojedynczy lub w grupie, jako kanał SUPLA „ściemniacz” (`MatterDimmer`) | Od 0.11.1 także GLEDOPTO GL-SD-001P (test ze zrzutem syntetycznym, bez próby na sprzęcie) |
 | [Pudełko Thread](docs/pierwsze-kroki/pudelko-radiowe.md) - router graniczny na ESP32 w sieci Wi-Fi | Na RPi z ESP32-C6 sprawdzono wykrycie, przejęcie, przeniesienie sieci bez ponownego parowania i aktualizację firmware. |
 | [Piloty Matter i Zigbee](docs/instrukcja/akcje-lokalne.md#piloty) | Na RPi z koordynatorem ESP32-C5 sprawdzono parowanie IKEA E1743 i odbiór gestów także przez żarówkę (2026-12-19). Sterowanie kanałem przez pilota sprawdzono tylko na atrapach. |
 | Reguły lokalne: zdarzenia czujników (z warunkiem, oknem godzinowym i wyłączeniem po czasie) i progi pomiarów z histerezą, ochrona przed pętlą ([opis](docs/instrukcja/akcje-lokalne.md#reguły-czujników)) | napisane i sprawdzone testami jednostkowymi oraz wyrenderowaniem panelu; na sprzęcie niesprawdzone |
