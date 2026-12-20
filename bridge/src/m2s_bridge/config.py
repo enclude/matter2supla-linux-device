@@ -16,11 +16,15 @@ from .meter import MEASUREMENTS
 from .sensor import SENSOR_TYPES, slot_of
 from .virtual import MAX_VIRTUAL, VIRTUAL_TYPES
 
+# Midea ma własną tożsamość w LAN, bez numeru węzła kontrolera i adresu Zigbee.
+MIDEA_TYPES = ("midea_ac", "midea_temp")
+MIDEA_EXPIRE_SEC = 45
+
 # Typy urządzeń obsługiwane przez łącznik (`cover` - roleta Matter, patrz cover.py; `cover_relays` -
 # roleta na dwóch przekaźnikach, patrz relay_cover.py; `virtual_*` - kanały wirtualne, patrz virtual.py).
 DEVICE_TYPES = (
     "onoff", "light_cct", "light_rgb", "light_dimmer", "meter", "light_group", "light_rgb_group", "light_dimmer_group", "cover", "cover_relays", *SENSOR_TYPES,
-    *VIRTUAL_TYPES,
+    *VIRTUAL_TYPES, *MIDEA_TYPES,
 )
 # Roleta na dwóch przekaźnikach: `endpoint` to przekaźnik "góra", `endpoint_down` - "dół" (ten sam węzeł).
 RELAY_COVER_TYPE = "cover_relays"
@@ -49,9 +53,9 @@ NO_CHANNEL = -1
 MAX_SUPLA_CHANNEL = 127  # zakres `channel_number` w supla-device
 _NAME_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
-# Transport urządzenia: Matter (węzeł kontrolera) albo Zigbee (adres IEEE w sieci łącznika, patrz zigbee.py).
-MATTER, ZIGBEE = "matter", "zigbee"
-TRANSPORTS = (MATTER, ZIGBEE)
+# Matter i Zigbee korzystają ze wspólnej przestrzeni numerów węzłów. Midea ma osobne midea_id.
+MATTER, ZIGBEE, MIDEA = "matter", "zigbee", "midea"
+TRANSPORTS = (MATTER, ZIGBEE, MIDEA)
 # Wewnątrz łącznika urządzenie Zigbee ma klucz węzła 2**64 + adres IEEE: identyfikatory węzłów Matter są
 # 64-bitowe, więc klucze obu transportów się nie pokrywają, a cała logika kanałów, grup, zamiany i nazw
 # działa na jednym rodzaju klucza. W devices.yaml klucz się nie pojawia - tam jest `ieee`.
@@ -148,15 +152,20 @@ class Device:
     # Tylko światła i grupy (TRANSITION_TYPES): czas przejścia komend jasności i barwy wysyłanych przez łącznik,
     # w dziesiątych częściach sekundy (jak `transitionTime` w Matter i ZCL); None = domyślny (light.TRANSITION).
     transition: int | None = None
+    # Lokalny identyfikator wspólny dla obu kanałów. Dane dostępowe są tylko w midea.json.
+    midea_id: str | None = None
 
     @property
     def has_node(self) -> bool:
         """Czy za wpisem stoi węzeł Matter albo urządzenie Zigbee (nie: grupa, kanał wirtualny, kanał bez źródła)."""
-        return not self.detached and self.type not in GROUP_TYPES and self.type not in VIRTUAL_TYPES
+        return (not self.detached and self.type not in GROUP_TYPES and self.type not in VIRTUAL_TYPES
+                and self.type not in MIDEA_TYPES)
 
     @property
     def transport(self) -> str:
-        """`zigbee` dla urządzenia Zigbee (także odłączonego), w pozostałych przypadkach `matter`."""
+        """Transport urządzenia, także po odłączeniu źródła kanału."""
+        if self.type in MIDEA_TYPES:
+            return MIDEA
         return ZIGBEE if is_zigbee(self.node_id) or is_zigbee(self.former_node_id) else MATTER
 
     @property
@@ -361,8 +370,12 @@ def parse_config(raw: Any) -> Config:
         detached = item.get("detached", False)
         if not isinstance(detached, bool):
             raise ConfigError(f"{where}.detached musi być wartością true/false")
-        # Bez węzła: grupa, kanał wirtualny i kanał bez źródła (`detached`).
-        nodeless = is_group or detached or item.get("type") in VIRTUAL_TYPES
+        is_midea = item.get("type") in MIDEA_TYPES
+        if (transport == MIDEA) != is_midea or is_midea != ("midea_id" in item):
+            raise ConfigError(f"{where}: kanał Midea wymaga transportu midea i pola midea_id")
+        if is_midea and (detached or any(k in item for k in ("key", "token", "password", "account"))):
+            raise ConfigError(f"{where}: klimatyzator dodaj lub usuń w zakładce Midea")
+        nodeless = is_group or detached or is_midea or item.get("type") in VIRTUAL_TYPES
         # Grupa bez `supla_channel` jeszcze nie ma kanału: dostaje go z pierwszym światłem.
         required = ("name", "type") if is_group else (
             ("name", "type", "supla_channel") if nodeless else ("name", "node_id", "endpoint", "type", "supla_channel")
@@ -386,7 +399,7 @@ def parse_config(raw: Any) -> Config:
         if nodeless and not is_group:
             extra = [k for k in ("node_id", "endpoint", "endpoint_down") if item.get(k) is not None]
             if extra:
-                what = "kanał wirtualny" if dev_type in VIRTUAL_TYPES else "kanał bez źródła (detached)"
+                what = "kanał Midea" if is_midea else "kanał wirtualny" if dev_type in VIRTUAL_TYPES else "kanał bez źródła (detached)"
                 raise ConfigError(f"{where}: {what} nie ma węzła - usuń pola: {', '.join(extra)}")
         if not is_group and item.get("members"):
             raise ConfigError(f"{where}.members: pole dotyczy tylko grup świateł")
@@ -432,6 +445,7 @@ def parse_config(raw: Any) -> Config:
                 former_node_id=former_node_id,
                 former_endpoint=former_endpoint,
                 transition=transition,
+                midea_id=item.get("midea_id"),
             )
         )
 
@@ -482,6 +496,8 @@ def config_to_raw(config: Config) -> dict[str, Any]:
         elif not dev.has_node:
             if dev.transport == ZIGBEE:
                 item["transport"] = ZIGBEE
+            elif dev.transport == MIDEA:
+                item.update(transport=MIDEA, midea_id=dev.midea_id)
             item.update(type=dev.type, supla_channel=dev.supla_channel)
             if dev.detached:
                 item["detached"] = True
@@ -526,7 +542,7 @@ def config_to_raw(config: Config) -> dict[str, Any]:
 
 
 _FILE_HEADER = (
-    "# Mapowanie urządzeń Matter i Zigbee na kanały SUPLA. Plik jest też zapisywany przez łącznik\n"
+    "# Mapowanie urządzeń na kanały SUPLA. Plik jest też zapisywany przez łącznik\n"
     "# (automatyczne dopisywanie urządzeń, panel WWW) - komentarze dodane ręcznie nie przetrwają.\n"
     "# UWAGA: supla_channel jest trwały. Wolno tylko dopisywać urządzenia z kolejnym numerem; kanał\n"
     "# usuwa się w SUPLA Cloud albo w panelu (\"Usuń z SUPLA\"), nie tutaj.\n"
@@ -549,6 +565,7 @@ def _check_unique(devices: list[Device]) -> None:
     seen_names: set[str] = set()
     seen_channels: dict[int, str] = {}
     seen_targets: dict[tuple[int, int, str], str] = {}
+    seen_midea: set[tuple[str, str]] = set()
     for dev in devices:
         if dev.name in seen_names:
             raise ConfigError(f"powtórzona nazwa urządzenia: {dev.name}")
@@ -559,6 +576,12 @@ def _check_unique(devices: list[Device]) -> None:
                 f"({seen_channels[dev.supla_channel]} i {dev.name})"
             )
         seen_channels[dev.supla_channel] = dev.name
+        if dev.type in MIDEA_TYPES:
+            if not isinstance(dev.midea_id, str) or not re.fullmatch(r"[a-f0-9]{12}", dev.midea_id):
+                raise ConfigError(f"{dev.name}: niepoprawne midea_id")
+            if (dev.midea_id, dev.type) in seen_midea:
+                raise ConfigError(f"{dev.name}: powtórzony kanał klimatyzatora")
+            seen_midea.add((dev.midea_id, dev.type))
         if not dev.has_node:
             continue  # grupa, kanał wirtualny i kanał bez źródła nie mają węzła; światła grupy mogą mieć osobne kanały
         # Licznik i czujniki mogą dzielić endpoint z innymi urządzeniami - to osobne kanały z własnymi tematami.

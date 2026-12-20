@@ -10,6 +10,8 @@ from .virtual import VIRTUAL_TYPES
 
 
 def _base(prefix: str, dev: Device) -> str:
+    if dev.midea_id:
+        return f"{prefix}/midea/{dev.midea_id}/{dev.type}"
     if dev.type in GROUP_TYPES:
         # Grupa nie ma węzła; nazwa jest stała, więc tematy nie zmieniają się ze składem grupy.
         return f"{prefix}/group/{dev.name}"

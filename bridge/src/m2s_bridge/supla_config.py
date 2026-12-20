@@ -50,7 +50,7 @@ from typing import Any
 import yaml
 
 from . import subdevices
-from .config import GROUP_TYPES, MAX_SUPLA_CHANNEL, VIRTUAL_TYPES, Config, Device
+from .config import GROUP_TYPES, MAX_SUPLA_CHANNEL, MIDEA_EXPIRE_SEC, MIDEA_TYPES, VIRTUAL_TYPES, Config, Device
 from .topics import command_topic, position_topic, set_topic, state_topic
 
 LOCK_FILE_NAME = "channels.lock.json"
@@ -71,6 +71,8 @@ SUPLA_TYPES = {
     "light_dimmer": "MatterDimmer",
     "light_dimmer_group": "MatterDimmer",
     "meter": "MatterMeter",
+    "midea_ac": "MideaThermostat",
+    "midea_temp": "MideaThermometer",
     "light_group": "MatterLight",
     "light_rgb_group": "MatterRgbLight",
     "leak": "BinaryParsed",
@@ -113,10 +115,8 @@ class ChannelConflictError(ValueError):
     """Zmiana złamałaby trwałość kanałów SUPLA."""
 
 
-def _light_channel(config: Config, dev: Device) -> dict[str, Any]:
-    """Kanał rozszerzenia z tematami stanu i komend: MatterLight, MatterRgbLight, MatterDimmer
-    (supla-device/extensions/matter_light), MatterCover (extensions/matter_cover) i MatterRelayCover
-    (extensions/matter_relay_cover)."""
+def _extension_channel(config: Config, dev: Device) -> dict[str, Any]:
+    """Kanał rozszerzenia odbierający stan wprost z MQTT."""
     prefix = config.mqtt.topic_prefix
     channel: dict[str, Any] = {
         "type": SUPLA_TYPES[dev.type],
@@ -126,7 +126,11 @@ def _light_channel(config: Config, dev: Device) -> dict[str, Any]:
     if dev.caption:
         channel["initial_caption"] = dev.caption
     channel["state_topic"] = state_topic(prefix, dev)
-    channel["set_topic"] = set_topic(prefix, dev)
+    if dev.type != "midea_temp":
+        channel["set_topic"] = set_topic(prefix, dev)
+    if dev.type in MIDEA_TYPES:
+        channel["expiration_time_sec"] = MIDEA_EXPIRE_SEC
+        return channel
     if dev.type == "cover_relays":
         # MatterRelayCover (extensions/matter_relay_cover): polecenia z panelu i raport pozycji.
         channel["command_topic"] = command_topic(prefix, dev)
@@ -201,9 +205,9 @@ def _sensor_channel(config: Config, dev: Device) -> dict[str, Any]:
 def _channel(config: Config, dev: Device) -> dict[str, Any]:
     if dev.type in SENSOR_PARAMETERS:
         return _sensor_channel(config, dev)
-    if dev.type in LIGHT_TYPES or dev.type in ("cover", "cover_relays"):
+    if dev.type in LIGHT_TYPES or dev.type in ("cover", "cover_relays", *MIDEA_TYPES):
         # Roleta ma ten sam kształt kanału co światło. Nie wymaga protokołu 28 (wystarcza domyślny).
-        return _light_channel(config, dev)
+        return _extension_channel(config, dev)
     if dev.type == "meter":
         return _meter_channel(config, dev)
     prefix = config.mqtt.topic_prefix
@@ -305,9 +309,12 @@ def build_supla_config(
              and pair["onoff"][0] not in skipped and pair["meter"][0] not in skipped]
     if links:
         m2s["meter_links"] = links
+    thermometers = {d.midea_id: d.supla_channel for d in devices if d.type == "midea_temp"}
     channels = []
     for dev in devices:
         channel = _channel(config, dev)
+        if dev.type == "midea_ac" and dev.midea_id in thermometers:
+            channel["thermometer_channel"] = thermometers[dev.midea_id]
         if dev.supla_channel in captions:
             channel["initial_caption"] = captions[dev.supla_channel]
         channels.append(channel)

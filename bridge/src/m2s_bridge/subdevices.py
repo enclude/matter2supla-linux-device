@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-"""Grupowanie kanałów SUPLA należących do urządzeń Matter i Zigbee."""
+"""Grupowanie kanałów SUPLA należących do urządzeń Matter, Zigbee i Midea."""
 
 from __future__ import annotations
 
@@ -23,6 +23,8 @@ FUNCTION_NAMES = {
     "light_rgb": "Światło RGB",
     "light_dimmer": "Ściemniacz",
     "meter": "Licznik energii",
+    "midea_ac": "Termostat",
+    "midea_temp": "Temperatura w pokoju",
     "leak": "Zalanie",
     "climate": "Temperatura i wilgotność",
     "co2": "CO₂",
@@ -46,7 +48,9 @@ def _text(value: Any, limit: int = NAME_BYTES) -> str:
     return text.encode("utf-8")[:limit].decode("utf-8", errors="ignore")
 
 
-def _physical_node(dev: Device) -> int | None:
+def _physical_node(dev: Device) -> int | str | None:
+    if dev.midea_id:
+        return dev.midea_id
     if dev.type in GROUP_TYPES or dev.type in VIRTUAL_TYPES:
         return None
     return dev.former_node_id if dev.detached else dev.node_id
@@ -76,8 +80,8 @@ def update(
 ) -> None:
     """Zachowuje przypisanie podurządzenia przy zamianie węzła i dopisuje tylko nieużywane kanały."""
     active_nodes = {dev.node_id for dev in devices if dev.has_node and dev.supla_channel in existing_numbers}
-    identifiers: dict[int, int] = {}
-    legacy_nodes: set[int] = set()
+    identifiers: dict[int | str, int] = {}
+    legacy_nodes: set[int | str] = set()
     for dev in devices:
         node = _physical_node(dev)
         if node is None or dev.supla_channel not in existing_numbers:
@@ -99,14 +103,15 @@ def update(
         if dev.type in GROUP_TYPES or dev.type in VIRTUAL_TYPES:
             continue
         identifier = entry.get("subdevice_id")
-        if identifier is None and dev.has_node and number not in existing_numbers and node not in legacy_nodes:
+        if (identifier is None and node is not None and not dev.detached
+                and number not in existing_numbers and node not in legacy_nodes):
             identifier = identifiers.get(node)
             if identifier is None:
                 # Starszy generator może zachować numery kanałów bez metadanych podurządzeń.
                 identifier = max(next_id, number + 1)
                 if identifier > MAX_ID:
                     raise ValueError(f"wyczerpano identyfikatory podurządzeń SUPLA (1-{MAX_ID})")
-                identifiers[dev.node_id] = identifier
+                identifiers[node] = identifier
                 next_id = identifier + 1
             entry["subdevice_id"] = identifier
         if identifier is not None:
@@ -119,10 +124,16 @@ def update(
     names = {node: name for node, endpoint, name in config.names if endpoint == 0}
     for identifier, grouped in members.items():
         # Licznik z odłączonym źródłem może mieć niższy numer od pozostałych kanałów.
-        primary = next((dev for dev in grouped if dev.has_node), grouped[0])
+        primary = next((dev for dev in grouped if dev.has_node or dev.type == "midea_ac"), grouped[0])
         node = _physical_node(primary)
-        attrs = nodes.get(node, {}).get("attributes") or {}
         saved = lock.subdevices.setdefault(identifier, {})
+        if primary.midea_id:
+            base = _text(primary.caption)
+            if primary.type == "midea_temp":
+                base = base.removesuffix(" - temperatura")
+            saved.update(name=_header(base, "Midea", ""), vendor="Midea")
+            continue
+        attrs = nodes.get(node, {}).get("attributes") or {}
         vendor = _text(attrs.get("0/40/1"))
         product = _text(attrs.get("0/40/3"))
         if (vendor and saved.get("vendor") not in (None, vendor)
@@ -164,6 +175,6 @@ def render(devices: Iterable[Device], lock: ChannelLock) -> tuple[list[dict[str,
         key = (identifier, function)
         counts[key] = count = counts.get(key, 0) + 1
         # Nagłówek podurządzenia i podpis kanału są w Cloud niezależne.
-        caption = _text(dev.caption) if dev.type == "onoff" else ""
+        caption = _text(dev.caption) if dev.type in ("onoff", "midea_ac") else ""
         captions[number] = caption or (f"{function} {count}" if count > 1 else function)
     return [entries[key] for key in sorted(entries)], captions

@@ -18,16 +18,14 @@ from pathlib import Path
 from typing import Any
 
 from . import midea_lan as lan
+from .config import MIDEA_EXPIRE_SEC as EXPIRE_SEC, MIDEA_TYPES as TYPES, Device
 from .midea_lan import Command, Endpoint, Keys, MideaError, Reading
 
 FILE_NAME = "midea.json"
 POLL_SEC = 15
-EXPIRE_SEC = 45
 SCAN_TTL_SEC = 300
 MAX_UNITS = 32
-AC_TYPE = "midea_ac"
-TEMP_TYPE = "midea_temp"
-TYPES = (AC_TYPE, TEMP_TYPE)
+AC_TYPE, TEMP_TYPE = TYPES
 
 
 def _name(value: Any) -> str:
@@ -302,7 +300,7 @@ class MideaService:
         live = self.live.get(id_)
         return live.current() if self.enabled and live else None
 
-    def view(self, devices: Iterable[Any]) -> dict[str, Any]:
+    def view(self, devices: Iterable[Device]) -> dict[str, Any]:
         channels = {(d.midea_id, d.type): d.supla_channel for d in devices if d.type in TYPES}
         units = []
         for id_, saved in self.saved.items():
