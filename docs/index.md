@@ -2,7 +2,7 @@
 
 Matter2Supla Linux łączy urządzenia **Matter** (Thread i Wi-Fi), **Zigbee** oraz klimatyzatory **Midea** z [SUPLA](https://www.supla.org). Działa na komputerze z Linuksem w sieci domowej. Możesz użyć radia przy USB albo osobnego pudełka w sieci Wi-Fi.
 
-[Co nowego w wersji 0.12.0](wydania/v0.12.0.md) · [Aktualizacja działającej bramki](instrukcja/aktualizacje.md)
+[Co nowego w wersji 0.13.0](wydania/v0.13.0.md) · [Aktualizacja działającej bramki](instrukcja/aktualizacje.md)
 
 ## Co robi bramka
 

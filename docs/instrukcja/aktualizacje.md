@@ -4,7 +4,9 @@ Nowe wersje bramki to obrazy kontenerów `bridge` i `supla-device` w GitHub Cont
 
 **Masz już działającą bramkę?** Użyj zwykłej aktualizacji. Nowy [instalator WWW](../pierwsze-kroki/instalacja-www.md) służy wyłącznie do pierwszej instalacji. Aktualizacja nie włącza go ani nie rozpoczyna importu.
 
-**Przejście z 0.8.0 lub 0.8.1 na [0.12.0](../wydania/v0.12.0.md).** Jeśli panel zgłasza „Host nie podjął zlecenia aktualizacji”, w konsoli hosta jako root wykonaj `cd /opt/matter2supla && ./host/update.sh --yes 0.12.0 </dev/null`. Skrypt wykona kopię i odświeży jednostki systemd. W poprzednich wydaniach skrypt aktualizacji z panelu nie miał prawa wykonywania.
+**Od wersji [0.13.0](../wydania/v0.13.0.md)** możesz włączyć [klimatyzatory Midea](midea.md) w „Ustawienia” → „System”. Aktualizacja pozostawia integrację wyłączoną przy pierwszym uruchomieniu. Nie musisz zmieniać firmware radia ani dodawać kanałów.
+
+**Przejście z 0.8.0 lub 0.8.1 na 0.13.0.** Jeśli panel zgłasza „Host nie podjął zlecenia aktualizacji”, w konsoli hosta jako root wykonaj `cd /opt/matter2supla && ./host/update.sh --yes 0.13.0 </dev/null`. Skrypt wykona kopię i odświeży jednostki systemd. W poprzednich wydaniach skrypt aktualizacji z panelu nie miał prawa wykonywania.
 
 **Przejście z 0.6.0 na [0.7.0](../wydania/v0.7.0.md).** Użyj zwykłej aktualizacji. Zachowaj kopię z plikiem `config/supla/channels.lock.json`. Dotychczasowe kanały zachowają numery i układ w Cloud. [Podurządzenia](kanaly.md#podurządzenia-supla) pojawią się przy dodawaniu nowych urządzeń. Do [importu Z2S](zigbee.md#kopia-z-z2s-zigbee2supla) potrzebujesz też firmware koordynatora Wi-Fi z obsługą importu. Aktualizacja hosta nie wgrywa go na radio.
 

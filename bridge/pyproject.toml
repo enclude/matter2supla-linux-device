@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "m2s-bridge"
-version = "0.12.0"
-description = "Łącznik Matter (matter-server, WebSocket) <-> MQTT dla supla-device"
+version = "0.13.0"
+description = "Łącznik Matter, Zigbee i Midea przez MQTT dla supla-device"
 requires-python = ">=3.11"
 license = "GPL-2.0-or-later"
 authors = [{ name = "Zjawa.IT - Jarosław Zjawiński", email = "kontakt@zjawa.it" }]

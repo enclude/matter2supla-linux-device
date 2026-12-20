@@ -2,6 +2,8 @@
 
 Bramka na Linuksie łączy urządzenia **Matter** (Thread i Wi-Fi), **Zigbee** oraz klimatyzatory **Midea** z SUPLA Cloud. Sterujesz nimi w aplikacji SUPLA i w lokalnym panelu WWW. Kanały należą do jednego urządzenia „Matter2Supla”.
 
+**[Wydanie 0.13.0](docs/wydania/v0.13.0.md)** dodaje [klimatyzatory Midea](docs/instrukcja/midea.md). Włącz opcję w ustawieniach, wyszukaj urządzenie w sieci i steruj nim lokalnie. Termostat i termometr pokojowy dodasz do SUPLA po osobnym potwierdzeniu.
+
 **[Wydanie 0.12.0](docs/wydania/v0.12.0.md)** dodaje [pierwszą instalację w przeglądarce](docs/pierwsze-kroki/instalacja-www.md), prowadzi przez przeniesienie Matter i Zigbee oraz pokazuje rodzaje wysyłek i ponowienia w diagnostyce Zigbee.
 
 **[Wydanie 0.11.1](docs/wydania/v0.11.1.md)** rozpoznaje GLEDOPTO GL-SD-001P jako ściemniacz z regulacją jasności (WW).
