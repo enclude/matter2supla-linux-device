@@ -43,5 +43,11 @@
   <!--CA-->
 </form>
 </main>
+<script>
+  // Przekierowanie po zalogowaniu zachowuje fragment z akcji formularza.
+  if (/^#start-(?:esp(?:-z2[ms])?|z2[ms])$/.test(location.hash)) {
+    document.querySelector("form").action += location.hash;
+  }
+</script>
 </body>
 </html>

@@ -505,6 +505,10 @@
     .line .actions { gap: 8px; }
     .pair-links button { min-height: 44px; }
   }
+  body.first-start :is(#main-nav, #network-nav, #settings-nav, main > .tab) { display: none; }
+  #first-start { max-width: 1060px; }
+  #first-start-form > details { padding: 16px; }
+  #first-start-steps [aria-current=step] { font-weight: 700; }
 </style>
 </head>
 <body>
@@ -518,6 +522,16 @@
   <div id="update-notice"></div>
   <div id="password-setup"></div>
   <div id="notices"></div>
+
+  <div id="first-start" hidden>
+    <section>
+      <h2 id="first-start-heading">Pierwsze uruchomienie</h2>
+      <ol id="first-start-steps" aria-label="Kolejność konfiguracji"></ol>
+      <p id="first-start-status" role="status"></p>
+      <button type="button" id="first-start-exit">Otwórz panel</button>
+    </section>
+    <div id="first-start-form"></div>
+  </div>
 
   <nav class="tabs" id="main-nav" aria-label="Części panelu">
     <button data-tab="kanaly"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z"/></svg>Kanały <span class="count" id="count-kanaly"></span></button>
@@ -948,7 +962,7 @@
     <div id="zigbee-state"></div>
     <div id="zigbee-setup" hidden>
       <p class="hint">Pierwsze uruchomienie: wybierz, skąd ma pochodzić sieć Zigbee. Wyboru dokonuje się raz.</p>
-      <details open>
+      <details id="zb-takeover-form" open>
         <summary>Przejęcie sieci z Zigbee2MQTT (urządzenia zostają w sieci)</summary>
         <div>
           <p class="hint">Przed przejęciem <strong>zatrzymaj Zigbee2MQTT</strong> i nie uruchamiaj go ponownie z tym samym radiem - dwa koordynatory jednej sieci psują ją obu. Przejęcie to metoda nieoficjalna: zwykle urządzenia zasilane z sieci odzywają się same w ciągu minut, urządzenia na baterii - po pierwszym raporcie; część urządzeń może wymagać ponownego parowania. Kopię Zigbee2MQTT zapisuje sam w swoim katalogu danych.</p>
@@ -1028,7 +1042,7 @@
   </div>
 
   <div class="tab" id="tab-radia" hidden>
-  <section>
+  <section id="radio-setup-section">
     <h2>Radia sieciowe</h2>
     <p class="lead">Tu dodasz radio Thread lub Zigbee przez Wi-Fi.</p>
     <details class="more"><summary>Jak to działa?</summary><p>Bramka wykrywa radia w sieci lokalnej (mDNS). Radio możesz przejąć przez 15 minut od włączenia zasilania. Później łączy się tylko z przypisaną bramką.</p></details>
@@ -1091,7 +1105,7 @@
   </div>
 
   <div class="tab" id="tab-system" hidden>
-  <section>
+  <section id="supla-account-section">
     <h2>Konto SUPLA</h2>
     <form id="supla-form">
       <div class="field">
@@ -1594,7 +1608,7 @@ async function espUploadFile(file) {
     method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file,
   });
   const data = await response.json().catch(() => ({}));
-  if (response.status === 401) { location.href = "/login"; throw new Error("wymagane logowanie"); }
+  if (response.status === 401) { location.href = panelLoginUrl(); throw new Error("wymagane logowanie"); }
   if (!response.ok) throw new Error(data.error || ("błąd " + response.status));
   return data;
 }
@@ -1773,7 +1787,7 @@ async function post(path, payload) {
 async function postBody(path, contentType, body) {
   const response = await fetch(path, { method: "POST", headers: { "Content-Type": contentType }, body });
   const data = await response.json().catch(() => ({}));
-  if (response.status === 401) { location.href = "/login"; throw new Error("wymagane logowanie"); }
+  if (response.status === 401) { location.href = panelLoginUrl(); throw new Error("wymagane logowanie"); }
   if (!response.ok) throw new Error(data.error || ("błąd " + response.status));
   return data;
 }
@@ -2938,6 +2952,137 @@ function showTab(name, remember) {
   }
 }
 
+// Pierwsze uruchomienie. Przenosimy istniejące elementy razem z polami i obsługą, tylko gdy zmienił się krok.
+const START_LABELS = {
+  esp: "Import z bramki Matter2Supla ESP",
+  thread: "Uruchomienie sieci Thread z kopii",
+  z2m: "Import sieci z Zigbee2MQTT",
+  z2s: "Import sieci z Zigbee2Supla",
+  account: "Konto SUPLA",
+};
+let startForms = [];
+let startStep = null;
+let startKey = null;
+
+function firstStartTypes() {
+  const hash = location.hash;
+  return /^#start-(?:esp(?:-z2[ms])?|z2[ms])$/.test(hash) ? hash.slice(7).split("-") : null;
+}
+
+function panelLoginUrl() {
+  return "/login" + (firstStartTypes() ? location.hash : "");
+}
+
+function mountStartForms(ids) {
+  if (startForms.map(({ node }) => node.id).join(" ") === ids.join(" ")) return;
+  for (const { node, placeholder, wasOpen } of startForms) {
+    placeholder.replaceWith(node);
+    if (node instanceof HTMLDetailsElement) node.open = wasOpen;
+  }
+  startForms = ids.map((id) => {
+    const node = $(id);
+    const placeholder = document.createComment(id);
+    const wasOpen = node.open;
+    node.before(placeholder);
+    $("first-start-form").append(node);
+    if (node instanceof HTMLDetailsElement) node.open = true;
+    return { node, placeholder, wasOpen };
+  });
+}
+
+function startZigbeeView(kind, state) {
+  const z = state.zigbee;
+  const wifiBox = z?.radio === "m2s-ncp" && z.path?.startsWith("box://");
+  if (kind === "z2s" && (!z?.enabled || !wifiBox)) {
+    return ["W ustawieniach instalacji wybierz koordynator Zigbee ESP32-C5 lub C6 podłączony przez Wi-Fi. Taki koordynator jest potrzebny do importu kopii Zigbee2Supla.", []];
+  }
+  if (!z?.enabled) {
+    return ["W ustawieniach instalacji włącz Zigbee i podaj docelowy koordynator. Jeśli możesz, użyj tego samego dongla, który pracował z Zigbee2MQTT.", []];
+  }
+  if (wifiBox && !state.radios?.zigbee_radio) {
+    return ["Przejmij docelowy koordynator i wybierz na jego karcie „Użyj jako radio Zigbee”.", ["radio-setup-section"]];
+  }
+  if (kind === "z2s") {
+    return [
+      "Wyłącz starą bramkę Zigbee2Supla i pozostaw ją wyłączoną. Przygotuj plik kopii zb_storage o wielkości 16 KiB oraz adres IEEE starego koordynatora.",
+      ["zigbee-state", "z2s-import"],
+    ];
+  }
+  if (z.state === "setup") {
+    return [
+      "Zatrzymaj Zigbee2MQTT i wyłącz jego automatyczny start. Podłącz lub wybierz właściwy koordynator. Przygotuj kopię ZIP z Zigbee2MQTT lub plik coordinator_backup.json.",
+      ["zb-takeover-form"],
+    ];
+  }
+  return [
+    z.setup?.mode === "takeover"
+      ? "Bramka uruchamia przejętą sieć. Jeśli pojawi się błąd, sprawdź połączenie z koordynatorem."
+      : "Import z Zigbee2MQTT jest dostępny przy pierwszej konfiguracji sieci Zigbee. W tej bramce sieć została już skonfigurowana.",
+    ["zigbee-state"],
+  ];
+}
+
+function renderFirstStart(state) {
+  const imports = firstStartTypes();
+  document.body.classList.toggle("first-start", !!imports);
+  $("first-start").hidden = !imports;
+  if (!imports) {
+    mountStartForms([]);
+    startStep = null;
+    startKey = null;
+    return;
+  }
+  const steps = [...imports, "account"];
+  const done = new Set();
+  if (state?.esp_import?.result?.state === "ok" && !state.esp_import.pending && !state.esp_import.running) {
+    done.add("esp");
+    if (imports.includes("esp") && state.radios?.esp_network) steps.splice(1, 0, "thread");
+  }
+  if (state?.zigbee?.state === "running") {
+    if (state.zigbee.setup?.mode === "takeover") done.add("z2m");
+    if (state.zigbee.setup?.mode === "z2s") done.add("z2s");
+  }
+  if (state?.supla?.server && state.supla.mail) done.add("account");
+  const step = steps.find((name) => !done.has(name));
+  const key = location.hash + steps.map((name) => name + (done.has(name) ? "+" : "")).join(",");
+  if (startKey !== key) {
+    $("first-start-steps").replaceChildren(...steps.map((name) => {
+      const item = el("li", null, START_LABELS[name] + (done.has(name) ? " (gotowe)" : ""));
+      if (name === step) item.setAttribute("aria-current", "step");
+      return item;
+    }));
+    startKey = key;
+  }
+  let text = "Czekam na odpowiedź bramki.";
+  let forms = [];
+  if (state && !state.auth) {
+    text = "Aby wczytać kopię lub zapisać ustawienia, ustaw hasło panelu na serwerze bramki.";
+  } else if (state) {
+    if (step === "esp") {
+      text = "Przygotuj kopię .m2s i wyłącz starą bramkę ESP. Rozpocznij na świeżej instalacji bez kanałów i sparowanych urządzeń. Panel wróci po uruchomieniu usług.";
+      forms = ["esp-section"];
+    } else if (step === "thread") {
+      text = "Przejmij docelowe pudełko Thread. Na jego karcie wybierz „Wgraj sieć Thread z kopii ESP”.";
+      forms = ["radio-setup-section"];
+    } else if (step === "account") {
+      text = "Jeśli chcesz używać SUPLA Cloud, podaj serwer i e-mail konta. Możesz to zrobić później w Ustawieniach.";
+      forms = ["supla-account-section"];
+    } else if (step) {
+      [text, forms] = startZigbeeView(step, state);
+    } else {
+      text = "Konfiguracja zakończona. Otwórz panel i sprawdź dostępność swoich urządzeń.";
+    }
+  }
+  const status = $("first-start-status");
+  if (status.textContent !== text) status.textContent = text;
+  mountStartForms(forms);
+  const view = [location.hash, !!state, step, ...forms].join(" ");
+  if (startStep !== view) {
+    $("first-start-heading").scrollIntoView({ block: "start" });
+    startStep = view;
+  }
+}
+
 function showChannel(name) {
   // Wiersz kanału (albo grupy) w zakładce Kanały: rozwinięty, widoczny mimo filtra, przewinięty na środek.
   showTab("kanaly", true);
@@ -3458,6 +3603,7 @@ function render(state) {
   renderWifi(state.wifi);
   renderZigbee(state.zigbee);
   if (state.radios) renderRadios(state.radios);
+  renderFirstStart(state);
 }
 
 // --- Radia sieciowe: wykrywanie, przejęcie, radio Thread, trasa, OTA --------------------------------
@@ -3940,7 +4086,7 @@ function renderZigbee(z) {
   if (!on) {
     $("zigbee-devices-section").hidden = true;
     if (!$("zigbee-panel").hidden) selectProtocol(false);
-    if (!$("tab-zigbee").hidden) showTab("radia", true);
+    if (!$("tab-zigbee").hidden && !firstStartTypes()) showTab("radia", true);
   }
   $("map-net").hidden = !on;
   if (!on && mapUi.net === "zigbee") $("map-net").querySelector('[data-net="thread"]').click();
@@ -4325,7 +4471,7 @@ async function refresh(periodic = false) {
   if (pickerDragging) return;  // przeciąganie po kole kolorów nie może zostać przerwane przebudową listy
   try {
     const response = await fetch("/api/state");
-    if (response.status === 401) { location.href = "/login"; return; }
+    if (response.status === 401) { location.href = panelLoginUrl(); return; }
     if (!response.ok) throw new Error("błąd " + response.status);
     const state = await response.json();
     if (periodic !== true || !readingSelection()) render(state);
@@ -6394,8 +6540,13 @@ function renderActionsLog(entries) {
 }
 
 for (const button of document.querySelectorAll(".tabs button[data-tab]")) button.onclick = () => showTab(button.dataset.tab, true);
-window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
-showTab(location.hash.slice(1));
+function showPanelHash() {
+  renderFirstStart(firstState ? null : lastState);
+  if (!firstStartTypes()) showTab(location.hash.slice(1));
+}
+window.addEventListener("hashchange", showPanelHash);
+$("first-start-exit").onclick = () => { location.hash = "#kanaly"; };
+showPanelHash();
 
 // --- Okno potwierdzenia -------------------------------------------------------------------------
 function confirmDialog({ title, body, word, okLabel, danger, choices }) {
