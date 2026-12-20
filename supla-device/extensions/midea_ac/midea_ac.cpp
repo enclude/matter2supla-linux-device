@@ -5,6 +5,8 @@
 #include <supla/channel_element.h>
 #include <supla/control/hvac_base.h>
 #include <supla/log_wrapper.h>
+#include <supla/storage/config.h>
+#include <supla/storage/storage.h>
 #include <supla/time.h>
 
 #include <charconv>
@@ -19,13 +21,12 @@
 #include "linux_channel_factory.h"
 #include "linux_mqtt_client.h"
 #include "linux_yaml_config.h"
+#include "weekly_schedule.h"
 
 namespace {
 
 constexpr uint32_t kPollMs = 100;
 constexpr int kExpirationSec = 45;
-constexpr int kSetpointMin = 1600;
-constexpr int kSetpointMax = 3000;
 constexpr int kSetpointStep = 50;
 constexpr int kReportedSetpointMin = 800;
 constexpr int kReportedSetpointMax = 3500;
@@ -34,6 +35,9 @@ constexpr int kIndoorMax = 8000;
 constexpr int kHvacFunction = SUPLA_CHANNELFNC_HVAC_THERMOSTAT_HEAT_COOL;
 
 using Supla::Control::HvacBase;
+using MideaHvac::kSetpointMin;
+using MideaHvac::kSetpointMax;
+using MideaHvac::validTarget;
 
 struct Mode {
   uint8_t supla;
@@ -88,13 +92,8 @@ class MideaChannel : public Supla::ChannelElement {
     auto &client = Supla::LinuxMqttClient::getInstance();
     const auto messages = client->getMessages(stateTopics);
     const auto &message = messages.front();
-    // Broker może się połączyć ponownie, zanim łącznik opublikuje nowe dane.
-    if (!client->isConnected()) {
-      disconnectedRevision = message.revision;
-    }
     const auto now = millis();
-    if (!message.received || message.retained ||
-        message.revision == disconnectedRevision ||
+    if (!message.currentSession || message.retained ||
         (now == 0 ? 1 : now) - message.updatedMs >= expirationMs) {
       channel.setStateOffline();
       return false;
@@ -117,7 +116,6 @@ class MideaChannel : public Supla::ChannelElement {
   const uint32_t expirationMs;
   uint32_t lastPollMs = 0;
   uint32_t lastRevision = 0;
-  uint32_t disconnectedRevision = 0;
 };
 
 class MideaThermometer : public MideaChannel {
@@ -154,7 +152,9 @@ class MideaThermostat : public MideaChannel {
     channel.setFuncList(SUPLA_BIT_FUNC_HVAC_THERMOSTAT_HEAT_COOL);
     channel.setDefaultFunction(kHvacFunction);
     channel.setFlag(SUPLA_CHANNEL_FLAG_RUNTIME_CHANNEL_CONFIG_UPDATE);
+    channel.setFlag(SUPLA_CHANNEL_FLAG_WEEKLY_SCHEDULE);
     usedConfigTypes.set(SUPLA_CONFIG_TYPE_DEFAULT);
+    usedConfigTypes.set(SUPLA_CONFIG_TYPE_WEEKLY_SCHEDULE);
   }
 
   void onInit() override {
@@ -172,6 +172,7 @@ class MideaThermostat : public MideaChannel {
     hvacConfig.MasterThermostatChannelNo = ownNumber;
     hvacConfig.HeatOrColdSourceSwitchChannelNo = ownNumber;
     hvacConfig.PumpSwitchChannelNo = ownNumber;
+    hvacConfig.TemperatureSetpointChangeSwitchesToManualMode = 1;
 
     auto &flags = hvacConfig.ParameterFlags;
     flags.MainThermometerChannelNoReadonly = true;
@@ -212,10 +213,24 @@ class MideaThermostat : public MideaChannel {
     HvacBase::setTemperatureInStruct(temperatures,
                                     TEMPERATURE_HEAT_COOL_OFFSET_MAX,
                                     kSetpointMax - kSetpointMin);
+    loadSchedule();
+  }
+
+  void iterateAlways() override {
+    MideaChannel::iterateAlways();
+    const auto now = millis();
+    if (weekly && now - lastScheduleCheck >= (retryLater ? 30000u : 1000u)) {
+      lastScheduleCheck = now;
+      // Po nieudanej publikacji odczekaj. Zawsze wylicz aktualny program
+      // ponownie, bez kolejkowania zaległych poleceń.
+      retryLater = channel.getDefaultFunction() == kHvacFunction &&
+                   refreshState() && !runSchedule(false);
+    }
   }
 
   void onRegistered(Supla::Protocol::SuplaSrpc *srpc) override {
     configOffered = false;
+    scheduleOffered = false;
     MideaChannel::onRegistered(srpc);
   }
 
@@ -251,6 +266,18 @@ class MideaThermostat : public MideaChannel {
                    static_cast<int>(value.SetpointTemperatureHeat),
                    static_cast<int>(value.SetpointTemperatureCool),
                    static_cast<unsigned>(confirmedMode));
+    if (value.Mode == SUPLA_HVAC_MODE_CMD_WEEKLY_SCHEDULE) {
+      if (!runSchedule(true)) {
+        return 0;
+      }
+      retryLater = false;
+      if (!weekly) {
+        weekly = true;
+        saveSchedule();
+        reportConfirmed();
+      }
+      return 1;
+    }
     const auto command = getCommand(value);
     if (command.empty()) {
       SUPLA_LOG_WARNING("MideaThermostat[%d] unsupported mode or setpoint (mode %d, flags %u)",
@@ -258,10 +285,92 @@ class MideaThermostat : public MideaChannel {
       return 0;
     }
 
-    return publishCommand(command);
+    if (!publishCommand(command)) {
+      return 0;
+    }
+    if (weekly) {
+      weekly = false;
+      lastScheduled.reset();
+      saveSchedule();
+      reportConfirmed();
+    }
+    return 1;
   }
 
  private:
+  // Nie powtarzamy polecenia w każdym kwadransie tego samego programu.
+  // W razie braku odczytu po powrocie urządzenia liczy się bieżący kwadrans.
+  bool runSchedule(bool explicitRequest) {
+    const auto quarter = MideaHvac::localQuarter(std::time(nullptr));
+    if (!quarter) {
+      return false;
+    }
+    const int id = MideaHvac::programId(schedule, *quarter);
+    const auto value = MideaHvac::scheduleValue(schedule, id);
+    if (!explicitRequest && lastScheduled &&
+        std::memcmp(&*lastScheduled, &value, sizeof(value)) == 0) {
+      return true;
+    }
+    const auto command = getCommand(value);
+    if (command.empty() || !publishCommand(command)) {
+      return false;
+    }
+    lastScheduled = value;
+    return true;
+  }
+
+  // Numer kanału i temat poleceń wiążą ustawienia z konkretną jednostką.
+  // Samo odebranie lub zapisanie programu nigdy nie włącza sterowania.
+  struct StoredSchedule {
+    TChannelConfig_WeeklySchedule config;
+    uint8_t active;
+    uint8_t previousMode;
+    int16_t previousTarget;
+  };
+
+  void loadSchedule() {
+    auto cfg = Supla::Storage::ConfigInstance();
+    if (!cfg) {
+      return;
+    }
+    char key[SUPLA_CONFIG_MAX_KEY_SIZE] = {};
+    generateKey(key, "m2s_ac_w1");
+    const size_t size = sizeof(StoredSchedule) + setTopic.size();
+    if (cfg->getBlobSize(key) != static_cast<int>(size)) {
+      return;
+    }
+    std::string bytes(size, '\0');
+    if (!cfg->getBlob(key, bytes.data(), bytes.size()) ||
+        bytes.compare(sizeof(StoredSchedule), setTopic.size(), setTopic) != 0) {
+      return;
+    }
+    StoredSchedule saved{};
+    std::memcpy(&saved, bytes.data(), sizeof(saved));
+    if (saved.active > 1 || !MideaHvac::validSchedule(saved.config)) {
+      return;
+    }
+    schedule = saved.config;
+    weekly = saved.active;
+    manualMode = saved.previousMode;
+    manualTarget = saved.previousTarget;
+  }
+
+  void saveSchedule() {
+    auto cfg = Supla::Storage::ConfigInstance();
+    char key[SUPLA_CONFIG_MAX_KEY_SIZE] = {};
+    generateKey(key, "m2s_ac_w1");
+    StoredSchedule saved{schedule, static_cast<uint8_t>(weekly), manualMode,
+                         static_cast<int16_t>(manualTarget)};
+    std::string bytes(reinterpret_cast<const char *>(&saved), sizeof(saved));
+    bytes += setTopic;
+    if (cfg && cfg->setBlob(key, bytes.data(), bytes.size())) {
+      cfg->saveWithDelay(500);
+    } else {
+      SUPLA_LOG_WARNING("MideaThermostat[%d] weekly schedule not persisted",
+                        getChannelNumber());
+    }
+  }
+
   bool publishCommand(const std::string &command) {
     auto &client = Supla::LinuxMqttClient::getInstance();
     // QoS 0 bez retain. Potwierdzeniem stanu jest osobna próbka z urządzenia.
@@ -277,6 +386,28 @@ class MideaThermostat : public MideaChannel {
 
   Supla::ApplyConfigResult applyChannelConfig(TSD_ChannelConfig *config,
                                             bool) override {
+    if (config->ConfigType == SUPLA_CONFIG_TYPE_WEEKLY_SCHEDULE) {
+      if (config->Func != kHvacFunction) {
+        return Supla::ApplyConfigResult::NotSupported;
+      }
+      if (config->ConfigSize == 0) {
+        return scheduleOffered ? Supla::ApplyConfigResult::Success :
+                                 Supla::ApplyConfigResult::SetChannelConfigNeeded;
+      }
+      if (config->ConfigSize != sizeof(schedule)) {
+        return Supla::ApplyConfigResult::DataError;
+      }
+      TChannelConfig_WeeklySchedule incoming{};
+      std::memcpy(&incoming, config->Config, sizeof(incoming));
+      if (!MideaHvac::validSchedule(incoming)) {
+        return Supla::ApplyConfigResult::DataError;
+      }
+      if (std::memcmp(&schedule, &incoming, sizeof(schedule)) != 0) {
+        schedule = incoming;
+        saveSchedule();
+      }
+      return Supla::ApplyConfigResult::Success;
+    }
     if (config->ConfigSize != 0 && config->ConfigSize != sizeof(hvacConfig)) {
       return Supla::ApplyConfigResult::DataError;
     }
@@ -292,6 +423,7 @@ class MideaThermostat : public MideaChannel {
     TChannelConfig_HVAC remote{};
     std::memcpy(&remote, config->Config, sizeof(remote));
     if (remote.MainThermometerChannelNo != hvacConfig.MainThermometerChannelNo ||
+        !remote.TemperatureSetpointChangeSwitchesToManualMode ||
         !remote.ParameterFlags.MainThermometerChannelNoReadonly ||
         remote.ParameterFlags.MainThermometerChannelNoHidden !=
             hvacConfig.ParameterFlags.MainThermometerChannelNoHidden) {
@@ -310,6 +442,12 @@ class MideaThermostat : public MideaChannel {
   }
 
   void fillChannelConfig(void *config, int *size, uint8_t type) override {
+    if (type == SUPLA_CONFIG_TYPE_WEEKLY_SCHEDULE) {
+      *size = sizeof(schedule);
+      std::memcpy(config, &schedule, sizeof(schedule));
+      scheduleOffered = true;
+      return;
+    }
     *size = type == SUPLA_CONFIG_TYPE_DEFAULT ? sizeof(hvacConfig) : 0;
     if (*size != 0) {
       std::memcpy(config, &hvacConfig, sizeof(hvacConfig));
@@ -346,11 +484,20 @@ class MideaThermostat : public MideaChannel {
   void reportState(uint8_t mode, int target) {
     confirmedMode = mode;
     confirmedTarget = target;
-    if (mode != SUPLA_HVAC_MODE_OFF) {
+    if (!weekly && mode != SUPLA_HVAC_MODE_OFF) {
       manualMode = mode;
       manualTarget = target;
     }
+    reportConfirmed();
+  }
+
+  void reportConfirmed() {
+    const uint8_t mode = confirmedMode;
+    const int target = confirmedTarget;
     THVACValue value{};
+    if (weekly) {
+      value.Flags |= SUPLA_HVAC_VALUE_FLAG_WEEKLY_SCHEDULE;
+    }
     value.IsOn = mode != SUPLA_HVAC_MODE_OFF;
     value.Mode = mode;
     if (mode == SUPLA_HVAC_MODE_OFF || mode == SUPLA_HVAC_MODE_HEAT ||
@@ -422,10 +569,6 @@ class MideaThermostat : public MideaChannel {
     return "";
   }
 
-  static bool validTarget(int target) {
-    return target >= kSetpointMin && target <= kSetpointMax;
-  }
-
   static std::optional<int> getRequestedTemperature(const THVACValue &value,
                                                     uint8_t mode) {
     if (!hasSetpoint(mode)) {
@@ -465,6 +608,12 @@ class MideaThermostat : public MideaChannel {
   const int thermometerChannel;
   TChannelConfig_HVAC hvacConfig{};
   bool configOffered = false;
+  bool scheduleOffered = false;
+  bool weekly = false;
+  TChannelConfig_WeeklySchedule schedule = MideaHvac::defaultSchedule();
+  std::optional<THVACValue> lastScheduled;
+  uint32_t lastScheduleCheck = 0;
+  bool retryLater = false;
   uint8_t manualMode = SUPLA_HVAC_MODE_NOT_SET;
   int manualTarget = 0;
   uint8_t confirmedMode = SUPLA_HVAC_MODE_OFF;

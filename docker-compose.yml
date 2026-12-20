@@ -123,6 +123,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     environment:
       SUPLA_CONFIG: "/m2s-config/supla/supla-device.yaml"
+      TZ: "${TZ:-Europe/Warsaw}"                 # kwadranse programu termostatu Midea
     volumes:
       # Cały config/, a nie config/supla: wpis „supla” należy do łącznika i mógłby wskazywać (dowiązanie)
       # dowolny katalog hosta, który Docker podłączyłby jako root. Wpis „config” leży w katalogu roota.

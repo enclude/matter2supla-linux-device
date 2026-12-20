@@ -24,7 +24,16 @@ docker build -t m2s-supla-midea:test supla-device
 python supla-device/tests/test_midea_ac.py
 ```
 
-Test używa atrap klimatyzatora i serwera SUPLA oraz lokalnego Mosquitto w odizolowanej przestrzeni sieciowej. Sprawdza rejestrację, powiązanie z termometrem na kanale 0, pracę bez termometru, mapowanie trybów i nastaw, potwierdzanie stanu odczytem i brak retain dla poleceń. Obejmuje również odczyt temperatury, odmowę przy niedostępności, ignorowanie zachowanego stanu, wygaśnięcie danych oraz ponowne połączenie z brokerem.
+Próba programu tygodniowego obejmuje wymianę konfiguracji, odmowę przy błędnej temperaturze lub numerze programu, przejście między trybami, restart z zachowaniem planu i powrót do poprzedniego ustawienia ręcznego. Granice kwadransów i zmianę czasu w strefie Europe/Warsaw sprawdzisz osobno w obrazie z kompilatorem.
+
+```sh
+docker build --target build -t m2s-supla-midea:build supla-device
+docker run --rm --network none -v "$PWD/supla-device:/tests:ro" \
+  --entrypoint sh m2s-supla-midea:build -c \
+  'c++ -std=c++17 -I/src/supla-device/src /tests/tests/test_midea_schedule.cpp -o /tmp/test && /tmp/test'
+```
+
+Test integracyjny używa atrap klimatyzatora i serwera SUPLA oraz lokalnego Mosquitto w odizolowanej przestrzeni sieciowej. Sprawdza rejestrację, powiązanie z termometrem na kanale 0, pracę bez termometru, mapowanie trybów i nastaw, potwierdzanie stanu odczytem i brak retain dla poleceń. Obejmuje również odczyt temperatury, odmowę przy niedostępności, ignorowanie zachowanego stanu, wygaśnięcie danych oraz ponowne połączenie z brokerem.
 
 ## Test licznika DTSU
 

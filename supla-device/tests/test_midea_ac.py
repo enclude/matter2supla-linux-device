@@ -47,6 +47,7 @@ CHANNELS = f"""\
 """
 HEAT = 1
 COOL = 2
+WEEKLY = 16
 FAN = 64
 VALUE = struct.Struct("<BBhhH")
 
@@ -114,20 +115,29 @@ def assert_no_value(connection: socket.socket) -> None:
 
 def check_config(connection: socket.socket, number: int, thermometer: int) -> None:
     send(connection, 50, 682, struct.pack("<BiBH", number, 422, 0, 0))
+    send(connection, 55, 682, struct.pack("<BiBH", number, 422, 2, 0))
     send(connection, 51, 683, bytes([number]))
-    _, payload = receive(connection, 681)
-    received, function, config_type, size = struct.unpack_from("<BiBH", payload)
-    assert (received, function, config_type) == (number, 422, 0)
-    config = payload[8:]
-    assert len(config) == size
+    configs = {}
+    for i in range(2):
+        _, payload = receive(connection, 681)
+        received, function, config_type, size = struct.unpack_from("<BiBH", payload)
+        assert (received, function) == (number, 422)
+        assert len(payload) == size + 8
+        configs[config_type] = payload
+        send(connection, 60 + i, 691, bytes([1, config_type, number]))
+    assert set(configs) == {0, 2}
+    schedule = configs[2][8:]
+    assert len(schedule) == 356 and schedule[20:] == bytes(336)
+    assert [mode for mode, _, _ in struct.iter_unpack("<Bhh", schedule[:20])] == [2, 3, 4, 2]
+    send(connection, 62, 682, configs[2])
+    config = configs[0][8:]
     assert struct.unpack_from("<iii", config) == (thermometer, number, number)
     assert struct.unpack_from("<I", config, len(config) - 52)[0] == 0x30C00
     assert struct.unpack_from("<hh", config, len(config) - 48 + 20) == (1600, 3000)
     assert struct.unpack_from("<hh", config, len(config) - 48 + 32) == (0, 1400)
-    send(connection, 52, 691, bytes([1, 0, number]))
     # SUPLA Server odtwarza nieużywane odwołania z JSON null jako numer
     # własny, również gdy odpowiednia flaga IsSet wynosi 0.
-    echo = bytearray(payload)
+    echo = bytearray(configs[0])
     links = len(echo) - 52 - 48 + 8
     for offset in range(links, links + 12, 4):
         assert echo[offset] == 0
@@ -145,6 +155,13 @@ def check_config(connection: socket.socket, number: int, thermometer: int) -> No
         raise AssertionError("Termostat zapętlił wymianę konfiguracji po odpowiedzi serwera")
     finally:
         connection.settimeout(10)
+
+
+def weekly_config(connection: socket.socket, quarter_pair: int, *, invalid=False, heat=2100) -> None:
+    data = struct.pack("<BhhBhh", 2, heat, 0, 3, 0, 2350) + bytes(10) + bytes([quarter_pair]) * 336
+    send(connection, 71, 682, struct.pack("<BiBH", 1, 422, 2, len(data)) + data)
+    _, payload = receive(connection, 692)
+    assert tuple(payload) == (2 if invalid else 1, 2, 1), payload
 
 
 def exercise(
@@ -165,7 +182,7 @@ def exercise(
     for number in (1, 2):
         kind, functions, default, flags, offline = channels[number]
         assert (kind, functions, default, offline) == (6100, 0x40000, 422, 1)
-        assert not flags & 0x11000000  # Harmonogram i czas działania.
+        assert flags & 0x10000000 and not flags & 0x01000000  # Program tygodniowy bez timera.
         assert flags & 0x08000000  # Konfiguracja zgłaszana do SUPLA.
     assert channels[0][-1] == 1
     send(connection, 1, 71, struct.pack("<iBBBH", 3, 60, 27, 1, 0))
@@ -194,9 +211,8 @@ def exercise(
 
     def state(text: str, mode: int, heat: int, cool: int, flags: int) -> None:
         publish(client, THERMOSTAT, f"1 {text}")
-        assert VALUE.unpack(channel_value(connection, 1, False)) == (
-            mode != 1, mode, heat, cool, flags
-        )
+        actual = VALUE.unpack(channel_value(connection, 1, False))
+        assert actual == (mode != 1, mode, heat, cool, flags), actual
 
     command(1, None)  # Stan retain sprzed uruchomienia został pominięty.
     publish(client, OTHER_STATE, "1 COOL 2300")
@@ -249,8 +265,33 @@ def exercise(
     command(4, "AUTO 2250", heat=2100, cool=2400, flags=HEAT | COOL)
     state("AUTO 2250", 4, 2250, 2250, HEAT | COOL)
     command(4, "AUTO 2300", heat=2300, flags=HEAT)
-    command(9, None)
+    # Sam zapis nie uruchamia programu. Niedozwolone kwadranse/temperatury
+    # nie mogą nadpisać ostatniego poprawnego planu.
+    weekly_config(connection, 0x22)
+    weekly_config(connection, 0x25, invalid=True)
+    weekly_config(connection, 0x31, invalid=True)
+    weekly_config(connection, 0x11, invalid=True, heat=0)
+    assert_no_commands(messages)
+    command(9, "COOL 2350")
+    # Włączono program. Przed potwierdzeniem z AC zmienia się tylko flaga.
+    assert VALUE.unpack(channel_value(connection, 1, False)) == (1, 4, 2250, 2250, HEAT | COOL | WEEKLY)
+    state("COOL 2350", 3, 0, 2350, COOL | WEEKLY)
+    weekly_config(connection, 0x22)
+    weekly_config(connection, 0x11)
+    assert messages.get(timeout=3).payload == b"HEAT 2100"
+    state("HEAT 2100", 2, 2100, 0, HEAT | WEEKLY)
+    time.sleep(1.2)
+    assert_no_commands(messages)
+    command(10, "AUTO 2250")
+    assert VALUE.unpack(channel_value(connection, 1, False)) == (1, 2, 2100, 0, HEAT)
+    state("AUTO 2250", 4, 2250, 2250, HEAT | COOL)
+    weekly_config(connection, 0x00)
+    assert_no_commands(messages)
+    command(9, "OFF")
+    assert VALUE.unpack(channel_value(connection, 1, False)) == (1, 4, 2250, 2250, HEAT | COOL | WEEKLY)
+    state("OFF 2250", 1, 2250, 2250, HEAT | COOL | WEEKLY)
     command(6, "FAN")
+    assert VALUE.unpack(channel_value(connection, 1, False)) == (0, 1, 2250, 2250, HEAT | COOL)
     state("FAN 2200", 6, 0, 0, FAN)
     command(0, None, heat=2250, flags=HEAT)
     command(7, "DRY")
@@ -301,6 +342,37 @@ def exercise(
     connection.settimeout(18)
     channel_value(connection, 1, True)  # Brak świeżego odczytu klimatyzatora.
     command(8, None)
+    command(9, None)
+
+    state("HEAT 2150", 2, 2150, 0, HEAT)
+    weekly_config(connection, 0x22)
+    command(9, "COOL 2350")
+    assert VALUE.unpack(channel_value(connection, 1, False)) == (1, 2, 2150, 0, HEAT | WEEKLY)
+    state("COOL 2350", 3, 0, 2350, COOL | WEEKLY)
+    time.sleep(1.3)  # SDK utrwala konfigurację z opóźnieniem.
+    assert_no_commands(messages)
+    Path("/test/restart-device").touch()
+
+
+def after_restart(connection: socket.socket, client: mqtt.Client, messages: queue.Queue) -> None:
+    receive(connection, 76)
+    send(connection, 1, 71, struct.pack("<iBBBH", 3, 60, 27, 1, 0))
+    # Nawet aktywny program czeka na aktualny odczyt. Nie uzupełniamy go z serwera.
+    time.sleep(1.2)
+    assert_no_commands(messages)
+    publish(client, THERMOSTAT, "1 OFF 2200")
+    assert VALUE.unpack(channel_value(connection, 1, False)) == (0, 1, 2200, 2200, HEAT | COOL | WEEKLY)
+    message = messages.get(timeout=3)
+    assert message.topic == COMMAND and message.payload == b"COOL 2350"
+    publish(client, THERMOSTAT, "1 COOL 2350")
+    assert VALUE.unpack(channel_value(connection, 1, False)) == (1, 3, 0, 2350, COOL | WEEKLY)
+    # Powrót do ręcznej nastawy sprzed włączenia programu.
+    send(connection, 101, 110, struct.pack("<iBI", 101, 1, 0) + VALUE.pack(0, 10, 0, 0, 0))
+    _, result = receive(connection, 120)
+    assert struct.unpack("<BiB", result) == (1, 101, 1)
+    assert messages.get(timeout=3).payload == b"HEAT 2150"
+    assert VALUE.unpack(channel_value(connection, 1, False)) == (1, 3, 0, 2350, COOL)
+    assert_no_commands(messages)
 
 
 def run_fixture() -> None:
@@ -315,6 +387,9 @@ def run_fixture() -> None:
         with tls.wrap_socket(server.accept()[0], server_side=True) as connection:
             connection.settimeout(10)
             exercise(connection, *peer)
+        with tls.wrap_socket(server.accept()[0], server_side=True) as connection:
+            connection.settimeout(10)
+            after_restart(connection, client, peer[1])
 
 
 def wait_marker(path: Path, process: subprocess.Popen, timeout: int) -> None:
@@ -360,18 +435,21 @@ def run_in_docker(image: str) -> None:
             )
             try:
                 wait_marker(work / "fixture-ready", server, 12)
-                with container(
+                device_args = (
                     "--network", f"container:{fixture}",
                     "--entrypoint", "supla-device-linux",
                     "-v", f"{work}:/test",
                     "-e", "M2S_SUPLA_CONFIG=/test/config.yaml",
                     image, "-c", "/test/config.yaml",
-                ):
-                    wait_marker(work / "stop-broker", server, 35)
+                )
+                with container(*device_args):
+                    wait_marker(work / "stop-broker", server, 60)
                     docker("stop", "-t", "1", broker)
                     wait_marker(work / "start-broker", server, 13)
                     docker("start", broker)
-                    assert server.wait(timeout=45) == 0, "Test Midea przez SRPC nieudany"
+                    wait_marker(work / "restart-device", server, 45)
+                with container(*device_args):
+                    assert server.wait(timeout=24) == 0, "Test Midea przez SRPC po restarcie nieudany"
             finally:
                 if server.poll() is None:
                     server.terminate()
