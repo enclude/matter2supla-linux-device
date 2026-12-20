@@ -698,6 +698,10 @@ def create_app(
         response.del_cookie(SESSION_COOKIE)
         return response
 
+    def tls_status(request: web.Request) -> dict[str, Any]:
+        return {**(tls.info() if tls is not None else {"mode": "off", "active": False}),
+                "secure": request.secure}
+
     async def state(request: web.Request) -> web.Response:
         data = manager.snapshot()
         data["auth"] = auth.configured
@@ -710,8 +714,7 @@ def create_app(
         data["gateway_update"] = gu.view(config_dir, manager.updates.info(), auth.configured)
         data["esp_import"] = await esp_import_view()
         data["esp_import"]["existing_network"] = await manager.has_import_network(data["zigbee"], data["radios"])
-        data["tls"] = {**(tls.info() if tls is not None else {"mode": "off", "active": False}),
-                       "secure": request.secure}
+        data["tls"] = tls_status(request)
         data["ble_phone"] = ble_relay.view()
         return web.json_response(data, headers={"Cache-Control": "no-store"})
 
@@ -1789,6 +1792,7 @@ def create_app(
         level = logging.getLevelName(logging.getLogger("m2s_bridge").getEffectiveLevel())
         return web.json_response({
             "sections": dev_report.overview(manager, dev_panel_info(request)),
+            "tls": tls_status(request),
             "nodes": nodes,
             "log_level": level, "debug_until": dev_debug["until"], "debug_max_sec": dev_report.DEBUG_MAX_SEC,
             "auth": auth.configured,

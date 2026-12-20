@@ -1365,31 +1365,6 @@
     <div id="supla-registration"></div>
   </section>
 
-  <section id="tls-section">
-    <h2>HTTPS i certyfikat</h2>
-    <div id="tls-status"></div>
-    <div id="tls-ca" hidden>
-      <p>Odcisk SHA-256 urzędu certyfikacji bramki:<br><code id="tls-fingerprint" style="word-break:break-all"></code></p>
-      <div class="actions" style="justify-content:flex-start; flex-wrap:wrap">
-        <a class="button" href="/api/tls/ca.crt" download>Pobierz certyfikat urzędu (.crt)</a>
-        <a class="button" href="/api/tls/ca.pem" download>Ten sam w formacie PEM</a>
-      </div>
-      <details>
-        <summary>Jak zainstalować certyfikat urzędu</summary>
-        <div class="hint">
-          <p>Po instalacji przeglądarka ufa panelowi bez ostrzeżeń, a strona może używać Bluetooth telefonu przy parowaniu. Przed instalacją porównaj odcisk z tym, który łącznik wypisuje przy starcie (<code>docker compose logs bridge | grep odcisk</code> na serwerze). Urząd ma ograniczenia nazw (tylko adresy prywatne i nazwy lokalne) - Chrome i Edge na komputerze je stosują, Chrome na Androidzie nie, Firefox - niesprawdzone (szczegóły: dokumentacja, Bezpieczeństwo).</p>
-          <p><b>Android (Chrome):</b> pobierz plik .crt; Ustawienia → Bezpieczeństwo i prywatność → Więcej ustawień zabezpieczeń → Szyfrowanie i dane logowania → Zainstaluj certyfikat → Certyfikat CA (nazwy menu zależą od producenta - wyszukaj w ustawieniach „certyfikat CA”); potwierdź i wskaż pobrany plik. Potem zamknij Chrome i otwórz panel ponownie. <b>Uwaga:</b> Chrome na Androidzie (według kodu Chromium) nie stosuje ograniczeń nazw urzędu dodanego przez użytkownika - kto zdobędzie klucz urzędu (kopia zapasowa, przejęty łącznik), mógłby podszyć się w tym telefonie pod dowolną stronę. Bezpieczniej: zainstaluj urząd tylko na czas parowania i usuń go potem (Zaufane dane logowania → Użytkownik) albo użyj własnego certyfikatu (dokumentacja: Panel WWW, HTTPS).</p>
-          <p><b>Windows (Chrome, Edge):</b> otwórz plik .crt → Zainstaluj certyfikat → Bieżący użytkownik → Umieść wszystkie certyfikaty w następującym magazynie → Zaufane główne urzędy certyfikacji.</p>
-          <p><b>macOS (Chrome, Safari):</b> otwórz plik .crt (Pęk kluczy, „login”), otwórz certyfikat → Zaufaj → „Zawsze ufaj”.</p>
-          <p><b>Linux (Chrome):</b> <code>chrome://certificate-manager</code> → certyfikaty lokalne → importuj plik jako zaufany urząd.</p>
-          <p><b>Firefox (każdy system):</b> Ustawienia → Prywatność i bezpieczeństwo → Certyfikaty → Wyświetl certyfikaty → Organy certyfikacji → Importuj → zaznacz zaufanie przy identyfikacji witryn.</p>
-          <p><b>iPhone, iPad:</b> otwórz ten link w Safari → pozwól pobrać profil → Ustawienia → Pobrano profil → Zainstaluj; potem Ustawienia → Ogólne → To urządzenie → Ustawienia zaufania certyfikatów → włącz pełne zaufanie. iOS nie ma Web Bluetooth - to tylko panel bez ostrzeżeń.</p>
-        </div>
-      </details>
-    </div>
-    <p class="hint" id="tls-server"></p>
-  </section>
-
   <section>
     <h2>Kopie zapasowe</h2>
     <div class="actions" style="justify-content:flex-start; margin-bottom:12px">
@@ -1460,7 +1435,7 @@
       <p class="hint">Plik zawiera wszystkie sekrety bramki ESP. Bramka trzyma go tylko do importu: usuwa go po imporcie (także nieudanym), po anulowaniu i po 30 minutach bez potwierdzenia. Przed importem host robi pełną kopię obecnego stanu; przy błędzie sam przywraca stan sprzed importu.</p>
     </div>
   </section>
-  <p class="hint dev-link"><a href="/dev">Diagnostyka</a> - dane do zgłoszenia problemu, zrzut urządzenia, podgląd dziennika na żywo.</p>
+  <p class="hint dev-link"><a href="/dev">Diagnostyka</a> - dane do zgłoszenia problemu, zrzut urządzenia, podgląd dziennika na żywo i <a href="/dev#tls-section">certyfikat HTTPS</a>.</p>
   </div>
 
   <div class="tab" id="tab-logi" hidden>
@@ -3929,7 +3904,6 @@ function render(state) {
   commissionOptionsSummary();
   renderPairingCodes(state);
   renderBleMode(state);
-  renderTls(state.tls);
   $("dataset-state").textContent = state.server.thread_dataset_set ? "Dataset jest zapisany w kontrolerze." : "Dataset nie jest jeszcze ustawiony.";
   renderWifi(state.wifi);
   renderZigbee(state.zigbee);
@@ -5100,24 +5074,6 @@ for (const id of ["supla-server", "supla-mail"]) $(id).addEventListener("input",
 
 $("logout").onclick = async () => { await post("/api/logout", {}).catch(() => {}); location.href = "/login"; };
 
-// --- HTTPS (zakładka System) --------------------------------------------
-function renderTls(t) {
-  t = t || { mode: "off" };
-  const local = t.mode === "local-ca" && t.ca_fingerprint;
-  $("tls-ca").hidden = !local;
-  if (local) $("tls-fingerprint").textContent = t.ca_fingerprint;
-  let text = "", kind = "ok";
-  if (t.mode === "off") { text = "HTTPS jest wyłączone (M2S_WEB_TLS=off) - hasło i dane panelu idą przez sieć otwartym tekstem, a Bluetooth telefonu przy parowaniu nie zadziała."; kind = "warn"; }
-  else if (t.error) { text = "HTTPS: " + t.error + (t.active ? "" : " - panel działa tylko po HTTP."); kind = t.active ? "warn" : "bad"; }
-  else if (!t.secure) text = "Ta strona jest otwarta po HTTP (z tego urządzenia albo przez tunel SSH). Z sieci panel działa po HTTPS: https://" + location.hostname + (location.port ? ":" + location.port : "") + "/";
-  else text = t.mode === "files" ? "HTTPS z własnym certyfikatem (M2S_WEB_TLS_CERT)." : "HTTPS z certyfikatem urzędu bramki.";
-  notice($("tls-status"), kind, text);
-  const parts = [];
-  if (t.server && t.server.not_after) parts.push("Certyfikat panelu ważny do " + new Date(t.server.not_after * 1000).toLocaleDateString("pl-PL") + " (odnawiany sam), nazwy i adresy: " + (t.server.names || []).join(", ") + ".");
-  if (t.excluded && t.excluded.length) parts.push("Poza ograniczeniami urzędu (bez certyfikatu): " + t.excluded.join(", ") + " - patrz dokumentacja „Panel WWW”, HTTPS.");
-  $("tls-server").textContent = parts.join(" ");
-}
-
 // --- Bluetooth telefonu (zakładka Urządzenia) -------------------------------
 // Protokół pośrednika matterjs-server (/ble), opis: docs/dla-rozwijajacych/ble-przez-telefon.md
 const BLE_SERVICE = 0xfff6;
@@ -5157,14 +5113,20 @@ function renderBleMode(state) {
   renderBleDiag(state);
   const s = bleSupport();
   let text;
+  const needsHttps = state.server.ble_proxy && !s.secure;
   if (state.server.ble_proxy) {
-    if (!s.secure) text = "Bluetooth: telefon - wymaga panelu otwartego po https:// (System, HTTPS i certyfikat).";
+    if (needsHttps) text = "Bluetooth telefonu wymaga otwarcia panelu przez HTTPS.";
     else if (!s.bluetooth) text = "Bluetooth: telefon - ta przeglądarka nie ma Web Bluetooth (np. iPhone, Firefox). Użyj Chrome na Androidzie.";
     else text = "Bluetooth: ten telefon. Po „Sparuj” wybierz urządzenie z listy (często „Nieznane urządzenie”). Trzymaj telefon blisko i nie wygaszaj ekranu do końca parowania.";
   } else {
     text = state.server.bluetooth ? "Bluetooth: serwer." : "";
   }
   $("ble-mode").textContent = text;
+  if (needsHttps) {
+    const link = el("a", null, "HTTPS i certyfikat");
+    link.href = "/dev#tls-section";
+    $("ble-mode").append(" ", link);
+  }
   $("ble-filter-label").hidden = !(state.server.ble_proxy && s.secure && s.bluetooth);
   if (phoneSession && !state.commission.running && Date.now() - phoneSession.started > 5000) {
     phoneSession.close(); phoneSession = null;

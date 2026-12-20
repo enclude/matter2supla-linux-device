@@ -344,6 +344,8 @@ async def test_panel_over_https_secure_cookie_and_ca_download(tmp_path):
                 assert "/api/tls/ca.crt" in await r.text()
             async with http.get(f"{base}/api/state", ssl=client_ctx) as r:
                 assert r.status == 401
+            async with http.get(f"{base}/api/dev/overview", ssl=client_ctx) as r:
+                assert r.status == 401
             async with http.post(f"{base}/login", data={"password": PANEL_PASSWORD}, ssl=client_ctx,
                                  allow_redirects=False) as r:
                 assert r.status == 303
@@ -354,6 +356,14 @@ async def test_panel_over_https_secure_cookie_and_ca_download(tmp_path):
                 assert tls_state["secure"] is True and tls_state["mode"] == "local-ca"
                 assert tls_state["ca_fingerprint"] == ca.ca_fingerprint
                 assert "localhost" in tls_state["server"]["names"]
+            async with http.get(f"{base}/api/dev/overview", ssl=client_ctx) as r:
+                assert (await r.json())["tls"] == tls_state
+            async with http.get(f"{base}/dev", ssl=client_ctx) as r:
+                html = await r.text()
+                assert 'id="tls-section"' in html and "/api/tls/ca.crt" in html and "/api/tls/ca.pem" in html
+            async with http.get(f"{base}/", ssl=client_ctx) as r:
+                html = await r.text()
+                assert 'id="tls-section"' not in html and "/dev#tls-section" in html
         # po HTTP (pętla zwrotna) ciasteczko bez Secure
         async with aiohttp.ClientSession() as http:
             async with http.post(f"http://127.0.0.1:{port}/login", data={"password": PANEL_PASSWORD},

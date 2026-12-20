@@ -50,8 +50,9 @@
   button.primary:hover:not(:disabled) { background: var(--btn); opacity: 0.82; }
   button.danger { color: var(--bad); border-color: currentColor; }
   button:disabled { opacity: 0.45; cursor: default; }
-  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
   a { color: var(--brand); }
+  summary { cursor: pointer; font-weight: 600; }
   label.field { display: block; font-size: 14px; font-weight: 600; margin: 10px 0 4px; }
   .check { display: inline-flex; gap: 8px; align-items: flex-start; font-size: 13px; }
   .check input { margin-top: 3px; accent-color: var(--accent); }
@@ -100,6 +101,31 @@
     <a class="back" href="/">Panel</a>
   </header>
   <div class="notice warn" id="readonly-note" hidden>Panel nie ma hasła - działa tylko do podglądu. Dane diagnostyczne i podgląd na żywo działają, zmiana poziomu dziennika wymaga hasła.</div>
+
+  <section id="tls-section">
+    <h2>HTTPS i certyfikat</h2>
+    <div id="tls-status" class="notice" role="status">Wczytywanie…</div>
+    <div id="tls-ca" hidden>
+      <p>Odcisk SHA-256 urzędu certyfikacji bramki:<br><code id="tls-fingerprint" style="word-break:break-all"></code></p>
+      <div class="actions" style="justify-content:flex-start; flex-wrap:wrap">
+        <a class="button" href="/api/tls/ca.crt" download>Pobierz certyfikat urzędu (.crt)</a>
+        <a class="button" href="/api/tls/ca.pem" download>Ten sam w formacie PEM</a>
+      </div>
+      <details>
+        <summary>Jak zainstalować certyfikat urzędu</summary>
+        <div class="hint">
+          <p>Po instalacji przeglądarka ufa panelowi bez ostrzeżeń, a strona może używać Bluetooth telefonu przy parowaniu. Przed instalacją porównaj odcisk z tym, który łącznik wypisuje przy starcie (<code>docker compose logs bridge | grep odcisk</code> na serwerze). Urząd ma ograniczenia nazw (tylko adresy prywatne i nazwy lokalne) - Chrome i Edge na komputerze je stosują, Chrome na Androidzie nie, Firefox - niesprawdzone (szczegóły: dokumentacja, Bezpieczeństwo).</p>
+          <p><b>Android (Chrome):</b> pobierz plik .crt; Ustawienia → Bezpieczeństwo i prywatność → Więcej ustawień zabezpieczeń → Szyfrowanie i dane logowania → Zainstaluj certyfikat → Certyfikat CA (nazwy menu zależą od producenta - wyszukaj w ustawieniach „certyfikat CA”); potwierdź i wskaż pobrany plik. Potem zamknij Chrome i otwórz panel ponownie. <b>Uwaga:</b> Chrome na Androidzie (według kodu Chromium) nie stosuje ograniczeń nazw urzędu dodanego przez użytkownika - kto zdobędzie klucz urzędu (kopia zapasowa, przejęty łącznik), mógłby podszyć się w tym telefonie pod dowolną stronę. Bezpieczniej: zainstaluj urząd tylko na czas parowania i usuń go potem (Zaufane dane logowania → Użytkownik) albo użyj własnego certyfikatu (dokumentacja: Panel WWW, HTTPS).</p>
+          <p><b>Windows (Chrome, Edge):</b> otwórz plik .crt → Zainstaluj certyfikat → Bieżący użytkownik → Umieść wszystkie certyfikaty w następującym magazynie → Zaufane główne urzędy certyfikacji.</p>
+          <p><b>macOS (Chrome, Safari):</b> otwórz plik .crt (Pęk kluczy, „login”), otwórz certyfikat → Zaufaj → „Zawsze ufaj”.</p>
+          <p><b>Linux (Chrome):</b> <code>chrome://certificate-manager</code> → certyfikaty lokalne → importuj plik jako zaufany urząd.</p>
+          <p><b>Firefox (każdy system):</b> Ustawienia → Prywatność i bezpieczeństwo → Certyfikaty → Wyświetl certyfikaty → Organy certyfikacji → Importuj → zaznacz zaufanie przy identyfikacji witryn.</p>
+          <p><b>iPhone, iPad:</b> otwórz ten link w Safari → pozwól pobrać profil → Ustawienia → Pobrano profil → Zainstaluj; potem Ustawienia → Ogólne → To urządzenie → Ustawienia zaufania certyfikatów → włącz pełne zaufanie. iOS nie ma Web Bluetooth - to tylko panel bez ostrzeżeń.</p>
+        </div>
+      </details>
+    </div>
+    <p class="hint" id="tls-server"></p>
+  </section>
 
   <section>
     <h2>Stan bramki</h2>
@@ -244,6 +270,24 @@ function kb(text) {
   return Math.max(1, Math.round(new TextEncoder().encode(text).length / 1024)) + " KB";
 }
 
+// --- HTTPS i certyfikat -------------------------------------------------
+function renderTls(t) {
+  t = t || { mode: "off" };
+  const local = t.mode === "local-ca" && t.ca_fingerprint;
+  $("tls-ca").hidden = !local;
+  if (local) $("tls-fingerprint").textContent = t.ca_fingerprint;
+  let text = "", kind = "ok";
+  if (t.mode === "off") { text = "HTTPS jest wyłączone (M2S_WEB_TLS=off) - hasło i dane panelu idą przez sieć otwartym tekstem, a Bluetooth telefonu przy parowaniu nie zadziała."; kind = "warn"; }
+  else if (t.error) { text = "HTTPS: " + t.error + (t.active ? "" : " - panel działa tylko po HTTP."); kind = t.active ? "warn" : "bad"; }
+  else if (!t.secure) text = "Ta strona jest otwarta po HTTP (z tego urządzenia albo przez tunel SSH). Z sieci panel działa po HTTPS: https://" + location.hostname + (location.port ? ":" + location.port : "") + "/";
+  else text = t.mode === "files" ? "HTTPS z własnym certyfikatem (M2S_WEB_TLS_CERT)." : "HTTPS z certyfikatem urzędu bramki.";
+  msg("tls-status", text, kind);
+  const parts = [];
+  if (t.server && t.server.not_after) parts.push("Certyfikat panelu ważny do " + new Date(t.server.not_after * 1000).toLocaleDateString("pl-PL") + " (odnawiany sam), nazwy i adresy: " + (t.server.names || []).join(", ") + ".");
+  if (t.excluded && t.excluded.length) parts.push("Poza ograniczeniami urzędu (bez certyfikatu): " + t.excluded.join(", ") + " - patrz dokumentacja „Panel WWW”, HTTPS.");
+  $("tls-server").textContent = parts.join(" ");
+}
+
 // --- przegląd ---------------------------------------------------------------------------------------
 function renderOverview(data) {
   const box = $("overview");
@@ -303,9 +347,11 @@ async function loadOverview() {
     service = data.service;
     for (const el of document.querySelectorAll(".site")) el.textContent = new URL(service.site).host;
     renderOverview(data);
+    renderTls(data.tls);
     fillNodes(data.nodes);
   } catch (e) {
     $("overview").textContent = "Nie udało się odczytać stanu: " + e.message;
+    msg("tls-status", "Nie udało się odczytać stanu HTTPS: " + e.message, "bad");
   }
 }
 
