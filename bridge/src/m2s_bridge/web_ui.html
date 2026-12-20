@@ -102,6 +102,8 @@
   .tr-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: 0; }
   .tr-dot.matter { background: var(--matter-fill); }
   .tr-dot.zigbee { background: var(--zigbee-violet); }
+  .badge.midea { background: #146680; color: #fff; border-color: #146680; }
+  .tr-dot.midea { background: #146680; }
   .join-list { margin: 8px 0 0; padding-left: 18px; font-size: 13px; }
   .channels { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 4px; margin: 8px 0; }
   .channels div { border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; font-size: 12px; text-align: center; }
@@ -509,6 +511,47 @@
   #first-start { max-width: 1060px; }
   #first-start-form > details { padding: 16px; }
   #first-start-steps [aria-current=step] { font-weight: 700; }
+  .midea-switch, .midea-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+  .midea-switch > label:last-child { margin: 0; }
+  .midea-settings-link { display: inline-block; margin-top: 8px; }
+  #tab-midea { max-width: 1060px; }
+  #tab-midea .actions { justify-content: flex-start; }
+  #tab-midea .actions:not([hidden]) { margin-top: 8px; }
+  #midea-devices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 12px; }
+  .midea-card { min-width: 0; border: 1px solid var(--line); border-radius: 12px; padding: 14px; container-type: inline-size; }
+  .midea-card-head { justify-content: space-between; }
+  .midea-card-head h3 { margin: 0; }
+  .midea-card-status { margin-top: 8px; }
+  .midea-device-error:empty, .midea-card-status:empty { display: none; }
+  .midea-card .facts { margin: 10px 0; }
+  .midea-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 12px; }
+  .midea-card .midea-row { align-items: end; }
+  .midea-row[hidden] { display: none; }
+  .midea-row .field { margin-bottom: 0; }
+  .midea-row input, .midea-row select { width: 100%; }
+  .midea-row input[type=number] {
+    font: inherit; padding: 7px 9px; border-radius: 6px; border: 1px solid var(--field-line);
+    background: var(--field); color: var(--ink);
+  }
+  #midea-discover-form { margin-bottom: 10px; }
+  #midea-discover-form .field { flex-grow: 0; }
+  #midea-results td { overflow-wrap: anywhere; }
+  #midea-pair-form { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+  #midea-pair-form h3 { margin-top: 0; }
+  #midea-pair-form .midea-row { margin-bottom: 8px; }
+  .midea-card details { margin-top: 12px; }
+  .midea-channel-link { display: inline-block; font-size: 13px; font-weight: 600; }
+  .midea-channel-link[hidden], .midea-settings-link[hidden] { display: none; }
+  @container (min-width: 720px) {
+    .midea-card-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; margin-top: 12px; }
+    .midea-card-body .facts { margin: 0; }
+  }
+  @container (max-width: 300px) { .midea-card .midea-row { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 420px) {
+    #midea-pair-form .midea-row { grid-template-columns: minmax(0, 1fr); }
+    #midea-results button { padding-inline: 5px; }
+    .midea-row input[type=number] { font-size: 16px; min-height: 44px; }
+  }
 </style>
 </head>
 <body>
@@ -541,6 +584,7 @@
     <div id="more-nav">
       <button id="nav-energy" data-tab="energia" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 3v18h18 M8 16v-4 M13 16V5 M18 16V9"/></svg>Energia</button>
       <button data-tab="parowanie"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 3h12v18H6z M10 17h4 M9 9h6 M12 6v6"/></svg>Urządzenia</button>
+      <button id="nav-midea" data-tab="midea" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="4" width="18" height="10" rx="2"/><path d="M6 11h12M7 17v3m5-3v3m5-3v3"/></svg>Midea</button>
       <button data-tab="radia"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M2 8q10-10 20 0 M5 12q7-7 14 0 M8 16q4-4 8 0 M11 20h2"/></svg>Sieć <span class="count" id="count-radia"></span></button>
       <button data-tab="system"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 7h5m5 0h8M3 17h9m5 0h4 M8 4h5v6H8z M12 14h5v6h-5z"/></svg>Ustawienia <span class="count" id="count-aktualizacje"></span></button>
     </div>
@@ -1041,6 +1085,115 @@
   </section>
   </div>
 
+  <div class="tab" id="tab-midea" hidden>
+    <section id="midea-overview" aria-labelledby="midea-heading">
+      <h2 id="midea-heading">Klimatyzatory Midea</h2>
+      <p class="lead" id="midea-intro">Steruj lokalnie. Jeśli chcesz, dodaj termostat i termometr pokojowy do SUPLA.</p>
+      <p id="midea-disabled" hidden>Włącz integrację w <a href="#system">Ustawieniach → System</a>.</p>
+      <div id="midea-service-status" role="status"></div>
+      <p class="empty" id="midea-no-devices">Nie ma jeszcze połączonych klimatyzatorów.</p>
+      <div id="midea-devices"></div>
+    </section>
+    <section id="midea-discovery" aria-labelledby="midea-discovery-heading" hidden>
+      <h2 id="midea-discovery-heading">Wyszukiwanie w sieci lokalnej</h2>
+      <p class="lead">Wyszukaj w sieci lub wpisz adres IP swojego klimatyzatora.</p>
+      <form class="inline-form" id="midea-discover-form">
+        <div class="field">
+          <label for="midea-ip">Adres IP (opcjonalnie)</label>
+          <input type="text" id="midea-ip" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="45">
+        </div>
+        <button type="submit" id="midea-scan">Szukaj</button>
+      </form>
+      <div id="midea-discover-status" role="status"></div>
+      <div id="midea-results"></div>
+      <form id="midea-pair-form" autocomplete="off" hidden>
+        <h3 id="midea-pair-heading">Połącz klimatyzator</h3>
+        <div class="midea-row">
+          <div class="field">
+            <label for="midea-name">Nazwa klimatyzatora</label>
+            <input id="midea-name" type="text" maxlength="100" required>
+          </div>
+          <div class="field" id="midea-method-box">
+            <label for="midea-method">Autoryzacja</label>
+            <select id="midea-method">
+              <option value="">Wybierz metodę</option>
+              <option value="manual">Token i klucz (lokalnie)</option>
+              <option value="smarthome">Konto SmartHome (chmura Midea)</option>
+              <option value="nethome">Konto NetHome Plus (chmura Midea)</option>
+            </select>
+          </div>
+        </div>
+        <div class="midea-row" id="midea-account-fields" hidden>
+          <div class="field">
+            <label for="midea-account">Konto Midea</label>
+            <input id="midea-account" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="254" required>
+          </div>
+          <div class="field">
+            <label for="midea-password">Hasło konta</label>
+            <input id="midea-password" type="password" autocomplete="new-password" maxlength="256" required>
+          </div>
+        </div>
+        <div class="midea-row" id="midea-local-fields" hidden>
+          <div class="field">
+            <label for="midea-token">Token (hex)</label>
+            <input id="midea-token" type="password" autocomplete="new-password" pattern="[0-9a-fA-F]{64}([0-9a-fA-F]{64})?" maxlength="128" required>
+          </div>
+          <div class="field">
+            <label for="midea-key">Klucz (hex)</label>
+            <input id="midea-key" type="password" autocomplete="new-password" pattern="[0-9a-fA-F]{64}" maxlength="64" required>
+          </div>
+        </div>
+        <p class="hint" id="midea-auth-hint"></p>
+        <div class="actions">
+          <button type="submit" class="primary" id="midea-pair-submit">Połącz</button>
+          <button type="button" id="midea-pair-cancel">Anuluj</button>
+        </div>
+      </form>
+      <div id="midea-pair-status" class="midea-card-status" role="status"></div>
+    </section>
+  </div>
+  <template id="midea-card">
+    <article class="midea-card">
+      <div class="midea-card-head">
+        <h3 class="title"></h3>
+        <span class="state"></span>
+      </div>
+      <p class="hint midea-network"></p>
+      <div class="midea-card-body">
+        <div class="midea-measurements"></div>
+        <form class="midea-command">
+          <div class="midea-row">
+            <div class="field">
+              <label>Tryb pracy<select class="midea-mode" required></select></label>
+            </div>
+            <div class="field">
+              <label>Temperatura zadana (°C)<input class="midea-target" type="number" step="0.5"></label>
+            </div>
+          </div>
+          <div class="actions">
+            <button type="submit" class="primary">Zastosuj</button>
+            <button type="button" class="midea-refresh">Odśwież stan</button>
+          </div>
+        </form>
+      </div>
+      <div class="actions">
+        <button type="button" class="midea-add-channels">Dodaj do SUPLA…</button>
+        <a class="midea-channel-link" href="#kanaly">Otwórz kanały SUPLA</a>
+      </div>
+      <p class="hint midea-no-reading" hidden>Termometr pokojowy możesz dodać po pierwszym odczycie temperatury.</p>
+      <details class="options">
+        <summary>Zarządzaj połączeniem</summary>
+        <form class="inline-form midea-rename">
+          <div class="field"><label>Nazwa klimatyzatora<input type="text" autocomplete="off" maxlength="100" required></label></div>
+          <button type="submit">Zapisz nazwę</button>
+        </form>
+        <div class="actions"><button type="button" class="danger midea-forget">Zapomnij klimatyzator…</button></div>
+      </details>
+      <p class="hint midea-device-error"></p>
+      <div class="midea-card-status" role="status"></div>
+    </article>
+  </template>
+
   <div class="tab" id="tab-radia" hidden>
   <section id="radio-setup-section">
     <h2>Radia sieciowe</h2>
@@ -1105,6 +1258,16 @@
   </div>
 
   <div class="tab" id="tab-system" hidden>
+  <section id="midea-settings" hidden>
+    <h2>Klimatyzatory Midea</h2>
+    <div class="midea-switch">
+      <label class="switch"><input type="checkbox" role="switch" id="midea-enabled" aria-labelledby="midea-enabled-label" aria-describedby="midea-settings-hint" disabled><span class="knob"></span></label>
+      <label id="midea-enabled-label" for="midea-enabled">Włącz integrację Midea</label>
+    </div>
+    <p class="hint" id="midea-settings-hint">Wyszukuj i obsługuj własne klimatyzatory w sieci lokalnej.</p>
+    <a class="midea-settings-link" id="midea-settings-link" href="#midea" hidden>Otwórz zakładkę Midea</a>
+    <div id="midea-settings-status" class="midea-card-status" role="status"></div>
+  </section>
   <section id="supla-account-section">
     <h2>Konto SUPLA</h2>
     <form id="supla-form">
@@ -1694,9 +1857,9 @@ function ieeeOf(nodeId) {
   if (key < ZIGBEE_BASE) return null;
   return (key - ZIGBEE_BASE).toString(16).padStart(16, "0").match(/../g).join(":");
 }
-const TRANSPORTS = [["matter", "Matter"], ["zigbee", "Zigbee"]];
+const TRANSPORTS = [["matter", "Matter"], ["zigbee", "Zigbee"], ["midea", "Midea"]];
 function transportsOf(dev) {
-  // Rodzaj radia: kanał urządzenia ma jeden, grupa - rodzaje swoich świateł (mieszana oba), kanał wirtualny i wolny żadnego.
+  // Grupa ma transporty swoich świateł, a kanał wirtualny nie ma transportu.
   if (dev.virtual) return [];
   const kinds = isGroup(dev)
     ? (dev.members || []).map((m) => (m.device && m.device.transport) || (ieeeOf(m.node_id) ? "zigbee" : "matter"))
@@ -1730,7 +1893,7 @@ function addFact(table, label, value) {
   row.append(th, td);
 }
 
-const STATE_LABEL = { on: "włączone", off: "wyłączone", measuring: "dostępne", ready: "dostępna", unavailable: "niedostępne", free: "wolny kanał (offline)" };
+const STATE_LABEL = { on: "włączone", off: "wyłączone", measuring: "dostępne", available: "dostępny", ready: "dostępna", unavailable: "niedostępne", free: "wolny kanał (offline)" };
 const METER_FIELDS = [["power", "moc", "W", 1], ["voltage", "napięcie", "V", 1], ["current", "prąd", "A", 3], ["energy", "energia", "kWh", 3], ["frequency", "częstotliwość", "Hz", 2]];
 
 function meterText(values) {
@@ -1852,7 +2015,7 @@ const GROUP_LABEL = {
   light_dimmer_group: "grupa WW z regulacją jasności",
 };
 const TYPE_LABEL = { onoff: "gniazdko / przekaźnik", light_cct: "światło z regulacją bieli", light_dimmer: "ściemniacz (sama jasność)", light_rgb: "światło kolorowe (RGB + biel)", meter: "licznik energii", leak: "czujnik zalania", climate: "czujnik temperatury i wilgotności", co2: "czujnik CO2", pm25: "czujnik pyłu PM2.5", thermo: "czujnik temperatury", motion: "czujnik ruchu", contact: "czujnik otwarcia", cover: "roleta", cover_relays: "roleta (2 przekaźniki)", virtual_switch: "przełącznik wirtualny", virtual_dimmer: "ściemniacz wirtualny", virtual_cct: "żarówka wirtualna z regulacją bieli", virtual_rgb: "żarówka wirtualna RGB" };
-Object.assign(TYPE_LABEL, GROUP_LABEL);
+Object.assign(TYPE_LABEL, GROUP_LABEL, { midea_ac: "termostat klimatyzatora", midea_temp: "termometr pokojowy" });
 const VIRTUAL_REMOVE_CONFIRM = "Usunąć kanał wirtualny? Kanał zostanie w SUPLA jako wolny (offline) i przejmie go następny kanał wirtualny tego rodzaju (SUPLA zachowa nazwę nadaną w Cloud). Żeby usunąć kanał z SUPLA całkiem, użyj „Usuń z SUPLA…”.";
 const RENAME_PROMPT = "Podaj nazwę w panelu. Kanał otrzymuje nazwę w SUPLA przy pierwszej rejestracji, np. po zmianie konta lub serwera.";
 const RENAME_SUBDEVICE_PROMPT = " Podczas rejestracji Cloud aktualizuje też nagłówek podurządzenia.";
@@ -2156,6 +2319,10 @@ function richState(dev, hasSliders) {
   if (dev.detached && !dev.virtual) return { text: "odłączony - offline w SUPLA", cls: "bad" };
   if (dev.state === "free") return { text: STATE_LABEL.free, cls: "bad" };
   if (dev.state === "unavailable") return { text: "offline", cls: "bad" };
+  if (dev.type === "midea_ac") return { text: [MIDEA_MODES[dev.mode] || STATE_LABEL[dev.state],
+    dev.target != null && dev.mode !== "OFF" ? "zadana " + mideaDegrees(dev.target) : null,
+    dev.indoor != null ? "pokój " + mideaDegrees(dev.indoor) : null].filter(Boolean).join(" · ") };
+  if (dev.type === "midea_temp") return { text: mideaDegrees(dev.temperature ?? dev.sensor?.temperature) };
   if (isCover(dev)) return { text: stateText(dev) || STATE_LABEL[dev.state] || "" };
   if (dev.type === "meter") {
     return { text: dev.meter ? meterShort(dev.meter) : "brak pomiarów", sub: dev.energy && dev.energy.today_wh ? "dziś " + energyText(dev.energy.today_wh) : "" };
@@ -2178,13 +2345,14 @@ function richState(dev, hasSliders) {
 function searchText(dev) {
   return [dev.caption, dev.name, dev.product, dev.vendor, TYPE_LABEL[dev.type], STATE_LABEL[dev.state],
     dev.virtual ? "wirtualny" : "", dev.detached ? (dev.virtual ? "wolny" : "odłączony") : "",
-    isGroup(dev) || dev.virtual || dev.detached ? "" : nodeName(dev.node_id), ...transportsOf(dev), dev.supla_channel >= 0 ? `kanał ${dev.supla_channel}` : "bez kanału",
+    isGroup(dev) || dev.virtual || dev.detached || dev.transport === "midea" ? "" : nodeName(dev.node_id), ...transportsOf(dev), dev.supla_channel >= 0 ? `kanał ${dev.supla_channel}` : "bez kanału",
     ...(dev.groups || [])].filter(Boolean).join(" ").toLowerCase();
 }
 
 function detailsBox(dev, options) {
   const box = el("div", "details");
   const left = el("div", "controls");
+  const midea = dev.transport === "midea";
   // Światła z własnym kanałem mają już suwaki w osobnym wierszu.
   if (isLight(dev) && !dev.detached && options.child && dev.supla_channel >= 0) left.append(lightControls(dev, options.key));
   if (isRgb(dev) && !dev.detached) left.append(colorPicker(dev));
@@ -2195,7 +2363,9 @@ function detailsBox(dev, options) {
     facts.push(["Źródło", "brak - urządzenie odłączone, kanał offline w SUPLA"]);
     if (dev.former_node_id) facts.push(["Poprzednio", nodeName(dev.former_node_id)]);
   }
-  if (!isGroup(dev) && !dev.virtual && !dev.detached) {
+  if (midea) {
+    facts.push(["Źródło", "klimatyzator Midea w sieci lokalnej"]);
+  } else if (!isGroup(dev) && !dev.virtual && !dev.detached) {
     facts.push(["Urządzenie", [dev.vendor, dev.product].filter(Boolean).join(" · ") || "?"]);
     if (dev.firmware) facts.push(["Firmware", dev.firmware]);
     if (dev.transport === "zigbee") {
@@ -2225,24 +2395,33 @@ function detailsBox(dev, options) {
   else if (dev.can_detach) facts.push(["Po resecie i ponownym parowaniu", dev.fingerprint
     ? "rozpozna się samo (certyfikat urządzenia odczytany)"
     : "jeszcze nie rozpozna się samo - certyfikat zostanie odczytany, gdy urządzenie będzie dostępne"]);
-  if ((dev.settings && Object.keys(dev.settings).length) || dev.transition != null || (dev.can_read_settings && dev.transport === "zigbee")) left.append(settingsBox(dev));
+  if (!midea && ((dev.settings && Object.keys(dev.settings).length) || dev.transition != null || (dev.can_read_settings && dev.transport === "zigbee"))) left.append(settingsBox(dev));
   const list = factsTable();
   for (const [term, value] of facts) addFact(list, term, value);
   const right = el("div");
   right.append(list);
   if (dev.transport === "matter" && !isGroup(dev) && !dev.virtual && !dev.detached && !dev.caption_linked && !options.placeholder)
     right.append(pairingCodeBox(dev.node_id));
-  if (info.endpoints && info.endpoints.length && !dev.detached) right.append(clustersBox(dev, info.endpoints));
+  if (!midea && info.endpoints && info.endpoints.length && !dev.detached) right.append(clustersBox(dev, info.endpoints));
 
   const tools = el("div", "actions");
   if (!options.placeholder && !(dev.detached && dev.virtual)) {
     const rename = el("button", null, "Zmień nazwę");
     rename.disabled = dev.caption_linked;
-    if (dev.caption_linked) rename.title = "Nazwa licznika wynika z nazwy gniazdka";
-    rename.onclick = () => {
-      const caption = prompt(RENAME_PROMPT + (dev.subdevice_id ? RENAME_SUBDEVICE_PROMPT : ""), dev.caption);
-      if (caption !== null) act(() => post(`/api/devices/${encodeURIComponent(dev.name)}/caption`, { caption }));
-    };
+    if (midea) {
+      const enabled = !!lastState.midea?.enabled;
+      const paired = mideaUi.cards.has(dev.midea_id);
+      rename.disabled ||= readOnly() || !enabled || !paired;
+      rename.title = dev.caption_linked ? "Nazwa termometru wynika z nazwy klimatyzatora"
+        : !enabled ? "Włącz integrację Midea" : !paired ? "Połącz ponownie klimatyzator" : "Zmień nazwę klimatyzatora w zakładce Midea";
+      rename.onclick = () => openMideaDevice(dev.midea_id, true);
+    } else {
+      if (dev.caption_linked) rename.title = "Nazwa licznika wynika z nazwy gniazdka";
+      rename.onclick = () => {
+        const caption = prompt(RENAME_PROMPT + (dev.subdevice_id ? RENAME_SUBDEVICE_PROMPT : ""), dev.caption);
+        if (caption !== null) act(() => post(`/api/devices/${encodeURIComponent(dev.name)}/caption`, { caption }));
+      };
+    }
     tools.append(rename);
   }
   if (options.coverAlternative) tools.append(addCandidateButton(options.coverAlternative));
@@ -2264,7 +2443,7 @@ function detailsBox(dev, options) {
     toGroup.onclick = () => { if (confirm(GROUP_CONFIRM)) act(() => post(`/api/devices/${encodeURIComponent(dev.name)}/to-group`, {})); };
     tools.append(toGroup);
   }
-  if (dev.can_detach) {
+  if (!midea && dev.can_detach) {
     const detach = el("button", "danger", "Odłącz urządzenie");
     detach.onclick = () => {
       const others = lastState.devices.filter((d) => d.name !== dev.name && d.can_detach && d.node_id === dev.node_id).map((d) => d.supla_channel);
@@ -2277,6 +2456,7 @@ function detailsBox(dev, options) {
   if (dev.supla_channel >= 0 && !options.placeholder) {
     const subdeviceChannels = dev.subdevice_channels ?? [];
     const drop = el("button", "danger", "Usuń z SUPLA…");
+    drop.disabled = midea && readOnly();
     drop.title = subdeviceChannels.length > 1 ? "Usuwa wszystkie kanały podurządzenia razem z historią"
       : "Usuwa kanał z SUPLA razem z historią (zalecane: usunąć go w SUPLA Cloud)";
     drop.onclick = () => {
@@ -2289,8 +2469,8 @@ function detailsBox(dev, options) {
     };
     tools.append(drop);
   }
-  if (dev.can_reconfigure && !options.placeholder) tools.append(reconfigureButton(dev.node_id));
-  if (!isGroup(dev) && !dev.virtual && !dev.detached) tools.append(diagLink(dev.node_id));
+  if (!midea && dev.can_reconfigure && !options.placeholder) tools.append(reconfigureButton(dev.node_id));
+  if (!midea && !isGroup(dev) && !dev.virtual && !dev.detached) tools.append(diagLink(dev.node_id));
   left.append(tools);
   if (dev.can_group && dev.subdevice_id) {
     const link = el("a", null, "utworzyć osobną grupę");
@@ -2299,7 +2479,7 @@ function detailsBox(dev, options) {
     hint.append(link, " dla tego światła.");
     left.append(hint);
   }
-  if (dev.replace_options) left.append(replaceBox(dev));
+  if (!midea && dev.replace_options) left.append(replaceBox(dev));
   box.append(left, right);
   return box;
 }
@@ -2553,7 +2733,7 @@ function deviceItem(dev, options = {}) {
   // Wiersz kanału: numer w kółku | nazwa i szare opisy | stan | Znajdź, Szczegóły | przełącznik; pod nim suwaki
   // albo przyciski rolety. Reszta (ustawienia, nazwa, usuwanie, diagnostyka) po rozwinięciu „Szczegóły”.
   const key = options.key || dev.name;
-  const sub = options.child && dev.type === "meter";   // licznik pod gniazdkiem
+  const sub = options.child && ["meter", "midea_temp"].includes(dev.type);
   const item = el("div", "item" + (options.child ? " child" : "") + (sub ? " sub" : "") + (dev.state === "unavailable" ? " unavailable" : "") + (dev.detached ? " detached" : ""));
   item.dataset.key = key;   // przejście do wiersza z innej zakładki (showChannel)
   const line = el("div", "line");
@@ -2562,7 +2742,7 @@ function deviceItem(dev, options = {}) {
   chan.title = dev.supla_channel < 0 ? "bez kanału SUPLA" : "kanał SUPLA " + dev.supla_channel;
   const toggleDetails = () => { if (openRows.has(key)) openRows.delete(key); else openRows.add(key); renderDevices(lastState); };
   const info = el("div", "info");
-  const title = el("h3", "title", sub ? "↳ licznik energii" : deviceTitle(dev));
+  const title = el("h3", "title", sub ? "↳ " + TYPE_LABEL[dev.type] : deviceTitle(dev));
   if (sub) title.title = dev.caption || "";
   if (dev.virtual) title.append(" ", el("span", "badge", "wirtualny"));
   if (dev.detached && !dev.virtual) title.append(" ", el("span", "badge detached", "odłączony"));
@@ -2581,7 +2761,19 @@ function deviceItem(dev, options = {}) {
   sum.append(state.text);
   if (state.sub) sum.append(el("div", "sub", state.sub));
   const actions = el("div", "actions");
-  const find = findButton(dev);
+  if (dev.transport === "midea") {
+    const enabled = !!lastState.midea?.enabled;
+    const paired = mideaUi.cards.has(dev.midea_id);
+    const link = el("a", "midea-channel-link", !enabled ? "Włącz Midea" : paired ? "Steruj w Midea" : "Połącz ponownie");
+    link.href = enabled ? "#midea" : "#system";
+    link.onclick = (event) => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      openMideaDevice(dev.midea_id);
+    };
+    actions.append(link);
+  }
+  const find = dev.transport !== "midea" && findButton(dev);
   if (find) actions.append(find);
   if (dev.type === "meter" && dev.supla_channel >= 0) {
     const chart = el("button", "more", "Wykres");
@@ -2598,7 +2790,7 @@ function deviceItem(dev, options = {}) {
   more.onclick = toggleDetails;
   actions.append(more);
   const tg = el("div", "tg");
-  const toggle = toggleSwitch(dev, key);
+  const toggle = dev.transport !== "midea" && toggleSwitch(dev, key);
   if (toggle) tg.append(toggle);
   if (!state.text) line.classList.add("no-sum");
   line.append(info, chan, sum, actions, tg);
@@ -2653,12 +2845,12 @@ function membersBox(group, children, force) {
 
 // Pigułki filtrów nad listą (wybór zapamiętany w przeglądarce); „Offline” obejmuje też kanały bez urządzenia.
 const CHIPS = [["all", "Wszystkie"], ["lights", "Światła"], ["relays", "Gniazdka i przekaźniki"], ["covers", "Rolety"],
-  ["sensors", "Czujniki"], ["virtual", "Wirtualne"], ["matter", "Matter"], ["zigbee", "Zigbee"], ["offline", "Offline"]];
+  ["sensors", "Czujniki"], ["virtual", "Wirtualne"], ["matter", "Matter"], ["zigbee", "Zigbee"], ["midea", "Midea"], ["offline", "Offline"]];
 let chosenChip = (() => { try { return localStorage.getItem("m2s-chip") || "all"; } catch (err) { return "all"; } })();
 const isOffline = (dev) => dev.state === "unavailable" || dev.state === "free" || Boolean(dev.detached);
 function chipMatch(dev, chip) {
   if (chip === "offline") return isOffline(dev);
-  if (chip === "matter" || chip === "zigbee") return transportsOf(dev).includes(chip);
+  if (TRANSPORTS.some(([kind]) => kind === chip)) return transportsOf(dev).includes(chip);
   if (chip === "virtual") return Boolean(dev.virtual);
   if (chip === "lights") return !dev.virtual && isLight(dev);
   if (chip === "covers") return isCover(dev);
@@ -2679,9 +2871,10 @@ function keepFocus(container, build) {
 function renderChips(top) {
   const box = $("device-chips");
   const counts = Object.fromEntries(CHIPS.map(([chip]) => [chip, top.filter((d) => chipMatch(d, chip)).length]));
-  // „Matter” i „Zigbee” tylko wtedy, gdy są kanały obu rodzajów - przy jednym rodzaju filtr niczego nie zawęża.
+  // Filtry transportu są potrzebne, gdy lista obejmuje kilka transportów.
   const isTransport = (chip) => TRANSPORTS.some(([kind]) => kind === chip);
-  const shown = CHIPS.filter(([chip]) => chip === "all" || chip === chosenChip || (counts[chip] && (!isTransport(chip) || (counts.matter && counts.zigbee))));
+  const mixed = TRANSPORTS.filter(([kind]) => counts[kind]).length > 1;
+  const shown = CHIPS.filter(([chip]) => chip === "all" || chip === chosenChip || (counts[chip] && (!isTransport(chip) || mixed)));
   box.hidden = !top.length;
   keepFocus(box, () => box.replaceChildren(...shown.map(([chip, label]) => {
     const button = el("button", chip === "offline" ? "offline" : null);
@@ -2721,8 +2914,8 @@ function renderChannelRows(state, members) {
     return;
   }
   const needle = $("device-filter").hidden ? "" : $("device-filter").value.trim().toLowerCase();
-  // Pod urządzeniem stoją kanały zależne: licznik pod gniazdkiem, światła pod swoją grupą (rozwijane).
-  const meters = state.devices.filter((d) => d.caption_linked);
+  // Kanały zależne stoją pod urządzeniem. Światła w grupie są rozwijane.
+  const linked = state.devices.filter((d) => d.caption_linked);
   const items = [];
   for (const dev of top) {
     if (!chipMatch(dev, chosenChip)) continue;
@@ -2732,7 +2925,7 @@ function renderChannelRows(state, members) {
         ? { dev: m.device, key: `${dev.name}/${m.device.name}`, candidate: grouped.get(m.device.name) }
         : { dev: { name: `${dev.name}-${m.node_id}-${m.endpoint}`, caption: "Nieznane urządzenie", type: GROUP_KINDS[dev.type], node_id: m.node_id, endpoint: m.endpoint, supla_channel: -1, state: "unavailable", last_seen: null }, key: `${dev.name}/${m.node_id}/${m.endpoint}`, placeholder: true });
     } else {
-      children = meters.filter((c) => c.node_id === dev.node_id).map((c) => ({ dev: c, key: c.name }));
+      children = linked.filter((c) => c.node_id === dev.node_id).map((c) => ({ dev: c, key: c.name }));
     }
     const childMatch = Boolean(needle) && children.some((c) => searchText(c.dev).includes(needle));
     if (needle && !searchText(dev).includes(needle) && !childMatch) continue;
@@ -2921,6 +3114,7 @@ function showTab(name, remember) {
     remember = true;
   }
   if (!TABS.includes(name)) name = TABS[0];
+  if (name !== "midea" && document.body.dataset.tab === "midea") mideaClosePair();
   for (const tab of TABS) $("tab-" + tab).hidden = tab !== name;
   if (document.body.dataset.tab !== name) window.scrollTo(0, 0);
   document.body.dataset.tab = name;
@@ -3546,6 +3740,7 @@ $("matter-dev-filter").addEventListener("input", () => renderMatterDevices(lastS
 
 function render(state) {
   lastState = state;
+  renderMidea(state.midea);
   // Odłączony licznik nadal ma kanał i historię pomiarów.
   const hasMeter = state.devices.some(d => d.type === "meter" && d.supla_channel >= 0);
   $("nav-energy").hidden = !hasMeter;
@@ -6537,6 +6732,346 @@ function renderActionsLog(entries) {
       el("div", "meta", e.kind), el("div", e.ok ? null : "bad", e.text));
     return row;
   }));
+}
+
+// --- Klimatyzatory Midea -------------------------------------------------------------------------
+const MIDEA_MODES = {
+  OFF: "Wyłączony", ON: "Wznów ostatni tryb", AUTO: "Automatyczny",
+  HEAT: "Ogrzewanie", COOL: "Chłodzenie", DRY: "Osuszanie", FAN: "Wentylacja",
+};
+const MIDEA_TARGET_MODES = ["AUTO", "HEAT", "COOL"];
+const mideaUi = { busy: false, results: [], selected: null, cards: new Map() };
+const mideaDegrees = (value) => value == null ? "-" : value.toLocaleString("pl-PL", { maximumFractionDigits: 1 }) + " °C";
+
+function openMideaDevice(id, editName = false) {
+  const enabled = !!lastState.midea?.enabled;
+  showTab(enabled ? "midea" : "system", true);
+  const card = mideaUi.cards.get(id)?.root;
+  let target = enabled ? card || $("midea-ip") : $("midea-enabled");
+  if (editName && card) {
+    target = card.querySelector(".midea-rename input");
+    target.closest("details").open = true;
+  }
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ block: "nearest" });
+}
+
+function mideaClearCredentials() {
+  for (const id of ["midea-account", "midea-password", "midea-token", "midea-key"]) $(id).value = "";
+}
+
+function mideaClosePair() {
+  mideaUi.selected = null;
+  mideaClearCredentials();
+  $("midea-pair-form").hidden = true;
+}
+
+function mideaPairFields() {
+  const found = mideaUi.selected;
+  if (!found) return;
+  const v3 = found.version === 3;
+  const method = $("midea-method").value;
+  const cloud = method === "smarthome" || method === "nethome";
+  $("midea-method-box").hidden = !v3;
+  $("midea-method").required = v3;
+  $("midea-method").disabled = !v3 || mideaUi.busy || readOnly();
+  for (const [prefix, visible] of [["account", v3 && cloud], ["local", v3 && method === "manual"]]) {
+    const box = $("midea-" + prefix + "-fields");
+    box.hidden = !visible;
+    for (const input of box.querySelectorAll("input")) input.disabled = !visible || mideaUi.busy || readOnly();
+  }
+  $("midea-name").disabled = mideaUi.busy || readOnly();
+  $("midea-pair-submit").disabled = mideaUi.busy || readOnly() || (v3 && !method);
+  $("midea-auth-hint").textContent = !v3 ? "Bramka połączy się lokalnie bez danych konta." :
+    cloud ? "Bramka użyje konta Midea do pobrania danych dostępu. Potem sterowanie działa lokalnie." :
+    method === "manual" ? "Możesz wpisać token i klucz pokazane przy dodawaniu własnego klimatyzatora w Midea Smart AC w Home Assistant." : "";
+}
+
+function mideaSelect(found) {
+  if (lastState.midea?.can_pair === false) return;
+  mideaUi.selected = found;
+  const paired = mideaUi.cards.get(found.id)?.dev;
+  const existing = lastState.devices.find(d => d.type === "midea_ac" && d.midea_id === found.id);
+  $("midea-pair-heading").textContent = `${found.paired ? "Autoryzuj ponownie" : "Połącz klimatyzator"} · ${found.ip}`;
+  $("midea-name").value = paired?.name || existing?.caption || "";
+  const method = $("midea-method");
+  for (const option of method.options) {
+    if (["smarthome", "nethome"].includes(option.value)) option.hidden = lastState.midea?.cloud === false;
+  }
+  method.value = "";
+  mideaClearCredentials();
+  notice($("midea-pair-status"), "ok", "");
+  mideaPairFields();
+  $("midea-pair-form").hidden = false;
+  $("midea-name").focus();
+}
+
+function renderMideaResults() {
+  const box = $("midea-results");
+  if (!mideaUi.results.length) { box.replaceChildren(); return; }
+  const table = factsTable(["Adres IP", "Protokół", "Połączenie"]);
+  table.setAttribute("aria-label", "Wykryte klimatyzatory");
+  for (const found of mideaUi.results) {
+    const row = table.tBodies[0].insertRow();
+    const ip = el("th", null, found.ip);
+    ip.scope = "row";
+    const version = el("td", null, "V" + found.version);
+    const action = el("td");
+    const button = el("button", null, found.paired ? "Autoryzuj ponownie" : "Połącz…");
+    button.type = "button";
+    button.onclick = () => mideaSelect(found);
+    action.append(button);
+    row.append(ip, version, action);
+  }
+  box.replaceChildren(table);
+}
+
+async function mideaPost(path, payload, output, success, after) {
+  if (mideaUi.busy || readOnly()) return false;
+  mideaUi.busy = true;
+  renderMidea(lastState.midea);
+  notice(output, "warn", path === "discover" ? "Wyszukiwanie w sieci lokalnej…" : "Trwa wykonywanie…");
+  try {
+    const result = await post("/api/midea/" + path, payload);
+    if (after) after(result);
+    notice(output, "ok", success);
+    await refresh();
+    return true;
+  } catch (err) {
+    const credentials = [payload.password, payload.token, payload.key, payload.account];
+    const echoed = path === "pair" && credentials.some(value => value && err.message.includes(value));
+    const message = echoed ? "Połączenie nie powiodło się. Sprawdź sposób autoryzacji i wpisz dane ponownie." : err.message;
+    notice(output, "bad", message);
+    return false;
+  } finally {
+    mideaUi.busy = false;
+    renderMidea(lastState.midea);
+  }
+}
+
+function mideaDiscover(ip = "") {
+  if (mideaUi.busy || readOnly() || !lastState.midea?.enabled) return;
+  mideaClosePair();
+  notice($("midea-pair-status"), "ok", "");
+  mideaUi.results = [];
+  renderMideaResults();
+  const status = $("midea-discover-status");
+  return mideaPost("discover", ip ? { ip } : {}, status, "", (result) => {
+    mideaUi.results = result.devices || [];
+    renderMideaResults();
+  }).then(ok => {
+    if (!ok) return;
+    notice(status, mideaUi.results.length ? "ok" : "warn", mideaUi.results.length
+      ? "Wybierz swój klimatyzator z wyników." : "Nie wykryto klimatyzatorów. Spróbuj podać adres IP.");
+  });
+}
+
+$("midea-enabled").onchange = async () => {
+  const enabled = $("midea-enabled").checked;
+  const ok = await mideaPost("settings", { enabled }, $("midea-settings-status"), enabled ? "Włączono integrację." : "Wyłączono integrację.");
+  if (ok && enabled && lastState.midea?.enabled) {
+    showTab("midea", true);
+    mideaDiscover();
+  }
+};
+$("midea-discover-form").onsubmit = (event) => {
+  event.preventDefault();
+  mideaDiscover($("midea-ip").value.trim());
+};
+$("midea-method").onchange = () => { mideaClearCredentials(); mideaPairFields(); };
+$("midea-pair-cancel").onclick = mideaClosePair;
+$("midea-pair-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const found = mideaUi.selected;
+  if (!found || mideaUi.busy || readOnly() || !lastState.midea?.enabled || lastState.midea.can_pair === false) return;
+  const method = found.version === 3 ? $("midea-method").value : "local";
+  const payload = { id: found.id, name: $("midea-name").value.trim(), method };
+  if (!payload.name) { $("midea-name").value = ""; $("midea-name").reportValidity(); return; }
+  if (method === "manual") {
+    payload.token = $("midea-token").value;
+    payload.key = $("midea-key").value;
+  } else if (method === "smarthome" || method === "nethome") {
+    if (lastState.midea.cloud === false) return;
+    payload.account = $("midea-account").value.trim();
+    payload.password = $("midea-password").value;
+  } else if (method !== "local") return;
+  mideaClearCredentials();
+  await mideaPost("pair", payload, $("midea-pair-status"), "Klimatyzator połączony.", () => {
+    found.paired = true;
+    mideaClosePair();
+    renderMideaResults();
+  });
+};
+
+function makeMideaCard() {
+  const root = $("midea-card").content.firstElementChild.cloneNode(true);
+  const field = (selector) => root.querySelector(selector);
+  const heading = field("h3");
+  const mode = field(".midea-mode");
+  const target = field(".midea-target");
+  const rename = field(".midea-rename input");
+  const status = field(".midea-card-status");
+  const refreshButton = field(".midea-refresh");
+  const add = field(".midea-add-channels");
+  const forget = field(".midea-forget");
+  const channelLink = field(".midea-channel-link");
+  const commandButton = field(".midea-command button[type=submit]");
+  const renameButton = field(".midea-rename button");
+  const measurements = factsTable();
+  const cells = ["Tryb pracy", "W pokoju", "Na zewnątrz", "Temperatura zadana", "Kanały SUPLA"].map(label => {
+    addFact(measurements, label);
+    return measurements.rows[measurements.rows.length - 1].cells[1];
+  });
+  field(".midea-measurements").append(measurements);
+  root.tabIndex = -1;
+  const card = { root, dev: null, commandDirty: false, nameDirty: false };
+  const updateTargetLock = () => { target.disabled = mode.disabled || !MIDEA_TARGET_MODES.includes(mode.value); };
+  mode.onchange = () => { card.commandDirty = true; updateTargetLock(); };
+  target.oninput = () => { card.commandDirty = true; };
+  rename.oninput = () => { card.nameDirty = true; };
+
+  field(".midea-command").onsubmit = (event) => {
+    event.preventDefault();
+    if (mode.disabled) return;
+    const { id } = card.dev;
+    const payload = { id };
+    if (mode.value !== card.dev.mode) payload.mode = mode.value;
+    if (!target.disabled && target.value !== "" && Number(target.value) !== card.dev.target) payload.target = Number(target.value);
+    if (payload.mode === undefined && payload.target === undefined) {
+      card.commandDirty = false;
+      notice(status, "ok", "Ustawienia bez zmian.");
+      return;
+    }
+    return mideaPost("command", payload, status, "Polecenie wykonane.", () => { card.commandDirty = false; });
+  };
+  refreshButton.onclick = () => mideaPost("refresh", { id: card.dev.id }, status, "Odświeżono stan.");
+  field(".midea-rename").onsubmit = (event) => {
+    event.preventDefault();
+    const name = rename.value.trim();
+    if (!name) { rename.value = ""; rename.reportValidity(); return; }
+    return mideaPost("rename", { id: card.dev.id, name }, status, "Zapisano nazwę.", () => { card.nameDirty = false; });
+  };
+  add.onclick = async () => {
+    const dev = card.dev;
+    const thermostat = dev.channel == null;
+    const thermometer = dev.thermometer == null && dev.indoor != null;
+    if (!dev.online || (!thermostat && !thermometer)) return;
+    const optionalThermometer = thermostat && thermometer;
+    const answer = await confirmDialog({
+      title: "Dodać kanały Midea do SUPLA?",
+      okLabel: "Dodaj do SUPLA",
+      body: [
+        textBlock(dev.name),
+        listBlock([thermostat ? "Termostat klimatyzatora" : "Termometr pokojowy"]),
+        ...(dev.thermometer == null && dev.indoor == null
+          ? [textBlock("Termometr pokojowy możesz dodać po pierwszym odczycie temperatury.")] : []),
+        textBlock("Numery zostaną przydzielone na stałe. Typów dodanych kanałów nie można później zmienić."),
+      ],
+      choices: optionalThermometer ? [{ key: "thermometer", label: "Termometr pokojowy", hint: "Możesz go dodać później.", checked: true }] : [],
+    });
+    if (!answer || !mideaUi.cards.has(dev.id)) return;
+    if (!card.dev.online) {
+      notice(status, "bad", "Klimatyzator jest niedostępny. Odśwież stan i spróbuj ponownie.");
+      return;
+    }
+    mideaPost("channels", {
+      id: dev.id, confirm: true, thermostat, thermometer: optionalThermometer ? answer.thermometer : thermometer,
+    }, status, "Dodano kanały SUPLA.");
+  };
+  forget.onclick = async () => {
+    const dev = card.dev;
+    const answer = await confirmDialog({
+      title: "Zapomnieć klimatyzator?",
+      okLabel: "Zapomnij", danger: true,
+      body: [textBlock(`Bramka usunie zapisane dane dostępu do urządzenia „${dev.name}”. Kanały SUPLA pozostaną offline do ponownego połączenia.`)],
+    });
+    if (!answer) return;
+    mideaPost("forget", { id: dev.id }, $("midea-discover-status"), "Klimatyzator został zapomniany.", () => {
+      const found = mideaUi.results.find(result => result.id === dev.id);
+      if (found) { found.paired = false; renderMideaResults(); }
+      if (mideaUi.selected?.id === dev.id) mideaClosePair();
+    });
+  };
+
+  let modeKey = "";
+  card.render = (dev, locked) => {
+    card.dev = dev;
+    root.dataset.mideaId = dev.id;
+    heading.textContent = dev.name;
+    heading.id = "midea-heading-" + dev.id;
+    root.setAttribute("aria-labelledby", heading.id);
+    const status = field(".state");
+    status.className = "state " + (dev.online ? "ready" : "unavailable");
+    status.textContent = dev.online ? "Dostępny" : "Niedostępny";
+    field(".midea-network").textContent = [dev.ip, "V" + dev.version, dev.online ? null : "Ostatnio widziany: " + timeAgo(dev.last_seen)]
+      .filter(Boolean).join(" · ");
+    const channels = [dev.channel != null ? "termostat " + dev.channel : null, dev.thermometer != null ? "termometr " + dev.thermometer : null].filter(Boolean);
+    const values = [MIDEA_MODES[dev.mode] || "-", mideaDegrees(dev.indoor), mideaDegrees(dev.outdoor),
+      mideaDegrees(dev.target), channels.join(" · ") || "Brak"];
+    cells.forEach((cell, index) => { if (cell.textContent !== values[index]) cell.textContent = values[index]; });
+    const modes = ["OFF", ...(dev.mode === "OFF" || (mode.value === "ON" && card.commandDirty) ? ["ON"] : []),
+      ...(dev.modes || []).filter(key => key !== "OFF" && key !== "ON" && Object.hasOwn(MIDEA_MODES, key))];
+    if (modeKey !== modes.join(",")) {
+      modeKey = modes.join(",");
+      const saved = mode.value;
+      mode.replaceChildren(...selectOf([["", "Wybierz tryb"], ...modes.map(key => [key, MIDEA_MODES[key]])]).children);
+      mode.value = modes.includes(saved) ? saved : "";
+    }
+    if (!card.commandDirty) {
+      mode.value = modes.includes(dev.mode) ? dev.mode : "";
+      if (document.activeElement !== target) target.value = dev.target ?? "";
+    }
+    target.min = dev.min;
+    target.max = dev.max;
+    mode.disabled = commandButton.disabled = locked || !dev.online;
+    updateTargetLock();
+    if (!card.nameDirty && document.activeElement !== rename) rename.value = dev.name;
+    refreshButton.disabled = renameButton.disabled = rename.disabled = forget.disabled = locked;
+    add.hidden = dev.channel != null && dev.thermometer != null;
+    add.disabled = locked || !dev.online || (dev.channel != null && dev.indoor == null);
+    add.textContent = dev.channel != null && dev.thermometer == null ? "Dodaj termometr do SUPLA…" : "Dodaj do SUPLA…";
+    field(".midea-no-reading").hidden = dev.channel == null || dev.thermometer != null || dev.indoor != null;
+    channelLink.hidden = !channels.length;
+    field(".midea-device-error").textContent = dev.error || "";
+  };
+  return card;
+}
+
+function renderMidea(data) {
+  const enabled = !!data?.enabled;
+  const locked = !enabled || readOnly() || mideaUi.busy;
+  $("midea-settings").hidden = !data;
+  $("midea-enabled").checked = enabled;
+  $("midea-enabled").disabled = !data || !!data.error || readOnly() || mideaUi.busy;
+  if (data?.error) notice($("midea-settings-status"), "bad", data.error);
+  $("midea-settings-link").hidden = !enabled;
+  $("nav-midea").hidden = !enabled;
+  $("midea-intro").hidden = !enabled;
+  $("midea-disabled").hidden = enabled;
+  $("midea-discovery").hidden = !enabled;
+  $("midea-ip").disabled = $("midea-scan").disabled = locked;
+  const httpsRequired = data?.can_pair === false;
+  $("midea-results").querySelectorAll("button").forEach(button => { button.disabled = locked || httpsRequired; });
+  const error = enabled ? data.error || (httpsRequired ? "Do połączenia klimatyzatora użyj panelu przez HTTPS." : "") : "";
+  if ($("midea-service-status").textContent !== error) notice($("midea-service-status"), "bad", error);
+  if (!enabled || httpsRequired) mideaClosePair();
+  if (!enabled) {
+    if (mideaUi.results.length) { mideaUi.results = []; renderMideaResults(); }
+  }
+  mideaPairFields();
+  const devices = enabled ? data.devices || [] : [];
+  $("midea-no-devices").hidden = !enabled || !!devices.length;
+  for (const [id, card] of mideaUi.cards) {
+    if (!devices.some(dev => dev.id === id)) { card.root.remove(); mideaUi.cards.delete(id); }
+  }
+  for (const dev of devices) {
+    if (!mideaUi.cards.has(dev.id)) {
+      const card = makeMideaCard();
+      mideaUi.cards.set(dev.id, card);
+      $("midea-devices").append(card.root);
+    }
+    mideaUi.cards.get(dev.id).render(dev, locked);
+  }
 }
 
 for (const button of document.querySelectorAll(".tabs button[data-tab]")) button.onclick = () => showTab(button.dataset.tab, true);
