@@ -114,6 +114,17 @@ Przy nowej instalacji kroki 2-3 wykona `sudo ./host/install.sh --zigbee=usb` (re
 
 Dane sieci Zigbee są w `data/zigbee/`: baza `zigbee.db` (sieć, urządzenia, grupy) i `coordinator_backup.json` (kopia sieci w formacie Open Coordinator Backup, odświeżana co 6 godzin i po zmianie kanału). Oba pliki zawierają klucz sieci.
 
+### Port USB w kontenerze LXC na Proxmox VE
+
+Na hoście PVE sprawdź port poleceniem `ls -l /dev/serial/by-id/`. Jeśli używasz kilku jednakowych mostków USB, sprawdź też `/dev/serial/by-path/`. Nie otwieraj portu zajętego przez inną usługę. Na płytce z CH340 samo otwarcie może spowodować restart.
+
+1. W [Proxmox VE od 8.2](https://forum.proxmox.com/threads/device-passthrought-on-lxc.148292/) wybierz kontener bramki i **Resources → Add → Device Passthrough**. Wskaż port szeregowy hosta, np. `/dev/ttyUSB0`. Sprawdź uprawnienia do odczytu i zapisu dla grupy `dialout` łącznika.
+2. W kontenerze LXC sprawdź urządzenie przez `ls -l /dev/ttyUSB0`. W `.env` ustaw `ZIGBEE_DEVICE` na ścieżkę widoczną w LXC. Po ponownym podłączeniu sprawdź, czy numer portu się nie zmienił.
+3. Dla tej samej płytki z firmware `zigbee-ncp` zamień w `COMPOSE_FILE` tylko dodatek `docker-compose.zigbee-ncp.yml` na `docker-compose.zigbee-ncp-usb.yml`. Zachowaj pozostałe dodatki. Sieć pozostaje w pamięci płytki. Przejście na port szeregowy zmienia łącze z serwerem, ale firmware nadal uruchamia Wi-Fi.
+4. Sprawdź `docker compose config -q`. Zastosowanie konfiguracji przez `docker compose up -d` może odtworzyć kontener łącznika. Sprawdź dziennik `docker compose logs --tail=80 bridge` i dostępność urządzeń.
+
+Sonoff ZBDongle-P używa dodatku `docker-compose.zigbee-usb.yml`. Zmiana koordynatora wymaga osobnego przeniesienia bieżącego stanu sieci. Nigdy nie zasilaj jednocześnie dwóch koordynatorów tej samej sieci.
+
 ## Pierwsze uruchomienie: przejęcie sieci albo nowa sieć
 
 Przy pierwszym starcie łącznik nie uruchamia radia, tylko czeka na wybór w panelu „Sieć” → „Zigbee”:
