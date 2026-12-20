@@ -320,11 +320,98 @@ async def test_midea_phone_menu_and_manual_credentials(tmp_path, width):
         await runner.cleanup()
 
 
+@pytest.mark.parametrize("width", [320, 412])
+async def test_midea_fan_control(tmp_path, width):
+    _, _, runner, listener = await panel(tmp_path, PANEL_PASSWORD)
+    base = f"http://127.0.0.1:{listener.ports[0]}"
+    api = MideaPanel(enabled=True)
+    api.paired = True
+    with_channel = width == 412
+    api.device.update(fan_speed="AUTO", fan_speeds=["AUTO", "SILENT", "HIGH", "L3"], fan_custom=not with_channel,
+                      channel=21 if with_channel else None)
+    errors = []
+    try:
+        async with playwright_api.async_playwright() as p:
+            browser = await browser_or_skip(p)
+            page = await browser.new_page(viewport={"width": width, "height": 800}, is_mobile=True, has_touch=True)
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            await api.attach(page)
+            await login(page, base, "kanaly" if with_channel else "midea")
+            if with_channel:
+                await page.get_by_role("link", name="Steruj w Midea").click()
+            card = page.get_by_role("article", name="Klimatyzator")
+            await card.wait_for()
+            fan = card.get_by_role("combobox", name="Prędkość wentylatora")
+            percent = card.get_by_role("spinbutton", name="Prędkość wentylatora (%)")
+            mode = card.get_by_role("combobox", name="Tryb pracy")
+            target = card.locator(".midea-target")
+            apply = card.get_by_role("button", name="Zastosuj")
+            assert await fan.is_disabled()
+            assert await fan.input_value() == "AUTO"
+            assert await fan.locator("option").all_text_contents() == [
+                "Wybierz prędkość", "Automatyczna", "Cicha", "Wysoka", "Poziom 3",
+                *([] if with_channel else ["Własna (%)"]),
+            ]
+            assert not api.calls
+            await mode.select_option("ON")
+            assert await fan.is_disabled()
+            await mode.select_option("COOL")
+            assert await fan.is_enabled()
+            await target.fill("23.5")
+            await fan.select_option("HIGH")
+            await page.evaluate("refresh()")
+            assert await fan.input_value() == "HIGH"
+            assert await target.input_value() == "23.5"
+            assert await mode.input_value() == "COOL"
+            await apply.click()
+            await card.get_by_role("row", name="Prędkość wentylatora Wysoka").wait_for()
+            assert api.calls[-1] == ("command", {"id": DEVICE_ID, "mode": "COOL", "target": 23.5, "fan_speed": "HIGH"})
+
+            if with_channel:
+                await fan.select_option("L3")
+                speed = "L3"
+            else:
+                await fan.select_option("custom")
+                await percent.fill("37.5")
+                assert await percent.evaluate("input => input.validity.stepMismatch")
+                await apply.click()
+                assert len(api.calls) == 1
+                await percent.fill("37")
+                speed = 37
+            api.device.update(mode="HEAT", target=24)
+            await page.evaluate("refresh()")
+            assert await mode.input_value() == "HEAT"
+            assert await target.input_value() == "24"
+            if with_channel:
+                assert await fan.input_value() == "L3"
+            else:
+                assert await percent.input_value() == "37"
+            assert await page.evaluate("document.documentElement.scrollWidth === innerWidth")
+            await apply.click()
+            speed_label = "Poziom 3" if with_channel else "37%"
+            await card.get_by_role("row", name=f"Prędkość wentylatora {speed_label}").wait_for()
+            assert api.calls[-1] == ("command", {"id": DEVICE_ID, "fan_speed": speed})
+
+            await fan.select_option("SILENT")
+            await mode.select_option("DRY")
+            assert await fan.is_disabled()
+            await apply.click()
+            await card.get_by_role("row", name="Tryb pracy Osuszanie").wait_for()
+            assert api.calls[-1] == ("command", {"id": DEVICE_ID, "mode": "DRY"})
+            assert await fan.is_disabled()
+            await browser.close()
+    finally:
+        await listener.close()
+        await runner.cleanup()
+    assert not errors, errors
+
+
 async def test_midea_read_only(tmp_path):
     _, _, runner, listener = await panel(tmp_path, None)
     base = f"http://127.0.0.1:{listener.ports[0]}"
     api = MideaPanel(enabled=True)
     api.paired = True
+    api.device.update(mode="COOL", fan_speed=45, fan_speeds=["AUTO"], fan_custom=True)
     try:
         async with playwright_api.async_playwright() as p:
             browser = await browser_or_skip(p)
@@ -334,6 +421,8 @@ async def test_midea_read_only(tmp_path):
             card = page.get_by_role("article", name="Klimatyzator")
             await card.wait_for()
             assert await card.locator(".midea-mode").is_disabled()
+            assert await card.locator(".midea-fan").is_disabled()
+            assert await card.locator(".midea-fan-percent").is_disabled()
             assert await card.get_by_role("button", name="Odśwież stan").is_disabled()
             assert await card.get_by_role("button", name="Dodaj do SUPLA…").is_disabled()
             assert await page.locator("#midea-scan").is_disabled()

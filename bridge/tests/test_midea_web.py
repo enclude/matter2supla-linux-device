@@ -5,6 +5,7 @@
 """Autoryzacja panelu, dostęp właściciela i potwierdzanie kanałów. LAN i konto są atrapami."""
 
 import json
+from dataclasses import replace
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
@@ -65,6 +66,27 @@ async def test_only_secure_selected_device_and_no_cloud_on_get(manager, client):
     assert (await client.post("/api/midea/pair", data="abc")).status == 415
     lan.owner_keys.assert_not_awaited()
     assert not manager.midea.saved
+
+
+async def test_control_fan_without_channels_and_keep_temperature(manager, client):
+    await post(client, "settings", {"enabled": True})
+    await post(client, "discover", {})
+    await post(client, "pair", LOGIN)
+    unit = manager.midea.live[V3.id].connection
+    unit.state = replace(unit.state, mode="COOL", fan_speed="AUTO",
+                         fan_speeds=("AUTO", "LOW"), fan_custom=True)
+    await post(client, "refresh", {"id": V3.id})
+    for invalid in ("MEDIUM", "50", True, 101, 0, 0.1, [], {}):
+        await post(client, "command", {"id": V3.id, "fan_speed": invalid}, 400)
+    assert not unit.commands
+    for speed in ("LOW", 47):
+        await post(client, "command", {"id": V3.id, "fan_speed": speed})
+        assert unit.commands[-1] == lan.Command(None, None, speed)
+        state = (await (await client.get("/api/state")).json())["midea"]["devices"][0]
+        assert state["fan_speed"] == speed and state["fan_custom"]
+        assert state["fan_speeds"] == ["AUTO", "LOW"]
+        assert (state["mode"], state["target"]) == ("COOL", 23.5)
+    assert not manager.config.devices
 
 
 async def test_owner_access_lan_commands_and_lifecycle(manager, client, caplog):

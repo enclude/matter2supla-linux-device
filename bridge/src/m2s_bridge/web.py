@@ -965,7 +965,8 @@ def create_app(
             elif action == "refresh":
                 await service.exchange(id_)
             elif action == "command":
-                await service.exchange(id_, midea.Command(data.get("mode"), data.get("target")))
+                await service.exchange(id_, midea.Command(data.get("mode"), data.get("target"),
+                                                         data.get("fan_speed")))
             elif action == "forget":
                 await service.forget(id_)
             elif action == "channels":

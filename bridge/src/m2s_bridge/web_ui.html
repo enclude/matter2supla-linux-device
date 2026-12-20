@@ -1169,6 +1169,12 @@
             <div class="field">
               <label>Temperatura zadana (°C)<input class="midea-target" type="number" step="0.5"></label>
             </div>
+            <div class="field midea-fan-field" hidden>
+              <label>Prędkość wentylatora<select class="midea-fan"></select></label>
+            </div>
+            <div class="field midea-fan-percent-field" hidden>
+              <label>Prędkość wentylatora (%)<input class="midea-fan-percent" type="number" min="1" max="100" step="1" inputmode="numeric" required></label>
+            </div>
           </div>
           <div class="actions">
             <button type="submit" class="primary">Zastosuj</button>
@@ -6760,6 +6766,11 @@ const MIDEA_MODES = {
   HEAT: "Ogrzewanie", COOL: "Chłodzenie", DRY: "Osuszanie", FAN: "Wentylacja",
 };
 const MIDEA_TARGET_MODES = ["AUTO", "HEAT", "COOL"];
+const MIDEA_FAN_MODES = [...MIDEA_TARGET_MODES, "FAN"];
+const MIDEA_FAN_SPEEDS = {
+  AUTO: "Automatyczna", SILENT: "Cicha", LOW: "Niska", MEDIUM: "Średnia", HIGH: "Wysoka", MAX: "Maksymalna",
+  L1: "Poziom 1", L2: "Poziom 2", L3: "Poziom 3", L4: "Poziom 4", L5: "Poziom 5", L6: "Poziom 6", L7: "Poziom 7",
+};
 const mideaUi = { busy: false, results: [], selected: null, cards: new Map() };
 const mideaDegrees = (value) => value == null ? "-" : value.toLocaleString("pl-PL", { maximumFractionDigits: 1 }) + " °C";
 
@@ -6929,6 +6940,10 @@ function makeMideaCard() {
   const heading = field("h3");
   const mode = field(".midea-mode");
   const target = field(".midea-target");
+  const fan = field(".midea-fan");
+  const fanField = field(".midea-fan-field");
+  const fanPercent = field(".midea-fan-percent");
+  const fanPercentField = field(".midea-fan-percent-field");
   const rename = field(".midea-rename input");
   const status = field(".midea-card-status");
   const refreshButton = field(".midea-refresh");
@@ -6938,31 +6953,46 @@ function makeMideaCard() {
   const commandButton = field(".midea-command button[type=submit]");
   const renameButton = field(".midea-rename button");
   const measurements = factsTable();
-  const cells = ["Tryb pracy", "W pokoju", "Na zewnątrz", "Temperatura zadana", "Kanały SUPLA"].map(label => {
+  const cells = ["Tryb pracy", "W pokoju", "Na zewnątrz", "Temperatura zadana", "Prędkość wentylatora", "Kanały SUPLA"].map(label => {
     addFact(measurements, label);
     return measurements.rows[measurements.rows.length - 1].cells[1];
   });
   field(".midea-measurements").append(measurements);
   root.tabIndex = -1;
-  const card = { root, dev: null, commandDirty: false, nameDirty: false };
-  const updateTargetLock = () => { target.disabled = mode.disabled || !MIDEA_TARGET_MODES.includes(mode.value); };
-  mode.onchange = () => { card.commandDirty = true; updateTargetLock(); };
-  target.oninput = () => { card.commandDirty = true; };
+  const card = { root, dev: null, nameDirty: false };
+  const edited = new Set();
+  const updateCommandFields = () => {
+    target.disabled = mode.disabled || !MIDEA_TARGET_MODES.includes(mode.value);
+    fan.disabled = fanField.hidden || mode.disabled || !MIDEA_FAN_MODES.includes(mode.value);
+    fanPercentField.hidden = fanField.hidden || fan.value !== "custom";
+    fanPercent.disabled = fan.disabled || fanPercentField.hidden;
+  };
+  mode.onchange = () => { edited.add(mode); updateCommandFields(); };
+  target.oninput = () => { edited.add(target); };
+  fan.onchange = () => { edited.add(fan); updateCommandFields(); };
+  fanPercent.oninput = () => { edited.add(fan); };
   rename.oninput = () => { card.nameDirty = true; };
 
   field(".midea-command").onsubmit = (event) => {
     event.preventDefault();
     if (mode.disabled) return;
-    const { id } = card.dev;
-    const payload = { id };
-    if (mode.value !== card.dev.mode) payload.mode = mode.value;
-    if (!target.disabled && target.value !== "" && Number(target.value) !== card.dev.target) payload.target = Number(target.value);
-    if (payload.mode === undefined && payload.target === undefined) {
-      card.commandDirty = false;
+    const dev = card.dev;
+    const payload = { id: dev.id };
+    if (edited.has(mode) && mode.value !== dev.mode) payload.mode = mode.value;
+    if (edited.has(target) && !target.disabled && target.value !== "" && target.valueAsNumber !== dev.target) {
+      payload.target = target.valueAsNumber;
+    }
+    if (edited.has(fan) && !fan.disabled && fan.value) {
+      const speed = fan.value === "custom" ? fanPercent.valueAsNumber : fan.value;
+      if (speed !== dev.fan_speed) payload.fan_speed = speed;
+    }
+    if (Object.keys(payload).length === 1) {
+      edited.clear();
+      card.render(dev, false);
       notice(status, "ok", "Ustawienia bez zmian.");
       return;
     }
-    return mideaPost("command", payload, status, "Polecenie wykonane.", () => { card.commandDirty = false; });
+    return mideaPost("command", payload, status, "Polecenie wykonane.", () => edited.clear());
   };
   refreshButton.onclick = () => mideaPost("refresh", { id: card.dev.id }, status, "Odświeżono stan.");
   field(".midea-rename").onsubmit = (event) => {
@@ -7013,7 +7043,7 @@ function makeMideaCard() {
     });
   };
 
-  let modeKey = "";
+  let modeKey = "", fanKey = "";
   card.render = (dev, locked) => {
     card.dev = dev;
     root.dataset.mideaId = dev.id;
@@ -7026,10 +7056,16 @@ function makeMideaCard() {
     field(".midea-network").textContent = [dev.ip, "V" + dev.version, dev.online ? null : "Ostatnio widziany: " + timeAgo(dev.last_seen)]
       .filter(Boolean).join(" · ");
     const channels = [dev.channel != null ? "termostat " + dev.channel : null, dev.thermometer != null ? "termometr " + dev.thermometer : null].filter(Boolean);
+    const speeds = (dev.fan_speeds || []).filter(key => Object.hasOwn(MIDEA_FAN_SPEEDS, key));
+    const fanOptions = speeds.map(key => [key, MIDEA_FAN_SPEEDS[key]]);
+    if (dev.fan_custom) fanOptions.push(["custom", "Własna (%)"]);
+    fanField.hidden = !fanOptions.length;
+    cells[4].parentElement.hidden = fanField.hidden && dev.fan_speed == null;
+    const fanText = Number.isInteger(dev.fan_speed) ? dev.fan_speed + "%" : MIDEA_FAN_SPEEDS[dev.fan_speed] || "-";
     const values = [MIDEA_MODES[dev.mode] || "-", mideaDegrees(dev.indoor), mideaDegrees(dev.outdoor),
-      mideaDegrees(dev.target), channels.join(" · ") || "Brak"];
+      mideaDegrees(dev.target), fanText, channels.join(" · ") || "Brak"];
     cells.forEach((cell, index) => { if (cell.textContent !== values[index]) cell.textContent = values[index]; });
-    const modes = ["OFF", ...(dev.mode === "OFF" || (mode.value === "ON" && card.commandDirty) ? ["ON"] : []),
+    const modes = ["OFF", ...(dev.mode === "OFF" || (mode.value === "ON" && edited.has(mode)) ? ["ON"] : []),
       ...(dev.modes || []).filter(key => key !== "OFF" && key !== "ON" && Object.hasOwn(MIDEA_MODES, key))];
     if (modeKey !== modes.join(",")) {
       modeKey = modes.join(",");
@@ -7037,18 +7073,29 @@ function makeMideaCard() {
       mode.replaceChildren(...selectOf([["", "Wybierz tryb"], ...modes.map(key => [key, MIDEA_MODES[key]])]).children);
       mode.value = modes.includes(saved) ? saved : "";
     }
-    if (!card.commandDirty) {
-      mode.value = modes.includes(dev.mode) ? dev.mode : "";
-      // Wartość ustawiona pilotem może być poza zakresem edycji. Zostaje w tabeli.
-      if (document.activeElement !== target) {
-        target.value = dev.target != null && dev.target >= dev.min && dev.target <= dev.max &&
-          Number.isInteger(dev.target * 2) ? dev.target : "";
-      }
+    if (!edited.has(mode)) mode.value = modes.includes(dev.mode) ? dev.mode : "";
+    // Wartość ustawiona pilotem może być poza zakresem edycji. Zostaje w tabeli.
+    if (!edited.has(target) && document.activeElement !== target) {
+      target.value = dev.target != null && dev.target >= dev.min && dev.target <= dev.max &&
+        Number.isInteger(dev.target * 2) ? dev.target : "";
+    }
+    const fanKeys = fanOptions.map(([key]) => key);
+    if (fanKey !== fanKeys.join(",")) {
+      fanKey = fanKeys.join(",");
+      const saved = fan.value;
+      fan.replaceChildren(...selectOf([["", "Wybierz prędkość"], ...fanOptions]).children);
+      if (fanKeys.includes(saved)) fan.value = saved;
+      else edited.delete(fan);
+    }
+    if (!edited.has(fan)) {
+      const custom = dev.fan_custom && Number.isInteger(dev.fan_speed);
+      fan.value = custom ? "custom" : speeds.includes(dev.fan_speed) ? dev.fan_speed : "";
+      if (document.activeElement !== fanPercent) fanPercent.value = custom ? dev.fan_speed : "";
     }
     target.min = dev.min;
     target.max = dev.max;
     mode.disabled = commandButton.disabled = locked || !dev.online;
-    updateTargetLock();
+    updateCommandFields();
     if (!card.nameDirty && document.activeElement !== rename) rename.value = dev.name;
     refreshButton.disabled = renameButton.disabled = rename.disabled = forget.disabled = locked;
     add.hidden = dev.channel != null && dev.thermometer != null;
