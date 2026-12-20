@@ -18,7 +18,8 @@ Różnice wobec innych radiów:
 - Zapytania ZDO do koordynatora (deskryptory, adresy) obsługuje stos w pudełku; zigpy dostaje tylko ogłoszenia
   i odpowiedzi, żeby nie odpowiadać drugi raz.
 - Polecenia klastrów (np. przycisk pilota) dosłane z kolejki pudełka po przerwie w łączu i starsze niż
-  `zncp.REPLAY_MAX_AGE_SEC` są pomijane - nie wolno ich wykonać z opóźnieniem. Raporty atrybutów i ZDO idą dalej.
+  `zncp.REPLAY_MAX_AGE_SEC` są pomijane - nie wolno ich wykonać z opóźnieniem. Stare powtórzenie dołączenia
+  pod tym samym adresem nie świadczy o wybudzeniu. Raporty atrybutów i odpowiedzi ZDO idą dalej.
 - Zmiana kanału sieci nie jest obsługiwana (wersja 1 protokołu); skan zakłóceń - jeszcze nie.
 
 Ścieżka radia (`M2S_ZIGBEE_PATH`): `box:///config/radios.json` (pudełko przejęte w panelu, TLS) albo port
@@ -610,24 +611,36 @@ class ControllerApplication(zigpy.application.ControllerApplication):
             self._annce_seen[_eui(raw[3:11])] = time.monotonic()
         super().packet_received(packet)
 
+    def _old_wake(self, ieee: t.EUI64, nwk: t.NWK) -> bool:
+        """Tylko duplikat dla rozpoznawanego urządzenia. Nowy adres i blokady obsługuje zigpy."""
+        dev = self.devices.get(ieee)
+        return (dev is not None and not dev.is_initialized and dev.nwk == nwk
+                and not self._is_blocked(ieee) and nwk not in self._blocked_device_nwks)
+
     def _on_event(self, event: zncp.Event) -> None:
         if event.kind == zncp.EV_APS:
             self._on_aps(event)
         elif event.kind == zncp.EV_JOIN:
             data = event.data
             ieee, nwk, parent = _eui(data["ieee"]), t.NWK(data["nwk"]), t.NWK(data["parent"])
+            log.info("pudełko Zigbee: 0x%04x, rodzic 0x%04x, stan %d, decyzja centrum zaufania %d%s",
+                     nwk, parent, data["status"], data["tc_action"], " (z kolejki)" if event.replayed else "")
             if data["status"] == 2:  # odszedł
                 self.handle_leave(nwk=nwk, ieee=ieee)
-            elif data["tc_action"] != 0:
-                # Centrum zaufania odrzuciło albo pominęło dołączenie (np. powtórne skojarzenie w trakcie
-                # trwającego) - dla zigpy to nie jest nowe dołączenie, inaczej zaczyna wywiad od nowa.
-                log.debug("pudełko Zigbee: dołączenie 0x%04x pominięte przez centrum zaufania (decyzja %s)",
-                          nwk, data["tc_action"])
-            else:
+            elif data["tc_action"] == 0 and not (event.replayed and self._old_wake(ieee, nwk)):
+                # Pominięte lub odrzucone skojarzenie nie rozpoczyna wywiadu.
                 self._handle_device_joined(nwk, ieee, parent)
+        elif event.kind == zncp.EV_AUTH:
+            data = event.data
+            result = {0: "udana", 1: "przekroczony czas"}.get(data["status"], "nieudana")
+            log.info("pudełko Zigbee: 0x%04x, autoryzacja: %s (rodzaj %d, stan %d)%s",
+                     data["nwk"], result, data["type"], data["status"], " (z kolejki)" if event.replayed else "")
         elif event.kind == zncp.EV_ANNCE:
             data = event.data
             ieee, nwk = _eui(data["ieee"]), t.NWK(data["nwk"])
+            if event.replayed and self._old_wake(ieee, nwk):
+                return
+            log.info("pudełko Zigbee: 0x%04x, ogłoszenie urządzenia%s", nwk, " (z kolejki)" if event.replayed else "")
             asyncio.get_running_loop().call_later(ANNCE_GRACE_SEC, self._annce_fallback, ieee, nwk)
         elif event.kind == zncp.EV_LEAVE:
             data = event.data
@@ -664,6 +677,9 @@ class ControllerApplication(zigpy.application.ControllerApplication):
 
     def _on_aps(self, event: zncp.Event) -> None:
         aps: zncp.ApsEvent = event.data
+        if event.replayed and aps.profile == 0 and aps.cluster == 0x0013 and len(aps.asdu) >= 12:
+            if self._old_wake(_eui(aps.asdu[3:11]), t.NWK(int.from_bytes(aps.asdu[1:3], "little"))):
+                return
         if event.replayed and aps.profile != 0x0000 and zncp.is_cluster_command(aps.asdu):
             log.info("pudełko Zigbee: pominięte opóźnione polecenie klastra 0x%04x (sprzed %.0f s)", aps.cluster,
                      self.client.event_age_sec(event) if self._client else -1)

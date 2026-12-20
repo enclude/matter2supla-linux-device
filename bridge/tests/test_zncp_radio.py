@@ -367,7 +367,29 @@ async def test_deferred_remote_retry_respects_lifecycle(pending_remote, change):
     assert not service.permit_open
 
 
-async def test_join_and_leave_events(box, tmp_path, monkeypatch):
+async def test_old_join_notifications_do_not_wake_pending_device(pending_remote, monkeypatch):
+    _, app, remote, _, attempts = pending_remote
+    first = remote.schedule_initialize()
+    await asyncio.sleep(0)
+    attempts[0].set()
+    await first
+    monkeypatch.setattr(zncp_radio, "ANNCE_GRACE_SEC", 0)
+    data = {"ieee": remote.ieee.serialize(), "nwk": remote.nwk, "parent": 0, "status": 1, "tc_action": 0}
+    for kind in (zncp.EV_JOIN, zncp.EV_ANNCE):
+        app._on_event(zncp.Event(1, kind, 0, data, replayed=True))
+    annce = b"\x01" + remote.nwk.serialize() + remote.ieee.serialize() + b"\x80"
+    aps = zncp.ApsEvent(remote.nwk, None, None, 0xFFFD, 0, 0, 0, 0x0013, 100, -66, 0, annce)
+    app._on_event(zncp.Event(2, zncp.EV_APS, 0, aps, replayed=True))
+    for _ in range(4):
+        await asyncio.sleep(0)
+    assert len(attempts) == 1 and not remote.initializing
+    app._on_event(zncp.Event(3, zncp.EV_JOIN, 0, dict(data, nwk=0x4567), replayed=True))
+    await asyncio.sleep(0)
+    assert remote.nwk == 0x4567 and len(attempts) == 2
+
+
+async def test_join_and_leave_events(box, tmp_path, monkeypatch, caplog):
+    caplog.set_level("INFO", logger=zncp_radio.__name__)
     app = await _app(tmp_path)
     joins, leaves = [], []
     monkeypatch.setattr(app, "handle_join", lambda nwk, ieee, parent_nwk: joins.append((nwk, ieee)))
@@ -379,6 +401,13 @@ async def test_join_and_leave_events(box, tmp_path, monkeypatch):
         box.event(zncp.EV_JOIN, BULB.serialize() + struct.pack("<HHBB", 0x1234, 0, 1, 0))
         await asyncio.sleep(0.1)
         assert joins == [(0x1234, BULB)]
+        assert "0x1234, rodzic 0x0000, stan 1, decyzja centrum zaufania 0" in caplog.text
+        for status in (0, 1, 2):
+            box.event(zncp.EV_AUTH, BULB.serialize() + struct.pack("<HBB", 0x1234, 3, status))
+        await asyncio.sleep(0.05)
+        for result in ("udana", "przekroczony czas", "nieudana"):
+            assert f"0x1234, autoryzacja: {result} (rodzaj 3" in caplog.text
+        assert str(BULB) not in "\n".join(r.message for r in caplog.records if r.name == zncp_radio.__name__)
         # powtórne skojarzenie pominięte przez centrum zaufania (decyzja 2) - nie jest nowym dołączeniem
         box.event(zncp.EV_JOIN, BULB.serialize() + struct.pack("<HHBB", 0x1234, 0, 1, 2))
         await asyncio.sleep(0.1)
@@ -386,6 +415,7 @@ async def test_join_and_leave_events(box, tmp_path, monkeypatch):
         box.event(zncp.EV_ANNCE, BULB.serialize() + struct.pack("<HB", 0x1234, 0x8E))
         await asyncio.sleep(0.1)
         assert len(joins) == 2
+        assert "0x1234, ogłoszenie urządzenia" in caplog.text
         box.event(zncp.EV_LEAVE, BULB.serialize() + struct.pack("<HB", 0x1234, 0))
         await asyncio.sleep(0.05)
         assert leaves == [(0x1234, BULB)]
