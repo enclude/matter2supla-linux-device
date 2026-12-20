@@ -83,7 +83,9 @@ Własną wersję przeglądarki wskaż opcją `--chromium /ścieżka/do/chromium`
 
 [Generator instalatora WWW](https://github.com/enclude/matter2supla-linux-device/blob/main/docs/img/make_web_installer_screenshots.py) ładuje lokalne HTML, CSS i JavaScript z `host/`. Playwright przechwytuje wszystkie żądania i odpowiada z atrapy API pod adresem w domenie `.invalid`. Scenariusz łączy kopię ESP i Zigbee2MQTT, pudełko Thread przez Wi-Fi i dongle Zigbee przez USB. Symuluje zgodę na wgranie. Nie otwiera portów, nie łączy się z bramką i nie wgrywa obrazu. Hasła, kod i identyfikator sesji powstają na czas próby i nie powinny być widoczne na obrazach.
 
-Obejrzyj sześć plików `kreator-*.png` i schematy `instalacja-*.svg` na [stronie instalacji skryptem](../pierwsze-kroki/instalacja.md) oraz dziewięć plików `instalator-www-*.png` na [stronie instalacji WWW](../pierwsze-kroki/instalacja-www.md). Sprawdź też szerokość 412 pikseli i rozwijaną sekcję z telefonem. Po zmianie pytań zaktualizuj scenariusze generatorów. Nie korzystaj ze zrzutów prywatnej instalacji.
+Opcja `--only` przyjmuje nazwy po spacji, np. `--only panel panel-telefon` dla kreatora WWW i `--only konto-supla podsumowanie` dla terminala.
+
+Obejrzyj siedem plików `kreator-*.png` i schematy `instalacja-*.svg` na [stronie instalacji skryptem](../pierwsze-kroki/instalacja.md) oraz dziesięć plików `instalator-www-*.png` na [stronie instalacji WWW](../pierwsze-kroki/instalacja-www.md). Sprawdź też szerokość 412 pikseli i rozwijaną sekcję z telefonem. Po zmianie pytań zaktualizuj scenariusze generatorów. Nie korzystaj ze zrzutów prywatnej instalacji.
 
 ## Styl
 

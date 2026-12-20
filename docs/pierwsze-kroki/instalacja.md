@@ -131,7 +131,11 @@ Przejęcie możesz dokończyć w „Sieć” → „Radia” lub poleceniem `sud
 
 ### Pozostałe ustawienia
 
-Wybierz [telefon z Androidem](parowanie.md#bluetooth-telefonu-zamiast-serwera) lub adapter Bluetooth hosta do parowania Matter. Możesz też pominąć Bluetooth. Serwer i e-mail konta SUPLA wpisz teraz albo naciśnij Enter i uzupełnij je w panelu.
+Wybierz [telefon z Androidem](parowanie.md#bluetooth-telefonu-zamiast-serwera) lub adapter Bluetooth hosta do parowania Matter. Możesz też pominąć Bluetooth.
+
+W kroku „Konto SUPLA” wpisz **e-mail konta**. Dla SUPLA Cloud zostaw pole serwera puste. Klient ustali serwer przez HTTPS na podstawie e-maila i identyfikatora bramki (GUID). Dla prywatnej instancji wpisz nazwę jej serwera. Naciśnij Enter przy pustym polu e-maila, aby [skonfigurować konto później w panelu](pierwsze-uruchomienie.md#3-wpisz-konto-supla).
+
+[![Pytania o e-mail konta SUPLA i opcjonalny serwer](../img/kreator-konto-supla.png)](../img/kreator-konto-supla.png)
 
 | Funkcja | Nowa instalacja z kreatora | Jak zmienić |
 | --- | --- | --- |
@@ -190,6 +194,7 @@ Pełną listę opcji pokazuje `sudo ./host/wizard.sh --help`.
 - Opcja `--box-wifi=keep` zachowuje Wi-Fi pudełka, a `--box-wifi=matter` pobiera ustawienia zapisane dla Matter. Opcja `--no-adopt` odkłada przejęcie do czasu konfiguracji w panelu.
 - Użyj `--box-thread=new` dla nowej sieci Thread, `--box-thread=move` przy przenoszeniu jej z dongla na pudełko lub `--box-thread=none`, aby pozostawić sieć bez zmian.
 - Przekazuj hasła przez `--secrets-stdin` w wierszach `KLUCZ=wartość`. Obsługiwane klucze to `M2S_WEB_PASSWORD`, `SUPLA_SERVER`, `SUPLA_MAIL`, `BOX_WIFI_SSID` i `BOX_WIFI_PASSWORD`. Jeśli przekierowujesz wejście z pliku, ogranicz jego prawa do `0600`.
+- Dla SUPLA Cloud wystarczy podać `SUPLA_MAIL`. Dla prywatnej instancji podaj też `SUPLA_SERVER`.
 
 ### Co robi instalator hosta { #silnik-instalacji-hostinstallsh }
 
@@ -319,7 +324,8 @@ Uzupełnij `.env`:
 | `INFRA_IF` | interfejs LAN z kroku 4 (w przykładzie jest `ens18`; na RPi **zmień**, np. na `eth0`) |
 | `RCP_DEVICE` | port dongla, domyślnie `/dev/thread-rcp` |
 | `RCP_BAUDRATE` | prędkość portu, domyślnie `460800` |
-| `SUPLA_SERVER`, `SUPLA_MAIL` | opcjonalne; wygodniej wpisać konto w panelu (dane z panelu mają pierwszeństwo) |
+| `SUPLA_MAIL` | e-mail konta SUPLA. Dane zapisane w panelu mają pierwszeństwo. |
+| `SUPLA_SERVER` | zostaw pustą dla SUPLA Cloud. Dla prywatnej instancji wpisz nazwę jej serwera. |
 | `M2S_WEB_PASSWORD` | hasło panelu; wymagane, gdy panel ma być dostępny z LAN ([Panel WWW](../instrukcja/panel.md#dostęp)) |
 | `TZ` | strefa czasowa, domyślnie `Europe/Warsaw` |
 | `MATTER_VENDOR_ID`, `MATTER_FABRIC_ID` | nie wpisuj ręcznie; dopisuje je [przeniesienie z bramki ESP](../instrukcja/import-z-esp.md) (kontroler Matter z bramki ESP) i od tej chwili muszą zostać - bez nich kontroler założyłby nowy, pusty fabric |

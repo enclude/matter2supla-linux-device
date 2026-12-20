@@ -70,9 +70,14 @@ Przy imporcie z Z2S kreator wybiera [pudełko Zigbee przez Wi-Fi](../instrukcja/
 
 Pozostaw **W sieci lokalnej · HTTPS**, aby korzystać z panelu na telefonie. Wpisz hasło albo wybierz **Wylosuj hasło** i zachowaj je w menedżerze haseł. Do parowania Matter możesz użyć [telefonu z Androidem](parowanie.md#bluetooth-telefonu-zamiast-serwera) lub dostępnego adaptera Bluetooth.
 
-Konto SUPLA możesz uzupełnić później. Przy imporcie ESP pełna migracja pobierze konto z kopii. Jeśli przeniesiesz tylko sieć i urządzenia, podasz konto w panelu po imporcie.
+Wpisz **e-mail konta SUPLA**. Dla SUPLA Cloud zostaw pole **Serwer SUPLA (opcjonalny)** puste. Klient ustali serwer przez HTTPS na podstawie e-maila i identyfikatora bramki (GUID). Dla prywatnej instancji wpisz nazwę jej serwera.
 
-[![Ustawienie hasła, dostępu do panelu i sposobu parowania Matter](../img/instalator-www-panel.png)](../img/instalator-www-panel.png)
+[![Ustawienia dostępu do panelu, Bluetooth i konta SUPLA z pustym polem serwera](../img/instalator-www-panel.png)](../img/instalator-www-panel.png)
+
+??? example "Tak wygląda ten krok na telefonie"
+    [![Pola e-maila i opcjonalnego serwera na ekranie o szerokości 412 pikseli](../img/instalator-www-panel-telefon.png)](../img/instalator-www-panel-telefon.png)
+
+Konto możesz też [uzupełnić później w panelu](pierwsze-uruchomienie.md#3-wpisz-konto-supla). Przy pełnej migracji ESP konto pochodzi z kopii. Jeśli przeniesiesz tylko sieć i urządzenia, wpiszesz je w panelu po imporcie.
 
 W **Ustawieniach zaawansowanych** zmienisz godzinę codziennej kopii, dostęp do odtwarzania i aktualizacji oraz sposób usuwania kanałów SUPLA. Zwykle wystarczą [ustawienia domyślne](instalacja.md#pozostałe-ustawienia).
 

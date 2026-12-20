@@ -61,7 +61,8 @@ Podaje się je przed nazwą polecenia.
 
 | Zmienna | Znaczenie |
 | --- | --- |
-| `SUPLA_SERVER`, `SUPLA_MAIL` | wartość początkowa konta SUPLA (konto zapisane w panelu ma pierwszeństwo) |
+| `SUPLA_MAIL` | Początkowy e-mail konta SUPLA. Konto zapisane w panelu ma pierwszeństwo. |
+| `SUPLA_SERVER` | Opcjonalny adres serwera. Pusta wartość z podanym e-mailem uruchamia automatyczny wybór serwera SUPLA Cloud. Dla prywatnej instancji podaj jej nazwę. |
 | `M2S_WEB_PASSWORD` | hasło panelu WWW |
 | `M2S_SUPLA_OUTPUT` | ścieżka wygenerowanej konfiguracji, domyślnie `/config/supla/supla-device.yaml` |
 | `M2S_BACKUP_DIR` | katalog kopii udostępnianych w panelu, domyślnie `/backups` |

@@ -156,10 +156,11 @@ Ten sam token pozwala wgrać pudełku firmware (bez podpisu obrazów - dowolny),
 
 ## Połączenia z internetem i firmware urządzeń
 
-Łącznik i kontroler Matter używają HTTPS w poniższych sytuacjach. Automatyczne sprawdzanie aktualizacji można wyłączyć.
+Łącznik, klient SUPLA i kontroler Matter używają HTTPS w poniższych sytuacjach. Automatyczne sprawdzanie aktualizacji można wyłączyć.
 
 | Po co | Dokąd | Domyślnie | Wyłącznik |
 | --- | --- | --- | --- |
+| ustalenie serwera SUPLA Cloud | `iot.autodiscover.supla.org` otrzymuje e-mail i GUID bramki | gdy podasz e-mail i zostawisz pole serwera puste | wpisz nazwę serwera, zwłaszcza dla prywatnej instancji |
 | dostęp do [klimatyzatora Midea V3](../instrukcja/midea.md) | serwery SmartHome lub NetHome Plus w domenach `appsmb.com`, `smartmidea.net` i `midea.com` | **wyłączone**, tylko przy łączeniu przez własne konto | wybierz „Token i klucz (lokalnie)” |
 | informacja o nowym wydaniu bramki | `api.github.com` | raz na dobę | `update_check: false` |
 | firmware urządzeń Matter | rejestr DCL organizacji CSA (pyta kontroler `matterjs-server`, nie łącznik) | raz na dobę i przy „Sprawdź” | `update_check: false` (codzienne sprawdzanie) |
@@ -185,7 +186,7 @@ Aktualizację zleca tylko zalogowany użytkownik panelu (panel bez hasła tylko 
 - `supla`: podłączony jest cały `config/` (wpis w katalogu roota), nie `config/supla` - łącznik mógłby podmienić `config/supla` na dowiązanie do dowolnego katalogu hosta, a Docker podłączyłby go jako root. Kontener działa jako uid 1000 bez uprawnień jądra; kanały `Cmd` w konfiguracji pisanej przez łącznik dają wykonanie poleceń w tym kontenerze, czyli nic ponad to, co łącznik już ma.
 - `bridge`: uid 1000, bez uprawnień jądra, `no-new-privileges`.
 - Pliki `config/supla/conflict-report.json` i `config/supla/supla-status.json` zapisuje kontener `supla` (raport konfliktu kanałów i stan rejestracji). Łącznik czyta je jak dane z zewnątrz: najwyżej 64 KB, bez dowiązań, każde pole sprawdzane, listy kanałów liczone z surowego raportu, raporty starsze niż bieżąca konfiguracja pomijane. Na ich podstawie łącznik może sam tylko wycofać numer kanału, który serwer wcześniej przyjął, a teraz zgłasza jako brakujący - czyli odłączyć urządzenie od kanału, nic więcej. Sfałszowany raport mógłby tak odłączyć kanały, ale kontener `supla` ma i tak zapis w całym `config/` i połączenie z SUPLA w swoich rękach.
-- Lista kanałów, które serwer SUPLA przyjął (`registered` w `channels.lock.json`), jest związana z serwerem i tożsamością urządzenia: `supla-device` dopisuje do obu plików skrót `identity` (pierwsze 8 bajtów SHA-256 z nazwy serwera i GUID). Zmiana serwera w panelu, nowa tożsamość albo raport z innym skrótem zerują tę listę, więc raport z innego serwera nie wycofa kanałów przyjętych gdzie indziej. Czasy w raportach z przyszłości (ponad 5 minut) są odrzucane.
+- Lista kanałów, które serwer SUPLA przyjął (`registered` w `channels.lock.json`), jest związana z serwerem i tożsamością urządzenia: `supla-device` dopisuje do obu plików skrót `identity` (pierwsze 8 bajtów SHA-256 z nazwy serwera i GUID). Zmiana e-maila lub serwera w panelu, nowa tożsamość albo raport z innym skrótem zerują tę listę, więc raport z innego serwera nie wycofa kanałów przyjętych gdzie indziej. Czasy w raportach z przyszłości (ponad 5 minut) są odrzucane.
 - Usunąć kanał z SUPLA mogą: właściciel konta w SUPLA Cloud (każdy kanał bramki, gdy bramka zgłosiła flagi usuwania - domyślnie tak, a serwer pamięta je na zawsze) i użytkownik panelu z hasłem („Usuń z SUPLA…”, z potwierdzeniem; bez hasła panel jest tylko do podglądu). Historia usuniętego kanału przepada w SUPLA, a kopia zapasowa bramki jej nie zawiera.
 - W repozytorium nie ma już plików w `config/` (wzór konfiguracji to `devices.example.yaml` w katalogu głównym), więc `git` uruchomiony przez roota przy aktualizacji niczego w `config/` nie zapisuje; `host/update.sh` na czas zmiany wersji odsuwa `config/` i wyłącza w `git` wszystko, co mogłoby uruchomić polecenie (`core.fsmonitor`, `core.hooksPath`, `core.sshCommand`, protokoły `ext` i `file`).
 

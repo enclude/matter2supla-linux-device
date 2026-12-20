@@ -144,7 +144,7 @@ sudo tail -n 50 -F /opt/matter2supla/logs/maintenance.log
 
 ## Żółty komunikat w panelu o koncie lub konflikcie kanałów
 
-- „Nie podano konta SUPLA…” - wpisz serwer i e-mail w sekcji „Konto SUPLA”.
+- „Nie podano konta SUPLA…” - w sekcji „Konto SUPLA” wpisz e-mail konta. Dla prywatnej instancji podaj też nazwę serwera.
 - „zmiana złamałaby trwałość kanałów SUPLA…” - w `config/devices.yaml` usunięto urządzenie, zmieniono jego typ albo użyto numeru usuniętego kanału. Przywróć poprzednią treść pliku (np. z kopii zapasowej). Kanał usuwa się w SUPLA Cloud albo przyciskiem „Usuń z SUPLA…” w panelu, nie w pliku. Wyjaśnienie: [Jak działa bramka](../informacje/jak-to-dziala.md#trwałość-kanałów-supla).
 
 ## Bramka offline w SUPLA: konflikt kanałów
@@ -162,7 +162,7 @@ Kanał usunięty w SUPLA Cloud łącznik obsługuje sam - bez komunikatu o konfl
 
 - Sprawdź logi: `docker compose logs supla`.
 - Czy w SUPLA Cloud włączone jest dodawanie (rejestracja) urządzeń.
-- Czy adres serwera i e-mail w panelu są poprawne.
+- Sprawdź e-mail konta w „Ustawienia” → „System”. Przy pustym polu serwera klient SUPLA wyszukuje serwer publicznej chmury przez HTTPS. Jeżeli sieć blokuje połączenie z `iot.autodiscover.supla.org`, wpisz nazwę serwera ze swojego konta. Dla prywatnej instancji zawsze wpisz jej serwer.
 - Dopisanie kanału do już zarejestrowanego urządzenia nie wymaga włączonej rejestracji urządzeń (serwer sprawdza ją tylko dla nowego urządzenia - w źródłach `supla-core`).
 
 ## Łącznik nie startuje po ustawieniu `web.host`

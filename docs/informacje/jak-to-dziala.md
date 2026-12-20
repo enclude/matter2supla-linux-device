@@ -72,10 +72,10 @@ Cloud usuwa wszystkie kanały podurządzenia razem. Panel wymaga potwierdzenia a
 Reset blokady - **wyłącznie po świadomym usunięciu całego urządzenia z SUPLA Cloud**:
 
 ```bash
-docker compose run --rm bridge gen-supla-config --force --server svrXX.supla.org --mail <e-mail-konta>
+docker compose run --rm bridge gen-supla-config --force --server '' --mail '<e-mail-konta>'
 ```
 
-(`gen-supla-config` bierze serwer i e-mail z opcji albo ze zmiennych `SUPLA_SERVER` / `SUPLA_MAIL`; nie czyta konta zapisanego w panelu.) Procedura resetu nie była wykonywana na sprzęcie.
+Polecenie `gen-supla-config` bierze e-mail i serwer z opcji albo ze zmiennych `SUPLA_MAIL` i `SUPLA_SERVER`. Pomija konto zapisane w panelu. W przykładzie `--server ''` włącza automatyczny wybór serwera dla SUPLA Cloud. Dla prywatnej instancji wpisz nazwę serwera w cudzysłowie. Procedura resetu nie była wykonywana na sprzęcie.
 
 ## Plik `config/devices.yaml`
 
@@ -103,7 +103,7 @@ Wpis na liście `devices`: `name` (litery, cyfry, `_`, `-`), opcjonalny `caption
 | --- | --- | --- |
 | `.env` | interfejs, port dongla, hasło panelu | nie |
 | `config/devices.yaml` | ustawienia łącznika i mapowanie kanałów | nie |
-| `config/supla/account.json` | serwer i e-mail konta SUPLA (z panelu) | nie |
+| `config/supla/account.json` | e-mail konta SUPLA i opcjonalna nazwa serwera (z panelu) | nie |
 | `config/supla/supla-device.yaml` | wygenerowana konfiguracja `supla-device` - nie edytuj ręcznie | nie |
 | `config/supla/channels.lock.json` | blokada kanałów: aktywne, usunięte i przyjęte przez serwer numery | nie |
 | `config/supla/supla-status.json`, `conflict-report.json` | stan rejestracji i raport konfliktu kanałów od `supla-device` | nie |

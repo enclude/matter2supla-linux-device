@@ -18,6 +18,9 @@ HOST = IMAGES.parents[1] / "host"
 ORIGIN = "https://instalator.example.invalid:8098"
 TOKEN = secrets.token_urlsafe(32)
 CODE = f"{secrets.randbelow(10**12):012d}"
+SUPLA_MAIL = "konto@example.invalid"
+SHOTS = ("logowanie", "import", "radia", "radia-telefon", "porty", "panel", "panel-telefon",
+         "podsumowanie", "firmware", "gotowe")
 FILES = {
     "/": ("web-installer.html", "text/html"),
     "/web-installer.css": ("web-installer.css", "text/css"),
@@ -112,7 +115,20 @@ class Installer:
             route.fulfill(status=404, json={"error": "Brak takiego adresu."})
 
 
-def capture(browser) -> None:
+def screenshot(page, name: str, only: list[str] | None) -> None:
+    if only and name not in only:
+        return
+    viewport = page.viewport_size
+    selector = ".welcome" if name == "logowanie" else ".workspace"
+    box = page.locator(selector).bounding_box()
+    height = round(box["y"] + box["height"] + 48)
+    page.set_viewport_size({"width": viewport["width"], "height": height})
+    page.screenshot(path=IMAGES / f"instalator-www-{name}.png", full_page=True, animations="disabled")
+    page.set_viewport_size(viewport)
+    print(f"docs/img/instalator-www-{name}.png")
+
+
+def capture(browser, only: list[str] | None = None) -> None:
     installer = Installer()
     page = browser.new_page(viewport={"width": 1440, "height": 940}, device_scale_factor=1)
     page.route("**/*", installer.route)
@@ -121,14 +137,7 @@ def capture(browser) -> None:
     page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
 
     def shot(name: str) -> None:
-        viewport = page.viewport_size
-        selector = ".welcome" if name == "logowanie" else ".workspace"
-        box = page.locator(selector).bounding_box()
-        height = round(box["y"] + box["height"] + 48)
-        page.set_viewport_size({"width": viewport["width"], "height": height})
-        page.screenshot(path=IMAGES / f"instalator-www-{name}.png", full_page=True, animations="disabled")
-        page.set_viewport_size(viewport)
-        print(f"docs/img/instalator-www-{name}.png")
+        screenshot(page, name, only)
 
     def next_step() -> None:
         page.get_by_role("button", name="Dalej", exact=True).click()
@@ -166,7 +175,6 @@ def capture(browser) -> None:
     page.get_by_label("Hasło sieci Wi-Fi").fill(secrets.token_urlsafe(18))
     next_step()
     expect(page.get_by_text("Przy pełnej migracji konto SUPLA", exact=False)).to_be_visible()
-    shot("panel")
     page.get_by_label("Hasło panelu").fill(secrets.token_urlsafe(18))
     next_step()
     expect(page.get_by_role("heading", name="Sprawdź przed instalacją")).to_be_visible()
@@ -214,7 +222,7 @@ def check_cancelled_flash(browser) -> None:
     page.close()
 
 
-def check_local_panel(browser) -> None:
+def check_local_panel(browser, only: list[str] | None = None) -> None:
     installer = Installer()
     page = browser.new_page(viewport={"width": 412, "height": 915}, device_scale_factor=1)
     page.route("**/*", installer.route)
@@ -223,6 +231,13 @@ def check_local_panel(browser) -> None:
     page.get_by_label("Kod instalacji").press("Enter")
     for _ in range(3):
         page.get_by_role("button", name="Dalej", exact=True).click()
+    page.get_by_label("E-mail konta SUPLA").fill(SUPLA_MAIL)
+    expect(page.get_by_label("Serwer SUPLA (opcjonalny)", exact=True)).to_have_value("")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    screenshot(page, "panel-telefon", only)
+    page.set_viewport_size({"width": 1440, "height": 940})
+    screenshot(page, "panel", only)
+    page.set_viewport_size({"width": 412, "height": 915})
     page.get_by_label("Dostęp do panelu", exact=True).select_option("local")
     expect(page.get_by_label("Parowanie Matter przez Bluetooth")).to_have_value("none")
     page.get_by_role("button", name="Wylosuj hasło").click()
@@ -230,9 +245,11 @@ def check_local_panel(browser) -> None:
     page.get_by_role("button", name="Ukryj hasło").click()
     expect(page.get_by_label("Hasło panelu", exact=True)).to_have_attribute("type", "password")
     page.get_by_role("button", name="Dalej", exact=True).click()
+    expect(page.get_by_text("SUPLA Cloud (automatycznie)", exact=True)).to_be_visible()
     page.get_by_role("button", name="Zainstaluj bramkę").click()
     expect(page.get_by_role("link", name="Otwórz panel")).to_have_attribute("href", "http://127.0.0.1:8099/")
     expect(page.get_by_text("ssh -L 8099:", exact=False)).to_be_visible()
+    assert installer.installed["suplaMail"] == SUPLA_MAIL and installer.installed["suplaServer"] == ""
     page.get_by_role("button", name="Zamknij instalator").click()
     expect(page.get_by_role("heading", name="Kreator zamknięty")).to_be_visible()
     expect(page.get_by_role("link", name="Otwórz panel")).to_be_visible()
@@ -243,12 +260,13 @@ def check_local_panel(browser) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--chromium", help="ścieżka do programu Chromium, jeśli nie używasz wersji z Playwright")
+    parser.add_argument("--only", nargs="+", choices=SHOTS, help="nazwy zrzutów bez prefiksu i końcówki .png")
     args = parser.parse_args()
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=args.chromium)
-        capture(browser)
+        capture(browser, args.only)
         check_cancelled_flash(browser)
-        check_local_panel(browser)
+        check_local_panel(browser, args.only)
         browser.close()
 
 

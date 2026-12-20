@@ -8,13 +8,13 @@ Przy nowej sieci i donglu USB instalator zakłada sieć Thread. Jeśli odłoży�
 
 SUPLA Cloud przyjmuje nowe urządzenie tylko wtedy, gdy włączona jest rejestracja nowych urządzeń. Zaloguj się do [SUPLA Cloud](https://cloud.supla.org) i włącz ją („Moja SUPLA” → rejestracja urządzeń), zanim przejdziesz dalej.
 
-Zanotuj przy okazji **adres serwera SUPLA** (np. `svrXX.supla.org`); widać go w SUPLA Cloud i w aplikacji, w ustawieniach konta. Przyda się w kroku 3.
+Jeśli korzystasz z prywatnej instancji SUPLA, przygotuj też nazwę jej serwera.
 
 ## 2. Otwórz panel
 
 `host/install.sh` na końcu wypisuje adres panelu:
 
-- **z opcją `--lan`:** `https://<adres-rpi>:8099`; hasło jest w pliku `.env` w katalogu projektu (zmienna `M2S_WEB_PASSWORD`). Przeglądarka ostrzeże o certyfikacie, dopóki nie zainstalujesz urzędu bramki (pobranie: zakładka „Ustawienia” → „System” → HTTPS i certyfikat albo odnośnik na stronie logowania; opis: [HTTPS](../instrukcja/panel.md#https)). Stary adres `http://` przekierowuje na `https://`,
+- **Z opcją `--lan`** otwórz `https://<adres-rpi>:8099`. Hasło znajdziesz w pliku `.env` w katalogu projektu (zmienna `M2S_WEB_PASSWORD`). Certyfikat urzędu bramki pobierzesz z odnośnika na stronie logowania albo na stronie „Diagnostyka” w sekcji „HTTPS i certyfikat” (`/dev#tls-section`). Po instalacji urzędu ostrzeżenie przeglądarki zniknie. Stary adres `http://` przekierowuje na `https://`. [Instrukcja HTTPS](../instrukcja/panel.md#https).
 - **bez `--lan`:** panel działa tylko na samym hoście (`127.0.0.1:8099`); dopóki nie ustawisz hasła (baner u góry panelu), jest tylko do podglądu. Z innego komputera otwórz go przez tunel SSH: `ssh -L 8099:127.0.0.1:8099 <użytkownik>@<adres-rpi>` i wejdź na `http://localhost:8099`.
 
 Panel z sieci LAN pyta o hasło (formularz z samym hasłem). Zalogowana przeglądarka pamięta sesję przez 180 dni.
@@ -32,7 +32,9 @@ Bez wpisanego konta panel otwiera się na zakładce „Ustawienia” → „Syst
 
 ![Sekcja „Konto SUPLA”](../img/panel-konto-supla.png)
 
-Wpisz **serwer** (np. `svrXX.supla.org`, bez `https://` i portu) oraz **e-mail konta**, potem „Zapisz konto”.
+Wpisz **e-mail konta** i kliknij „Zapisz konto”. Dla publicznej chmury SUPLA zostaw pole „Serwer (opcjonalny)” puste. Jeśli używasz prywatnej instancji, wpisz w tym polu nazwę jej serwera bez `https://` i portu.
+
+Przy pustym polu klient SUPLA wysyła e-mail i identyfikator bramki (GUID) przez HTTPS, aby ustalić adres serwera w publicznej chmurze. Zapamiętuje wynik dla tego e-maila i GUID. Jeśli wyszukiwanie się nie powiedzie, możesz wpisać nazwę serwera widoczną w ustawieniach konta SUPLA.
 
 - Dane trafiają do `config/supla/account.json` (uprawnienia 600, poza repozytorium) i mają pierwszeństwo przed `SUPLA_SERVER` / `SUPLA_MAIL` z `.env`.
 - Po zapisie `supla-device` uruchamia się ponownie z nowymi danymi. Konfiguracja SUPLA powstaje dopiero, gdy istnieje co najmniej jeden kanał, więc do pierwszego parowania kontener `supla` czeka (w dzienniku: „czekam na /etc/supla-device/supla-device.yaml”).

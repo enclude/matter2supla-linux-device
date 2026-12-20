@@ -29,6 +29,7 @@ from test_wizard import BOX_ID, Env, FakeBox, Terminal, fake, wizard  # noqa: E4
 
 CHOICE = "Wybór (numer, Enter = domyślny): "
 WIFI_PASSWORD = secrets.token_urlsafe(18)
+SUPLA_MAIL = "konto@example.invalid"
 
 
 class ScreenshotEnv(Env):
@@ -79,6 +80,7 @@ def capture(base: Path) -> dict[str, str]:
             .replace(str(env.root), "/opt/matter2supla")
             .replace("192.0.2.10", "<adres-bramki>")
             .replace(BOX_ID, "<id-radia>")
+            .replace(SUPLA_MAIL, "<e-mail-konta>")
         )
 
     # Pierwsza płytka milczy do czasu wgrania, druga jest gotowa do przejęcia.
@@ -130,8 +132,12 @@ def capture(base: Path) -> dict[str, str]:
             term.expect("bez Bluetootha (urządzenia udostępnione z innej aplikacji, Matter over Wi-Fi)")
             term.expect(CHOICE)
             term.answer("")
+            term.expect("E-mail konta SUPLA: ")
+            term.answer(SUPLA_MAIL)
+            term.expect("Serwer SUPLA (opcjonalny, wpisz dla prywatnej instancji): ")
+            screenshot("konto-supla", "== 7. Konto SUPLA")
+            term.answer("")
             term.dialog([
-                ("Serwer SUPLA (np. svr1.supla.org): ", ""),
                 ("Włączyć import .m2s, odtwarzanie kopii i stan początkowy z panelu? (t/N): ", ""),
                 ("Zmienić te ustawienia? (t/N): ", ""),
             ])
@@ -217,17 +223,22 @@ strong {{ color: #91e6ba; font-weight: inherit; }}
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--chromium", help="ścieżka do programu Chromium, jeśli nie używasz wersji z Playwright")
+    parser.add_argument("--only", nargs="+", help="nazwy zrzutów bez prefiksu kreator- i końcówki .png")
     args = parser.parse_args()
     if os.geteuid() == 0:
         raise SystemExit("Uruchom generator bez sudo.")
     with TemporaryDirectory(prefix="m2s-wizard-screens-") as tmp:
         base = Path(tmp)
         screens = capture(base)
+        if args.only and (unknown := set(args.only) - screens.keys()):
+            parser.error("nieznane zrzuty: " + ", ".join(sorted(unknown)))
         preview = base / "terminal.html"
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(executable_path=args.chromium)
             page = browser.new_page(viewport={"width": 1184, "height": 720}, device_scale_factor=1.5)
             for name, transcript in screens.items():
+                if args.only and name not in args.only:
+                    continue
                 preview.write_text(html_for_screen(transcript), encoding="utf-8")
                 page.goto(preview.as_uri())
                 page.evaluate("document.fonts.ready")
