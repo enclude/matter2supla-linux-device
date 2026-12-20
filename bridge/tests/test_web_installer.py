@@ -281,6 +281,9 @@ async def test_real_https_browser_first_start(tmp_path):
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.set_default_timeout(12000)
             await page.goto(url)
+            for width in (320, 412):
+                await page.set_viewport_size({"width": width, "height": 915})
+                assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             await page.get_by_label("Kod instalacji").fill(code)
             await page.get_by_role("button", name="Rozpocznij konfigurację").click()
             await page.get_by_role("heading", name="Jak chcesz zacząć?").wait_for()

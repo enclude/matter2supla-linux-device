@@ -181,6 +181,7 @@ details[open] summary { margin-bottom: 12px; }
 }
 .diagram-link { margin-top: 0; }
 @media (max-width: 380px) {
+  .secure .local-label { display: none; }
   .actions { flex-wrap: wrap; }
   .actions button { padding-inline: 9px; }
 }
