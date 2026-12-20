@@ -98,6 +98,12 @@ Tabela opisuje zgodność od wersji 0.9.0. Typ grupy wyznacza format komunikató
 - Polecenia ustawienia temperatury wymagają trybu z nastawą i kroku 0,5°C w zakresie 16-30°C ograniczonym do możliwości modułu. Stan może zawierać inną nastawę z pilota. W trybie AUTO dwa progi z SUPLA dają jedną nastawę po uśrednieniu i zaokrągleniu.
 - Po dodaniu termometru `thermometer_channel` w konfiguracji termostatu zawiera jego numer. Usunięcie powiązania nie zmienia numeru termostatu. Procedurę testu MQTT i SRPC opisuje [instrukcja testów rozszerzeń](https://github.com/enclude/matter2supla-linux-device/blob/main/supla-device/tests/README.md).
 
+### Polecenia termostatu
+
+W kanale HVAC (`422`) `Mode=0` oznacza zmianę nastawy. Dla aktywnego trybu i obydwu flag (`Flags=3`) poprawna temperatura chłodzenia przy zerowej temperaturze grzania wybiera `COOL`. Odwrotna para wybiera `HEAT`. Przy tym samym trybie służy do tego `TEMP`. Dla wyłączonego urządzenia sama nastawa jest odrzucana.
+
+Konfiguracja typu 2 przenosi cztery programy i 672 kwadranse. `Mode=9` włącza program tygodniowy, `Mode=10` przywraca ostatni tryb ręczny. Plan i poprzednie ustawienie są w pamięci trwałej klienta SUPLA, związane z numerem kanału i tematem poleceń. Program korzysta z tych samych poleceń MQTT. Flaga programu opisuje wybór sterowania, a tryb i temperaturę potwierdza klimatyzator. Po utracie sesji MQTT wymagany jest nowy odczyt. Prędkość nawiewu ustawia bezpośrednio łącznik przez LAN.
+
 ## Licznik energii
 
 Licznik energii (`meter`) publikuje na `m2s/<node>/<endpoint>/meter/state` (retained) JSON z pomiarami, np. `{"voltage": 230.0, "current": 8.002, "power": 1840.5, "energy": 2.5}` (V, A, W, kWh), albo pusty komunikat, gdy urządzenie jest niedostępne. Licznik nie ma tematu komend.

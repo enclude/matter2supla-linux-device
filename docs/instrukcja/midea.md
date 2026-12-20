@@ -41,9 +41,11 @@ Autoryzacja zapisuje dostęp do sterowania w panelu. Nowe kanały SUPLA powstan�
 
 Wybierz „Tryb pracy” i naciśnij „Zastosuj”. W trybie automatycznym, ogrzewaniu i chłodzeniu możesz też zmienić „Temperaturę zadaną (°C)” co 0,5°C. Zakres mieści się w 16-30°C i zależy od klimatyzatora. Dostępne tryby wynikają z możliwości urządzenia.
 
-Panel pokazuje aktualny tryb, nastawę oraz temperatury w pokoju i na zewnątrz, jeśli moduł przekazuje te pomiary. Bramka odczytuje stan co około 15 s. „Odśwież stan” wykonuje odczyt od razu. Nazwę zmienisz w „Zarządzaj połączeniem”. Prędkość nawiewu i położenie żaluzji ustawiaj z pilota klimatyzatora.
+Panel pokazuje aktualny tryb, nastawę oraz temperatury w pokoju i na zewnątrz, jeśli moduł przekazuje te pomiary. Bramka odczytuje stan co około 15 s. „Odśwież stan” wykonuje odczyt od razu. Nazwę zmienisz w „Zarządzaj połączeniem”. Położenie żaluzji ustawisz z pilota.
 
-![Dwa klimatyzatory w panelu, z kanałami SUPLA i bez kanałów](../img/panel-midea-sterowanie.png)
+**Prędkość wentylatora** wybierzesz w panelu, jeśli klimatyzator udostępnia regulację w wybranym trybie. Lista pokazuje biegi rozpoznane dla danego modelu. Jeśli dostępna jest opcja „Własna (%)”, wybierz ją i wpisz od 1 do 100. Kliknij „Zastosuj” i sprawdź wynik w tabeli nad formularzem. Wyłączenie i osuszanie nie udostępniają zmiany obrotów. Do sterowania nawiewem wystarczy panel bramki. Termostat SUPLA nie ma osobnego suwaka prędkości.
+
+![Prędkość wentylatora z listy biegów i w procentach dla dwóch klimatyzatorów](../img/panel-midea-sterowanie.png)
 
 ![Karta klimatyzatora z odczytem i sterowaniem na telefonie](../img/panel-midea-telefon.png){ width="390" }
 
@@ -57,10 +59,33 @@ Termometr dodasz też później przyciskiem „Dodaj termometr do SUPLA…”. W
 
 ![Termostat Midea i powiązany termometr na liście kanałów SUPLA](../img/panel-midea-kanaly.png)
 
-Łącznik przekazuje do SUPLA dostępność, stan włączenia, tryb i nastawę po odczycie z klimatyzatora. Klimatyzator reguluje temperaturę według jednej nastawy. Gdy w trybie automatycznym SUPLA wyśle dwa progi, bramka obliczy średnią i zaokrągli ją do kroku 0,5°C. Bramka nie obsługuje programów tygodniowych ani poleceń czasowych termostatu.
+Łącznik przekazuje do SUPLA dostępność, stan włączenia, tryb i nastawę po odczycie z klimatyzatora. Klimatyzator reguluje temperaturę według jednej nastawy. Gdy w trybie automatycznym SUPLA wyśle dwa progi, bramka obliczy średnią i zaokrągli ją do kroku 0,5°C. Od wersji 0.13.1 termostat obsługuje tryb ręczny i program tygodniowy. Polecenia z czasem działania (timer) są odrzucane.
+
+### Sterowanie ręczne
+
+Wybierz tryb pracy i temperaturę. Jeśli w SUPLA Cloud zmieniasz **same nastawy** włączonego urządzenia, wypełnij pole odpowiadające wybranemu trybowi.
+
+| Nastawa grzania | Nastawa chłodzenia | Co zrobi bramka, gdy Cloud prześle obydwa pola |
+| --- | --- | --- |
+| 0 | 23°C | Wybierze chłodzenie i 23°C. |
+| 21°C | 0 | Wybierze grzanie i 21°C. |
+| 21°C | 25°C | Zachowa tryb. Przy grzaniu wybierze 21°C, przy chłodzeniu 25°C, w automatycznym 23°C. |
+| 0 | 0 | Odrzuci polecenie zmiany temperatury. |
+
+Zero oznacza tu puste pole wysłane przez Cloud. Sama zmiana temperatury nie uruchomi wyłączonego klimatyzatora. Włącz go osobnym poleceniem lub wybierz tryb pracy. Gdy wysyłasz pojedynczą nastawę bez drugiego pola, dopasuj ją do bieżącego trybu.
+
+### Program tygodniowy
+
+1. W SUPLA otwórz termostat i wybierz „Tydzień”. Ustaw do czterech programów grzania, chłodzenia lub pracy automatycznej. Przypisz je do kwadransów poszczególnych dni.
+2. Zapisz plan. Samo zapisanie planu w trybie ręcznym nie włącza automatycznego sterowania.
+3. Na ekranie ogólnym wybierz „Program”. **Pusty kwadrans oznacza wyłączenie.** Nowy plan ma wszystkie kwadranse puste. Przed włączeniem sprawdź zwłaszcza bieżącą godzinę.
+4. Wybierz „Ręczny”, żeby wrócić do ostatniego zapamiętanego trybu i nastawy sprzed programu. Gdy takiego ustawienia jeszcze nie ma, bramka wyśle polecenie włączenia. Bezpośrednia zmiana trybu lub temperatury przez SUPLA również kończy pracę według planu.
+
+Program wykonuje usługa `supla` według strefy `TZ` z pliku `.env` (domyślnie `Europe/Warsaw`). Po restarcie czeka na świeży stan jednostki i stosuje bieżący kwadrans. Zmiana na pilocie klimatyzatora lub bezpośrednio w panelu bramki nie wyłącza programu SUPLA. Przy kolejnej zmianie ustawień w planie program może ją zastąpić.
 
 ## Gdy urządzenie nie odpowiada
 
+- Jeśli z panelu i SUPLA Cloud można sterować, a aplikacja stale ładuje „Ogólne”, sprawdź wersję usługi `supla` i otwórz termostat ponownie po rejestracji bramki. Od 0.13.1 bramka przekazuje konfigurację termostatu i tygodnia. „Historia” wymaga też powiązanego termometru i pomiarów zapisanych w chmurze.
 - Jeśli lista jest pusta, sprawdź połączenie Wi-Fi klimatyzatora i wpisz jego adres IP. Automatyczne wyszukiwanie używa rozgłoszeń w sieci lokalnej. W osobnej sieci lub przy izolacji klientów Wi-Fi sprawdź dostęp bramki do urządzenia przez UDP na portach `6445` i `20086` oraz TCP na porcie `6444`.
 - Wynik wyszukiwania jest ważny 5 minut. W razie potrzeby powtórz wyszukiwanie. Jeśli konto nie widzi urządzenia, sprawdź wybór aplikacji i powiązanie klimatyzatora w aplikacji producenta.
 - Po nieudanym odczycie bramka oznacza urządzenie jako niedostępne i ponawia odczyty. Jeśli przestaną napływać komunikaty z łącznika, ważność ostatniego stanu w SUPLA wygasa po 45 s. Brak odczytu temperatury pokojowej dotyczy tylko termometru.
@@ -75,4 +100,4 @@ Sterowanie i odczyty działają w sieci lokalnej. Bramka zapisuje dane dostępu 
 
 ## Stan sprawdzenia
 
-20 grudnia 2026 r. klimatyzator AC V3 odpowiedział po IP z WSL i kontenera Proxmox LXC. Samo rozgłoszenie nie dało odpowiedzi w tej sieci. Wyszukiwanie w WSL z tym adresem na liście znanych urządzeń wykryło moduł w 3 s. Panel sprawdzono w Chromium z API bramki i atrapą klimatyzatora. Kanały sprawdzono z lokalnym brokerem MQTT i testowym serwerem protokołu SUPLA. Zrzuty pokazują dane przykładowe. Logowanie do rzeczywistego konta Midea, działanie pilota razem z bramką i sterowanie z aplikacji SUPLA wymagają potwierdzenia na sprzęcie.
+20 grudnia 2026 r. klimatyzator AC V3 odpowiedział po IP z WSL i kontenera Proxmox LXC. Samo rozgłoszenie nie dało odpowiedzi w tej sieci. Wyszukiwanie w WSL z tym adresem na liście znanych urządzeń wykryło moduł w 3 s. Panel sprawdzono w Chromium z API bramki i atrapą klimatyzatora. Kanały sprawdzono z lokalnym brokerem MQTT i testowym serwerem protokołu SUPLA. Na działającej bramce z 0.13.0 i poprawką wymiany konfiguracji potwierdzono odczyty dwóch klimatyzatorów oraz włączanie i wyłączanie jednego z SUPLA Cloud. Wersję 0.13.1 sprawdzono na symulowanych poleceniach SUPLA, w tym obie nastawy z zerem, zapis tygodnia, restart usługi i powrót do ręcznej nastawy. Zrzuty pokazują dane przykładowe. Sterowanie z telefonu, nawiew i wykonanie tygodnia na rzeczywistym klimatyzatorze wymagają jeszcze potwierdzenia.

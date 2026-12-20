@@ -126,10 +126,10 @@ Od wersji 0.13.0 [integracja Midea](../instrukcja/midea.md) obsługuje klimatyza
 
 | Funkcja | Typ w bramce | Kanał SUPLA |
 | --- | --- | --- |
-| Tryb pracy i nastawa | `midea_ac` | termostat HVAC grzania i chłodzenia |
+| Tryb pracy i nastawa | `midea_ac` | termostat HVAC grzania i chłodzenia, obsługa ręczna i program tygodniowy |
 | Pomiar temperatury w pokoju | `midea_temp` | termometr przypisany do termostatu |
 
-Na sprzęcie potwierdzono wykrycie AC V3 po IP. [Zakres prób](../instrukcja/midea.md#stan-sprawdzenia) obejmuje też odczyty z atrap, panel i protokół SUPLA.
+Prędkość wentylatora ustawisz w panelu bramki, zależnie od modelu i trybu. Na sprzęcie potwierdzono wykrycie AC V3 po IP. [Zakres prób](../instrukcja/midea.md#stan-sprawdzenia) obejmuje też odczyty z atrap, panel i protokół SUPLA.
 
 ## Urządzenia Matter na Wi-Fi
 
