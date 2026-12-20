@@ -216,12 +216,28 @@ Wybierz „Sieć” → „Zigbee”, żeby sprawdzić kanał i liczbę urządze
 1. Wybierz „Kanały” → „Dodaj urządzenie” → „Zigbee”. W formularzu „Dodaj urządzenie Zigbee” opcjonalnie wpisz nazwę. W polu „Po sparowaniu” wybierz, co ma się stać po dołączeniu urządzenia, np. „Osobny kanał SUPLA”, dodanie do grupy świateł albo „Bez kanału SUPLA”.
 2. „Otwórz sieć na 5 min”, potem wprowadź urządzenie w tryb parowania według jego instrukcji (zwykle przytrzymanie przycisku albo kilkukrotne włączenie i wyłączenie zasilania).
    Przycisk odlicza czas do końca okna; „Zamknij sieć” kończy je wcześniej. Jedno otwarcie sieci w Zigbee trwa najwyżej 254 s, więc dłuższe okno łącznik przedłuża sam - otwiera sieć ponownie 30 s przed końcem poprzedniego otwarcia.
-3. Lista „Ostatnio dołączały” pokazuje postęp: dołącza, rozpoznawanie, gotowe. Rozpoznanie trwa zwykle kilkanaście sekund; urządzenie na baterii trzeba czasem budzić przyciskiem. Kliknij „Lista urządzeń Zigbee”, aby przejść do sparowanych urządzeń.
+3. Obserwuj listę „Ostatnio dołączały”. Poczekaj na „gotowe”, potem kliknij „Lista urządzeń Zigbee” i sprawdź model.
 
-**Urządzenia na baterii przy radiu Ziggurat (płytka ESP z `ot_rcp` przy USB albo wycofane pudełko z samym radiem) parować obok bramki, przy wyłączonych routerach Zigbee w pobliżu** (np. żarówkach wyjętych z prądu). Zaobserwowane 2026-12-18 przy pilocie IKEA TRADFRI E1743 i pudełku Zigbee:
+### Gdy parowanie trwa zbyt długo
+
+Adres IEEE oznacza, że bramka odebrała zgłoszenie urządzenia. Potrzebuje jeszcze jego opisu, żeby rozpoznać model i funkcje.
+
+- **Po 45 s nadal brak potwierdzenia rozpoznania** - bramka czeka na wynik. Urządzenie na baterii wybudź krótkim naciśnięciem przycisku.
+- **Nie udało się odczytać opisu urządzenia** - pierwsza próba odczytu opisu węzła (`Node Descriptor`) nie powiodła się. Wybudź urządzenie i sprawdź, czy pojawiło się na liście urządzeń Zigbee.
+- **Nie udało się zakończyć rozpoznawania** - bramka zna już opis węzła. Sprawdź szczegóły urządzenia, jeśli jest na liście.
+
+Po 10 min bez postępu wpis znika z historii parowania. Bramka nadal może odebrać spóźnioną odpowiedź. Ukrycie wpisu nie usuwa urządzenia z sieci.
+
+**Pilot IKEA TRÅDFRI E1743** działa bez osobnego kanału SUPLA. Przy parowaniu wybierz „Bez kanału SUPLA”. Jeśli pilot nie został rozpoznany, najpierw naciśnij krótko przedni przycisk. Jeśli musisz ponownie sparować pilot, otwórz sieć i postępuj według [instrukcji E1743](https://www.zigbee2mqtt.io/devices/E1743.html). Cztery szybkie naciśnięcia przycisku przy baterii resetują pilot. W trakcie rozpoznawania wybudzaj go krótkimi naciśnięciami z przodu. Po sparowaniu naciśnij przycisk i sprawdź ostatni gest w [Akcje → Piloty](akcje-lokalne.md#piloty).
+
+### Starsze radio Ziggurat
+
+Poniższe uwagi dotyczą wyłącznie **Ziggurat** (płytka ESP z `ot_rcp` przy USB albo wycofane pudełko z samym radiem). W tym wariancie paruj urządzenia na baterii obok bramki, przy wyłączonych routerach Zigbee w pobliżu (np. żarówkach wyjętych z prądu). Zaobserwowane 2026-12-18 przy pilocie IKEA TRADFRI E1743 i pudełku Zigbee:
 
 - dołączenie przez router (żarówkę) się nie udaje - Ziggurat 0.5.1 (najnowszy obraz) odrzuca niezaszyfrowane zgłoszenie dołączenia od routera, który ma własny klucz łącza (`Dropping unencrypted Update-Device from router ... that holds a unique link key`), a router po chwili zgłasza `IndirectTransactionExpiry`. To otwarty błąd stosu Ziggurat (zgłoszenie [zigpy/ziggurat#164](https://github.com/zigpy/ziggurat/issues/164), dotyczy routerów różnych producentów), bez ustawienia, które by go wyłączało; łącznik nie ma na to wpływu;
 - dołączenie bezpośrednio do koordynatora kończyło się `Association response ... was not extracted: indirect transaction expired before ... polled`: urządzenie uśpione pyta o odpowiedź ok. 0,5 s po zgłoszeniu i patrzy na bit „ramka czeka” w potwierdzeniu, a wpis, który ten bit włącza, przychodził od serwera przez Wi-Fi za późno. Od firmware pudełka `v0.5.1-286` pudełko samo dopisuje adres z każdego zgłoszenia (Association Request) do tabeli oczekujących ramek, zanim prześle ramkę do serwera (w konsoli płytki: `Association Request od ... - adres w tabeli oczekujących ramek`). Wdrożone na bramce testowej; skuteczność przy pilocie jeszcze niesprawdzona. Zostaje drugie ograniczenie: ramkę dla urządzenia uśpionego serwer wysyła dopiero po zobaczeniu jego zapytania, a urządzenie czeka na nią zwykle kilkadziesiąt milisekund. Przez pudełko droga w tę stronę trwa ok. 100-600 ms (ping z bramki: średnio 135 ms z oszczędzaniem energii Wi-Fi, 132 ms bez), przez USB kilka. Dlatego urządzenia uśpione mogą nie działać z pudełkiem Zigbee bezpośrednio przy koordynatorze także po tej poprawce - autor Ziggurat opisuje połączenie `tcp://` jako przeznaczone do łącza przewodowego, Wi-Fi jako niezalecane. Przy płytce ESP przy USB tego ograniczenia nie ma.
+
+### Po sparowaniu
 
 Kanał SUPLA powstaje dopiero wtedy, gdy rodzaj urządzenia jest pewny (kanału nie da się później zmienić). Urządzenie nieobsługiwane zostaje w sieci bez kanału, na liście [Urządzenia bez kanału](kanaly.md#urządzenia-bez-kanału) i na [liście urządzeń Zigbee](#lista-urządzeń-zigbee), z przyciskiem „Diagnostyka”. Gdy w oknie parowania dołączy kilka urządzeń, wybór i nazwa (z kolejnym numerem) dotyczą wszystkich.
 
