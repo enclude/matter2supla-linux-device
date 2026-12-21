@@ -237,7 +237,10 @@
   .line .sum .sub { display: block; font-size: 12px; color: var(--muted); }
   .sw { display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 1px solid #888; vertical-align: -2px; margin-right: 6px; }
   .line .actions { align-items: center; flex-wrap: nowrap; }
+  .line.switch-line > .actions { flex-wrap: wrap; }
   .line .actions button { white-space: nowrap; }
+  .switch-status.notice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 6px 0 0 42px; }
+  .switch-status span { flex: 1 1 170px; min-width: 0; overflow-wrap: anywhere; }
   button.more { font-size: 12px; padding: 4px 9px; }
   .item.unavailable .title, .item.unavailable .meta, .item.detached .title { color: #8a8a8a; }
   .item.child { background: var(--soft); border-top: 1px solid var(--line); }
@@ -443,6 +446,9 @@
     .line.no-sum { grid-template-areas: "chan info info tg" ". actions actions actions"; }
     .line.cand.no-sum { grid-template-areas: "chan info" ". actions"; }
     .line.no-sum .actions { justify-content: flex-start; }
+    .line.switch-line { grid-template-columns: 30px minmax(0, 1fr) 48px; grid-template-areas: "chan info tg" ". sum sum" ". actions actions"; }
+    .line.switch-line > .actions { justify-content: flex-start; }
+    .switch-status.notice { margin-left: 0; }
     .ctls { margin-left: 0; gap: 0 20px; }
     .ctls .sl { flex-basis: 100%; max-width: none; }
     details.members { margin-left: 40px; }
@@ -2174,7 +2180,56 @@ function findButton(dev) {
   return find;
 }
 
-function toggleSwitch(dev, key) {
+const switchCommands = new Map();  // Klucz węzła i endpointu pozostaje ten sam po odświeżeniu lub dodaniu kanału.
+const zigbeeSwitchKey = (dev) => dev.transport === "zigbee" && (dev.type === "onoff" || LIGHT_KINDS.includes(dev.type))
+  ? `${dev.node_id}/${dev.endpoint}` : null;
+
+function renderSwitchStatus(item, command) {
+  const box = item.querySelector(".switch-status");
+  const input = item.querySelector(".switch input");
+  input.disabled = input.dataset.disabled === "true" || Boolean(command?.pending);
+  box.classList.toggle("notice", Boolean(command));
+  box.classList.toggle("warn", Boolean(command?.pending));
+  box.classList.toggle("bad", Boolean(command?.error));
+  box.firstChild.textContent = command?.pending ? (command.target === "on" ? "Włączanie…" : "Wyłączanie…") : command?.error || "";
+  box.lastChild.hidden = !command?.error;
+}
+
+function refreshSwitchRows(key) {
+  for (const item of document.querySelectorAll(`[data-zigbee-switch="${CSS.escape(key)}"]`)) {
+    renderSwitchStatus(item, switchCommands.get(key));
+  }
+}
+
+async function sendZigbeeSwitch(dev, key, target) {
+  if (switchCommands.get(key)?.pending) return;
+  const command = { pending: true, target, state: dev.state };
+  switchCommands.set(key, command);
+  refreshSwitchRows(key);
+  try {
+    await post(devUrl(dev, "command"), { command: target });
+    await refresh(true);
+    switchCommands.delete(key);
+  } catch (err) {
+    command.pending = false;
+    command.error = err.message;
+  }
+  refreshSwitchRows(key);
+}
+
+function clearOutdatedSwitchErrors(state) {
+  if (!switchCommands.size) return;
+  for (const dev of [...state.devices, ...state.candidates.map(c => c.control).filter(Boolean)]) {
+    const key = zigbeeSwitchKey(dev);
+    const command = switchCommands.get(key);
+    if (command?.error && ["on", "off"].includes(dev.state) && dev.state !== command.state) {
+      switchCommands.delete(key);
+      refreshSwitchRows(key);
+    }
+  }
+}
+
+function toggleSwitch(dev, key, zigbeeKey) {
   // Jeden przełącznik pokazuje stan i go zmienia; faktyczny stan wraca z urządzenia przy odświeżeniu.
   // Licznik i czujniki tylko raportują stan, roleta ma przyciski otwórz / stop / zamknij.
   if (dev.can_command === false || isCover(dev)) return null;
@@ -2184,7 +2239,14 @@ function toggleSwitch(dev, key) {
   input.checked = dev.state === "on";
   input.disabled = dev.state === "unavailable" || dev.state === "free" || (dev.detached && !dev.virtual) || readOnly();
   input.setAttribute("aria-label", (dev.state === "on" ? "Wyłącz: " : "Włącz: ") + devLabel(dev));
-  input.onchange = () => act(() => post(devUrl(dev, "command"), { command: input.checked ? "on" : "off" }));
+  if (zigbeeKey) input.dataset.disabled = String(input.disabled);
+  input.onchange = () => {
+    const command = input.checked ? "on" : "off";
+    if (zigbeeKey) {
+      input.checked = dev.state === "on";
+      if (!input.disabled) sendZigbeeSwitch(dev, zigbeeKey, command);
+    } else act(() => post(devUrl(dev, "command"), { command }));
+  };
   toggle.title = readOnly() ? "Panel bez hasła - tylko podgląd" : dev.state === "unavailable" ? "Urządzenie niedostępne" : (dev.state === "on" ? "Wyłącz" : "Włącz");
   toggle.append(input, el("span", "knob"));
   return toggle;
@@ -2913,11 +2975,31 @@ function deviceItem(dev, options = {}) {
   more.onclick = toggleDetails;
   actions.append(more);
   const tg = el("div", "tg");
-  const toggle = dev.transport !== "midea" && toggleSwitch(dev, key);
+  const zigbeeKey = zigbeeSwitchKey(dev);
+  const toggle = dev.transport !== "midea" && toggleSwitch(dev, key, zigbeeKey);
   if (toggle) tg.append(toggle);
   if (!state.text) line.classList.add("no-sum");
   line.append(info, chan, sum, actions, tg);
   item.append(line);
+  if (zigbeeKey && toggle) {
+    line.classList.add("switch-line");
+    item.dataset.zigbeeSwitch = zigbeeKey;
+    const status = el("div", "switch-status");
+    const message = el("span");
+    message.id = "switch-status-" + key;
+    message.setAttribute("role", "status");
+    toggle.firstChild.setAttribute("aria-describedby", message.id);
+    const close = el("button", "more", "Zamknij");
+    close.type = "button";
+    close.setAttribute("aria-label", "Zamknij komunikat: " + devLabel(dev));
+    close.onclick = () => {
+      switchCommands.delete(zigbeeKey);
+      refreshSwitchRows(zigbeeKey);
+    };
+    status.append(message, close);
+    item.append(status);
+    renderSwitchStatus(item, switchCommands.get(zigbeeKey));
+  }
   if (inlineControls) {
     if (isLight(dev)) item.append(lightControls(dev, options.child ? key : undefined));
     else if (isCover(dev)) item.append(coverControls(dev));
@@ -3877,6 +3959,7 @@ $("matter-dev-filter").addEventListener("input", () => renderMatterDevices(lastS
 
 function render(state) {
   lastState = state;
+  clearOutdatedSwitchErrors(state);
   renderDtsu(state.dtsu);
   renderMidea(state.midea);
   // Odłączony licznik nadal ma kanał i historię pomiarów.

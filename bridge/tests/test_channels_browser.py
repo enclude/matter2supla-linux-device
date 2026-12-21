@@ -17,8 +17,8 @@ from aiohttp import web
 
 playwright_api = pytest.importorskip("playwright.async_api")
 
-from m2s_bridge.config import parse_config
-from m2s_bridge.manager import Manager
+from m2s_bridge.config import parse_config, zigbee_key
+from m2s_bridge.manager import Manager, ManagerError
 from m2s_bridge.panel_listener import PanelListener
 from m2s_bridge.web import create_app
 
@@ -432,6 +432,122 @@ async def test_imported_devices_without_channels(tmp_path):
         await runner.cleanup()
 
 
+@pytest.mark.parametrize("width", [320, 412, 1440])
+async def test_zigbee_switch_status_during_refresh(tmp_path, monkeypatch, width):
+    manager, client, runner, listener = await panel(tmp_path, PANEL_PASSWORD, auto_add=False)
+    plug = zigbee_key("00:11:22:33:44:55:66:01")
+    lamp = zigbee_key("00:11:22:33:44:55:66:02")
+    plug_attrs = {"0/40/3": "Gniazdko testowe", "1/3/0": 0, "1/6/0": False}
+    lamp_attrs = {"0/40/3": "Lampa testowa", "1/6/0": True, "1/8/0": 120, "1/768/7": 370}
+    releases = [asyncio.Event() for _ in range(3)]
+    lamp_release = asyncio.Event()
+    plug_calls = []
+    error = "Zigbee: brak potwierdzenia odbioru (0xA7). <b>Sprawdź połączenie.</b>"
+    try:
+        await manager.core.zigbee_connected(client, {
+            plug: {"available": True, "attributes": plug_attrs},
+            lamp: {"available": True, "attributes": lamp_attrs},
+        })
+        lamp_device = await manager.add_device(lamp, 1)
+        plug_name = next(c["control"]["name"] for c in manager.snapshot()["candidates"] if c["node_id"] == str(plug))
+
+        async def command(name, value):
+            if name == lamp_device.name:
+                assert value == "off"
+                await lamp_release.wait()
+                await manager.core.zigbee_node(lamp, {"available": True, "attributes": {**lamp_attrs, "1/6/0": False}})
+            else:
+                assert name == plug_name
+                plug_calls.append(value)
+                await releases[len(plug_calls) - 1].wait()
+                raise ManagerError(error)
+
+        monkeypatch.setattr(manager, "device_command", command)
+        async with playwright_api.async_playwright() as p:
+            browser = await browser_or_skip(p)
+            page = await browser.new_page(viewport={"width": width, "height": 900}, has_touch=width < 720, is_mobile=width < 720)
+            page.set_default_timeout(6000)
+            dialogs = []
+
+            async def close_dialog(dialog):
+                dialogs.append(dialog.message)
+                await dialog.dismiss()
+
+            page.on("dialog", close_dialog)
+            base = f"http://127.0.0.1:{listener.ports[0]}"
+            await page.goto(base + "/login")
+            await page.fill("#password", PANEL_PASSWORD)
+            await page.click("button")
+            await page.wait_for_url(base + "/")
+            await page.goto(base + "/#kanaly")
+            row = page.locator("#candidates .item", has_text="Gniazdko testowe")
+            switch = row.get_by_role("switch")
+            summary = row.locator(".sum")
+            status = row.get_by_role("status")
+            expect = playwright_api.expect
+            await expect(summary).to_have_text("wyłączone")
+            assert await summary.evaluate("""e => {
+              const range = document.createRange();
+              range.selectNodeContents(e);
+              return range.getClientRects().length === 1;
+            }""")
+            assert await row.locator(".line").evaluate("e => e.scrollWidth <= e.clientWidth")
+
+            await switch.click()
+            await expect(status).to_have_text("Włączanie…")
+            await expect(switch).to_be_disabled()
+            await expect(switch).not_to_be_checked()
+            await row.locator(".switch").click(force=True)  # ponowne kliknięcie w obszar zablokowanego przełącznika
+            old_row = await row.element_handle()
+            await page.wait_for_function("e => !e.isConnected", arg=old_row)
+            await expect(status).to_have_text("Włączanie…")
+            await expect(switch).to_be_disabled()
+            assert plug_calls == ["on"]
+
+            lamp_row = page.locator("#devices .item", has_text="Lampa testowa")
+            other = lamp_row.get_by_role("switch")
+            await other.click()
+            await expect(lamp_row.locator(".switch-status").get_by_role("status")).to_have_text("Wyłączanie…")
+            await expect(other).to_be_checked()
+            lamp_release.set()
+            await expect(other).not_to_be_checked()
+            await expect(other).to_be_enabled()
+            await expect(status).to_have_text("Włączanie…")
+
+            releases[0].set()
+            await expect(status).to_have_text(error)
+            await expect(status.locator("b")).to_have_count(0)
+            old_row = await row.element_handle()
+            await page.wait_for_function("e => !e.isConnected", arg=old_row)
+            await expect(status).to_have_text(error)
+            await expect(summary).to_have_text("wyłączone")
+            assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+            await switch.click()
+            await expect(status).to_have_text("Włączanie…")
+            releases[1].set()
+            await expect(status).to_have_text(error)
+            await row.get_by_role("button", name="Zamknij komunikat: Gniazdko testowe").click()
+            await expect(status).to_be_empty()
+
+            await switch.click()
+            await expect(status).to_have_text("Włączanie…")
+            releases[2].set()
+            await expect(status).to_have_text(error)
+            await manager.core.zigbee_node(plug, {"available": True, "attributes": {**plug_attrs, "1/6/0": True}})
+            await expect(switch).to_be_checked()
+            await expect(status).to_be_empty()
+            assert plug_calls == ["on", "on", "on"]
+            assert not dialogs
+            await browser.close()
+    finally:
+        lamp_release.set()
+        for release in releases:
+            release.set()
+        await listener.close()
+        await runner.cleanup()
+
+
 async def test_manual_grillplats_pair_and_dual_relay_choice(tmp_path):
     from test_meter import plug_node
     from test_relay_cover import relay_node
@@ -485,8 +601,6 @@ async def test_manual_grillplats_pair_and_dual_relay_choice(tmp_path):
 
 
 async def test_remote_last_gesture_while_editing(tmp_path):
-    from m2s_bridge.config import zigbee_key
-
     manager, _, runner, listener = await panel(tmp_path, PANEL_PASSWORD, auto_add=False)
     try:
         key = zigbee_key("00:11:22:33:44:55:66:77")
