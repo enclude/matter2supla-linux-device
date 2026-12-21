@@ -22,7 +22,7 @@ Po zapisie przejdź do „Kanały” → „Urządzenia bez kanału”. Gdy licz
 
 ## Energia w SUPLA
 
-W wersji rozwojowej możesz wysyłać na ten sam kanał również **energię czynną pobraną z sieci i oddaną do sieci**. W wersjach 0.13.1 i 0.13.2 oba wskazania w kWh są dostępne tylko w panelu bramki. Po aktualizacji opcja pozostaje domyślnie wyłączona.
+Od wersji 0.13.3 możesz wysyłać na ten sam kanał również **energię czynną pobraną z sieci i oddaną do sieci**. W wersjach 0.13.1 i 0.13.2 oba wskazania w kWh są dostępne tylko w panelu bramki. Po aktualizacji opcja pozostaje domyślnie wyłączona.
 
 1. W panelu otwórz „Ustawienia” → „System” → „Licznik trójfazowy DTSU”.
 2. Zaznacz **„Przekazuj energię pobraną i oddaną do SUPLA (kWh)”** i kliknij „Zapisz”. Zostaw dotychczasowy profil faz. Bramka zacznie wysyłać oba stany przy kolejnym świeżym odczycie.

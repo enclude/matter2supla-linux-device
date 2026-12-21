@@ -4,13 +4,15 @@ Nowe wersje bramki to obrazy kontenerów `bridge` i `supla-device` w GitHub Cont
 
 **Masz już działającą bramkę?** Użyj zwykłej aktualizacji. Nowy [instalator WWW](../pierwsze-kroki/instalacja-www.md) służy wyłącznie do pierwszej instalacji. Aktualizacja nie włącza go ani nie rozpoczyna importu.
 
+**Wersja [0.13.3](../wydania/v0.13.3.md)** pozwala przekazywać do SUPLA [energię pobraną i oddaną w kWh](dtsu.md#energia-w-supla). Zwykła aktualizacja obejmuje obie wymagane usługi. Odśwież panel i włącz opcję w ustawieniach DTSU, jeśli chcesz widzieć te wartości w SUPLA. Dotychczasowy kanał i profil faz pozostają bez zmian.
+
 **Wersja [0.13.2](../wydania/v0.13.2.md)** poprawia [rozjaśnianie IKEA TRÅDFRI](kanaly.md#dlaczego-jasność-po-włączeniu-mogła-spaść-ze-100-do-kilku-procent) i zachowuje w SUPLA funkcję „Znajdź” dla urządzeń chwilowo niedostępnych podczas startu. Wystarczy zaktualizować bramkę. Możesz zostawić dotychczasowe grupy i firmware radia.
 
 **Wersja [0.13.1](../wydania/v0.13.1.md)** dodaje program tygodniowy dla termostatów Midea i opcjonalny [odczyt licznika DTSU](dtsu.md). Po aktualizacji odśwież strony panelu otwarte w przeglądarce. Dotychczasowy sposób połączenia radia pozostaje bez zmian. [Przełączenie między Wi-Fi a USB](zmiana-polaczenia-radia.md) uruchamiasz osobno.
 
 **Od wersji [0.13.0](../wydania/v0.13.0.md)** możesz włączyć [klimatyzatory Midea](midea.md) w „Ustawienia” → „System”. Aktualizacja pozostawia integrację wyłączoną przy pierwszym uruchomieniu. Nie musisz zmieniać firmware radia ani dodawać kanałów.
 
-**Przejście z 0.8.0 lub 0.8.1 na 0.13.2.** Jeśli panel zgłasza „Host nie podjął zlecenia aktualizacji”, w konsoli hosta jako root wykonaj `cd /opt/matter2supla && ./host/update.sh --yes 0.13.2 </dev/null`. Skrypt wykona kopię i odświeży jednostki systemd. W poprzednich wydaniach skrypt aktualizacji z panelu nie miał prawa wykonywania.
+**Przejście z 0.8.0 lub 0.8.1 na 0.13.3.** Jeśli panel zgłasza „Host nie podjął zlecenia aktualizacji”, w konsoli hosta jako root wykonaj `cd /opt/matter2supla && ./host/update.sh --yes 0.13.3 </dev/null`. Skrypt wykona kopię i odświeży jednostki systemd. W poprzednich wydaniach skrypt aktualizacji z panelu nie miał prawa wykonywania.
 
 **Przejście z 0.6.0 na [0.7.0](../wydania/v0.7.0.md).** Użyj zwykłej aktualizacji. Zachowaj kopię z plikiem `config/supla/channels.lock.json`. Dotychczasowe kanały zachowają numery i układ w Cloud. [Podurządzenia](kanaly.md#podurządzenia-supla) pojawią się przy dodawaniu nowych urządzeń. Do [importu Z2S](zigbee.md#kopia-z-z2s-zigbee2supla) potrzebujesz też firmware koordynatora Wi-Fi z obsługą importu. Aktualizacja hosta nie wgrywa go na radio.
 

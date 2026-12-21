@@ -2,6 +2,8 @@
 
 Bramka na Linuksie łączy urządzenia **Matter** (Thread i Wi-Fi), **Zigbee**, klimatyzatory **Midea** i licznik trójfazowy **DTSU** z SUPLA Cloud. Sterujesz nimi w aplikacji SUPLA i w lokalnym panelu WWW. Kanały należą do jednego urządzenia „Matter2Supla”.
 
+**[Wydanie 0.13.3](docs/wydania/v0.13.3.md)** pozwala wysyłać do SUPLA [energię pobraną i oddaną w kWh](docs/instrukcja/dtsu.md#energia-w-supla) na dotychczasowym kanale DTSU. Opcję włączysz w ustawieniach licznika.
+
 **[Wydanie 0.13.2](docs/wydania/v0.13.2.md)** poprawia rozjaśnianie żarówek Zigbee IKEA TRÅDFRI przy zmianie barwy oraz zachowuje funkcję „Znajdź” w SUPLA podczas rozruchu bramki.
 
 **[Wydanie 0.13.1](docs/wydania/v0.13.1.md)** dodaje [odczyt DTSU](docs/instrukcja/dtsu.md), [program tygodniowy Midea](docs/instrukcja/midea.md#program-tygodniowy) i [zmianę połączenia radia między Wi-Fi a USB](docs/instrukcja/zmiana-polaczenia-radia.md). Przy sterowaniu Zigbee panel pokazuje wynik obok przełącznika. Bramka sprawdza jasność po rozjaśnieniu lampy i ponawia rozpoznawanie pilota po wybudzeniu.
@@ -104,7 +106,7 @@ Co obsługuje łącznik:
 
 | Funkcja | Stan |
 | --- | --- |
-| [Trójfazowy licznik DTSU](docs/instrukcja/dtsu.md) | Jeden kanał SUPLA dla trzech faz. W wersji rozwojowej możesz też [włączyć pobór i oddawanie w kWh](docs/instrukcja/dtsu.md#energia-w-supla). SUPLA pokazuje obie sumy całego licznika na L3. Sprawdzono odczyty z adaptera HTTP i przekazanie do testowego serwera SUPLA. |
+| [Trójfazowy licznik DTSU](docs/instrukcja/dtsu.md) | Jeden kanał SUPLA dla trzech faz. Od wersji 0.13.3 możesz też [włączyć przesyłanie obu stanów licznika w kWh](docs/instrukcja/dtsu.md#energia-w-supla). SUPLA pokazuje obie sumy całego licznika na L3. Sprawdzono odczyty z adaptera HTTP i przekazanie do testowego serwera SUPLA. |
 | [Zmiana połączenia radia](docs/instrukcja/zmiana-polaczenia-radia.md) | `sudo ./host/switch-radio.sh --plan` pokazuje porty bez otwierania ich. Zmianę połączenia tej samej płytki Thread lub Zigbee w obie strony i powrót po błędzie sprawdzono na atrapach. |
 | [Klimatyzatory Midea](docs/instrukcja/midea.md) | Opcja domyślnie wyłączona. Wykrywanie V3 po IP sprawdzono 20 grudnia 2026 r. na klimatyzatorze. Sterowanie, autoryzację, termostat i termometr pokojowy sprawdzono na atrapach z lokalnym MQTT i testowym serwerem SUPLA. |
 | [Antena XIAO ESP32-C6](docs/pierwsze-kroki/pudelko-radiowe.md#antena-xiao-esp32-c6) | Od 0.8.1. Na XIAO z `zigbee-ncp` sprawdzono 2026-12-19 zmianę w obie strony przez HTTPS i powrót po 30 s bez potwierdzenia. Panel sprawdzono w Chromium z atrapą. Zasięgu Zigbee nie mierzono. |

@@ -7,7 +7,7 @@ Bramka odczytuje trójfazowy licznik DTSU666CT z lokalnego serwera HTTP. Pomiary
 | Obszar | Stan |
 | --- | --- |
 | Odczyt i ustawienia | Osobny moduł `dtsu.py` i plik `config/dtsu.json`. Panel udostępnia próbny odczyt, zapis źródła i podgląd bieżących pomiarów. |
-| SUPLA | Jeden kanał `DtsuMeter` dodawany po potwierdzeniu przy świeżej próbce. Pomiary trzech faz i częstotliwość. W wersji rozwojowej opcjonalnie [oba stany energii czynnej na L3](#jak-przekazać-energię). |
+| SUPLA | Jeden kanał `DtsuMeter` dodawany po potwierdzeniu przy świeżej próbce. Pomiary trzech faz i częstotliwość. Od 0.13.3 opcjonalnie [oba stany energii czynnej na L3](#jak-przekazać-energię). |
 | Historia | Panel pokazuje moc oraz osobno energię pobraną i oddaną. Historia rozpoczyna się po dodaniu kanału. |
 | Adapter HTTP | 20 grudnia 2026 sprawdzono odczyty DTSU666CT z WSL co 5 s w profilu A, C, B. 21 grudnia pobrano trzy kolejne świeże próbki z dodatnimi stanami obu liczników. W czasie próby instalacja pobierała energię. |
 | Testy lokalne | Wiadomości z tych trzech próbek odtworzono przez Mosquitto w izolowanym kontenerze. Klient SUPLA przekazał do atrapy SRPC v27 obie sumy na L3, poprawną krótką wartość kanału i moce trzech faz. Na danych testowych sprawdzono też przyrost oddawania, wyłączenie kWh, utratę i powrót sesji MQTT. |
@@ -88,7 +88,7 @@ Test sprawdzał połączenie co 250 ms. Standardowy licznik robi to co 5 s. Zmia
 
 ### Jak przekazać energię
 
-W 0.13.1 i 0.13.2 obie sumy są dostępne lokalnie. W wersji rozwojowej [ustawienie w panelu](../instrukcja/dtsu.md#energia-w-supla) zapisuje `energy_on_l3` w głównym obiekcie `config/dtsu.json`. Brak pola oznacza `false`. Żądania `POST /api/dtsu/check` i `POST /api/dtsu/save` przyjmują wartość logiczną. Gdy starszy panel pomija pole, API zachowuje dotychczasowe ustawienie. Zmiana samej opcji zachowuje numer kanału, `source_revision`, wiek dotychczasowej próbki i historię. Powtórzony `em_RdTime` nie odświeża danych w MQTT.
+W 0.13.1 i 0.13.2 obie sumy są dostępne lokalnie. Od 0.13.3 [ustawienie w panelu](../instrukcja/dtsu.md#energia-w-supla) zapisuje `energy_on_l3` w głównym obiekcie `config/dtsu.json`. Brak pola oznacza `false`. Żądania `POST /api/dtsu/check` i `POST /api/dtsu/save` przyjmują wartość logiczną. Gdy starszy panel pomija pole, API zachowuje dotychczasowe ustawienie. Zmiana samej opcji zachowuje numer kanału, `source_revision`, wiek dotychczasowej próbki i historię. Powtórzony `em_RdTime` nie odświeża danych w MQTT.
 
 Po włączeniu opcji łącznik przesyła `em_ImpEp` i `em_ExpEp` w parze przez [MQTT](tematy-mqtt.md#licznik-trójfazowy-dtsu). W [protokole SUPLA](https://github.com/SUPLA/supla-core/blob/18abf34ca321b3bdad247dc5a92500791fc07ef5/supla-common/proto.h#L2056-L2103) zwykłe liczniki energii są przypisane do faz. `DtsuMeter` zaokrągla stany do 0,00001 kWh i wywołuje `setFwdActEnergy(2, ...)` oraz `setRvrActEnergy(2, ...)`. Daje to poprawne sumy i taki sam widok jak w starszym YAML. Obie sumy całego licznika widać na L3. L1 i L2 pokazują po 0 kWh. Profil faz przestawia tylko V, A, W i PF.
 
