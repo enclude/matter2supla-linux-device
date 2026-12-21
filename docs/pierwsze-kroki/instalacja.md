@@ -33,6 +33,8 @@ Następnie uruchom `sudo bash m2s-install.sh` lub **jedno** z poleceń przy sche
 
 ## Przykłady połączeń
 
+Jeśli działająca bramka ma korzystać z tej samej płytki przez inne łącze, zobacz [zmianę połączenia radia między Wi-Fi a USB](../instrukcja/zmiana-polaczenia-radia.md). Skrypt wykona kopię i zmieni konfigurację jednej płytki.
+
 ESP32-C5 i ESP32-C6 sprawdzą się w obu rolach. Zobacz [który firmware wybrać do Matter przez Thread i do Zigbee](sprzet.md#który-firmware-wybrać).
 
 Schematy pokazują połączenia po instalacji. Przy dwóch podobnych płytkach oznacz kable i gniazda przed wyborem. Dla radia na stałe przy USB wybierz unikatową nazwę w `/dev/serial/by-id/` lub ścieżkę w `/dev/serial/by-path/` związaną z gniazdem. Po restarcie `/dev/ttyUSB0` może wskazać inny port.

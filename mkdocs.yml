@@ -95,6 +95,7 @@ nav:
       - "Akcje lokalne: piloty i reguły": instrukcja/akcje-lokalne.md
       - Powiadomienia: instrukcja/powiadomienia.md
       - Zigbee: instrukcja/zigbee.md
+      - Zmiana połączenia radia (Wi-Fi / USB): instrukcja/zmiana-polaczenia-radia.md
       - Kopia zapasowa: instrukcja/kopia-zapasowa.md
       - Przeniesienie z bramki ESP: instrukcja/import-z-esp.md
       - Aktualizacje: instrukcja/aktualizacje.md

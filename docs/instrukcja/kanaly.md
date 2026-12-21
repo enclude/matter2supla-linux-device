@@ -34,6 +34,8 @@ Bez hasła panelu przełączniki, suwaki i przyciski są wyłączone (panel tylk
 
 Nowo sparowane urządzenie obsługiwanego typu pojawia się tu **samo** jako kolejny kanał, a `supla-device` restartuje się z nową konfiguracją. Automat można wyłączyć (`auto_add: false` w `config/devices.yaml`) - wtedy kanał dodaje się przyciskiem „Dodaj kanał” na liście urządzeń bez kanału.
 
+Gdy przy przełączniku Zigbee pojawi się błąd, sprawdź [jak bramka potwierdza włączenie i wyłączenie](zigbee.md#co-oznacza-brak-potwierdzenia-po-kliknięciu-przełącznika).
+
 ## Gniazdko z licznikiem energii
 
 W IKEA GRILLPLATS przekaźnik zajmuje EP 1, a pomiary EP 2. Każdy ma osobny numer kanału SUPLA. Gdy automatyczne dodawanie kanałów jest wyłączone, w wersji 0.9.0 i starszych dodaj oba osobno w „Kanały” → „Urządzenia bez kanału”. Jeśli gniazdko już jest na liście kanałów, wybierz tylko EP 2 tego samego węzła. Nie usuwaj istniejącego przekaźnika.

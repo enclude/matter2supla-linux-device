@@ -2,6 +2,8 @@
 
 Zamiast dongla USB przy serwerze radiem Thread może być **pudełko radiowe**: płytka ESP32-C6 albo ESP32-C5 z własnym firmware routera granicznego Thread, podłączona do domowej sieci Wi-Fi. Pudełko można postawić tam, gdzie radio ma najlepszy zasięg, a serwer nie potrzebuje wtedy żadnego urządzenia USB. Kontener `otbr` nie jest w tym trybie uruchamiany.
 
+Jeśli chcesz użyć **tej samej płytki** raz przez Wi-Fi, raz przez USB z OTBR, przeczytaj [instrukcję zmiany połączenia radia](../instrukcja/zmiana-polaczenia-radia.md). Dla Thread potrzebna jest zmiana firmware i kopia danych sieci.
+
 !!! warning "Pierwsze uruchomienie na sprzęcie: ESP32-C6, 2026-12-17"
     Sprawdzone na płytce ESP32-C6 przy bramce na Raspberry Pi: wgranie firmware, Wi-Fi z konsoli, wykrycie w panelu, przejęcie z odciskiem certyfikatu, przeniesienie działającej sieci Thread z dongla USB (dwa czujniki na baterii wróciły bez ponownego parowania po ok. 2 minutach), trasa do sieci Thread na serwerze (NetworkManager dodał ją sam), 26 minut pracy bez przerw i aktualizacja firmware z panelu. **Jeszcze niesprawdzone:** ESP32-C5 jako pudełko, wgranie przez stronę wgrywania (Improv), nowa sieć na pudełku i parowanie przez nie, praca przez wiele godzin i z urządzeniami zasilanymi z sieci, utrata zasilania pudełka, restart serwera w trybie pudełka. Wyniki pomiarów: [stan firmware](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#zmierzone-na-sprzęcie). Dongle USB pozostaje drogą sprawdzoną dłużej.
 

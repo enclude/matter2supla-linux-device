@@ -119,9 +119,9 @@ Dane sieci Zigbee są w `data/zigbee/`: baza `zigbee.db` (sieć, urządzenia, gr
 Na hoście PVE sprawdź port poleceniem `ls -l /dev/serial/by-id/`. Jeśli używasz kilku jednakowych mostków USB, sprawdź też `/dev/serial/by-path/`. Nie otwieraj portu zajętego przez inną usługę. Na płytce z CH340 samo otwarcie może spowodować restart.
 
 1. W [Proxmox VE od 8.2](https://forum.proxmox.com/threads/device-passthrought-on-lxc.148292/) wybierz kontener bramki i **Resources → Add → Device Passthrough**. Wskaż port szeregowy hosta, np. `/dev/ttyUSB0`. Sprawdź uprawnienia do odczytu i zapisu dla grupy `dialout` łącznika.
-2. W kontenerze LXC sprawdź urządzenie przez `ls -l /dev/ttyUSB0`. W `.env` ustaw `ZIGBEE_DEVICE` na ścieżkę widoczną w LXC. Po ponownym podłączeniu sprawdź, czy numer portu się nie zmienił.
-3. Dla tej samej płytki z firmware `zigbee-ncp` zamień w `COMPOSE_FILE` tylko dodatek `docker-compose.zigbee-ncp.yml` na `docker-compose.zigbee-ncp-usb.yml`. Zachowaj pozostałe dodatki. Sieć pozostaje w pamięci płytki. Przejście na port szeregowy zmienia łącze z serwerem, ale firmware nadal uruchamia Wi-Fi.
-4. Sprawdź `docker compose config -q`. Zastosowanie konfiguracji przez `docker compose up -d` może odtworzyć kontener łącznika. Sprawdź dziennik `docker compose logs --tail=80 bridge` i dostępność urządzeń.
+2. W kontenerze LXC sprawdź urządzenie przez `ls -l /dev/ttyUSB0`. Po ponownym podłączeniu sprawdź, czy numer portu się nie zmienił.
+3. Jeśli bramka korzysta już z tej płytki `zigbee-ncp` przez Wi-Fi, w katalogu instalacji uruchom `sudo ./host/switch-radio.sh --plan`. Następnie [przełącz to samo radio na USB](zmiana-polaczenia-radia.md). Skrypt ustawia `ZIGBEE_DEVICE` i zmienia dodatek w `COMPOSE_FILE`. Sieć pozostaje w pamięci płytki. Przy połączeniu szeregowym firmware nadal uruchamia Wi-Fi.
+4. Sprawdź dziennik `docker compose logs --tail=80 bridge` i dostępność urządzeń.
 
 Sonoff ZBDongle-P używa dodatku `docker-compose.zigbee-usb.yml`. Zmiana koordynatora wymaga osobnego przeniesienia bieżącego stanu sieci. Nigdy nie zasilaj jednocześnie dwóch koordynatorów tej samej sieci.
 
@@ -226,9 +226,15 @@ Adres IEEE oznacza, że bramka odebrała zgłoszenie urządzenia. Potrzebuje jes
 - **Nie udało się odczytać opisu urządzenia** - pierwsza próba odczytu opisu węzła (`Node Descriptor`) nie powiodła się. Wybudź urządzenie i sprawdź, czy pojawiło się na liście urządzeń Zigbee.
 - **Nie udało się zakończyć rozpoznawania** - bramka zna już opis węzła. Sprawdź szczegóły urządzenia, jeśli jest na liście.
 
+Od 0.13.1 świeży sygnał od nierozpoznanego urządzenia może wznowić odczyt opisu. Panel pokazuje wtedy „odebrano sygnał - ponowne rozpoznawanie…”. Łącznik nie przerywa już trwającej próby. Dokończenie rozpoznawania nie wymaga ponownego otwierania sieci; samo zgłoszenie bez `Node Descriptor` nie potwierdza jeszcze zakończonego parowania. Dotyczy to zwłaszcza modeli na baterii, które szybko zasypiają.
+
 Po 10 min bez postępu wpis znika z historii parowania. Bramka nadal może odebrać spóźnioną odpowiedź. Ukrycie wpisu nie usuwa urządzenia z sieci.
 
-**Pilot IKEA TRÅDFRI E1743** działa bez osobnego kanału SUPLA. Przy parowaniu wybierz „Bez kanału SUPLA”. Jeśli pilot nie został rozpoznany, najpierw naciśnij krótko przedni przycisk. Jeśli musisz ponownie sparować pilot, otwórz sieć i postępuj według [instrukcji E1743](https://www.zigbee2mqtt.io/devices/E1743.html). Cztery szybkie naciśnięcia przycisku przy baterii resetują pilot. W trakcie rozpoznawania wybudzaj go krótkimi naciśnięciami z przodu. Po sparowaniu naciśnij przycisk i sprawdź ostatni gest w [Akcje → Piloty](akcje-lokalne.md#piloty).
+**Pilot IKEA TRÅDFRI E1743** działa bez osobnego kanału SUPLA. Przy parowaniu wybierz „Bez kanału SUPLA”. Jeśli pilot nie został rozpoznany, najpierw naciśnij krótko przedni przycisk. Jeśli po wybudzeniu nadal nie ma opisu i potrzebne jest ponowne parowanie, otwórz sieć, zresetuj pilot jeden raz i postępuj według [instrukcji E1743](https://www.zigbee2mqtt.io/devices/E1743.html). Cztery szybkie naciśnięcia przycisku przy baterii resetują pilot. W trakcie rozpoznawania wybudzaj go krótkimi naciśnięciami z przodu. Nie powtarzaj resetu podczas rozpoznawania. Po sparowaniu naciśnij przycisk i sprawdź ostatni gest w [Akcje → Piloty](akcje-lokalne.md#piloty). Naciśnięcie wybudzające w trakcie rozpoznawania może jeszcze nie pojawić się jako gest.
+
+W dzienniku łącznika dla `m2s-ncp` odróżniaj zgłoszenie `JOIN` (adres, rodzic, stan i decyzja centrum zaufania), wynik `AUTH` („autoryzacja: udana”, „przekroczony czas” lub „nieudana”) oraz `ANNCE` („ogłoszenie urządzenia”). Decyzja `0` przyjmuje skojarzenie, `2` je pomija; pominięte zgłoszenie nie rozpoczyna nowej próby rozpoznania. Dopisek „z kolejki” oznacza starsze zdarzenie odtworzone po połączeniu, a nie świeże wybudzenie. Udana autoryzacja nie potwierdza odczytu opisu. Szukaj następnie „urządzenie znów nadaje, ponowne rozpoznawanie” i końcowego „gotowe”; „brak Node Descriptor” oznacza brak odpowiedzi na pierwszy etap odczytu.
+
+Ponowienia z 0.13.1 sprawdzono w symulacji z rzeczywistymi bibliotekami zigpy/ZHA i atrapą radia, bez potwierdzenia na sprzęcie. Historyczne sparowanie E1743 na stosie 2.0.5 z 19 grudnia 2026 r. oraz problemy dołączania na 2.1.1 opisuje [dokumentacja firmware](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#parowanie-urządzeń-na-baterii-2026-12-1819). Te próby nie potwierdzają działania ponowień w nowej wersji.
 
 ### Starsze radio Ziggurat
 
@@ -346,7 +352,7 @@ Urządzenie Zigbee bez znaku życia przechodzi w stan „niedostępne”, a jego
 
 W **Parowanie → Urządzenia Zigbee → Szczegóły** dla koordynatora `m2s-ncp` pojawia się wiersz **Wysyłki do urządzenia** po pierwszej zakończonej wysyłce do znanego urządzenia. Liczniki dotyczą bieżącego uruchomienia kontrolera Zigbee w łączniku. Obejmują też pytania o dostępność. Wewnętrzne ponowienia po zajętości radia liczą się jako jedna wysyłka. Ruch grupowy i rozgłoszeniowy jest pomijany. Przy błędzie widać ostatni kod APS, ZNCP lub opis problemu z połączeniem oraz czas zdarzenia. Wyniki odebrane z radia po zakończeniu oczekiwania przez łącznik są wliczone do wysyłek i dodatkowo pokazane osobno. Taki wynik może oznaczać zarówno sukces, jak i błąd. Sam błąd wysyłki nie przesądza o niedostępności urządzenia.
 
-Na gałęzi `main` przy błędach zobaczysz też liczniki według rodzaju wysyłki. **Odczyt Basic** obejmuje m.in. pytania o dostępność. **Odpowiedź domyślna ZCL** to odpowiedź bramki np. na raport urządzenia. Kod `0xA7` oznacza brak potwierdzenia APS, a `0xD0` nieudaną próbę znalezienia trasy. Przy porównywaniu wyników zestawiaj tę samą kategorię w równych przedziałach czasu. Pojedyncze polecenie może skutkować kilkoma wysyłkami.
+Przy błędach zobaczysz też liczniki według rodzaju wysyłki. **Odczyt Basic** obejmuje m.in. pytania o dostępność. **Odpowiedź domyślna ZCL** to odpowiedź bramki np. na raport urządzenia. Kod `0xA7` oznacza brak potwierdzenia APS, a `0xD0` nieudaną próbę znalezienia trasy. Przy porównywaniu wyników zestawiaj tę samą kategorię w równych przedziałach czasu. Pojedyncze polecenie może skutkować kilkoma wysyłkami.
 
 **Urządzenia na baterii** (czujniki, piloty) śpią i budzą się tylko na chwilę, więc pytanie i tak by do nich nie doszło - łącznik ich nie pyta. Zostaje im czas biblioteki `zha`: niedostępne po 6 godzinach bez żadnej ramki (`M2S_ZIGBEE_BATTERY_TIMEOUT`). Krótszego progu celowo nie ustawiamy: wiele czujników odzywa się tylko przy zdarzeniu albo raporcie co godzinę lub rzadziej, więc krótszy próg dawałby fałszywe „niedostępne”.
 
@@ -365,6 +371,16 @@ Przy donglu po USB wystarczy `sudo docker compose restart bridge`, a przy pudeł
 Przy prawdziwej awarii prądu wszystkich urządzeń próby są nieszkodliwe (kilka sekund ponownego łączenia z radiem). Napisane i sprawdzone testami; samo ponowne połączenie łącznika z serwerem Ziggurat na sprzęcie - opis w [planie prac](../dla-rozwijajacych/plan-esp-import-zigbee.md#stan-realizacji). Najczęstszą przyczynę - skrypt hosta otwierający port radia w użyciu - usunięto ([Rozwiązywanie problemów](rozwiazywanie-problemow.md#zigbee-przestaje-działać-po-uruchomieniu-skryptu-pudełka-albo-kreatora)).
 
 Grupa świateł jest dostępna, dopóki odpowiada choć jedno jej światło (tak samo jak dla Matter); polecenie grupy trafia tylko do dostępnych świateł. Ramka do natywnej grupy Zigbee nie ma potwierdzenia, więc nie wykrywa niedostępnych członków - robi to sprawdzanie każdego światła z osobna.
+
+### Co oznacza brak potwierdzenia po kliknięciu przełącznika?
+
+W zakładce „Kanały” przełącznik pokazuje ostatni znany stan urządzenia. Podczas wysyłania zobaczysz „Włączanie…” albo „Wyłączanie…”. Poczekaj na wynik. Możesz w tym czasie korzystać z innych urządzeń. Komunikat dotyczy także urządzeń bez kanału SUPLA.
+
+![Przykładowy błąd trasy do gniazdka w panelu na telefonie](../img/panel-zigbee-brak-trasy.png){ width="396" }
+
+Na koordynatorze M2S-ZNCP bramka czeka na odpowiedź urządzenia. Gdy wysyłka się nie powiedzie, sprawdza nowy raport stanu lub próbuje odczytać stan bezpośrednio z urządzenia. Po błędzie trasy (`0xD0`) może wyszukać adres urządzenia i ponowić polecenie **jeden raz**. Po samym braku potwierdzenia (`0xA7`) sprawdza stan bez powtarzania polecenia. Całość może potrwać ponad 30 sekund. Dotyczy to przycisków włączania i wyłączania pojedynczego urządzenia z panelu.
+
+Brak odpowiedzi nie przesądza, czy lampa zgasła. Sprawdź ją na miejscu lub poczekaj na nowy raport. Na [mapie](mapa-sieci.md) sprawdź też, czy router pośredniczący ma zasilanie i jest dostępny. Mapa może pokazywać ostatnio znaną trasę. Świeże „Ostatnio widziane” oznacza, że do bramki dotarła wiadomość. Urządzenie mogło w niej przesłać inne dane niż stan przełącznika.
 
 ## Aktualizacje firmware
 
