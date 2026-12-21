@@ -108,8 +108,20 @@ Decyzje właściciela do realizacji (2026-12-18): płytka ESP32-C5 z bramki test
 | [Instalacja i wybór źródła sieci](../pierwsze-kroki/instalacja-www.md#1-punkt-wyjścia) | 2026-12-20, 0.12.0. Oba kreatory pytają o Z2S albo Zigbee2MQTT niezależnie od ESP. Z2S wymaga koordynatora przez Wi-Fi. Testy z atrapami i w Chromium obejmują wybór radia, zgodę na wgranie oraz otwarcie formularzy. Nowy przebieg ze sprzętem pozostaje do sprawdzenia. |
 | Import kopii Z2S | 2026-12-19 na XIAO ESP32-C6 działa migracja przykładowego obrazu Espressifa 16 KiB do NVS 2.0.5. Na tym samym radiu sprawdzono import przez Wi-Fi, automatyczną kopię poprzedniej sieci i ręczny powrót. Na ESP32-C5 przez Wi-Fi odtworzono kopię Z2S 1.9.8 z XIAO ESP32-C6. Po odświeżeniu mapy żarówka IKEA TRÅDFRI wróciła bez parowania. SUPLA przyjęła kanał. Sterowania nie sprawdzano. [Wynik i plan dalszych prób](zigbee-koordynator-na-esp.md#8-import-z-kopii-z2s) |
 | [Parowanie Zigbee z SUPLA Cloud](../instrukcja/zigbee.md#parowanie-z-supla-cloud) | 5 min, bez dodatkowego kanału. Matter pozostaje w panelu. 2026-12-19 na RPi potwierdzono zgłoszenie flagi i rejestrację. Otwieranie sieci sprawdzono z atrapami radia i SUPLA. |
-| [Grupy świateł](../instrukcja/zigbee.md#grupy-świateł) | Od wersji 0.9.0 grupa z samą jasnością (kanał SUPLA `MatterDimmer`) przyjmuje WW, WS i CWS, grupa z regulacją bieli przyjmuje WS i CWS, a grupa kolorowa tylko CWS. Ta sama zgodność dotyczy Matter i Zigbee. Przypisanie do jednej grupy obowiązuje dla wszystkich endpointów urządzenia. Na ESP32-C5 z pięcioma żarówkami IKEA TRÅDFRI GU10 WS 345 lm w natywnej grupie 2026-12-21 dwie lampy po jednoczesnych przejściach bieli i jasności trwających 0,3 s zwróciły poziom 7 i 4 zamiast 254. Odczyt po 2,6 s potwierdził niski poziom. Przy zmianie samej jasności na tym samym zestawie panel pokazał 100% dla pięciu lamp, a dwie z pośrednim raportem 85 potwierdziły w odczycie poziom 254. Obie próby na 0.13.1. [Podobny problem przy nakładaniu przejść w Zigbee2MQTT](https://github.com/Koenkk/zigbee-herdsman-converters/blob/master/src/lib/utils.ts#L478-L488). W wersji 0.9.1 zmianę nazwy grupy i przypisanie sterownika do grupy WW bez osobnego kanału sprawdzono w Chromium z atrapami. |
+| [Grupy świateł](../instrukcja/zigbee.md#grupy-świateł) | Od wersji 0.9.0 grupa z samą jasnością (kanał SUPLA `MatterDimmer`) przyjmuje WW, WS i CWS, grupa z regulacją bieli przyjmuje WS i CWS, a grupa kolorowa tylko CWS. Ta sama zgodność dotyczy Matter i Zigbee. Przypisanie do jednej grupy obowiązuje dla wszystkich endpointów urządzenia. [Porównanie 0.13.1 i 0.13.2 na ESP32-C5](#jasność-grupy-ikea-trådfri) obejmuje pięć żarówek GU10 WS. W wersji 0.9.1 zmianę nazwy grupy i przypisanie sterownika do grupy WW bez osobnego kanału sprawdzono w Chromium z atrapami. |
 | Okno parowania | 5 min (otwarcie 254 s i jedno przedłużenie na resztę; wcześniej pod koniec okna łącznik otwierał sieć co sekundę), skanowanie kodu QR Matter na żywo 5 min, sesja Bluetooth telefonu 15 min, parowanie Matter 300 s |
+
+## Jasność grupy IKEA TRÅDFRI
+
+2026-12-21 na koordynatorze ESP32-C5 przez Wi-Fi sprawdziliśmy natywną grupę pięciu żarówek TRÅDFRI GU10 WS 345 lm z firmware `0x03000021`. Przed każdą próbą lampy były wyłączone. Przez API panelu zleciliśmy rozjaśnienie do 100% w 0,3 s.
+
+| Wersja i polecenie | Co wysłała bramka | Co potwierdziły lampy |
+| --- | --- | --- |
+| 0.13.1, jasność i dotychczasowa biel | Dwie płynne zmiany z odstępem 9 ms | Po 2,6 s dwie lampy nadal zwracały poziomy 7 i 4 z 254. |
+| 0.13.1, tylko jasność | Jedna zmiana jasności | Dwie lampy po pośrednim raporcie 85 zwróciły 254 w odczycie. Panel pokazał 100% dla całej piątki. |
+| 0.13.2, jasność i dotychczasowa biel | Tylko `MoveToLevelWithOnOff`, bo wszystkie lampy potwierdziły wcześniej biel 350 miredów | Wszystkie pięć lamp zgłosiło poziom 254 z 254. |
+
+W ostatniej próbie sprawdziliśmy też typ i czas zapisu `CurrentLevel` w bazie zigpy. Pozwala to odróżnić raporty i odczyty z urządzeń od poziomu przewidywanego przez bramkę po wysłaniu komendy grupowej. Próba dotyczyła zachowania tej samej bieli. Jednoczesną zmianę barwy i jasności na inne wartości sprawdziliśmy na atrapach. [Podobny problem przy nakładaniu przejść w Zigbee2MQTT](https://github.com/Koenkk/zigbee-herdsman-converters/blob/master/src/lib/utils.ts#L478-L488).
 
 ## Priorytet Zigbee na C5
 
