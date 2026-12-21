@@ -2,6 +2,8 @@
 
 Bramka na Linuksie łączy urządzenia **Matter** (Thread i Wi-Fi), **Zigbee**, klimatyzatory **Midea** i licznik trójfazowy **DTSU** z SUPLA Cloud. Sterujesz nimi w aplikacji SUPLA i w lokalnym panelu WWW. Kanały należą do jednego urządzenia „Matter2Supla”.
 
+**[Wydanie 0.13.2](docs/wydania/v0.13.2.md)** poprawia rozjaśnianie żarówek Zigbee IKEA TRÅDFRI przy zmianie barwy oraz zachowuje funkcję „Znajdź” w SUPLA podczas rozruchu bramki.
+
 **[Wydanie 0.13.1](docs/wydania/v0.13.1.md)** dodaje [odczyt DTSU](docs/instrukcja/dtsu.md), [program tygodniowy Midea](docs/instrukcja/midea.md#program-tygodniowy) i [zmianę połączenia radia między Wi-Fi a USB](docs/instrukcja/zmiana-polaczenia-radia.md). Przy sterowaniu Zigbee panel pokazuje wynik obok przełącznika. Bramka sprawdza jasność po rozjaśnieniu lampy i ponawia rozpoznawanie pilota po wybudzeniu.
 
 **[Wydanie 0.13.0](docs/wydania/v0.13.0.md)** dodaje [klimatyzatory Midea](docs/instrukcja/midea.md). Włącz opcję w ustawieniach, wyszukaj urządzenie w sieci i steruj nim lokalnie. Termostat i termometr pokojowy dodasz do SUPLA po osobnym potwierdzeniu. Przy [parowaniu Zigbee](docs/instrukcja/zigbee.md#gdy-parowanie-trwa-zbyt-długo) panel pokazuje, na którym etapie zatrzymało się rozpoznawanie urządzenia.
