@@ -1674,7 +1674,8 @@ function restoreBody(intro) {
     textBlock(intro),
     textBlock(el("strong", null, "Zastąpione zostanie wszystko, co jest teraz w bramce:")),
     listBlock(["sieć Matter i parowania urządzeń", "sieć Thread", "tożsamość i konto SUPLA", "kanały i grupy",
-      "sieć Zigbee", "reguły, piloty i powiadomienia", "historia energii", "dane Wi-Fi i pudełek radiowych"]),
+      "sieć Zigbee", "reguły, piloty i powiadomienia", "ustawienia i dane dostępu Midea, programy tygodniowe",
+      "ustawienia licznika DTSU i historia energii", "dane Wi-Fi i pudełek radiowych"]),
     textBlock("Zostają: ustawienia tego hosta (.env - interfejs sieci, hasło panelu), zalogowane sesje i kopie zapasowe. Przed odtworzeniem host zrobi kopię obecnego stanu."),
     textBlock("Usługi zatrzymają się na kilka minut, panel będzie w tym czasie niedostępny. Nie uruchamiaj jednocześnie drugiej bramki z tej samej kopii - miałyby tę samą tożsamość w Matter, Thread i SUPLA."),
   ];
@@ -5632,7 +5633,8 @@ $("factory-reset").onclick = async () => {
     body: [
       textBlock(el("strong", null, "Usunięte zostaną:")),
       listBlock(["sieć Matter (kontroler i wszystkie parowania)", "urządzenia, grupy i kanały wirtualne", "sieć Zigbee",
-        "reguły, piloty i powiadomienia", "historia energii", "dane Wi-Fi i pudełek radiowych"]),
+        "reguły, piloty i powiadomienia", "ustawienia i dane dostępu Midea",
+        "ustawienia licznika DTSU i historia energii", "dane Wi-Fi i pudełek radiowych"]),
       textBlock("Zostają zapisane kody parowania urządzeń Matter (zakładka Urządzenia) - przydadzą się przy ponownym parowaniu."),
       textBlock("Przed resetem host zrobi kopię zapasową (na liście jako „sprzed resetu lub odtworzenia”) - z niej można wszystko przywrócić."),
       textBlock(el("strong", null, "Urządzenia zostaną sparowane po swojej stronie: "), "pamiętają starą sieć. Przed ponownym parowaniem każde trzeba zresetować fabrycznie według instrukcji producenta."),
