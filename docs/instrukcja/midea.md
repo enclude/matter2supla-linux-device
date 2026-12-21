@@ -63,7 +63,7 @@ Termometr dodasz też później przyciskiem „Dodaj termometr do SUPLA…”. W
 
 ### Sterowanie ręczne
 
-W wersji rozwojowej jedno naciśnięcie „+” lub „-” w SUPLA zmienia nastawę o **1°C** w granicach 16-30°C. Na przykład z 22,5°C przejdziesz do 23,5°C lub 21,5°C. Przed kolejnym naciśnięciem poczekaj na odczyt z klimatyzatora.
+Od wersji 0.13.4 jedno naciśnięcie „+” lub „-” w SUPLA zmienia nastawę o **1°C** w granicach 16-30°C. Na przykład z 22,5°C przejdziesz do 23,5°C lub 21,5°C. Przed kolejnym naciśnięciem poczekaj na odczyt z klimatyzatora.
 
 SUPLA przekazuje bramce temperaturę docelową. Bramka rozpoznaje naciśnięcie po różnicy 0,1°C względem ostatniej potwierdzonej nastawy w tym samym trybie. Tak samo potraktuje ręcznie wpisaną zmianę o 0,1°C z Cloud. Panel lokalny i program tygodniowy zachowują krok 0,5°C.
 
