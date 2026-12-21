@@ -28,10 +28,10 @@ Na szerokim ekranie zakładki znajdziesz po lewej. Na telefonie na górze znajdz
 | **Grupy** | [Połącz światła](kanaly.md#grupy-świateł) i zmieniaj skład grup. |
 | **Automatyzacje** (na telefonie **Akcje**) | Skonfiguruj [piloty i reguły](akcje-lokalne.md) oraz [powiadomienia](powiadomienia.md). Sprawdź ostatnie zdarzenia. |
 | **Energia** | Sprawdź [moc i zużycie energii](energia.md) dla wybranego okresu. |
-| **Midea** | [Wyszukaj klimatyzator](midea.md), ustaw tryb i temperaturę lub dodaj kanały SUPLA. Zakładka pojawia się po włączeniu integracji w „Ustawienia” → „System”. |
+| **Midea** | Wyszukaj klimatyzator, ustaw tryb, temperaturę i prędkość wentylatora obsługiwaną przez dany model lub dodaj kanały SUPLA. Zakładka pojawia się po włączeniu integracji w „Ustawienia” → „System”. [Instrukcja Midea](midea.md). |
 | **Urządzenia** | Dodaj [urządzenie Matter](#parowanie-urządzenia) lub [Zigbee](zigbee.md), przejrzyj urządzenia i zapisane kody. |
 | **Sieć** | Wybierz „Radia” i skonfiguruj [radio sieciowe](../pierwsze-kroki/pudelko-radiowe.md). W „Zigbee” utwórz lub przejmij sieć i sprawdź zakłócenia. Otwórz [mapę sieci](mapa-sieci.md), żeby sprawdzić jakość łączy. |
-| **Ustawienia** | Wybierz „System” i wpisz [konto SUPLA](../pierwsze-kroki/pierwsze-uruchomienie.md#3-wpisz-konto-supla), pobierz [certyfikat](#https), wykonaj [kopię](#kopie-zapasowe) lub [import z ESP](import-z-esp.md). Tu znajdziesz też [diagnostykę](#diagnostyka-strona-dev). Osobne widoki to [Aktualizacje](aktualizacje.md) i [Logi](#logi). |
+| **Ustawienia** | W widoku „System” skonfiguruj konto SUPLA i integracje, wykonaj kopię lub przenieś bramkę z ESP. Osobne widoki to „Aktualizacje” i „Logi”. [System](#ustawienia-system), [Aktualizacje](aktualizacje.md), [Logi](#logi). |
 
 Zakładka „Energia” znika z menu, gdy bramka nie ma kanałów liczników. Odłączony licznik, którego kanał i historia zostały zachowane, nadal jest uwzględniany.
 
@@ -105,13 +105,15 @@ Skąd certyfikat, w kolejności:
     M2S_WEB_TLS_KEY=/config/certs/privkey.pem
     ```
 
-    Łącznik co godzinę sprawdza datę zmiany plików i wczytuje nowe bez restartu. Błąd (brak pliku, zły klucz) jest w zakładce „Ustawienia” → „System” i w `docker compose logs bridge`; panel działa wtedy po HTTP.
+    Łącznik co godzinę sprawdza datę zmiany plików i wczytuje nowe bez restartu. Jeśli przy uruchomieniu zabraknie pliku albo klucz będzie nieprawidłowy, panel działa po HTTP. Komunikat zobaczysz na stronie „Diagnostyka” w sekcji „HTTPS i certyfikat” oraz w `docker compose logs bridge`.
 
 2. **Domyślnie: urząd certyfikacji bramki.** Przy pierwszym starcie łącznik tworzy własny urząd (CA, ECDSA P-256, ważny 10 lat) w `data/bridge/tls/` (klucz `ca.key` z prawami 0600, w kopii zapasowej razem z resztą sekretów) i wystawia nim certyfikat panelu ważny 90 dni dla: wszystkich adresów prywatnych hosta (IPv4 i IPv6 ULA, bez interfejsów Thread i Dockera), `localhost`, `127.0.0.1`, `::1`, nazwy maszyny, `<nazwa>.local` i nazw z `M2S_WEB_HOSTS`. Certyfikat odnawia się sam na 30 dni przed końcem ważności i gdy host dostanie nowy adres lub nazwę (sprawdzanie co godzinę, bez restartu). Gdy zegar systemu nie jest jeszcze ustawiony (Raspberry Pi bez zegara z baterią, przed synchronizacją czasu), łącznik czeka z wystawieniem certyfikatu.
 
 #### Certyfikat urzędu w telefonie i komputerze
 
-W zakładce **Ustawienia → System → HTTPS i certyfikat** są przyciski „Pobierz certyfikat urzędu (.crt)” (DER) i „Ten sam w formacie PEM” oraz odcisk SHA-256 urzędu. Ten sam odcisk łącznik wypisuje przy starcie:
+Na dole zakładki „Ustawienia” → „System” kliknij „certyfikat HTTPS” albo otwórz `/dev#tls-section` pod adresem panelu. Gdy panel używa urzędu bramki, sekcja „HTTPS i certyfikat” pokazuje przyciski „Pobierz certyfikat urzędu (.crt)” (DER) i „Ten sam w formacie PEM” oraz odcisk SHA-256 urzędu. Ten sam odcisk łącznik zapisuje przy starcie w dzienniku. Odczytaj go na hoście.
+
+![Sekcja „HTTPS i certyfikat” na stronie „Diagnostyka”](../img/panel-certyfikat.png)
 
 ```bash
 docker compose logs bridge | grep odcisk
@@ -252,6 +254,7 @@ Format pasuje do komendy `import_test_node` kontrolera, więc zrzut można wczyt
 
 Strona pod adresem `/dev` panelu (np. `https://<adres-rpi>:8099/dev`, odnośnik na dole zakładki „Ustawienia” → „System”) zbiera to, co przydaje się przy zgłaszaniu problemu - odpowiednik strony `/dev` bramki ESP. Wymaga tego samego logowania co panel.
 
+- **HTTPS i certyfikat** - stan HTTPS, ważność certyfikatu panelu oraz odcisk i pliki do pobrania, gdy panel używa własnego urzędu certyfikacji bramki. [Instrukcja instalacji certyfikatu](#certyfikat-urzędu-w-telefonie-i-komputerze).
 - **Stan bramki** - wersja i rewizja łącznika, czas pracy, Python i wersje bibliotek (także `zha` i `zigpy`, gdy są), pamięć łącznika, obciążenie i wolne miejsce, połączenie z kontrolerem Matter (wersja, schemat, fabric, dataset Thread, Wi-Fi, Bluetooth), rejestracja SUPLA (stan, usuwanie kanałów, konflikt, wycofane i wstrzymane numery), MQTT, radia (Thread, pudełka, Zigbee) i ustawienia (`devices.yaml`, zmienne `M2S_` bez haseł).
 - **Dane diagnostyczne** - jeden plik tekstowy: stan bramki, kanały SUPLA, urządzenia (producent, model, wersja firmware, klastry - bez numerów seryjnych), endpointy bez kanału, blokada kanałów SUPLA, ostatni raport konfliktu kanałów z `supla-device`, pudełka radiowe, Zigbee, ostatnia mapa sieci Thread, aktualizacje urządzeń, automatyka i końcówki dzienników łącznika i kontrolera Matter (najnowsze wiersze, razem do ok. 480 KB). Opcjonalnie ze zrzutem atrybutów wybranego urządzenia. Przycisk „Przygotuj” pokazuje podgląd, „Pobierz plik” zapisuje dokładnie ten tekst, a „Wyślij do nas…” wysyła go po potwierdzeniu w okienku, które pokazuje cały wysyłany tekst; w odpowiedzi przychodzi numer zgłoszenia do podania przy opisie problemu.
 - **Zrzut urządzenia** - atrybuty jednego urządzenia (jak „Diagnostyka” w zakładce „Kanały”) do podejrzenia, pobrania w formacie `import_test_node` albo wysłania samego zrzutu.
@@ -276,13 +279,21 @@ Pole „Filtr” zostawia wiersze zawierające wpisany tekst (np. `commission` a
 
 Dziennik kontrolera jest zapisywany do `data/matter/logs/` i nie trafia do kopii zapasowych. Kontroler (`matterjs-server` 1.6.1) obraca plik przy **każdym starcie** kontenera i co 24 godziny od startu, zostawiając 7 poprzednich plików (`matter-server.log.1` … `.7`); liczby plików ani okresu nie da się zmienić (w kodzie kontrolera są stałe, jedyna opcja to ścieżka `LOG_FILE`). Codzienna kopia zapasowa na chwilę zatrzymuje kontroler, więc w praktyce każdy plik obejmuje mniej więcej dobę od 03:30, a historia sięga ok. 7 dni - krócej, gdy kontroler był dodatkowo uruchamiany ponownie (kopia ręczna, aktualizacja, restart hosta). Zakładka pokazuje tylko bieżący plik, czyli zwykle czas od ostatniej nocnej kopii; starsze pliki są na hoście w `data/matter/logs/`. Dziennik Dockera (`docker compose logs matter-server`, do 2 × 5 MB) przetrwa zatrzymanie kontenera przez kopię, ale nie jego ponowne utworzenie. Po aktualizacji ze starszej wersji pojawi się dopiero po ponownym utworzeniu kontenerów (`docker compose up -d`), co robi też `host/update.sh`.
 
-## Kopie zapasowe
+## Ustawienia / System { #ustawienia-system }
+
+Wybierz „Ustawienia” → „System”. Tu wpiszesz e-mail konta SUPLA, a dla prywatnej instancji także nazwę serwera. W tej zakładce włączysz integrację klimatyzatorów Midea i skonfigurujesz odczyt licznika DTSU. [Konto SUPLA](../pierwsze-kroki/pierwsze-uruchomienie.md#3-wpisz-konto-supla), [Midea](midea.md), [Licznik DTSU](dtsu.md).
+
+![Zakładka „Ustawienia” → „System” na przykładowych danych](../img/panel-system.png)
+
+Na dole zakładki są odnośniki do strony „Diagnostyka” i bezpośrednio do sekcji „HTTPS i certyfikat” pod adresem `/dev#tls-section`. [Diagnostyka](#diagnostyka-strona-dev), [Instalacja certyfikatu](#certyfikat-urzędu-w-telefonie-i-komputerze).
+
+### Kopie zapasowe
 
 ![Sekcja „Kopie zapasowe”](../img/panel-kopie.png)
 
 Przycisk „Zrób kopię teraz” zleca kopię ręczną: na kilkanaście sekund zatrzymuje się kontroler Matter i połączenie z SUPLA, potem kopia pojawia się na liście. Kopie ręczne są tymczasowe - zostają najwyżej trzy i każda usuwa się sama po 3 dniach; przy każdej widać, kiedy zniknie. Wymaga jednostek systemd na hoście ([Kopia zapasowa](kopia-zapasowa.md#kopia-ręczna-z-panelu)).
 
-Niżej lista kopii z przyciskami „Pobierz” i „Odtwórz…”. Na liście są kopie ręczne, z harmonogramu, sprzed aktualizacji i sprzed resetu lub odtworzenia (`backups-update/`). Kopie **zawierają sekrety** - pobieraj je tylko po HTTPS albo z tego urządzenia (z `M2S_WEB_TLS=off` idą przez sieć jawnym tekstem) i przechowuj jak hasła. Szczegóły: [Kopia zapasowa](kopia-zapasowa.md).
+Niżej widać trzy najnowsze kopie z przyciskami „Pobierz” i „Odtwórz…”. Rozwiń „Starsze kopie”, aby zobaczyć pozostałe. Lista pozostaje rozwinięta po automatycznym odświeżeniu panelu. Obejmuje kopie ręczne, z harmonogramu, sprzed aktualizacji i sprzed resetu lub odtworzenia (`backups-update/`). Kopie **zawierają sekrety** - pobieraj je tylko po HTTPS albo z tego urządzenia (z `M2S_WEB_TLS=off` idą przez sieć jawnym tekstem) i przechowuj jak hasła. [Kopia zapasowa](kopia-zapasowa.md).
 
 ### Odtworzenie i stan początkowy
 
@@ -296,6 +307,8 @@ Przed każdą z tych operacji host robi kopię obecnego stanu. Usługi stoją pr
 ### Import z bramki ESP
 
 Na świeżej instalacji w polu „Zakres importu” wybierz pełną migrację z SUPLA lub samą sieć Thread i sparowane urządzenia Matter. W drugim trybie konfigurujesz SUPLA i dodajesz kanały ręcznie. Po wysłaniu pliku `.m2s` sprawdź podgląd i potwierdź wyłączenie starej bramki. Import z panelu wymaga włączonych zleceń hosta (`M2S_HOST_MAINTENANCE=1`). [Instrukcja i zrzut ekranu](import-z-esp.md#z-panelu-www).
+
+Panel ukrywa formularz, gdy rozpozna sparowane urządzenia Matter lub skonfigurowaną sieć Zigbee. Postęp trwającego importu pozostaje widoczny. Po powrocie panelu sprawdź wynik w sekcji „Przywracanie i reset”.
 
 ### Tożsamość SUPLA
 

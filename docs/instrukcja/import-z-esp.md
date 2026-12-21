@@ -42,13 +42,13 @@ Import można zrobić z panelu WWW albo poleceniem na hoście. Obie drogi kończ
 !!! note "Domyślnie wyłączone"
     W kreatorze instalacji włącz import .m2s, odtwarzanie i stan początkowy z panelu. Możesz też włączyć te funkcje po instalacji przez dopisanie `M2S_HOST_MAINTENANCE=1` do `.env` i `sudo ./host/install-backup-timer.sh --refresh` ([Bezpieczeństwo](../informacje/bezpieczenstwo.md#zlecenia-z-panelu-do-hosta-domyślnie-wyłączone)). Wymaga hasła panelu. Bez tego sekcja pokazuje, jak to włączyć, i polecenie do uruchomienia na hoście.
 
-W zakładce „Ustawienia” → „System”, sekcja „Import z bramki ESP”:
+Na świeżej instalacji otwórz „Ustawienia” → „System” i znajdź sekcję „Import z bramki ESP”. Panel ukrywa formularz po rozpoznaniu sparowanych urządzeń Matter lub skonfigurowanej sieci Zigbee. Postęp trwającego importu pozostaje widoczny.
 
 1. Sekcja pokazuje warunki: hasło panelu, włączone zlecenia dla hosta, brak kanałów i urządzeń w `config/devices.yaml`, kontroler Matter działa i nie ma sparowanych urządzeń.
 2. W polu **„Zakres importu”** wybierz tryb, potem kliknij „Wybierz plik kopii (.m2s)…” (maksymalnie 256 kB). Gdy drugi tryb jest niedostępny, zaktualizuj także skrypty hosta i wykonaj `sudo ./host/install-backup-timer.sh --refresh`.
 3. Sprawdź podgląd. Przy imporcie samej sieci i sparowań zobaczysz wersję firmware, kanał Thread i liczbę urządzeń Matter. Pełny import pokazuje też dane o kanałach i konfiguracji SUPLA. Aby zmienić zakres, anuluj podgląd i wyślij plik ponownie.
 4. Zaznacz „Bramka ESP jest odłączona od zasilania i nie będzie już włączana”. Tylko przy pełnej migracji możesz przenieść dane Wi-Fi, jeśli są w kopii. Wybierz „Importuj…” i potwierdź zakres.
-5. Host wykona kopię dotychczasowego stanu i na kilka minut zatrzyma usługi. Po ich uruchomieniu sprawdź wynik oraz liczbę przejętych urządzeń. Zapisz polecenie wycofania.
+5. Host wykona kopię dotychczasowego stanu i na kilka minut zatrzyma usługi. Po ich uruchomieniu sprawdź wynik w sekcji „Przywracanie i reset” oraz liczbę przejętych urządzeń. Zapisz polecenie wycofania.
 6. Od wersji 0.8.3, jeśli wynik prosi o wybór radia, otwórz **Radia**. Przejmij pudełko Thread, jeśli jeszcze nie należy do bramki. Rozwiń **Wgraj sieć Thread z kopii ESP**, sprawdź nazwę i kanał sieci, wybierz **Wykonaj** i potwierdź. Zastąpienie innej sieci wymaga dodatkowego potwierdzenia. Po dołączeniu sprawdź sekcję **Trasa do sieci Thread**. Nie musisz kopiować klucza sieci ani ponawiać importu.
 7. Otwórz **Kanały → Urządzenia bez kanału**. Sprawdź liczbę urządzeń online i wypróbuj [sterowanie lokalne](kanaly.md). Poczekaj na odczyt funkcji urządzeń, zanim zdecydujesz, które dodać do SUPLA.
 

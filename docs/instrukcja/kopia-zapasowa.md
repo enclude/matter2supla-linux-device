@@ -14,10 +14,10 @@ Plik `backups/m2s-backup-RRRRMMDD-GGMMSS.tar.gz`:
 | --- | --- |
 | `data/matter` | tożsamość kontrolera Matter i parowania |
 | `data/otbr` | ustawienia sieci Thread oraz `dataset-active.txt` - dataset zapisany czytelnie, żeby sieć dało się odtworzyć także na innym donglu albo na pudełku radiowym; przy pudełku radiowym (bez `otbr`) dataset odczytuje z pudełka łącznik (`m2s-bridge radio-dataset`) |
-| `data/supla` | GUID / AUTHKEY urządzenia SUPLA |
+| `data/supla` | GUID i AuthKey urządzenia SUPLA oraz lokalnie zapisane harmonogramy tygodniowe termostatów Midea |
 | `data/bridge` | historia liczników energii (`energy.db`, [Wykresy energii](energia.md)); gdy łącznik działa, kopia bazy powstaje przez niego (`energy-backup`), bez zatrzymywania |
 | `data/zigbee` | sieć Zigbee, jeśli używana: `zigbee.db` (sieć, urządzenia, grupy; przy radiu ESP z Ziggurat to jedyne miejsce zapisu sieci) i `coordinator_backup.json`; gdy łącznik działa, kopia bazy powstaje przez niego (`zigbee-backup`) ([Zigbee](zigbee.md#kopia-zapasowa)) |
-| `config/` | `devices.yaml` (mapowanie kanałów), `supla/` (konto, wygenerowana konfiguracja, `channels.lock.json`), `wifi.json` (nazwa i hasło sieci Wi-Fi dla urządzeń Matter na Wi-Fi, jeśli zapisane), `midea.json` (adresy klimatyzatorów i dane dostępu LAN), `virtual-state.json` (stan kanałów wirtualnych), `fingerprints.json` (odciski certyfikatów urządzeń do rozpoznania po ponownym parowaniu), `pairing-codes.json` (zapisane kody parowania urządzeń Matter, prawa 0600 - [Zapisane kody parowania](../pierwsze-kroki/parowanie.md#zapisane-kody-parowania)), `radios.json` (przejęte pudełka radiowe i ich tokeny - bez nich odzyskanie pudełka wymaga dostępu do jego konsoli), `remotes.json` (piloty i przypisania gestów), `rules.json` (reguły czujników i progowe), `notify.json` (ustawienia i reguły powiadomień), `pushover.json` (klucze Pushover, prawa 0600) |
+| `config/` | `devices.yaml` (mapowanie kanałów), `supla/` (konto, wygenerowana konfiguracja, `channels.lock.json`), `wifi.json` (nazwa i hasło sieci Wi-Fi dla urządzeń Matter na Wi-Fi, jeśli zapisane), `midea.json` (ustawienia integracji, adresy klimatyzatorów i dane dostępu LAN), `dtsu.json` (ustawienia odczytu licznika DTSU), `virtual-state.json` (stan kanałów wirtualnych), `fingerprints.json` (odciski certyfikatów urządzeń do rozpoznania po ponownym parowaniu), `pairing-codes.json` (zapisane kody parowania urządzeń Matter, prawa 0600 - [Zapisane kody parowania](../pierwsze-kroki/parowanie.md#zapisane-kody-parowania)), `radios.json` (przejęte pudełka radiowe i ich tokeny - bez nich odzyskanie pudełka wymaga dostępu do jego konsoli), `remotes.json` (piloty i przypisania gestów), `rules.json` (reguły czujników i progowe), `notify.json` (ustawienia i reguły powiadomień), `pushover.json` (klucze Pushover, prawa 0600) |
 | `.env` | ustawienia, w tym hasło panelu |
 
 Po imporcie z ESP skrypt może wypisać ostrzeżenie „pomijam data/esp-import”. Jeśli są tam tylko `import.env` i `summary.txt`, chodzi o pliki pomocnicze zakończonego importu. Parowania i aktywna sieć Thread trafiają do kopii z `data/matter` i `data/otbr`. Ostrzeżenia o pominięciu tych katalogów wymagają sprawdzenia przed odtworzeniem.
@@ -88,7 +88,7 @@ Kopię możesz wykonać z konsoli także przy wyłączonych kopiach okresowych. 
 
 Kopia leżąca na tej samej karcie SD nie chroni przed jej awarią. Możliwości:
 
-- **panel WWW**, „Ustawienia” → „System” → „Kopie zapasowe” → „Pobierz” - korzystaj z HTTPS, bo plik zawiera sekrety;
+- W **panelu WWW** otwórz „Ustawienia” → „System” → „Kopie zapasowe”. Wybierz „Pobierz” przy jednej z trzech najnowszych kopii lub rozwiń „Starsze kopie”. Korzystaj z HTTPS, bo plik zawiera sekrety.
 
   ![Panel WWW - kopie zapasowe](../img/panel-kopie.png)
 - skopiowanie pliku z katalogu `backups/` własnym sposobem (np. `scp`). Katalog należy do roota, grupa 1000 (łącznik) może go tylko czytać: katalog 0750, kopie 0640. Do kopiowania potrzebny jest `root` albo członkostwo w grupie o gid 1000.
@@ -102,7 +102,7 @@ Kopia leżąca na tej samej karcie SD nie chroni przed jej awarią. Możliwości
 
 W zakładce „Ustawienia” → „System”:
 
-- przy każdej kopii na liście jest przycisk „Odtwórz…” - lista obejmuje kopie z `backups/` oraz z `backups-update/` (sprzed aktualizacji, sprzed resetu i odtworzenia),
+- W sekcji „Kopie zapasowe” kliknij „Odtwórz…” przy wybranej kopii. Jeśli nie ma jej wśród trzech najnowszych, rozwiń „Starsze kopie”. Lista obejmuje kopie z `backups/` oraz z `backups-update/` (sprzed aktualizacji, resetu i odtworzenia).
 - sekcja „Przywracanie i reset” → „Odtwórz z pliku kopii…” wysyła plik `m2s-…tar.gz` z komputera (z tej albo innej bramki).
 
 ![Panel WWW - odtworzenie i stan początkowy](../img/panel-odtworzenie.png)
@@ -214,16 +214,16 @@ sudo ./host/restore.sh <kopia.tar.gz> [--force] [--with-env] [--identity-only] [
 
 ## Stan początkowy
 
-Stan początkowy usuwa z bramki:
+Przywrócenie stanu początkowego usuwa z bramki następujące dane.
 
 - sieć Matter (kontroler i parowania),
-- urządzenia,
 - sieć Zigbee,
 - reguły, piloty i powiadomienia,
 - historię energii,
-- dane Wi-Fi i pudełka radiowe.
+- ustawienia integracji Midea i DTSU,
+- zapisane dane Wi-Fi.
 
-Kod, `.env`, sesje panelu, kopie zapasowe i zapisane kody parowania urządzeń Matter (`config/pairing-codes.json` - przydadzą się przy ponownym parowaniu) zostają. W panelu: zakładka „Ustawienia” → „System” → „Stan początkowy…” → wpisanie `RESET`. Z konsoli:
+Kod projektu, plik `.env`, sesje panelu, kopie zapasowe i zapisane kody parowania Matter (`config/pairing-codes.json`) zostają. W „Ustawienia” → „System” otwórz sekcję „Przywracanie i reset”, kliknij „Stan początkowy…” i wpisz `RESET`. W terminalu użyj poniższego polecenia.
 
 ```bash
 sudo ./host/factory-reset.sh [--drop-identity] [--new-thread] [--yes] [--start]
@@ -231,20 +231,20 @@ sudo ./host/factory-reset.sh [--drop-identity] [--new-thread] [--yes] [--start]
 
 ![Panel WWW - stan początkowy](../img/panel-stan-poczatkowy.png)
 
-Dwa osobne wybory:
+Tożsamość SUPLA i sieć Thread możesz zachować niezależnie.
 
 | Wybór | Domyślnie | Skutek |
 | --- | --- | --- |
-| tożsamość SUPLA | **zostaje** | W SUPLA Cloud to nadal to samo urządzenie, z historią. Zostają GUID, AuthKey, konto, `channels.lock.json` i `devices.yaml`, ale wszystkie kanały stają się wolne, czyli odłączone od urządzeń (`m2s-bridge factory-channels`): te same numery i typy, nazwy zostają, grupy są puste. Nowe urządzenia podłącza się do wolnych kanałów przy parowaniu („Podłącz do odłączonego kanału”) albo dostają kolejne numery. Usunięcie kanału jest osobną operacją ([Kanały](kanaly.md#usuwanie-kanału)); zwolnionego przez usunięcie numeru nie używa się ponownie. Z `--drop-identity` usuwane są `data/supla`, `config/supla/` i `devices.yaml`, a w `.env` czyszczone `SUPLA_SERVER` i `SUPLA_MAIL`. Po starcie powstanie nowe urządzenie w SUPLA Cloud, a stare trzeba tam usunąć ręcznie |
-| sieć Thread | **zostaje** | Zostaje `data/otbr`, a przy pudełku radiowym `config/radios.json`. Po starcie dataset trafia do nowego kontrolera Matter. Z `--new-thread` powstaje nowa sieć: z donglem przez `host/init-thread.sh`, z pudełkiem - w zakładce „Sieć” → „Radia” |
+| tożsamość SUPLA | **zostaje** | W SUPLA Cloud to nadal to samo urządzenie z historią. Zostają `data/supla` (w tym harmonogramy termostatów), konto SUPLA i `channels.lock.json`. W `devices.yaml` kanały stają się odłączone, zachowują numery, typy i nazwy, a grupy są puste. Przy parowaniu możesz wybrać „Podłącz do odłączonego kanału” lub dodać kanał z kolejnym numerem. Numeru usuniętego kanału nie używa się ponownie. Z `--drop-identity` skrypt czyści `data/supla`, usuwa `config/supla/` i `devices.yaml` oraz czyści `SUPLA_SERVER` i `SUPLA_MAIL` w `.env`. Po ponownym skonfigurowaniu konta i kanałów w SUPLA Cloud powstanie nowe urządzenie. Stare możesz usunąć w Cloud. [Usuwanie kanału](kanaly.md#usuwanie-kanału). |
+| sieć Thread | **zostaje** | Skrypt zachowuje `data/otbr`. Jeśli używasz Thread przez pudełko radiowe, zachowuje też zapisane pudełka w `config/radios.json`. Po starcie dataset trafia do kontrolera Matter. Opcja `--new-thread` czyści zapis sieci Thread na hoście oraz listę pudełek. Nową sieć z donglem ustawisz skryptem `host/init-thread.sh`, a z pudełkiem przez „Sieć” → „Radia”. |
 
-Przebieg:
+Host wykonuje reset w trzech krokach.
 
 1. Kopia zapasowa do `backups-update/m2s-reset-RRRRMMDD-GGMMSS.tar.gz`. Ma osobną rotację (5 kopii, `M2S_RESET_KEEP`), więc codzienne kopie jej nie usuną. Bez udanej kopii skrypt niczego nie usuwa.
 2. `docker compose down`, wyczyszczenie danych i konfiguracji według wyborów.
-3. Z `--start` uruchomienie: z donglem `host/init-thread.sh` (bez pobierania obrazów), z pudełkiem `docker compose up -d` i przekazanie datasetu.
+3. Z opcją `--start` host uruchamia usługi. Przy donglu używa `host/init-thread.sh` bez pobierania obrazów. Przy pudełku wykonuje `docker compose up -d` i przekazuje kontrolerowi zachowany dataset, jeśli jest dostępny.
 
-Cofnięcie: odtworzenie kopii `m2s-reset-…` z listy w panelu albo `sudo ./host/restore.sh backups-update/m2s-reset-….tar.gz --force --start`.
+Aby wrócić do stanu sprzed resetu, odtwórz kopię `m2s-reset-…` z listy w panelu albo wykonaj `sudo ./host/restore.sh backups-update/m2s-reset-….tar.gz --force --start`.
 
 !!! warning "Urządzenia pamiętają starą sieć"
     Stan początkowy czyści tylko bramkę. Urządzenia Matter i Zigbee zostają sparowane po swojej stronie. Przed ponownym parowaniem każde trzeba zresetować fabrycznie według instrukcji producenta. Dongle Zigbee może mieć starą sieć w swojej pamięci; po resecie łącznik czeka na wybór sieci w panelu ([Zigbee](zigbee.md)).
