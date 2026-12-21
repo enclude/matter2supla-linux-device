@@ -8,6 +8,7 @@ import stat
 from contextlib import asynccontextmanager, suppress
 from dataclasses import replace
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -42,6 +43,9 @@ def test_parser_preserves_phase_sets_and_meter_totals(order):
     assert sample.export_kwh == 24.5
     message = json.loads(sample.payload())
     assert len(message) == 13 and message["frequency"] == 50.0
+    assert json.loads(sample.payload(energy_on_l3=True)) == {
+        **message, "import_kwh": 183.75, "export_kwh": 24.5,
+    }
     for number, phase in enumerate(sample.phases, 1):
         assert message[f"voltage_{number}"] == phase.voltage
         assert message[f"current_{number}"] == phase.current
@@ -53,6 +57,7 @@ def test_parser_preserves_phase_sets_and_meter_totals(order):
     ("em_Ua", None), ("em_Ib", ""), ("em_Ub", "NaN"), ("em_PFb", "-1.01"),
     ("em_Ua", "655.351"), ("em_Ic", 655.351), ("em_Ub", "-0.01"), ("em_Ib", -0.01),
     ("em_Freq", "50 Hz"), ("em_Pt", "1e309"), ("em_Pa", True), ("em_ImpEp", "-0.5"),
+    ("em_ExpEp", "NaN"), ("em_ExpEp", None), ("em_ExpEp", -0.5), ("em_ImpEp", 10**12 + 1),
     ("em_RdTime", "25:00:00"), ("em_Status", "BUSY"), ("em_Type", "inny"),
     ("em_Queries", "-1"), ("em_TotErr", "1.5"),
 ])
@@ -222,6 +227,37 @@ async def test_settings_preview_save_and_reload(tmp_path, monkeypatch):
     assert restarted.view()["order"] == "BAC"
     assert restarted.reading() is None
     assert calls == [None] * 4
+
+
+def test_energy_publication_requires_explicit_boolean_in_saved_settings(tmp_path):
+    settings = tmp_path / dtsu.FILE_NAME
+    old = {"enabled": True, "endpoint": {"ip": IP, "order": "ACB"}, "source_revision": 9}
+    settings.write_text(json.dumps(old))
+    state = dtsu.DtsuService(settings, AsyncMock()).view()
+    assert state["enabled"] and not state["energy_on_l3"]
+    settings.write_text(json.dumps({**old, "energy_on_l3": "false"}))
+    state = dtsu.DtsuService(settings, AsyncMock()).view()
+    assert not state["enabled"] and not state["energy_on_l3"] and state["error"]
+
+
+async def test_energy_outside_short_channel_range_preserves_local_reading(tmp_path, monkeypatch):
+    sample = replace(dtsu.parse_reading(payload()), import_kwh=42_949_672.95999)
+    monkeypatch.setattr(dtsu, "fetch", AsyncMock(return_value=sample))
+    service = dtsu.DtsuService(tmp_path / dtsu.FILE_NAME, AsyncMock())
+    await service.settings(True)
+    await service.save(IP, energy_on_l3=True)
+    assert json.loads(sample.payload(energy_on_l3=True))["import_kwh"] == sample.import_kwh
+    sample = replace(sample, read_time="00:00:02", import_kwh=42_949_672.96)
+    dtsu.fetch.return_value = sample
+    assert service._live.accept(sample)
+    assert service.reading() == sample and service.view()["online"]
+    assert "zakres SUPLA" in service.view()["error"]
+    assert sample.payload(energy_on_l3=True) == sample.payload()
+    await service.save(IP, energy_on_l3=False)
+    assert not service.view()["error"]
+    with pytest.raises(dtsu.DtsuError, match="zakres SUPLA"):
+        await service.save(IP, energy_on_l3=True)
+    assert not service.energy_on_l3
 
 
 async def test_freshness_ignores_queries_and_expires_then_recovers(tmp_path, monkeypatch):

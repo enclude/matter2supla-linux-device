@@ -960,10 +960,11 @@ def create_app(
             ip = data.get("ip")
             path = data.get("path", dtsu.DEFAULT_PATH)
             order = data.get("order", dtsu.DEFAULT_ORDER)
+            energy_on_l3 = data.get("energy_on_l3", service.energy_on_l3)
             if action == "check":
-                result["preview"] = await service.check(ip, path, order)
+                result["preview"] = await service.check(ip, path, order, energy_on_l3=energy_on_l3)
             else:
-                await service.save(ip, path, order)
+                await service.save(ip, path, order, energy_on_l3=energy_on_l3)
         return web.json_response(result, headers={"Cache-Control": "no-store"})
 
     async def midea_action(request: web.Request) -> web.Response:

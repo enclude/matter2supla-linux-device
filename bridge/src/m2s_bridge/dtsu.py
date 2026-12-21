@@ -39,6 +39,9 @@ _NUMBER = re.compile(r"[+-]?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
 _TIME = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]")
 _MAX_VOLTAGE_CURRENT = 655.35  # Pola SUPLA są typu uint16 i mają rozdzielczość 0,01.
 _MAX_PHASE_POWER = 21_474_836  # Moc czynna fazy to int32 o rozdzielczości 0,01 W.
+# Krótka wartość kanału SUPLA mieści uint32 w setnych kWh. Rozszerzona ma 5 miejsc po przecinku.
+_MAX_SUPLA_IMPORT_KWH = 42_949_672.95999
+_IMPORT_TOO_HIGH = "Pobór przekracza zakres SUPLA. Bramka pomija obie sumy kWh."
 
 
 class DtsuError(ValueError):
@@ -98,14 +101,16 @@ class Reading:
     import_kwh: float
     export_kwh: float
 
-    def payload(self) -> str:
-        """Jedna wiadomość MQTT na próbkę. Sumy kWh całego licznika zostają w panelu."""
+    def payload(self, *, energy_on_l3: bool = False) -> str:
+        """Jedna wiadomość MQTT na próbkę. Obie sumy dotyczą całego licznika."""
         values = {"frequency": self.frequency}
         for i, phase in enumerate(self.phases, 1):
             values[f"voltage_{i}"] = phase.voltage
             values[f"current_{i}"] = phase.current
             values[f"power_active_{i}"] = phase.power
             values[f"power_factor_{i}"] = phase.power_factor
+        if energy_on_l3 and self.import_kwh <= _MAX_SUPLA_IMPORT_KWH:
+            values.update(import_kwh=self.import_kwh, export_kwh=self.export_kwh)
         return json.dumps(values, allow_nan=False, separators=(",", ":"))
 
 
@@ -242,6 +247,7 @@ class DtsuService:
         self.changed = changed
         self.enabled = False
         self.endpoint: Endpoint | None = None
+        self.energy_on_l3 = False
         self.source_revision = 0
         self._load_error: str | None = None
         self._live = _Live()
@@ -264,26 +270,30 @@ class DtsuService:
                 raise ValueError
             raw = json.loads(data)
             enabled = raw["enabled"]
+            energy_on_l3 = raw.get("energy_on_l3", False)
             revision = raw.get("source_revision", 0)
-            if type(enabled) is not bool or type(revision) is not int or not 0 <= revision < 2**63:
+            if (type(enabled) is not bool or type(energy_on_l3) is not bool
+                    or type(revision) is not int or not 0 <= revision < 2**63):
                 raise ValueError
             endpoint = Endpoint(**raw["endpoint"]) if raw["endpoint"] is not None else None
             self.endpoint = endpoint
             self.enabled = enabled
+            self.energy_on_l3 = energy_on_l3
             self.source_revision = revision
         except FileNotFoundError:
             pass
         except (OSError, KeyError, TypeError, ValueError, RecursionError, AttributeError):
             self._load_error = "Nie można odczytać dtsu.json. Sprawdź plik lub odtwórz go z kopii."
 
-    def _store(self, enabled: bool, endpoint: Endpoint | None, revision: int) -> None:
+    def _store(self, enabled: bool, endpoint: Endpoint | None, revision: int, energy_on_l3: bool) -> None:
         if self._load_error:
             raise DtsuError(self._load_error)
         if self.path is None:
             raise DtsuError("Brak katalogu konfiguracji bramki.")
         if revision >= 2**63:
             raise DtsuError("Przekroczono limit zmian źródła licznika.")
-        raw = {"enabled": enabled, "endpoint": asdict(endpoint) if endpoint else None, "source_revision": revision}
+        raw = {"enabled": enabled, "endpoint": asdict(endpoint) if endpoint else None,
+               "source_revision": revision, "energy_on_l3": energy_on_l3}
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.path.parent,
@@ -299,6 +309,9 @@ class DtsuService:
                     tmp.unlink(missing_ok=True)
         except OSError:
             raise DtsuError("Nie można zapisać ustawień licznika.") from None
+        self.energy_on_l3 = energy_on_l3
+        if self.enabled == enabled and self.endpoint == endpoint:
+            return  # Zmiana wysyłania kWh zachowuje działający odczyt i wiek próbki.
         last_seen = self._live.last_seen if self.source_revision == revision else None
         self.enabled, self.endpoint, self.source_revision = enabled, endpoint, revision
         self._live = _Live(last_seen=last_seen)
@@ -314,7 +327,7 @@ class DtsuService:
         if type(enabled) is not bool:
             raise DtsuError("Wybierz, czy włączyć obsługę licznika DTSU.")
         if enabled != self.enabled:
-            self._store(enabled, self.endpoint, self.source_revision)
+            self._store(enabled, self.endpoint, self.source_revision, self.energy_on_l3)
             await self._announce()
 
     def _require_current(self, live: _Live) -> None:
@@ -338,24 +351,37 @@ class DtsuService:
             self._require_current(live)
             return reading
 
-    async def check(self, ip: str, path: str = DEFAULT_PATH, order: str = DEFAULT_ORDER) -> dict[str, Any]:
-        endpoint = Endpoint(ip, path, order)
+    async def _test_settings(self, endpoint: Endpoint, energy_on_l3: bool) -> Reading:
+        if type(energy_on_l3) is not bool:
+            raise DtsuError("Wybierz, czy przekazywać sumy energii do SUPLA.")
         reading = await self._read(endpoint, self._live)
+        if energy_on_l3 and reading.import_kwh > _MAX_SUPLA_IMPORT_KWH:
+            raise DtsuError(_IMPORT_TOO_HIGH)
+        return reading
+
+    async def check(self, ip: str, path: str = DEFAULT_PATH, order: str = DEFAULT_ORDER,
+                    *, energy_on_l3: bool = False) -> dict[str, Any]:
+        endpoint = Endpoint(ip, path, order)
+        reading = await self._test_settings(endpoint, energy_on_l3)
         live = _Live()
         live.accept(reading)
         live.last_seen = time.time()
-        return self._view(endpoint, live, online=True, configured=self.endpoint == endpoint)
+        return self._view(endpoint, live, online=True, configured=self.endpoint == endpoint,
+                          energy_on_l3=energy_on_l3)
 
-    async def save(self, ip: str, path: str = DEFAULT_PATH, order: str = DEFAULT_ORDER) -> None:
+    async def save(self, ip: str, path: str = DEFAULT_PATH, order: str = DEFAULT_ORDER,
+                   *, energy_on_l3: bool = False) -> None:
         endpoint = Endpoint(ip, path, order)
-        reading = await self._read(endpoint, self._live)
-        if self.endpoint != endpoint:
+        reading = await self._test_settings(endpoint, energy_on_l3)
+        changed_endpoint = self.endpoint != endpoint
+        if changed_endpoint or self.energy_on_l3 != energy_on_l3:
             revision = self.source_revision
             if self.endpoint is None or (self.endpoint.ip, self.endpoint.path) != (endpoint.ip, endpoint.path):
                 revision += 1
-            self._store(True, endpoint, revision)
-            self._live.accept(reading)
-            await self._announce()
+            self._store(True, endpoint, revision, energy_on_l3)
+            fresh = self._live.accept(reading)
+            if fresh or changed_endpoint:
+                await self._announce()
 
     async def _poll(self, endpoint: Endpoint, live: _Live) -> None:
         failure_delay = POLL_SEC
@@ -414,16 +440,19 @@ class DtsuService:
     def reading(self) -> Reading | None:
         return self._live.current() if self.enabled and self._live.confirmed else None
 
-    def _view(self, endpoint: Endpoint | None, live: _Live, *, online: bool, configured: bool) -> dict[str, Any]:
+    def _view(self, endpoint: Endpoint | None, live: _Live, *, online: bool, configured: bool,
+              energy_on_l3: bool) -> dict[str, Any]:
         sample = live.current()
         age = live.age()
         error = self._load_error or live.error
         if error is None and age is not None and age >= EXPIRE_SEC:
             error = "Licznik nie dostarcza świeżych pomiarów."
+        if error is None and energy_on_l3 and sample and sample.import_kwh > _MAX_SUPLA_IMPORT_KWH:
+            error = _IMPORT_TOO_HIGH
         return {
             "id": SOURCE_ID, "enabled": self.enabled, "configured": configured,
             "ip": endpoint.ip if endpoint else "", "path": endpoint.path if endpoint else DEFAULT_PATH,
-            "order": endpoint.order if endpoint else DEFAULT_ORDER, "online": online,
+            "order": endpoint.order if endpoint else DEFAULT_ORDER, "online": online, "energy_on_l3": energy_on_l3,
             "last_seen": live.last_seen, "age_sec": age, "reading": asdict(sample) if sample else None,
             "error": error, "error_increase": live.error_increase, "total_errors": live.total_errors,
             "queries": live.queries,
@@ -431,4 +460,4 @@ class DtsuService:
 
     def view(self) -> dict[str, Any]:
         return self._view(self.endpoint, self._live, online=self.reading() is not None,
-                          configured=self.endpoint is not None)
+                          configured=self.endpoint is not None, energy_on_l3=self.energy_on_l3)

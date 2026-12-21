@@ -419,8 +419,11 @@ class BridgeCore:
 
     def state_payload(self, dev: Device) -> str:
         if dev.type == dtsu.METER_TYPE:
-            sample = self.dtsu.reading() if self.dtsu is not None and not self._offline else None
-            return sample.payload() if sample is not None else '{"online":false}'
+            if self.dtsu is not None and not self._offline:
+                sample = self.dtsu.reading()
+                if sample is not None:
+                    return sample.payload(energy_on_l3=self.dtsu.energy_on_l3)
+            return '{"online":false}'
         if dev.midea_id:
             if self._offline or self.midea is None:
                 return "-1"

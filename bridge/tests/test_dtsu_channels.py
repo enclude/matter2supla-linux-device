@@ -68,6 +68,9 @@ async def test_explicit_dtsu_registration_no_auto_add_and_no_heartbeat(manager):
         await post(api, "settings", {"enabled": True})
         for item in ({"ip": "127.0.0.1"}, {**PARAMS, "path": "//bad"}, {**PARAMS, "order": "AAA"}):
             await post(api, "save", item, 400)
+        for value in (1, "false", None):
+            for action in ("check", "save"):
+                await post(api, action, {**PARAMS, "energy_on_l3": value}, 400)
         dtsu.fetch.assert_not_awaited()
         preview = (await post(api, "check", PARAMS))["preview"]
         assert preview["path"] == "/public" and preview["order"] == "ACB"
@@ -119,6 +122,68 @@ async def test_explicit_dtsu_registration_no_auto_add_and_no_heartbeat(manager):
                                                "node_id": 25, "endpoint": 1, "supla_channel": 0}]})
         with pytest.raises(ChannelConflictError):
             check_lock_file(conflict, manager.supla_output)
+
+
+async def test_toggle_kwh_on_existing_channel_preserves_measurements_and_history(manager):
+    async with TestClient(TestServer(create_app(manager, PANEL_PASSWORD)), headers=PANEL_AUTH) as api:
+        await manager.dtsu.settings(True)
+        await post(api, "save", PARAMS)
+        sample = await confirm(manager)
+        await manager.add_dtsu_channel()
+        manager.record_energy()
+        lock = load_lock(manager.supla_output)
+        yaml_before = manager.supla_output.read_bytes()
+        manager.mqtt.publish.reset_mock()
+        enabled = {**PARAMS, "energy_on_l3": True}
+        assert (await post(api, "check", enabled))["preview"]["energy_on_l3"]
+        assert not manager.snapshot()["dtsu"]["energy_on_l3"]
+        manager.mqtt.publish.assert_not_awaited()
+
+        updated = replace(sample, read_time="00:00:03", import_kwh=183.90, export_kwh=24.525)
+        dtsu.fetch.return_value = updated
+        await post(api, "save", enabled)
+        assert manager.snapshot()["dtsu"]["energy_on_l3"]
+        manager.mqtt.publish.assert_awaited_once_with(TOPIC, updated.payload(energy_on_l3=True), qos=1, retain=False)
+        assert manager.dtsu.source_revision == 1
+        manager.record_energy()
+        totals, = manager.energy_meters()["meters"]
+        assert totals["today_wh"] == pytest.approx(150)
+        assert totals["today_export_wh"] == pytest.approx(25)
+        reloaded = dtsu.DtsuService(manager.dtsu.path, AsyncMock())
+        assert reloaded.energy_on_l3 and reloaded.reading() is None
+        await post(api, "save", PARAMS)  # Starszy panel pomija nową opcję.
+        assert manager.dtsu.energy_on_l3
+
+        manager.mqtt.publish.reset_mock()
+        dtsu.fetch.return_value = replace(updated, read_time="00:00:04")
+        await post(api, "save", {**PARAMS, "energy_on_l3": False})
+        manager.mqtt.publish.assert_awaited_once_with(TOPIC, updated.payload(), qos=1, retain=False)
+        assert manager.dtsu.source_revision == 1 and manager.dtsu.reading()
+        assert manager.energy_meters()["meters"] == [totals]
+        assert not dtsu.DtsuService(manager.dtsu.path, AsyncMock()).energy_on_l3
+        assert load_lock(manager.supla_output) == lock
+        assert manager.supla_output.read_bytes() == yaml_before
+
+
+async def test_energy_option_does_not_refresh_repeated_reading_or_create_channel(manager):
+    await manager.dtsu.settings(True)
+    await manager.dtsu.save(**PARAMS, energy_on_l3=True)
+    sample = await confirm(manager)
+    await manager.auto_add()
+    assert not manager.config.devices
+    manager.mqtt.publish.assert_not_awaited()
+    await manager.add_dtsu_channel()
+    manager.mqtt.publish.reset_mock()
+    dtsu.fetch.return_value = sample
+    await manager.dtsu.save(**PARAMS, energy_on_l3=False)
+    assert manager.dtsu.reading() is sample
+    manager.mqtt.publish.assert_not_awaited()
+    await manager.dtsu.save(**PARAMS, energy_on_l3=True)
+    await manager.dtsu.settings(False)
+    assert json.loads(manager.mqtt.publish.await_args.args[1]) == {"online": False}
+    await manager.dtsu.settings(True)
+    assert manager.dtsu.energy_on_l3 and not manager.dtsu.reading()
+    assert json.loads(manager.mqtt.publish.await_args.args[1]) == {"online": False}
 
 
 async def test_energy_once_per_sample_and_never_report_previous_source_as_current(manager):
