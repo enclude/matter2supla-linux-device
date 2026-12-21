@@ -64,6 +64,7 @@ from .subdevices import METER_SUFFIX, SENSOR_CAPTION_SUFFIX
 from .topics import set_topic
 from .version import UpdateChecker
 from .zigbee_model import BACKUP_NAME, ZigbeeError, ZigbeeSettings, check_backup, z2m_names
+from .zigbee_switch import SwitchError
 
 log = logging.getLogger(__name__)
 
@@ -1295,14 +1296,20 @@ class Manager:
         mapped = {"on": "On", "off": "Off", "toggle": "Toggle"}.get(command)
         if mapped is None:
             raise ManagerError("nieznana komenda")
-        if not self.core.accepts_commands(self._find(name)):
+        dev = self._find(name)
+        if not self.core.accepts_commands(dev):
             raise ManagerError("ten rodzaj urządzenia nie przyjmuje komend")
-        if self._find(name).type in (cover.COVER_TYPE, relay_cover.RELAY_COVER_TYPE):
+        if dev.type in (cover.COVER_TYPE, relay_cover.RELAY_COVER_TYPE):
             raise ManagerError("roletą steruje się komendami otwórz, zamknij, stop i pozycją")
-        if self._find(name).detached:
+        if dev.detached:
             raise ManagerError("to wolny kanał bez źródła - nie przyjmuje poleceń")
-        if not await self.core.send_command(self._find(name), mapped):
-            raise ManagerError("komenda nie została wykonana - urządzenie niedostępne lub błąd sieci Matter / Zigbee")
+        try:
+            sent = await self.core.send_command(dev, mapped, panel=True)
+        except SwitchError as err:
+            raise ManagerError(str(err)) from None
+        if not sent:
+            network = "Zigbee" if is_zigbee(dev.node_id) else "Matter / Zigbee"
+            raise ManagerError(f"komenda nie została wykonana - urządzenie niedostępne lub błąd sieci {network}")
 
     # --- zamiana, odłączanie i ponowne parowanie ----------------------------
 

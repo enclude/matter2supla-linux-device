@@ -67,6 +67,7 @@ from .config import DIMMER_GROUP_TYPE, GROUP_MEMBER_TYPE, GROUP_TYPES, NO_CHANNE
 from .matter_client import MatterConnectionError, MatterError
 from .zigbee_model import UnsupportedAttribute as ZigbeeUnsupported
 from .zigbee_model import ZigbeeError
+from .zigbee_switch import SwitchError
 from .topics import command_topic, position_topic, set_topic, state_topic
 
 log = logging.getLogger(__name__)
@@ -692,13 +693,18 @@ class BridgeCore:
 
     # --- MQTT -> Matter -----------------------------------------------------
 
-    async def _invoke(self, dev: Device, cluster: int, command: str, payload: dict[str, Any] | None = None) -> bool:
+    async def _invoke(
+        self, dev: Device, cluster: int, command: str, payload: dict[str, Any] | None = None, *, panel: bool = False
+    ) -> bool:
         matter = self.sender_of(dev.node_id)
         if matter is None or self.state_of(dev) == STATE_INVALID:
             log.warning("%s: komenda %s odrzucona - urządzenie niedostępne", dev.name, command)
             return False
         try:
-            if payload is None:
+            switch = getattr(matter, "switch_from_panel", None) if panel and is_zigbee(dev.node_id) else None
+            if switch and cluster == ONOFF_CLUSTER and command in ("On", "Off"):
+                await switch(dev.node_id, dev.endpoint, command)
+            elif payload is None:
                 await matter.device_command(dev.node_id, dev.endpoint, cluster, command)
             else:
                 await matter.device_command(dev.node_id, dev.endpoint, cluster, command, payload)
@@ -708,9 +714,11 @@ class BridgeCore:
             log.error("%s: komenda %s nie powiodła się: %s", dev.name, command, err)
             # Przypominamy faktyczny stan, żeby SUPLA nie pokazywała niewykonanej zmiany.
             await self._publish_devices([dev], force=True)
+            if panel and isinstance(err, SwitchError):
+                raise
             return False
 
-    async def send_command(self, dev: Device, command: str) -> bool:
+    async def send_command(self, dev: Device, command: str, *, panel: bool = False) -> bool:
         """Wysyła On/Off/Toggle do urządzenia; False, gdy się nie udało."""
         if not self.accepts_commands(dev):
             return False
@@ -725,7 +733,7 @@ class BridgeCore:
                 lambda member: self._invoke(member, ONOFF_CLUSTER, command),
                 lambda _natives: [(ONOFF_CLUSTER, command, None)],
             )
-        return await self._invoke(dev, ONOFF_CLUSTER, command)
+        return await self._invoke(dev, ONOFF_CLUSTER, command, panel=panel)
 
     # --- ustawienia w samym urządzeniu (device_settings.py) --------------------
 

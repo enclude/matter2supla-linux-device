@@ -602,3 +602,65 @@ def test_radar_strict_matching():
         radar.confirmed = (raw[-4:], 0)
         radar.receive(frame, 1 if now < 10 else 10)
         assert not radar.reply(response, now)
+
+@pytest.mark.parametrize("confirm", ["report", "read", "reply"])
+async def test_panel_off_zncp_only_unicast_onoff(box, tmp_path, monkeypatch, confirm):
+    """Rzeczywisty zigpy i atrapa ZNCP. ZDO może pytać całą sieć, Off ma dokładnie jednego adresata."""
+    from m2s_bridge import zigbee_switch
+
+    app = await _app(tmp_path)
+    try:
+        dev = app.add_device(BULB, t.NWK(0xA228))
+        dev.node_desc, _ = zigpy.zdo.types.NodeDescriptor.deserialize(bytes.fromhex(
+            "01 40 8e 02 10 52 52 00 00 2c 52 00 00"))
+        endpoint = dev.add_endpoint(11)
+        endpoint.status = zigpy.endpoint.Status.ZDO_INIT
+        endpoint.profile_id = 0x0104
+        endpoint.device_type = 0x0101
+        cluster = endpoint.add_input_cluster(6)
+        cluster.update_attribute(0, 1)
+        box.sent.clear()
+        async def lookup():
+            box.send_status = zncp.OK
+            await zb._request_nwk(app, str(BULB))
+
+        if confirm == "reply":
+            box.send_status, box.send_stack_code = zncp.E_DELIVERY, 0xD0
+        monkeypatch.setattr(zigbee_switch, "SEND_SEC", 0.4)
+        monkeypatch.setattr(zigbee_switch, "READ_SEC", 0.6)
+        monkeypatch.setattr(zigbee_switch, "RETRY_DELAY_SEC", 0.02)
+
+        async def replies():
+            while not box.sent:
+                await asyncio.sleep(0.002)
+            if confirm == "reply":
+                while len(box.sent) < 3:
+                    await asyncio.sleep(0.002)
+                box.aps(0xA228, 6, bytes([0x18, box.sent[-1].asdu[1], 0x0B, 0, 0]), src_ep=11)
+            elif confirm == "report":
+                box.aps(0xA228, 6, bytes.fromhex("18 73 0a 00 00 10 00"), src_ep=11)
+            else:
+                while len(box.sent) < 2:
+                    await asyncio.sleep(0.002)
+                box.aps(0xA228, 6, bytes([0x18, box.sent[-1].asdu[1], 1, 0, 0, 0, 0x10, 0]), src_ep=11)
+
+        async with asyncio.timeout(3):
+            async with asyncio.TaskGroup() as tasks:
+                tasks.create_task(replies())
+                result = await zigbee_switch.execute(
+                    cluster, False, lambda: True, "test", lookup)
+        if confirm == "reply":
+            assert result.status == 0
+            assert [(s.profile, s.cluster) for s in box.sent] == [(260, 6), (0, 0), (260, 6)]
+            assert BULB.serialize() in box.sent[1].asdu
+        else:
+            assert cluster.get(0) == 0
+            assert len(box.sent) == (1 if confirm == "report" else 2)
+        for packet in box.sent:
+            if packet.profile == 260:
+                assert (packet.dst_mode, packet.dst, packet.dst_ep) == (zncp.ADDR_NWK, 0xA228, 11)
+                if packet.asdu[0] & 1:
+                    assert packet.tx_options & zncp.TX_ACK
+                    assert packet.asdu[2:] == b"\x00"
+    finally:
+        await app.shutdown()

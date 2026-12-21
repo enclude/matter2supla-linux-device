@@ -43,7 +43,7 @@ from typing import Any, AsyncIterator, Awaitable, Callable, Coroutine
 
 from . import light
 from . import zigbee_model as zm
-from . import zigbee_transfer
+from . import zigbee_switch, zigbee_transfer
 from . import zigbee_z2s as z2s
 from .config import ieee_of, is_zigbee, zigbee_key
 from .zigbee_model import ZigbeeError, ZigbeeSettings
@@ -604,6 +604,8 @@ class ZigbeeService:
         self._cluster_unsubs: dict[str, list[Callable[[], None]]] = {}
         self._tasks: set[asyncio.Task[Any]] = set()
         self._level_changes: dict[tuple[str, int], tuple[int, asyncio.Task[Any]]] = {}
+        self._switches: dict[tuple[str, int], object] = {}
+        self._next_switch_lookup = 0.0
         self._desired_groups: dict[str, set[tuple[str, int]]] = {}
         self._group_lock = asyncio.Lock()
         self._busy: str | None = None  # długa operacja (zmiana kanału, skan) - drugiej nie zaczynamy
@@ -1133,6 +1135,7 @@ class ZigbeeService:
             task.cancel()
         self._tasks.clear()
         self._level_changes.clear()
+        self._switches.clear()
         for unsub in self._unsubs:
             with contextlib.suppress(Exception):
                 unsub()
@@ -1206,6 +1209,8 @@ class ZigbeeService:
 
     def _unwatch(self, ieee: str) -> None:
         """Wypisuje słuchaczy zdarzeń urządzenia (samo usunięcie listy zostawiłoby je w obiektach zha)."""
+        for key in [key for key in self._switches if key[0] == ieee]:
+            del self._switches[key]
         for key in [key for key in self._level_changes if key[0] == ieee]:
             self._level_changes.pop(key)[1].cancel()
         for unsub in self._cluster_unsubs.pop(ieee, []):
@@ -1719,6 +1724,48 @@ class ZigbeeService:
         self.tx_failures.appendleft({"at": time.time(), "what": what, "error": text})
         log.warning("Zigbee: %s: %s", what, text)
 
+    async def switch_from_panel(self, node_id: int, endpoint_id: int, name: str) -> None:
+        """Tylko jawne On i Off pojedynczego urządzenia. Bez rolet, Toggle i grup."""
+        if self.settings.radio != "m2s-ncp" or name not in ("On", "Off"):
+            await self.device_command(node_id, endpoint_id, zm.ONOFF, name)
+            return
+        device = self._device(node_id)
+        key = (str(device.ieee), endpoint_id)
+        cluster = self._cluster(device, endpoint_id, zm.ONOFF)
+        command = zm.zcl_command(zm.ONOFF, name, None)
+        label = f"{key[0]} ep {endpoint_id} {command.name}"
+        token = self._switches[key] = object()
+
+        def current() -> bool:
+            return self._switches.get(key) is token and not self._lost.is_set() and self.running
+
+        async def lookup() -> None:
+            # Jedno zapytanie ZDO o bieżący adres znanego urządzenia. Komenda
+            # do światła zawsze pozostaje unicastem. Ograniczenie na całą sieć.
+            now = time.monotonic()
+            if now < self._next_switch_lookup or now < self.permit_until or self._busy or self._z2s_busy:
+                return
+            self._next_switch_lookup = now + 60
+            try:
+                async with asyncio.timeout(2):
+                    await _request_nwk(self.gateway.application_controller, key[0])
+            except Exception as err:  # noqa: BLE001 - nadal można użyć ostatniego adresu
+                log.debug("Zigbee: %s - pytanie o adres: %s", label, err)
+
+        try:
+            result = await zigbee_switch.execute(cluster, name == "On", current, label, lookup)
+            self._check_status(result, label)
+            self._expect(device, endpoint_id, command)
+        except zigbee_switch.SwitchError as err:
+            self._note_failure(label, err)
+            self._mark(key[0])
+            raise
+        except ZigbeeError as err:
+            raise zigbee_switch.SwitchError("Zigbee: urządzenie odrzuciło polecenie.") from err
+        finally:
+            if self._switches.get(key) is token:
+                del self._switches[key]
+
     async def device_command(
         self, node_id: int, endpoint_id: int, cluster_id: int, command_name: str, payload: dict[str, Any] | None = None
     ) -> Any:
@@ -1726,6 +1773,8 @@ class ZigbeeService:
         attrs = (self._pushed.get(node_id) or {}).get("attributes", {})
         command = zm.zcl_command(cluster_id, command_name, payload, {"on": attrs.get(f"{endpoint_id}/6/0")})
         cluster = self._cluster(device, endpoint_id, command.cluster)
+        if command.cluster in (zm.LEVEL, zm.ONOFF):
+            self._switches.pop((str(device.ieee), endpoint_id), None)
         try:
             async with asyncio.timeout(COMMAND_TIMEOUT_SEC):
                 result = await getattr(cluster, command.name)(**command.args)
@@ -1956,6 +2005,9 @@ class ZigbeeService:
         if group is None:
             raise ZigbeeError(f"brak natywnej grupy Zigbee dla {group_name}")
         command = zm.zcl_command(cluster_id, command_name, payload)
+        if command.cluster in (zm.LEVEL, zm.ONOFF):
+            for node_id, endpoint_id in members:
+                self._switches.pop((ieee_of(node_id), endpoint_id), None)
         try:
             async with asyncio.timeout(COMMAND_TIMEOUT_SEC):
                 await getattr(group.endpoint[command.cluster], command.name)(**command.args)
