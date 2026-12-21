@@ -9,6 +9,7 @@
 #include <supla/storage/storage.h>
 #include <supla/time.h>
 
+#include <algorithm>
 #include <charconv>
 #include <cstring>
 #include <exception>
@@ -278,7 +279,7 @@ class MideaThermostat : public MideaChannel {
       }
       return 1;
     }
-    const auto command = getCommand(value);
+    const auto command = getCommand(value, /*scheduled=*/false);
     if (command.empty()) {
       SUPLA_LOG_WARNING("MideaThermostat[%d] unsupported mode or setpoint (mode %d, flags %u)",
                         getChannelNumber(), value.Mode, static_cast<unsigned>(value.Flags));
@@ -311,7 +312,7 @@ class MideaThermostat : public MideaChannel {
         std::memcmp(&*lastScheduled, &value, sizeof(value)) == 0) {
       return true;
     }
-    const auto command = getCommand(value);
+    const auto command = getCommand(value, /*scheduled=*/true);
     if (command.empty() || !publishCommand(command)) {
       return false;
     }
@@ -514,7 +515,7 @@ class MideaThermostat : public MideaChannel {
     channel.setNewValue(reinterpret_cast<const char *>(&value));
   }
 
-  std::string getCommand(const THVACValue &value) const {
+  std::string getCommand(const THVACValue &value, bool scheduled) const {
     if (value.Mode == SUPLA_HVAC_MODE_CMD_TURN_ON) {
       return "ON";
     }
@@ -561,6 +562,21 @@ class MideaThermostat : public MideaChannel {
       if (!validTarget(*target)) {
         return "";
       }
+      // SUPLA przesyła nastawę bez informacji o naciśnięciu + lub -.
+      // W AUTO zmiana jednego z dwóch równych progów o 0,1°C
+      // przesuwa średnią o 0,05°C.
+      if (!scheduled && requestedMode == confirmedMode && (heat || cool) &&
+          validTarget(confirmedTarget)) {
+        const int delta = *target - confirmedTarget;
+        const bool oneAutoThreshold = requestedMode == SUPLA_HVAC_MODE_HEAT_COOL &&
+            heat && cool && (value.SetpointTemperatureHeat == confirmedTarget ||
+                             value.SetpointTemperatureCool == confirmedTarget) &&
+            (delta == 5 || delta == -5);
+        if (delta == 10 || delta == -10 || oneAutoThreshold) {
+          target = std::clamp(confirmedTarget + (delta > 0 ? 100 : -100),
+                              kSetpointMin, kSetpointMax);
+        }
+      }
       const auto quantized = quantize(*target);
       const auto command = temperatureOnly && requestedMode == confirmedMode
                                ? "TEMP" : mode.bridge;
@@ -597,7 +613,6 @@ class MideaThermostat : public MideaChannel {
   }
 
   int quantize(int target) const {
-    // Umożliwiamy zmianę nastawy także z aplikacji ustawiającej co 0,1°C.
     if (target > confirmedTarget) {
       return (target + kSetpointStep - 1) / kSetpointStep * kSetpointStep;
     }
