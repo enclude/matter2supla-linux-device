@@ -457,7 +457,7 @@ elif [ "$TLS" = off ] || [ "$TLS" = 0 ] || [ "$TLS" = no ] || [ "$TLS" = false ]
 else
   echo "Gotowe. Panel: https://$SHOWN_HOST:8099"
   if [ -z "$(env_value M2S_WEB_TLS_CERT)" ]; then
-    echo "Przeglądarka ostrzeże o certyfikacie, dopóki nie zainstalujesz urzędu bramki (Diagnostyka → HTTPS i certyfikat)."
+    echo "Przeglądarka ostrzeże o certyfikacie, dopóki nie zainstalujesz urzędu bramki. W panelu otwórz /dev#tls-section."
   fi
 fi
 if [ -n "$PASSWORD" ]; then
