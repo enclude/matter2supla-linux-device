@@ -23,13 +23,17 @@ import shutil
 import sys
 import tempfile
 import time
+from dataclasses import asdict, replace
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from aiohttp import web
 from playwright.async_api import async_playwright
 
 from m2s_bridge import host_net, thread_map
 from m2s_bridge import zigbee_model
+from m2s_bridge.dtsu import Phase, Reading
 from m2s_bridge.energy import EnergyStore
 from m2s_bridge.web import create_app
 
@@ -525,6 +529,112 @@ def wanted(name: str) -> bool:
     return ONLY is None or name.removeprefix("panel-") in ONLY
 
 
+def dtsu_history(channel: int, reading: Reading) -> tuple[EnergyStore, Reading]:
+    """Fikcyjny tydzień odczytów domu z fotowoltaiką. Oba rejestry zmieniają się skokowo."""
+    zone = ZoneInfo("Europe/Warsaw")
+    now = datetime(2026, 12, 20, 18, 52, tzinfo=zone).timestamp()
+    store = EnergyStore(None, zone=zone, clock=lambda: now)
+    step = 0.15
+    import_kwh, export_kwh = reading.import_kwh, reading.export_kwh
+    for minute in range(7 * 1440):
+        stamp = now - (7 * 1440 - minute) * 60
+        local = datetime.fromtimestamp(stamp, zone)
+        hour = local.hour + local.minute / 60
+        morning = 1360 * math.exp(-((hour - 7.5) / 0.9) ** 2)
+        evening = 1720 * math.exp(-((hour - 18.7) / 1.8) ** 2)
+        solar = 2850 * math.exp(-((hour - 12.5) / 2.4) ** 2)
+        power = round(410 + morning + evening - solar + 95 * math.sin(minute * 0.55) + 60 * math.sin(minute * 0.15))
+        import_kwh += max(0, power) / 60_000
+        export_kwh += max(0, -power) / 60_000
+        sample = replace(reading, power=power, import_kwh=round(math.floor(import_kwh / step) * step, 2),
+                         export_kwh=round(math.floor(export_kwh / step) * step, 2))
+        store.sample_dtsu(channel, "dtsu:1", sample, stamp)
+    store.flush()
+    return store, sample
+
+
+async def dtsu_screenshots(open_page, login, open_tab) -> None:
+    if not any(wanted(name) for name in ("dtsu", "dtsu-energia")):
+        return
+
+    # TEST-NET-1. Przeglądarka otrzymuje odpowiedź z atrapy /api/dtsu/check.
+    address = "192.0.2.41"
+    reading = Reading(
+        "DTSU666CT", "OK", "12:45:08", 4128, 0,
+        (Phase("A", 231.1, 2.35, 510, 0.94), Phase("C", 232.8, 5.96, -1365, -0.98),
+         Phase("B", 229.5, 1.51, -320, -0.92)),
+        50.03, -1175, 1020.15, 311.40,
+    )
+    ready = {"id": "dtsu", "enabled": True, "configured": True, "ip": address, "path": "/public",
+             "order": "ACB", "online": True, "last_seen": NOW, "age_sec": 1, "reading": asdict(reading),
+             "error": None, "error_increase": 0, "total_errors": 0, "channel": None}
+    if wanted("dtsu"):
+        page = await open_page(1100, 900, state_overrides={
+            "dtsu": {**ready, "ip": "", "configured": False, "online": False, "reading": None,
+                     "last_seen": None, "age_sec": None, "total_errors": None},
+        })
+        await page.route("**/api/dtsu/check", lambda route: route.fulfill(json={"ok": True, "preview": ready}))
+        await login(page)
+        await open_tab(page, "system")
+        await page.fill("#dtsu-ip", address)
+        await page.select_option("#dtsu-order", "ACB")
+        await page.click("#dtsu-check")
+        await page.locator("#dtsu-preview").get_by_text("DTSU666CT").wait_for()
+        await page.mouse.move(0, 0)
+        await page.locator("#dtsu-settings").screenshot(path=OUT / "panel-dtsu.png", scale="css")
+        await page.context.close()
+
+    if wanted("dtsu-energia"):
+        channel = 18
+        store, sample = dtsu_history(channel, reading)
+        meter = {"channel": channel, "name": "dtsu", "caption": "Licznik DTSU", "available": True,
+                 "values": {"power": sample.power}, **store.summary(channel, bidirectional=True)}
+        device = {"name": meter["name"], "caption": meter["caption"], "type": "dtsu_meter", "transport": "dtsu",
+                  "supla_channel": channel, "state": "sensor", "last_seen": NOW}
+        page = await open_page(1320, 1200, state_overrides={
+            "dtsu": {**ready, "channel": channel, "reading": asdict(sample)},
+            "devices": [*STATE["devices"], device],
+        })
+        await page.route("**/api/energy", lambda route: route.fulfill(json={
+            "meters": [meter], "storage_error": None, "raw_keep_days": 10, "hourly_keep_days": 731,
+        }))
+        await page.route("**/api/energy/*", lambda route: route.fulfill(json=store.view(channel, bidirectional=True)))
+        await login(page)
+        await open_tab(page, "energia")
+        await page.locator("#energy-export-bars svg .bar").first.wait_for()
+        await page.mouse.move(0, 0)
+        await page.locator("#tab-energia section").screenshot(path=OUT / "panel-dtsu-energia.png", scale="css")
+        await page.context.close()
+        store.close()
+
+
+async def system_screenshots(open_page, login, open_tab) -> None:
+    if not any(wanted(name) for name in ("system", "konto-supla")):
+        return
+
+    page = await open_page(1320, 1440, state_overrides={
+        "supla": {"server": "", "mail": "konto@example.test"},
+        "dtsu": {"enabled": False, "configured": False},
+        "midea": {"enabled": False, "devices": []},
+        "esp_import": {"existing_network": True},
+        "version": {**STATE["version"], "update_available": False},
+        "device_updates": {"available_count": 0, "job": None},
+    })
+    await login(page)
+    await open_tab(page, "system")
+    await page.mouse.move(0, 0)
+    assert await page.input_value("#supla-mail") == "konto@example.test"
+    assert not await page.input_value("#supla-server")
+    if wanted("konto-supla"):
+        await page.locator("#supla-account-section").screenshot(path=OUT / "panel-konto-supla.png", scale="css")
+    if wanted("system"):
+        await page.evaluate("window.scrollTo(0, 0)")
+        bottom = await page.locator("#tab-system .dev-link").evaluate("link => Math.ceil(link.getBoundingClientRect().bottom + 12)")
+        await page.screenshot(path=OUT / "panel-system.png", scale="css",
+                              clip={"x": 0, "y": 0, "width": page.viewport_size["width"], "height": bottom})
+    await page.context.close()
+
+
 async def midea_screenshots(open_page, login, open_tab) -> None:
     methods = {"midea-konto": "smarthome", "midea-autoryzacja": "manual"}
     desktop_shots = ("midea-ustawienia", *methods, "midea-sterowanie", "midea-potwierdzenie", "midea-kanaly")
@@ -536,11 +646,13 @@ async def midea_screenshots(open_page, login, open_tab) -> None:
         "id": "010203040506", "name": "Klimatyzator - salon", "ip": "192.0.2.31", "version": 3,
         "online": True, "mode": "COOL", "target": 23.5, "indoor": 24.5, "outdoor": 29,
         "min": 16, "max": 30, "modes": ["AUTO", "COOL", "HEAT", "DRY", "FAN"],
+        "fan_speed": "MEDIUM", "fan_speeds": ["AUTO", "SILENT", "LOW", "MEDIUM", "HIGH", "MAX"], "fan_custom": False,
         "last_seen": NOW, "channel": 13, "thermometer": 14, "error": None,
     }
     gabinet = {
         **salon, "id": "010203040507", "name": "Klimatyzator - gabinet", "ip": "192.0.2.32", "version": 2,
         "mode": "AUTO", "target": 22, "indoor": 23, "channel": None, "thermometer": None,
+        "fan_speed": 42, "fan_speeds": ["AUTO", "LOW", "MEDIUM", "HIGH"], "fan_custom": True,
     }
     state = {"enabled": False, "cloud": True, "error": None, "devices": []}
     thermostat = {
@@ -607,6 +719,7 @@ async def midea_screenshots(open_page, login, open_tab) -> None:
             office = desktop.get_by_role("article", name=gabinet["name"])
             await office.wait_for()
             if wanted("midea-sterowanie"):
+                assert await office.locator(".midea-fan-percent").input_value() == "42"
                 await capture(desktop, "#midea-overview", "midea-sterowanie")
             if wanted("midea-potwierdzenie"):
                 await office.get_by_role("button", name="Dodaj do SUPLA…").click()
@@ -620,13 +733,15 @@ async def midea_screenshots(open_page, login, open_tab) -> None:
         await desktop.context.close()
 
     if wanted("midea-telefon"):
-        phone = await open_page(412, 915, mobile=True, state_overrides={
+        phone = await open_page(412, 1000, mobile=True, state_overrides={
             **overrides, "candidates": [], "midea": {**state, "enabled": True, "devices": [gabinet]},
         })
         await login(phone)
         await phone.click("#menu-toggle")
         await phone.click("#nav-midea")
-        await phone.get_by_role("article", name=gabinet["name"]).wait_for()
+        office = phone.get_by_role("article", name=gabinet["name"])
+        await office.locator(".midea-fan-percent").wait_for()
+        assert await office.locator(".midea-fan-percent").input_value() == "42"
         await capture_to(phone, "#midea-overview", "midea-telefon")
         await phone.context.close()
 
@@ -708,6 +823,24 @@ async def main() -> None:
             await page.wait_for_timeout(400)
             await shot("kanaly", "#tab-kanaly section >> nth=0", "panel-kanaly")
         await shot("kanaly", "#candidates-section", "panel-bez-kanalu")
+        if wanted("zigbee-brak-trasy"):
+            plug = {
+                **COMMON, "transport": "zigbee", "node_id": DRIVER_ID, "endpoint": 1, "type": "onoff",
+                "name": "gniazdko_altana", "caption": "Gniazdko - altana", "vendor": "Tuya", "product": "TS0011",
+                "supla_channel": -1, "state": "on",
+            }
+            candidate = {**plug, "available": True, "supported": True, "control": plug}
+            phone = await open_page(412, 915, mobile=True, state_overrides={"candidates": [candidate]})
+            await login(phone)
+            await open_tab(phone, "kanaly")
+            error = ("Zigbee: brak trasy do urządzenia (0xD0). Nie udało się potwierdzić stanu. "
+                     "Sprawdź połączenie na mapie.")
+            await phone.route("**/api/devices/gniazdko_altana/command",
+                              lambda route: route.fulfill(status=400, json={"error": error}))
+            await phone.locator("#candidates").get_by_role("switch").click()
+            await phone.get_by_text(error, exact=True).wait_for()
+            await shot("kanaly", "#candidates-section", "panel-zigbee-brak-trasy", phone)
+            await phone.context.close()
         if wanted("grupa-ww"):
             driver = page.locator("#candidates .item", has_text="Oświetlenie półek")
             await driver.get_by_text("Szczegóły", exact=True).click()
@@ -741,10 +874,18 @@ async def main() -> None:
             await page.wait_for_selector("#zb-devices .item")
             await shot("parowanie", "#zigbee-devices-section", "panel-urzadzenia-zigbee")
             if wanted("parowanie-zigbee"):
+                manager.state["zigbee"] = {
+                    **STATE["zigbee"], "radio": "m2s-ncp", "join": None,
+                    "joining": [{"ieee": "00:01:24:b0:00:00:0a:04", "model": None, "manufacturer": None,
+                                 "status": "retrying", "at": NOW - 2}],
+                }
                 await page.click("#pair-zigbee")
+                await page.locator("#zb-joining li", has_text="ponowne rozpoznawanie").wait_for()
+                await page.select_option("#zb-join-target", "none")
+                await page.locator("#zb-join-target").blur()
                 await shot("parowanie", "section:has(#zb-join-form)", "panel-parowanie-zigbee")
                 await page.click("#pair-matter")
-        await shot("system", "#tab-system section:has(#supla-form)", "panel-konto-supla")
+                manager.state["zigbee"] = STATE["zigbee"]
         await shot("system", "#tab-system section:has(#backups)", "panel-kopie")
 
         # Energia: 24 h z podpowiedzią nad wykresem mocy, potem miesiąc (słupki dni).
@@ -814,14 +955,52 @@ async def main() -> None:
             await page.locator("#radios-list .radio-card >> nth=0").locator("details summary", has_text="Liczniki").click()
             await shot("radia", "#tab-radia", "panel-radia")
 
-        if wanted("akcje") or wanted("powiadomienia") or wanted("reguly") or wanted("progi"):
+        if any(wanted(name) for name in ("akcje", "reguly", "progi", "powiadomienia")):
             await open_tab(page, "akcje")
-            await page.wait_for_timeout(600)
-            await page.locator("#remotes-list details summary >> nth=0").click()  # rozwinięte przypisania pilota
-            await shot("akcje", "#tab-akcje section >> nth=0", "panel-akcje")
-            await shot("akcje", "#tab-akcje section >> nth=1", "panel-reguly")
-            await shot("akcje", "section:has(#level-form-box)", "panel-progi")
-            await shot("akcje", "#tab-akcje section >> nth=3", "panel-powiadomienia")
+            await page.locator("#remotes-list article").first.wait_for()
+            if wanted("akcje"):
+                await page.locator("#akcje-piloty").get_by_text("Zapisane akcje w tabeli", exact=True).click()
+                await shot("akcje", "#akcje-piloty", "panel-akcje")
+            if wanted("reguly"):
+                await page.locator("#rule-form-box summary").click()
+                form = page.locator("#rule-form")
+                await form.get_by_label("Kanał źródłowy").select_option("1")
+                await form.get_by_label("Kanał celu").select_option("2")
+                await form.get_by_label("Akcja").select_option("level")
+                await form.get_by_label("Wartość (%)").fill("15")
+                await form.get_by_text("Dodatkowe warunki", exact=True).click()
+                await form.get_by_label("Tylko gdy kanał").select_option("5")
+                await form.get_by_label("Tylko w godzinach").check()
+                await form.get_by_label("Do (już poza oknem)").fill("06:30")
+                await form.get_by_label("Wyłącz cel po (s)").fill("120")
+                await form.get_by_label("Wyłącz cel po (s)").blur()
+                await shot("akcje", "#akcje-stan", "panel-reguly")
+            await shot("akcje", "#akcje-progi", "panel-progi")
+            await shot("akcje", "#akcje-powiadomienia", "panel-powiadomienia")
+        if wanted("akcje-telefon"):
+            phone = await open_page(412, 915, mobile=True, state_overrides={
+                "version": {**STATE["version"], "update_available": False},
+                "device_updates": {"available_count": 0, "job": None},
+            })
+            await login(phone)
+            await open_tab(phone, "akcje")
+            card = phone.locator("#remotes-list article").first
+            await card.locator("summary").first.click()
+            await card.locator("fieldset").first.wait_for()
+            await phone.evaluate("window.scrollTo(0, 0)")
+            await phone.screenshot(path=OUT / "panel-akcje-telefon.png", scale="css")
+            await phone.context.close()
+        if wanted("akcje-zdarzenia"):
+            phone = await open_page(412, 915, mobile=True)
+            sample = manager.actions_view()
+            sample["log"] = [{**entry, "time": NOW - 75 * position} for position, entry in enumerate(sample["log"])]
+            await phone.route("**/api/actions", lambda route: route.fulfill(json=sample))
+            await login(phone)
+            await phone.evaluate("location.hash = 'akcje-zdarzenia'")
+            await phone.locator("#actions-log li").first.wait_for()
+            await phone.locator("#actions-log-heading").blur()
+            await phone.locator("#akcje-zdarzenia").screenshot(path=OUT / "panel-akcje-zdarzenia.png", scale="css")
+            await phone.context.close()
 
         await shot("aktualizacje", "#gw-section", "panel-wersja")
         if wanted("aktualizacje"):
@@ -842,18 +1021,26 @@ async def main() -> None:
             from m2s_bridge.config import parse_config
             from m2s_bridge.esp_upload import preconditions
 
-            manager.state["esp_import"] = {
+            esp_import = {
                 "host": "ok", "network_only_supported": True, "ready": True,
+                "existing_network": False,
                 "conditions": preconditions(parse_config({}), True, 0, True, {"esp_import": 2}),
                 "staged": {"expires": NOW + 1800, "preview": {
                     "notes": ["Po imporcie wybierz „Dodaj kanał” dla urządzeń, które chcesz udostępnić w SUPLA."],
                     "network_only": True, "firmware": "0.1.38", "stats": {"nodes": 7, "thread_channel": 15},
                 }},
             }
-            await open_tab(page, "system")
-            await page.wait_for_selector("#esp-preview:not([hidden])")
-            await shot("system", "#esp-section", "panel-import-esp")
-            del manager.state["esp_import"]
+            fresh = await open_page(1320, 1000, state_overrides={
+                "devices": [], "candidates": [], "lights": [], "supla": {"server": "", "mail": ""},
+                "server": {**STATE["server"], "thread_dataset_set": False},
+                "zigbee": {**STATE["zigbee"], "network": None, "running": False},
+                "esp_import": esp_import,
+            })
+            await login(fresh)
+            await open_tab(fresh, "system")
+            await fresh.locator("#esp-preview").wait_for()
+            await shot("system", "#esp-section", "panel-import-esp", fresh)
+            await fresh.context.close()
         for name, button in (("panel-odtworzenie-potwierdzenie", "#backups button:has-text('Odtwórz')"),
                              ("panel-stan-poczatkowy", "#factory-reset")):
             if wanted(name.removeprefix("panel-")):
@@ -886,16 +1073,23 @@ async def main() -> None:
             await shot("parowanie", "#tab-parowanie section:has(#commission-form)", "panel-parowanie-trwa")
             manager.state["commission"] = STATE["commission"]
 
-        if wanted("diagnostyka"):
+        if wanted("diagnostyka") or wanted("certyfikat"):
             # Formularz przed przygotowaniem raportu. Bez zgłoszenia i bez połączenia z serwisem.
             await page.route("**/api/dev/overview", lambda route: route.fulfill(json={
                 "auth": True, "service": {"site": "https://matter2supla.zjawa.tech"},
-                "sections": [], "log_level": "INFO", "nodes": [
+                "sections": [], "log_level": "INFO",
+                "tls": {"mode": "local-ca", "secure": True, "active": True, "ca_fingerprint": "<odcisk SHA-256>",
+                        "server": {"not_after": NOW + 60 * 86400, "names": ["<nazwa-hosta>.local", "<adres-bramki>"]}},
+                "nodes": [
                     {"node_id": "4", "label": "Czujnik Matter", "available": True, "channel": False}
                 ]}))
             await page.goto(base + "/dev")
-            await page.select_option("#report-node", "4", timeout=5000)
-            await page.locator("section:has(#report-prepare)").screenshot(path=OUT / "panel-diagnostyka.png")
+            if wanted("certyfikat"):
+                await page.locator("#tls-ca").wait_for()
+                await page.locator("#tls-section").screenshot(path=OUT / "panel-certyfikat.png", scale="css")
+            if wanted("diagnostyka"):
+                await page.select_option("#report-node", "4", timeout=5000)
+                await page.locator("section:has(#report-prepare)").screenshot(path=OUT / "panel-diagnostyka.png")
 
         if any(wanted(name) for name in ("telefon", "energia-telefon", "menu", "ble-telefon")):
             phone = await open_page(412, 915, mobile=True)
@@ -919,6 +1113,8 @@ async def main() -> None:
                 await open_tab(phone, "energia")
                 await phone.wait_for_selector("#energy-power svg")
                 await shot("energia", "#tab-energia section", "panel-energia-telefon", phone)
+        await system_screenshots(open_page, login, open_tab)
+        await dtsu_screenshots(open_page, login, open_tab)
         await midea_screenshots(open_page, login, open_tab)
         await browser.close()
     await runner.cleanup()
