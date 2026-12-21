@@ -119,10 +119,16 @@ def update(
             entry["subdevice_id"] = identifier
         if identifier is not None:
             members.setdefault(identifier, []).append(dev)
-            if dev.detached or (can_identify is not None and nodes.get(node, {}).get("attributes")):
+            # Przy starcie kontroler zwraca też węzły offline z atrybutami z pamięci.
+            # can_identify wymaga dostępności, więc taki wynik nie zmienia rejestracji.
+            source = nodes.get(node, {})
+            if dev.detached:
                 entry.pop("identify", None)
-                if not dev.detached and can_identify is not None and can_identify(dev):
+            elif can_identify is not None and source.get("available", True) and source.get("attributes"):
+                if can_identify(dev):
                     entry["identify"] = True
+                else:
+                    entry.pop("identify", None)
 
     names = {node: name for node, endpoint, name in config.names if endpoint == 0}
     for identifier, grouped in members.items():

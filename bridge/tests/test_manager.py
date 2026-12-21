@@ -8,6 +8,7 @@ import yaml
 
 from m2s_bridge.config import load_config, parse_config, zigbee_key
 from m2s_bridge.manager import Manager, ManagerError
+from m2s_bridge.supla_config import LOCK_FILE_NAME
 
 from conftest import make_node
 
@@ -95,6 +96,45 @@ async def test_auto_add_is_idempotent_and_appends(manager):
     added = await manager.auto_add()
     assert [(d.name, d.supla_channel) for d in added] == [("grillplats_5", 1)]
     assert [d.supla_channel for d in manager.config.devices] == [0, 1]
+
+
+@pytest.mark.parametrize("cached_identify", [True, False])
+async def test_offline_restart_keeps_registered_identify_until_device_responds(manager, paths, cached_identify):
+    node = make_node()
+    node["attributes"]["1/3/0"] = 0
+    await connect(manager, node)
+    dev, = await manager.auto_add()
+    output = paths[1]
+    lock = output.with_name(LOCK_FILE_NAME)
+    before = output.read_bytes(), lock.read_bytes()
+    assert manager.core.can_identify(dev)
+    assert yaml.safe_load(before[0])["m2s"]["subdevices"][0]["identify_channel"] == 0
+
+    # Podczas rozruchu kontroler ma dane z pamięci, ale nie może jeszcze przyjąć polecenia.
+    offline = make_node(available=False, on=None)
+    if cached_identify:
+        offline["attributes"]["1/3/0"] = 0
+    await connect(manager, offline)
+    assert not manager.core.can_identify(dev)
+    manager.regenerate_supla()
+    assert (output.read_bytes(), lock.read_bytes()) == before
+
+    # Dostępne urządzenie bez Identify usuwa zapamiętaną funkcję.
+    await connect(manager, make_node())
+    manager.regenerate_supla()
+    assert "identify" not in json.loads(lock.read_bytes())["channels"]["0"]
+    assert "identify_channel" not in yaml.safe_load(output.read_bytes())["m2s"]["subdevices"][0]
+
+
+async def test_detaching_offline_device_removes_identify(manager, paths):
+    node = make_node()
+    node["attributes"]["1/3/0"] = 0
+    await connect(manager, node)
+    dev, = await manager.auto_add()
+    await connect(manager, make_node(available=False))
+    await manager.detach(dev.name)
+    group, = yaml.safe_load(paths[1].read_bytes())["m2s"]["subdevices"]
+    assert group["channels"] == [0] and "identify" not in group
 
 
 async def test_supla_file_not_rewritten_without_changes(manager, paths):
