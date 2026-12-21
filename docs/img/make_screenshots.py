@@ -814,7 +814,7 @@ async def main() -> None:
         await open_tab(page, "kanaly")
         if wanted("kanaly") or wanted("podurzadzenie"):
             lamp = page.locator("#devices .item", has_text="Lampa - sypialnia")
-            await lamp.locator("button.more").click()
+            await lamp.get_by_role("button", name="Szczegóły", exact=True).click()
             await lamp.get_by_text("Kanał należy do podurządzenia SUPLA.", exact=False).wait_for()
             if wanted("podurzadzenie"):
                 await shot("kanaly", "#devices .item:has-text('Lampa - sypialnia')", "panel-podurzadzenie")
@@ -927,10 +927,11 @@ async def main() -> None:
             await shot("zigbee", "#zigbee-section", "panel-zigbee")
         if wanted("kanaly-zigbee"):
             await open_tab(page, "kanaly")
-            await page.locator("#devices .item", has_text="Lampka - balkon").locator("button.more").click()
-            await page.wait_for_timeout(400)
-            await page.locator("#devices .item", has_text="Lampka - balkon").screenshot(path=OUT / "panel-kanaly-zigbee.png")
-            await page.locator("#devices .item", has_text="Lampka - balkon").locator("button.more").click()
+            balcony = page.locator("#devices .item", has_text="Lampka - balkon")
+            await balcony.get_by_role("button", name="Szczegóły", exact=True).click()
+            await balcony.locator(".details").wait_for()
+            await balcony.screenshot(path=OUT / "panel-kanaly-zigbee.png")
+            await balcony.get_by_role("button", name="Zwiń", exact=True).click()
         if wanted("zigbee-kreator"):
             manager.state["zigbee"] = {**STATE["zigbee"], "state": "setup", "network": None, "setup": None, "permit_left": 0,
                                        "joining": [], "join": None, "energy": None, "tx_failures": [], "default_channel": 15}

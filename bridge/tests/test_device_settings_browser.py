@@ -60,8 +60,8 @@ async def panel(tmp_path, password):
 
 async def open_details(page, title):
     row = page.locator(".item", has_text=title).first
-    await row.locator("button.more").click()
-    await page.wait_for_selector(".dev-settings")
+    await row.get_by_role("button", name="Szczegóły", exact=True).click()
+    await row.locator(".dev-settings").wait_for()
     return row
 
 
