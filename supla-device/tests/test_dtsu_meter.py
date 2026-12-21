@@ -53,6 +53,8 @@ SAMPLE = {
     "power_factor_2": -0.75,
     "power_factor_3": 0.625,
 }
+ENERGY = dict(SAMPLE, import_kwh=123456.78901, export_kwh=52.321)
+TICKS = (12_345_678_901, 5_232_100)
 REGISTERED_CHANNEL = struct.Struct("<BiiiQBI8sBB")
 MEASUREMENT = struct.Struct("<H3H3H9i6h")
 EXTENDED_HEADER = struct.Struct("<14Q2HB3i3s3i")
@@ -70,7 +72,11 @@ def registration(connection: socket.socket) -> dict:
     return channels
 
 
-def extended(connection: socket.socket, *, online: bool, power: int = 90_050_000) -> None:
+def check_meter(connection: socket.socket, *, online: bool, power: int = 90_050_000,
+                energy: tuple[int, int] | None = None) -> None:
+    value = channel_value(connection, 14, not online)
+    imported, exported = energy or (0, 0)
+    assert struct.unpack_from("<BI", value) == (7 if online else 0, imported // 1000)
     while True:
         _, payload = receive(connection, 105)
         channel, kind, size = struct.unpack_from("<BBI", payload)
@@ -78,13 +84,14 @@ def extended(connection: socket.socket, *, online: bool, power: int = 90_050_000
             break
     assert kind == 14 and len(payload) == size + 6
     fields = EXTENDED_HEADER.unpack_from(payload, 6)
-    assert fields[:14] == (0,) * 14
+    assert fields[:6] == (0, 0, imported, 0, 0, exported)
+    assert fields[6:14] == (0,) * 8  # Energia bierna i bilans wektorowy pozostają puste.
     measurements, period, count = fields[-3:]
     assert period == 5
     if not online:
         assert (measurements, count) == (0, 0)
         return
-    assert (measurements, count) == (0x104B, 1)
+    assert (measurements, count) == (0x134B if energy is not None else 0x104B, 1)
     values = MEASUREMENT.unpack_from(payload, 6 + EXTENDED_HEADER.size)
     assert values[:7] == (5025, 23150, 22875, 22925, 412, 225, 8550)
     assert values[7:10] == (power, -38_075_000, 1_350_000_000)
@@ -112,42 +119,53 @@ def exercise(connection: socket.socket, client: mqtt.Client, subscribed) -> dict
     send(connection, 1, 71, struct.pack("<iBBBH", 3, 120, 27, 1, 0))
     # Próba trwa dłużej niż domyślny limit bez odpowiedzi serwera.
     send(connection, 2, 220, bytes([120, 6, 120]))
-    channel_value(connection, 14, True)
-    extended(connection, online=False)
+    check_meter(connection, online=False)
     no_value(connection, 1.0)  # Zachowany komunikat przy starcie nie wystarcza.
     publish(client, TOPIC, "", retain=True)
 
-    def state(sample: dict, online: bool = True, power: int = 90_050_000) -> None:
+    def state(sample: dict, online: bool = True, power: int = 90_050_000,
+              energy: tuple[int, int] | None = None) -> None:
         publish(client, TOPIC, json.dumps(sample))
-        channel_value(connection, 14, not online)
-        extended(connection, online=online, power=power)
+        check_meter(connection, online=online, power=power, energy=energy)
 
     state(SAMPLE)
     state(dict(SAMPLE, online=True, power_active_1=800), power=80_000_000)
+    state(ENERGY, energy=TICKS)
+    state(dict(ENERGY, export_kwh=52.321009), energy=(TICKS[0], TICKS[1] + 1))
+    state(SAMPLE)  # Wyłączenie wysyłania kWh bez utraty pomiarów faz.
+    state(dict(SAMPLE, import_kwh=0, export_kwh=0), energy=(0, 0))
+    state(dict(SAMPLE, import_kwh=42949672.95999, export_kwh=10**12),
+          energy=(4_294_967_295_999, 10**17))
     state({"online": False}, online=False)
     state(SAMPLE)
 
+    for fields in ({"import_kwh": 1}, {"export_kwh": 2},
+                   {"import_kwh": False, "export_kwh": 2}, {"import_kwh": 1, "export_kwh": "2"},
+                   {"import_kwh": -0.01, "export_kwh": 1}, {"import_kwh": 1, "export_kwh": -1},
+                   {"import_kwh": 42949672.96, "export_kwh": 1}, {"import_kwh": 1, "export_kwh": 10**12 + 1}):
+        state(ENERGY, energy=TICKS)
+        state({**SAMPLE, **fields}, online=False)
+
     bad = {key: value for key, value in SAMPLE.items() if key != "voltage_2"}
+    state(ENERGY, energy=TICKS)
     state(bad, online=False)
     state(SAMPLE)
     state(dict(SAMPLE, power_factor_1=-1.01), online=False)
-    state(SAMPLE)
+    state(ENERGY, energy=TICKS)
 
     time.sleep(8)
-    state(SAMPLE)  # Identyczne liczby z nowej próbki przedłużają ważność.
+    state(ENERGY, energy=TICKS)  # Identyczne liczby z nowej próbki przedłużają ważność.
     no_value(connection, 8)
-    channel_value(connection, 14, True)
-    extended(connection, online=False)
-    state(SAMPLE)
+    check_meter(connection, online=False)
+    state(ENERGY, energy=TICKS)
 
     subscribed.clear()
     Path("/test/stop-broker").touch()
-    channel_value(connection, 14, True)
-    extended(connection, online=False)
+    check_meter(connection, online=False)
     Path("/test/start-broker").touch()
     assert subscribed.wait(5)
     no_value(connection, 7)  # Stary stan ma jeszcze mniej niż 15 s.
-    state(SAMPLE)
+    state(ENERGY, energy=TICKS)
     return channels
 
 

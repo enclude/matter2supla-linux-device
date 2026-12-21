@@ -20,12 +20,27 @@ namespace {
 
 constexpr uint32_t kPollMs = 100;
 constexpr int kDefaultExpirationSec = 15;
+constexpr int kTotalPhase = 2;  // Obie sumy na L3, jak w starszej konfiguracji DTSU.
+constexpr int kTicksPerKwh = 100000;
 
 struct Measurement {
   const char *key;
   double min;
   double max;
+
+  bool validIn(const nlohmann::json &sample) const {
+    const auto field = sample.find(key);
+    if (field == sample.end() || !field->is_number()) {
+      return false;
+    }
+    const double value = field->get<double>();
+    return std::isfinite(value) && value >= min && value <= max;
+  }
 };
+
+// Skrócona wartość kanału przechowuje pobór w uint32 w setnych kWh.
+constexpr Measurement kImport{"import_kwh", 0, 42949672.95999};
+constexpr Measurement kExport{"export_kwh", 0, 1e12};
 
 using namespace Supla::Parser;
 constexpr Measurement kMeasurements[] = {
@@ -55,15 +70,13 @@ class DtsuParser : public Json {
       return false;
     }
     for (const auto &measurement : kMeasurements) {
-      const auto field = sample.find(measurement.key);
-      if (field == sample.end() || !field->is_number()) {
+      if (!measurement.validIn(sample)) {
         return false;
       }
-      const double value = field->get<double>();
-      if (!std::isfinite(value) || value < measurement.min ||
-          value > measurement.max) {
-        return false;
-      }
+    }
+    if ((sample.contains(kImport.key) || sample.contains(kExport.key)) &&
+        (!kImport.validIn(sample) || !kExport.validIn(sample))) {
+      return false;
     }
     json = std::move(sample);
     sourceValid = true;
@@ -71,6 +84,7 @@ class DtsuParser : public Json {
   }
 
   bool refreshSource() override { return sourceValid; }
+  bool hasEnergy() const { return json.contains(kImport.key); }
 };
 
 class DtsuMeter : public Supla::Sensor::ElectricityMeterParsed {
@@ -124,16 +138,34 @@ class DtsuMeter : public Supla::Sensor::ElectricityMeterParsed {
     if (isDataErrorLogged) {
       goOffline();
     } else {
+      if (dtsuParser.hasEnergy()) {
+        setFwdActEnergy(kTotalPhase,
+                        std::llround(dtsuParser.getValue(kImport.key) * kTicksPerKwh));
+        setRvrActEnergy(kTotalPhase,
+                        std::llround(dtsuParser.getValue(kExport.key) * kTicksPerKwh));
+      } else {
+        clearEnergy();
+      }
       // Potrzebne także wtedy, gdy zmienił się tylko pomiar rozszerzony.
       lastChannelUpdateTime = 0;
     }
   }
 
  private:
+  void clearEnergy() {
+    // resetReadParameters zachowuje liczniki. Krótka wartość kanału sumuje
+    // je nawet po wycofaniu flag energii, więc wyczyść także oba pola.
+    emValue.total_forward_active_energy[kTotalPhase] = 0;
+    emValue.total_reverse_active_energy[kTotalPhase] = 0;
+    emValue.measured_values &=
+        ~(EM_VAR_FORWARD_ACTIVE_ENERGY | EM_VAR_REVERSE_ACTIVE_ENERGY);
+  }
+
   void goOffline() {
     if (extChannel.isStateOnline() || emValue.measured_values != 0) {
       extChannel.setStateOffline();
       resetReadParameters();
+      clearEnergy();
       emValue.measured_values = 0;
       lastChannelUpdateTime = 0;
     }
