@@ -960,7 +960,9 @@ def create_app(
             ip = data.get("ip")
             path = data.get("path", dtsu.DEFAULT_PATH)
             order = data.get("order", dtsu.DEFAULT_ORDER)
-            energy_on_l3 = data.get("energy_on_l3", service.energy_on_l3)
+            energy_on_l3 = data.get("energy_on_l3")
+            if "energy_on_l3" in data and type(energy_on_l3) is not bool:
+                raise dtsu.DtsuError("Wybierz, czy przekazywać sumy energii do SUPLA.")
             if action == "check":
                 result["preview"] = await service.check(ip, path, order, energy_on_l3=energy_on_l3)
             else:

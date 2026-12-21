@@ -351,18 +351,19 @@ class DtsuService:
             self._require_current(live)
             return reading
 
-    async def _test_settings(self, endpoint: Endpoint, energy_on_l3: bool) -> Reading:
-        if type(energy_on_l3) is not bool:
-            raise DtsuError("Wybierz, czy przekazywać sumy energii do SUPLA.")
+    async def _test_settings(self, endpoint: Endpoint, energy_on_l3: bool | None) -> tuple[Reading, bool]:
         reading = await self._read(endpoint, self._live)
+        # Starszy panel pomija pole. W czasie oczekiwania na HTTP inna karta mogła zmienić wybór.
+        if energy_on_l3 is None:
+            energy_on_l3 = self.energy_on_l3
         if energy_on_l3 and reading.import_kwh > _MAX_SUPLA_IMPORT_KWH:
             raise DtsuError(_IMPORT_TOO_HIGH)
-        return reading
+        return reading, energy_on_l3
 
     async def check(self, ip: str, path: str = DEFAULT_PATH, order: str = DEFAULT_ORDER,
-                    *, energy_on_l3: bool = False) -> dict[str, Any]:
+                    *, energy_on_l3: bool | None = None) -> dict[str, Any]:
         endpoint = Endpoint(ip, path, order)
-        reading = await self._test_settings(endpoint, energy_on_l3)
+        reading, energy_on_l3 = await self._test_settings(endpoint, energy_on_l3)
         live = _Live()
         live.accept(reading)
         live.last_seen = time.time()
@@ -370,9 +371,16 @@ class DtsuService:
                           energy_on_l3=energy_on_l3)
 
     async def save(self, ip: str, path: str = DEFAULT_PATH, order: str = DEFAULT_ORDER,
-                   *, energy_on_l3: bool = False) -> None:
+                   *, energy_on_l3: bool | None = None) -> None:
         endpoint = Endpoint(ip, path, order)
-        reading = await self._test_settings(endpoint, energy_on_l3)
+        if self.endpoint == endpoint and self.energy_on_l3 and energy_on_l3 is False:
+            # Wyłączenie wysyłania dla zapisanego źródła działa także podczas awarii adaptera.
+            live = self._live
+            async with self._request:
+                self._require_current(live)
+                self._store(True, endpoint, self.source_revision, False)
+            return
+        reading, energy_on_l3 = await self._test_settings(endpoint, energy_on_l3)
         changed_endpoint = self.endpoint != endpoint
         if changed_endpoint or self.energy_on_l3 != energy_on_l3:
             revision = self.source_revision

@@ -155,14 +155,51 @@ async def test_toggle_kwh_on_existing_channel_preserves_measurements_and_history
         assert manager.dtsu.energy_on_l3
 
         manager.mqtt.publish.reset_mock()
-        dtsu.fetch.return_value = replace(updated, read_time="00:00:04")
+        dtsu.fetch.reset_mock()
+        dtsu.fetch.side_effect = dtsu.DtsuError("Brak odpowiedzi")
+        await post(api, "save", {**PARAMS, "path": "/inny", "energy_on_l3": False}, 400)
+        assert manager.dtsu.energy_on_l3
+        dtsu.fetch.reset_mock()
         await post(api, "save", {**PARAMS, "energy_on_l3": False})
+        dtsu.fetch.assert_not_awaited()
+        manager.mqtt.publish.assert_not_awaited()
+        assert manager.dtsu._live.accept(replace(updated, read_time="00:00:04"))
+        await manager.dtsu._announce()
         manager.mqtt.publish.assert_awaited_once_with(TOPIC, updated.payload(), qos=1, retain=False)
         assert manager.dtsu.source_revision == 1 and manager.dtsu.reading()
         assert manager.energy_meters()["meters"] == [totals]
         assert not dtsu.DtsuService(manager.dtsu.path, AsyncMock()).energy_on_l3
         assert load_lock(manager.supla_output) == lock
         assert manager.supla_output.read_bytes() == yaml_before
+
+
+async def test_legacy_save_waiting_for_new_settings_preserves_kwh(manager, monkeypatch):
+    await manager.dtsu.settings(True)
+    await manager.dtsu.save(**PARAMS)
+    entered, queued, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    save = manager.dtsu.save
+
+    async def track_save(*args, **kwargs):
+        if entered.is_set():
+            queued.set()
+        await save(*args, **kwargs)
+
+    async def slow_read(endpoint):
+        entered.set()
+        await release.wait()
+        return dtsu.parse_reading(payload(), endpoint.order)
+
+    dtsu.fetch.side_effect = slow_read
+    monkeypatch.setattr(manager.dtsu, "save", track_save)
+    async with TestClient(TestServer(create_app(manager, PANEL_PASSWORD)), headers=PANEL_AUTH) as api:
+        async with asyncio.TaskGroup() as group:
+            group.create_task(post(api, "save", {**PARAMS, "energy_on_l3": True}))
+            await asyncio.wait_for(entered.wait(), 2)
+            group.create_task(post(api, "save", PARAMS))
+            await asyncio.wait_for(queued.wait(), 2)
+            release.set()
+        assert manager.dtsu.energy_on_l3
+        assert (await post(api, "check", PARAMS))["preview"]["energy_on_l3"]
 
 
 async def test_energy_option_does_not_refresh_repeated_reading_or_create_channel(manager):
