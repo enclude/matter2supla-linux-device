@@ -209,7 +209,13 @@ async def test_dtsu_settings_channel_and_history(tmp_path):
             assert await row.get_by_text("Wysyłanie kWh do SUPLA na L3 jest włączone.").is_visible()
             assert await row.get_by_text("12,150 kWh", exact=True).is_visible()
             assert await row.get_by_text("1,500 kWh", exact=True).is_visible()
-            assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            for width in (320, 412, 1440):
+                await page.set_viewport_size({"width": width, "height": 860})
+                assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
+                assert await row.locator(".sum").evaluate(
+                    "el => el.scrollWidth <= el.clientWidth && el.clientHeight <= Math.ceil(parseFloat(getComputedStyle(el).lineHeight))"
+                ), width
+            await page.set_viewport_size({"width": 320, "height": 860})
             await row.get_by_role("link", name="Ustawienia licznika").click()
             await page.wait_for_url(base + "/#system")
             assert await page.locator("#dtsu-saved-channel").inner_text() == "Otwórz kanał SUPLA 21"

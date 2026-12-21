@@ -223,6 +223,8 @@
   .item:hover { background: var(--soft); }
   .line { display: grid; grid-template-columns: 30px minmax(0, 1.3fr) minmax(0, 1fr) 190px 52px; grid-template-areas: "chan info sum actions tg"; gap: 2px 12px; align-items: center; }
   .line.cand { grid-template-columns: 30px minmax(0, 1.2fr) minmax(0, 1fr) auto 0; }
+  .line.dtsu-line { grid-template-columns: 30px minmax(0, 1.3fr) minmax(0, 1fr) auto; grid-template-areas: "chan info sum actions"; }
+  .line.dtsu-line > .tg { display: none; }
   .line > .chan { grid-area: chan; } .line > .info { grid-area: info; } .line > .sum { grid-area: sum; } .line > .actions { grid-area: actions; } .line > .tg { grid-area: tg; justify-self: end; }
   .line.head { padding: 0 4px 4px; font-size: 12px; color: var(--muted); }
   .line.head + .item { border-top: 1px solid var(--line); }
@@ -440,7 +442,8 @@
     h1 { font-size: 22px; }
     .line { grid-template-columns: 30px minmax(0, 1fr) auto 48px; grid-template-areas: "chan info info tg" ". sum actions actions"; gap: 8px 10px; }
     .line.cand { grid-template-columns: 30px minmax(0, 1fr); grid-template-areas: "chan info" ". sum" ". actions"; }
-    .line.cand > .actions { justify-content: flex-start; }
+    .line.dtsu-line { grid-template-columns: 30px minmax(0, 1fr) minmax(80px, .35fr); grid-template-areas: "chan info sum" ". actions actions"; }
+    .line.cand > .actions, .line.dtsu-line > .actions { justify-content: flex-start; }
     .line.head { display: none; }
     .line .actions { flex-wrap: wrap; }
     .line.no-sum { grid-template-areas: "chan info info tg" ". actions actions actions"; }
@@ -2969,6 +2972,7 @@ function deviceItem(dev, options = {}) {
     actions.append(link);
   }
   if (dev.transport === "dtsu") {
+    line.classList.add("dtsu-line");
     const link = el("a", "dtsu-link", "Ustawienia licznika");
     link.href = "#system";
     link.onclick = openDtsuSettings;
