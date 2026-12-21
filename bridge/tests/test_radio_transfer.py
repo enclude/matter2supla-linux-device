@@ -34,6 +34,10 @@ async def test_cable_pin_and_active_network_roundtrip(radio, tmp_path):
     await transfer.attach_thread(svc, BOX_ID, box.fingerprint, "127.0.0.1", active, box.port)
     svc.set_controller_dataset.assert_awaited_once_with(active)
     assert await transfer.active_dataset(svc) == active
+    assert await transfer.active_dataset(svc, (BOX_ID, box.fingerprint)) == active
+    for expected in [(OTHER_ID, box.fingerprint), (BOX_ID, "ab" * 32)]:
+        with pytest.raises(transfer.TransferError, match="zmieniło"):
+            await transfer.active_dataset(svc, expected)
     assert svc.store.thread_radio == BOX_ID
     assert svc.store.radios[BOX_ID].console_verified
     with pytest.raises(transfer.TransferError):

@@ -16,7 +16,7 @@ from typing import Any
 from . import radios, thread_map
 from .matter_client import MatterClient
 
-ACTIONS = ("zigbee-id", "thread-id", "thread-read", "thread-usb", "thread-wifi", "thread-route",
+ACTIONS = ("zigbee-id", "thread-id", "thread-read", "thread-source", "thread-usb", "thread-wifi", "thread-route",
            "matter-before", "matter-after")
 
 
@@ -34,8 +34,10 @@ def selected(service: radios.RadioService, kind: str) -> radios.StoredRadio:
     return box
 
 
-async def active_dataset(service: radios.RadioService) -> str:
+async def active_dataset(service: radios.RadioService, expected: tuple[str, str] | None = None) -> str:
     box = selected(service, radios.KIND_THREAD)
+    if expected is not None and (box.id, box.cert_sha256) != expected:
+        raise TransferError("w trakcie przygotowania zmieniło się wybrane radio Thread lub jego certyfikat")
     service.check_dataset_target(box.id)
     client = service.client(box.id)
     status = await client.status()
@@ -129,10 +131,11 @@ async def run(action: str, service: radios.RadioService, url: str) -> None:
     if action in ("thread-id", "zigbee-id"):
         box = selected(service, radios.KIND_THREAD if action == "thread-id" else radios.KIND_ZIGBEE_NCP)
         print(f"id={box.id}\nfingerprint={box.cert_sha256}")
-    elif action == "thread-read":
+    elif action in ("thread-read", "thread-source"):
         if sys.stdout.isatty():
             raise TransferError("dane sieci Thread wymagają potoku")
-        print(await active_dataset(service))
+        expected = (line(), line()) if action == "thread-source" else None
+        print(await active_dataset(service, expected))
     elif action == "thread-usb":
         detach_thread(service, line(), line(), line())
     elif action == "thread-wifi":
