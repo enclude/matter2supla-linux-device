@@ -314,9 +314,9 @@ Zachowanie po powrocie zasilania, jasność po włączeniu i czas włączania us
 
 Od wersji 0.11.1 [GLEDOPTO GL-SD-001P](https://www.zigbee2mqtt.io/devices/GL-SD-001P.html) jest rozpoznawany jako ściemniacz (WW). Można go włączać, wyłączać i zmieniać jasność. Wybierz grupę z regulacją jasności. Urządzenie zgłasza klaster koloru, choć nie reguluje temperatury bieli.
 
-Grupa świateł może łączyć żarówki Matter i Zigbee. Od wersji 0.9.0 grupa z samą jasnością przyjmuje światła WW, WS i CWS, grupa z regulacją bieli przyjmuje WS i CWS, a grupa kolorowa tylko CWS. Dla członków Zigbee łącznik zakłada dodatkowo **natywną grupę Zigbee** (nazwa `m2s:<nazwa grupy>`), więc gdy w grupie są co najmniej dwie żarówki Zigbee, dostają jedną ramkę grupową i reagują razem. Żarówki Matter dostają polecenie osobno. Opis grup: [Grupy świateł](kanaly.md#grupy-świateł).
+Grupa świateł może łączyć żarówki Matter i Zigbee. Od wersji 0.9.0 grupa z samą jasnością przyjmuje światła WW, WS i CWS, grupa z regulacją bieli przyjmuje WS i CWS, a grupa kolorowa tylko CWS. Dla członków Zigbee łącznik zakłada dodatkowo **natywną grupę Zigbee** (nazwa `m2s:<nazwa grupy>`), więc co najmniej dwie żarówki dodane do tej grupy dostają wspólną ramkę dla danego polecenia. Jasność i biel to dwie osobne komendy. Przy różnych zakresach temperatury bieli bramka może sterować lampami osobno. Żarówki Matter zawsze dostają własne polecenia. [Zasady dobierania świateł do grup](kanaly.md#grupy-świateł).
 
-Grupa steruje wspólnymi funkcjami świateł. Przy sterowaniu pojedynczą żarówką dostępne są wszystkie jej funkcje. Grupy z członkami Zigbee pozostają do sprawdzenia na sprzęcie.
+Grupa steruje wspólnymi funkcjami świateł. Przy sterowaniu pojedynczą żarówką dostępne są wszystkie jej funkcje. Na koordynatorze ESP32-C5 sprawdziliśmy rozjaśnianie i gaszenie grupy pięciu żarówek IKEA TRÅDFRI GU10 WS. [Dlaczego jasność po włączeniu mogła spaść do kilku procent](kanaly.md#dlaczego-jasność-po-włączeniu-mogła-spaść-ze-100-do-kilku-procent).
 
 ## Kanał radiowy i zakłócenia
 

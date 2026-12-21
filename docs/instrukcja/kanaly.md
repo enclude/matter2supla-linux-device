@@ -86,6 +86,8 @@ Niektóre żarówki Zigbee zgłaszają jasność w trakcie rozjaśniania i pomij
 
 Od wersji 0.13.1 bramka pokazuje zadaną jasność w czasie przejścia i przez dodatkowe 1,1 s. Jeśli raport nadal się różni, jeden raz pyta o jasność tylko tę żarówkę Zigbee. Pokazuje wynik odczytu, także gdy ktoś zmienił jasność pilotem. Przy braku odpowiedzi pozostawia wartość z polecenia do następnego raportu. Nowe polecenie jasności lub zgaszenie światła przerywa poprzednie sprawdzenie.
 
+W żarówkach Zigbee **IKEA TRÅDFRI** zmiana bieli w trakcie rozjaśniania może zatrzymać lampę na kilku procentach jasności. Od wersji 0.13.2 bramka pomija powtórną komendę bieli w grupie z taką żarówką, gdy wszystkie lampy z tej grupy Zigbee są dostępne, pracują w trybie bieli i potwierdziły żądaną temperaturę. Gdy trzeba wysłać obie komendy, bramka ustawia biel lub kolor od razu, a jasność zmienia w wybranym czasie. Przy wspólnej ramce dotyczy to wszystkich lamp Zigbee w tej grupie. Światła Matter nadal dostają polecenia osobno.
+
 Jeśli lampa nadal włącza się na zapamiętanym niskim poziomie, ustaw suwakiem żądaną jasność i sprawdź „Jasność po włączeniu” w ustawieniach urządzenia.
 
 ## Termostat i termometr Midea
