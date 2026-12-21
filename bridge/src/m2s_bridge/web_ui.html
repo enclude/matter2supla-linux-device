@@ -1350,6 +1350,13 @@
           </select>
         </div>
       </div>
+      <div class="field">
+        <label class="check">
+          <input type="checkbox" id="dtsu-energy-on-l3" aria-describedby="dtsu-energy-hint" disabled>
+          <span>Przekazuj energię pobraną i oddaną do SUPLA (kWh)</span>
+        </label>
+        <p class="hint" id="dtsu-energy-hint">Adapter podaje kWh łącznie dla trzech faz. SUPLA pokaże obie sumy na L3 oraz po 0 kWh na L1 i L2. Moc, prąd i napięcie pozostaną osobne dla każdej fazy.</p>
+      </div>
       <div class="actions">
         <button type="button" id="dtsu-check">Sprawdź połączenie</button>
         <button type="submit" class="primary" id="dtsu-save">Zapisz</button>
@@ -1359,11 +1366,13 @@
     </form>
     <div id="dtsu-preview" class="dtsu-card" hidden>
       <h3>Podgląd próbnego odczytu</h3>
+      <p class="meta" id="dtsu-preview-energy" hidden></p>
       <div id="dtsu-preview-reading" class="dtsu-results"></div>
     </div>
     <div id="dtsu-live" class="dtsu-card" hidden>
       <h3>Zapisany licznik</h3>
       <p class="meta" id="dtsu-live-state"></p>
+      <p class="meta" id="dtsu-live-energy" hidden></p>
       <div id="dtsu-live-reading" class="dtsu-results"></div>
       <a class="dtsu-link" id="dtsu-saved-channel" href="#kanaly" hidden></a>
     </div>
@@ -2526,7 +2535,14 @@ function detailsBox(dev, options) {
     addFact(facts, "Kanał SUPLA", String(dev.supla_channel));
     addFact(facts, "Stan", dtsuAvailability(lastState.dtsu));
     if (lastState.dtsu?.last_seen) addFact(facts, "Ostatni odczyt", timeAgo(lastState.dtsu.last_seen));
-    left.append(facts, el("p", "hint", "SUPLA otrzymuje napięcie, prąd, moc faz, współczynnik mocy i częstotliwość. Sumy pobranej i oddanej energii są dostępne w panelu."));
+    const reading = lastState.dtsu?.online && lastState.dtsu.reading;
+    if (reading) {
+      addFact(facts, "Energia pobrana", NUM(reading.import_kwh, 3) + " kWh");
+      addFact(facts, "Energia oddana", NUM(reading.export_kwh, 3) + " kWh");
+    }
+    left.append(facts, el("p", "hint", "Kanał przekazuje do SUPLA napięcie, prąd, moc faz, współczynnik mocy i częstotliwość."));
+    const energyStatus = dtsuEnergyStatus(lastState.dtsu);
+    if (energyStatus) left.append(el("p", "hint", energyStatus));
     box.append(left);
     return box;
   }
@@ -7295,6 +7311,13 @@ function canAddDtsuChannel(data) {
   return dtsuWithoutChannel(data) && data.enabled && data.online && !!data.reading && !dtsuUi.busy && !readOnly();
 }
 
+function dtsuEnergyStatus(data) {
+  if (!data?.enabled || !data.configured) return "";
+  if (!data.energy_on_l3) return "Wysyłanie kWh do SUPLA jest wyłączone.";
+  if (data.channel == null) return "Bramka wyśle kWh na L3 po dodaniu kanału SUPLA.";
+  return "Wysyłanie kWh do SUPLA na L3 jest włączone.";
+}
+
 function openDtsuSettings(event) {
   if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
@@ -7312,8 +7335,8 @@ function dtsuReading(data, age) {
   const facts = factsTable();
   const measurements = r ? [
     ["Moc łączna", number(r.power, 0, " W")], ["Częstotliwość", number(r.frequency, 2, " Hz")],
-    ["Energia pobrana (lokalnie)", number(r.import_kwh, 3, " kWh")],
-    ["Energia oddana (lokalnie)", number(r.export_kwh, 3, " kWh")],
+    ["Energia pobrana", number(r.import_kwh, 3, " kWh")],
+    ["Energia oddana", number(r.export_kwh, 3, " kWh")],
   ] : [];
   if (r) {
     addFact(facts, "Model", r.model);
@@ -7355,28 +7378,36 @@ function renderDtsu(data) {
   const configError = !enabled ? data?.error : null;
   $("dtsu-config-error").hidden = !configError;
   $("dtsu-config-error").textContent = configError || "";
-  for (const id of ["dtsu-ip", "dtsu-path", "dtsu-order", "dtsu-check", "dtsu-save"]) $(id).disabled = locked;
+  for (const id of ["dtsu-ip", "dtsu-path", "dtsu-order", "dtsu-energy-on-l3", "dtsu-check", "dtsu-save"]) $(id).disabled = locked;
   if (!dtsuUi.dirty) {
     for (const [id, value] of [["dtsu-ip", data?.ip || ""], ["dtsu-path", data?.path || "/public"], ["dtsu-order", data?.order || "ABC"]]) {
       if ($(id).value !== value) $(id).value = value;
     }
+    $("dtsu-energy-on-l3").checked = !!data?.energy_on_l3;
   }
 
+  const channel = data?.channel;
   const preview = dtsuUi.preview;
   $("dtsu-preview").hidden = !enabled || !preview?.reading;
   if (!$("dtsu-preview").hidden) {
     const age = (preview.age_sec ?? 0) + (performance.now() - dtsuUi.previewAt) / 1000;
+    $("dtsu-preview-energy").hidden = !preview.energy_on_l3;
+    $("dtsu-preview-energy").textContent = channel == null
+      ? "SUPLA pokaże sumy energii na L3 po zapisaniu ustawienia i dodaniu kanału."
+      : "SUPLA pokaże sumy energii na L3 po zapisaniu ustawienia.";
     $("dtsu-preview-reading").replaceChildren(...dtsuReading(preview, Math.floor(age)));
   }
 
-  const channel = data?.channel;
-  $("dtsu-live").hidden = !data || (!enabled && channel == null);
+  $("dtsu-live").hidden = !data || ((!enabled || !data.configured) && channel == null);
   if (data) {
     const readingAge = data.age_sec == null ? null : Math.floor(data.age_sec);
-    let status = enabled && !data.configured ? "Podaj adres licznika i zapisz ustawienia." : dtsuAvailability(data);
+    let status = dtsuAvailability(data);
     if (enabled && data.error) status += " · " + data.error;
     if (enabled && !data.online && data.last_seen) status += " · ostatni odczyt: " + timeAgo(data.last_seen);
     $("dtsu-live-state").textContent = status;
+    const energyStatus = dtsuEnergyStatus(data);
+    $("dtsu-live-energy").hidden = !energyStatus;
+    $("dtsu-live-energy").textContent = energyStatus;
     $("dtsu-live-reading").replaceChildren(...(enabled ? dtsuReading(data, readingAge) : []));
   }
   $("dtsu-saved-channel").hidden = channel == null;
@@ -7425,6 +7456,7 @@ function dtsuSubmit(path, success) {
     ip: $("dtsu-ip").value.trim(),
     path: $("dtsu-path").value.trim(),
     order: $("dtsu-order").value,
+    energy_on_l3: $("dtsu-energy-on-l3").checked,
   }, $("dtsu-form-status"), success);
 }
 $("dtsu-check").onclick = () => dtsuSubmit("check", "Odebrano odczyt próbny.");
@@ -7438,7 +7470,10 @@ $("dtsu-add-channel").onclick = async () => {
     title: "Dodać kanał licznika DTSU do SUPLA?",
     body: [
       textBlock("Bramka przydzieli stały numer jednemu trójfazowemu licznikowi energii."),
-      textBlock("SUPLA otrzyma napięcie, prąd, moc faz, współczynnik mocy i częstotliwość. Sumy pobranej i oddanej energii pozostaną w panelu."),
+      textBlock("SUPLA otrzyma napięcie, prąd, moc faz, współczynnik mocy i częstotliwość."),
+      textBlock(lastState.dtsu.energy_on_l3
+        ? "SUPLA pokaże sumy energii pobranej i oddanej na L3 oraz po 0 kWh na L1 i L2."
+        : "Przekazywanie sum energii do SUPLA jest wyłączone. Tę opcję możesz włączyć w ustawieniach licznika."),
     ],
     okLabel: "Dodaj kanał SUPLA",
   });

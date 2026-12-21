@@ -24,7 +24,7 @@ class DtsuPanel:
         self.plug_meter = False
         self.data = {
             "id": "dtsu", "enabled": False, "configured": False, "ip": "", "path": "/public",
-            "order": "ABC", "online": False, "reading": None, "channel": None,
+            "order": "ABC", "energy_on_l3": False, "online": False, "reading": None, "channel": None,
             "last_seen": None, "age_sec": None, "error": None, "error_increase": 0, "total_errors": None,
         }
 
@@ -133,25 +133,40 @@ async def test_dtsu_settings_channel_and_history(tmp_path):
             assert api.calls == [("settings", {"enabled": True})]
             assert await page.input_value("#dtsu-path") == "/public"
             assert await page.input_value("#dtsu-order") == "ABC"
+            energy = form.get_by_role("checkbox", name="Przekazuj energię pobraną i oddaną do SUPLA (kWh)")
+            assert not await energy.is_checked()
+            assert "po 0 kWh na L1 i L2" in await form.locator("#dtsu-energy-hint").inner_text()
             assert await page.locator("#dtsu-order option").evaluate_all("options => options.map(o => o.value)") == [
                 "ABC", "ACB", "BAC", "BCA", "CAB", "CBA",
             ]
             await page.fill("#dtsu-ip", IP)
             await page.fill("#dtsu-path", "/odczyt")
             await page.select_option("#dtsu-order", "ACB")
+            check = form.get_by_role("button", name="Sprawdź połączenie")
+            preview = page.locator("#dtsu-preview")
+            await check.click()
+            await preview.wait_for()
+            payload = dict(ip=IP, path="/odczyt", order="ACB", energy_on_l3=False)
+            assert api.calls[-1] == ("check", payload)
+            assert await preview.locator("#dtsu-preview-energy").is_hidden()
+
+            await energy.check()
+            assert await preview.is_hidden()
             await page.evaluate("refresh()")
             assert await page.input_value("#dtsu-ip") == IP
             assert await page.input_value("#dtsu-path") == "/odczyt"
             assert await page.input_value("#dtsu-order") == "ACB"
-            payload = dict(ip=IP, path="/odczyt", order="ACB")
-            await form.get_by_role("button", name="Sprawdź połączenie").click()
-            preview = page.locator("#dtsu-preview")
+            assert await energy.is_checked()
+            payload["energy_on_l3"] = True
+            await check.click()
             await preview.wait_for()
             assert api.calls[-1] == ("check", payload)
-            assert not api.data["configured"] and api.data["channel"] is None
+            assert await page.locator("#dtsu-live").is_hidden()
+            assert not api.data["energy_on_l3"] and not api.data["configured"] and api.data["channel"] is None
             assert await preview.locator("table.data tbody th").all_inner_texts() == ["L1 · A", "L2 · C", "L3 · B"]
             assert "−450 W" in (await preview.inner_text()).replace("-", "−")
-            assert "Energia oddana (lokalnie)" in await preview.inner_text()
+            assert "Energia oddana" in await preview.inner_text()
+            assert "po zapisaniu ustawienia i dodaniu kanału" in await preview.locator("#dtsu-preview-energy").inner_text()
             for width in (320, 390, 412, 1440):
                 await page.set_viewport_size({"width": width, "height": 860})
                 assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
@@ -160,6 +175,7 @@ async def test_dtsu_settings_channel_and_history(tmp_path):
             await page.get_by_text("Zapisano ustawienia licznika.").wait_for()
             assert api.calls[-1] == ("save", payload)
             assert await preview.is_hidden()
+            assert "po dodaniu kanału SUPLA" in await page.locator("#dtsu-live-energy").inner_text()
 
             await page.goto(base + "/#kanaly")
             card = page.get_by_role("article", name="Licznik trójfazowy DTSU")
@@ -171,7 +187,7 @@ async def test_dtsu_settings_channel_and_history(tmp_path):
             assert await add.is_enabled()
             await add.click()
             confirm = page.locator("#confirm-dialog")
-            assert "Sumy pobranej i oddanej energii pozostaną w panelu" in await confirm.inner_text()
+            assert "sumy energii pobranej i oddanej na L3 oraz po 0 kWh na L1 i L2" in await confirm.inner_text()
             await confirm.get_by_role("button", name="Anuluj").click()
             assert not any(action == "channel" for action, _ in api.calls)
             api.reject_channel = True
@@ -190,10 +206,30 @@ async def test_dtsu_settings_channel_and_history(tmp_path):
             await row.get_by_role("button", name="Szczegóły").click()
             assert await row.get_by_text("Usuń z SUPLA…").count() == 0
             assert await row.get_by_text("Diagnostyka").count() == 0
+            assert await row.get_by_text("Wysyłanie kWh do SUPLA na L3 jest włączone.").is_visible()
+            assert await row.get_by_text("12,150 kWh", exact=True).is_visible()
+            assert await row.get_by_text("1,500 kWh", exact=True).is_visible()
             assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             await row.get_by_role("link", name="Ustawienia licznika").click()
             await page.wait_for_url(base + "/#system")
             assert await page.locator("#dtsu-saved-channel").inner_text() == "Otwórz kanał SUPLA 21"
+            assert await energy.is_checked()
+            live_energy = page.locator("#dtsu-live-energy")
+            assert "na L3 jest włączone" in await live_energy.inner_text()
+
+            await energy.uncheck()
+            await form.get_by_role("button", name="Zapisz", exact=True).click()
+            await page.get_by_text("Zapisano ustawienia licznika.").wait_for()
+            assert api.calls[-1] == ("save", dict(payload, energy_on_l3=False))
+            assert api.data["channel"] == CHANNEL
+            assert "jest wyłączone" in await live_energy.inner_text()
+
+            await energy.check()
+            await form.get_by_role("button", name="Zapisz", exact=True).click()
+            await page.get_by_text("Zapisano ustawienia licznika.").wait_for()
+            assert api.calls[-1] == ("save", payload)
+            assert api.data["channel"] == CHANNEL
+            assert "na L3 jest włączone" in await live_energy.inner_text()
 
             api.data.update(online=False, reading=None, age_sec=16, error="Brak świeżych danych", error_increase=1)
             await page.evaluate("refresh()")
@@ -231,7 +267,7 @@ async def test_dtsu_settings_channel_and_history(tmp_path):
 async def test_dtsu_read_only_panel(tmp_path):
     _, _, runner, listener = await panel(tmp_path, None)
     api = DtsuPanel()
-    api.data.update(enabled=True, configured=True, ip=IP)
+    api.data.update(enabled=True, configured=True, ip=IP, energy_on_l3=True)
     api.fresh_sample()
     try:
         async with playwright_api.async_playwright() as p:
@@ -242,7 +278,8 @@ async def test_dtsu_read_only_panel(tmp_path):
             await page.goto(base + "/#system")
             await page.locator("#dtsu-live").wait_for()
             assert "DTSU666CT" in await page.locator("#dtsu-live").inner_text()
-            for field in ("enabled", "ip", "path", "order", "check", "save"):
+            assert await page.locator("#dtsu-energy-on-l3").is_checked()
+            for field in ("enabled", "ip", "path", "order", "energy-on-l3", "check", "save"):
                 assert await page.locator(f"#dtsu-{field}").is_disabled()
             await page.goto(base + "/#kanaly")
             await page.locator("#dtsu-candidate").wait_for()
