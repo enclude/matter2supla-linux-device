@@ -5,7 +5,7 @@
 # Układ działów i wygląd jak w dokumentacji Matter2Supla ESP: docs/css/m2s.css, kroje i ikona w docs/wspolne/.
 # Budowa lokalna: pip install "mkdocs-material>=9.7.5,<10" && mkdocs build --strict (opis w docs/dla-rozwijajacych/dokumentacja.md).
 site_name: Matter2Supla Linux
-site_description: Bramka Matter, Zigbee i Midea do SUPLA na Linuksie
+site_description: Bramka Matter, Zigbee, Midea i DTSU do SUPLA na Linuksie
 site_url: https://enclude.github.io/matter2supla-linux-device/
 repo_url: https://github.com/enclude/matter2supla-linux-device
 repo_name: enclude/matter2supla-linux-device
@@ -108,6 +108,7 @@ nav:
       - Bezpieczeństwo: informacje/bezpieczenstwo.md
       - Dane diagnostyczne: informacje/dane-diagnostyczne.md
   - Wydania:
+      - "0.13.1": wydania/v0.13.1.md
       - "0.13.0": wydania/v0.13.0.md
       - "0.12.0": wydania/v0.12.0.md
       - "0.11.1": wydania/v0.11.1.md

@@ -1,6 +1,8 @@
 # matter2supla-linux-device
 
-Bramka na Linuksie łączy urządzenia **Matter** (Thread i Wi-Fi), **Zigbee** oraz klimatyzatory **Midea** z SUPLA Cloud. Sterujesz nimi w aplikacji SUPLA i w lokalnym panelu WWW. Kanały należą do jednego urządzenia „Matter2Supla”.
+Bramka na Linuksie łączy urządzenia **Matter** (Thread i Wi-Fi), **Zigbee**, klimatyzatory **Midea** i licznik trójfazowy **DTSU** z SUPLA Cloud. Sterujesz nimi w aplikacji SUPLA i w lokalnym panelu WWW. Kanały należą do jednego urządzenia „Matter2Supla”.
+
+**[Wydanie 0.13.1](docs/wydania/v0.13.1.md)** dodaje [odczyt DTSU](docs/instrukcja/dtsu.md), [program tygodniowy Midea](docs/instrukcja/midea.md#program-tygodniowy) i [zmianę połączenia radia między Wi-Fi a USB](docs/instrukcja/zmiana-polaczenia-radia.md). Przy sterowaniu Zigbee panel pokazuje wynik obok przełącznika. Bramka sprawdza jasność po rozjaśnieniu lampy i ponawia rozpoznawanie pilota po wybudzeniu.
 
 **[Wydanie 0.13.0](docs/wydania/v0.13.0.md)** dodaje [klimatyzatory Midea](docs/instrukcja/midea.md). Włącz opcję w ustawieniach, wyszukaj urządzenie w sieci i steruj nim lokalnie. Termostat i termometr pokojowy dodasz do SUPLA po osobnym potwierdzeniu. Przy [parowaniu Zigbee](docs/instrukcja/zigbee.md#gdy-parowanie-trwa-zbyt-długo) panel pokazuje, na którym etapie zatrzymało się rozpoznawanie urządzenia.
 
@@ -100,6 +102,8 @@ Co obsługuje łącznik:
 
 | Funkcja | Stan |
 | --- | --- |
+| [Trójfazowy licznik DTSU](docs/instrukcja/dtsu.md) | Opcja domyślnie wyłączona. Sprawdzono pomiary z adaptera HTTP. Jeden opcjonalny kanał SUPLA dla trzech faz przetestowano na atrapach. Łączna energia pobrana i oddana w kWh jest w panelu. |
+| [Zmiana połączenia radia](docs/instrukcja/zmiana-polaczenia-radia.md) | `sudo ./host/switch-radio.sh --plan` pokazuje porty bez otwierania ich. Zmianę połączenia tej samej płytki Thread lub Zigbee w obie strony i powrót po błędzie sprawdzono na atrapach. |
 | [Klimatyzatory Midea](docs/instrukcja/midea.md) | Opcja domyślnie wyłączona. Wykrywanie V3 po IP sprawdzono 20 grudnia 2026 r. na klimatyzatorze. Sterowanie, autoryzację, termostat i termometr pokojowy sprawdzono na atrapach z lokalnym MQTT i testowym serwerem SUPLA. |
 | [Antena XIAO ESP32-C6](docs/pierwsze-kroki/pudelko-radiowe.md#antena-xiao-esp32-c6) | Od 0.8.1. Na XIAO z `zigbee-ncp` sprawdzono 2026-12-19 zmianę w obie strony przez HTTPS i powrót po 30 s bez potwierdzenia. Panel sprawdzono w Chromium z atrapą. Zasięgu Zigbee nie mierzono. |
 | Gniazdko / przekaźnik (klaster OnOff) | GRILLPLATS na RPi 4B - sterowanie z SUPLA, przycisk, dostępność i licznik |
@@ -160,7 +164,7 @@ Ta sama dokumentacja jako strona: <https://enclude.github.io/matter2supla-linux-
 | Dział | Strony |
 | --- | --- |
 | Pierwsze kroki | [Wybierz sprzęt](docs/pierwsze-kroki/sprzet.md), [Radio Thread](docs/pierwsze-kroki/radio.md) (wgranie `ot_rcp`), [Pudełko radiowe w sieci](docs/pierwsze-kroki/pudelko-radiowe.md), [Instalacja w przeglądarce](docs/pierwsze-kroki/instalacja-www.md), [Instalacja bramki skryptem](docs/pierwsze-kroki/instalacja.md), [Maszyna wirtualna na Proxmox](docs/pierwsze-kroki/proxmox-vm.md), [Pierwsze uruchomienie](docs/pierwsze-kroki/pierwsze-uruchomienie.md), [Parowanie](docs/pierwsze-kroki/parowanie.md) |
-| Instrukcja | [Panel WWW](docs/instrukcja/panel.md), [Kanały i grupy świateł](docs/instrukcja/kanaly.md), [Klimatyzatory Midea](docs/instrukcja/midea.md), [Wykresy energii](docs/instrukcja/energia.md), [Mapa sieci](docs/instrukcja/mapa-sieci.md), [Akcje lokalne](docs/instrukcja/akcje-lokalne.md), [Powiadomienia](docs/instrukcja/powiadomienia.md), [Zigbee](docs/instrukcja/zigbee.md), [Kopia zapasowa](docs/instrukcja/kopia-zapasowa.md), [Przeniesienie z bramki ESP](docs/instrukcja/import-z-esp.md), [Aktualizacje](docs/instrukcja/aktualizacje.md), [Rozwiązywanie problemów](docs/instrukcja/rozwiazywanie-problemow.md) |
+| Instrukcja | [Panel WWW](docs/instrukcja/panel.md), [Kanały i grupy świateł](docs/instrukcja/kanaly.md), [Klimatyzatory Midea](docs/instrukcja/midea.md), [Licznik DTSU](docs/instrukcja/dtsu.md), [Wykresy energii](docs/instrukcja/energia.md), [Zmiana połączenia radia](docs/instrukcja/zmiana-polaczenia-radia.md), [Mapa sieci](docs/instrukcja/mapa-sieci.md), [Akcje lokalne](docs/instrukcja/akcje-lokalne.md), [Powiadomienia](docs/instrukcja/powiadomienia.md), [Zigbee](docs/instrukcja/zigbee.md), [Kopia zapasowa](docs/instrukcja/kopia-zapasowa.md), [Przeniesienie z bramki ESP](docs/instrukcja/import-z-esp.md), [Aktualizacje](docs/instrukcja/aktualizacje.md), [Rozwiązywanie problemów](docs/instrukcja/rozwiazywanie-problemow.md) |
 | Informacje | [Obsługiwane urządzenia](docs/informacje/urzadzenia.md), [Widok w SUPLA](docs/informacje/widok-w-supla.md), [Jak działa bramka](docs/informacje/jak-to-dziala.md) (dostępność, trwałość kanałów, pliki, porty), [Polecenia CLI](docs/informacje/cli.md) |
 | Dla rozwijających | [Architektura](docs/dla-rozwijajacych/architektura.md), [Tematy MQTT](docs/dla-rozwijajacych/tematy-mqtt.md), [Testy i wydania](docs/dla-rozwijajacych/rozwoj.md), [Pisanie dokumentacji](docs/dla-rozwijajacych/dokumentacja.md), [plan prac](docs/dla-rozwijajacych/plan-esp-import-zigbee.md), [plan licznika DTSU 3F](docs/dla-rozwijajacych/plan-licznik-dtsu.md), [Zigbee: ustalenia](docs/dla-rozwijajacych/zigbee-ustalenia.md) |
 
