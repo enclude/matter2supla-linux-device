@@ -2,13 +2,17 @@
 
 Zakładka „Automatyzacje” (na telefonie „Akcje”) łączy urządzenia ze sobą bez SUPLA Cloud: przycisk pilota zapala światło, czujnik ruchu włącza lampę na 2 minuty, czujnik zalania wyłącza pralkę, a spadek mocy gniazdka oznacza koniec prania. Akcje wykonuje sam łącznik na hoście, więc działają także bez Internetu. Zasady są przeniesione z bramki Matter2Supla na ESP32, z kilkoma rozszerzeniami (lista na końcu strony).
 
+Odnośniki u góry zakładki prowadzą do sekcji „Piloty”, „Zmiana stanu”, „Progi pomiaru”, „Powiadomienia” i „Ostatnie zdarzenia”.
+
+![Odnośniki do sekcji i lista pilotów w zakładce „Akcje” na telefonie](../img/panel-akcje-telefon.png){ width="390" }
+
 **Stan sprawdzenia:** napisane i sprawdzone testami jednostkowymi na syntetycznych zdarzeniach oraz wyrenderowaniem panelu na przykładowych danych (zrzuty na tej stronie). Format zdarzeń przycisków Matter (`node_event`) sprawdzony w źródłach i w obrazie `matterjs-server` 1.6.1, a zdarzenia pilotów Zigbee - w bibliotece `zha` 2.5.2. Na Raspberry Pi z pudełkiem `zigbee-ncp` ESP32-C5 (2026-12-19) sprawdzone dochodzenie gestów pilota IKEA E1743 do panelu, także gdy rodzicem pilota jest żarówka. Wykonanie przypisanej akcji na prawdziwym urządzeniu oraz reguły z prawdziwymi czujnikami pozostają niesprawdzone.
 
 ## Piloty
 
 ![Piloty IKEA BILRESA i E1743 (przykładowe dane)](../img/panel-akcje.png)
 
-**Ostatnia akcja** pokazuje ostatni gest odebrany od pilota i czas według zegara przeglądarki. Widać go również bez przypisania do kanału i podczas edycji. „Próba” nie zmienia tego wpisu. Po restarcie łącznika pole czeka na kolejny gest.
+**Ostatni gest** pokazuje gest odebrany od pilota i czas według zegara przeglądarki. Wpis odświeża się także podczas edycji przypisań. „Próba” wykonuje zapisaną akcję. Po restarcie łącznika pole czeka na kolejny gest.
 
 Po przeniesieniu sieci z Zigbee2MQTT naciśnij krótko przycisk, żeby wybudzić pilot. Sam adres w kopii koordynatora nie pozwala określić modelu. Po odczytaniu modelu IKEA E1743 bramka pokazuje pięć gestów, nawet jeśli nie odebrała jeszcze żadnego z nich.
 
@@ -28,7 +32,7 @@ Gesty przycisku Matter:
 
 Pokrętło (osobno dla każdej z trzech części): obrót w prawo i w lewo (każdy ząbek to krok 4%), naciśnięcie, podwójne naciśnięcie, przytrzymanie i puszczenie.
 
-Dla każdego gestu wybiera się **kanał** bramki i **akcję**. Lista akcji zależy od rodzaju kanału:
+Rozwiń „Przypisania”. Przy wybranym geście ustaw **Kanał celu**, **Akcję** i wartość procentową, jeśli akcja jej wymaga. Kliknij „Zapisz przypisania”. Lista akcji zależy od rodzaju kanału:
 
 | Kanał | Akcje |
 | --- | --- |
@@ -39,19 +43,21 @@ Dla każdego gestu wybiera się **kanał** bramki i **akcję**. Lista akcji zale
 
 „Jaśniej” i „ciemniej” zmieniają jasność o 10% (pokrętło o 4%) i nie schodzą poniżej 1%; „ciemniej” nie zapala zgaszonego światła. Szybkie kolejne naciśnięcia liczą od jasności zadanej poprzednim krokiem, nawet gdy światło jeszcze jej nie zgłosiło.
 
-Przycisk „Próba” wykonuje akcję gestu od razu. „Skopiuj przypisania z” przenosi przypisania z innego pilota tego samego układu. „Usuń pilota” tylko ukrywa go w zakładce (nie usuwa z sieci) - wraca przyciskiem „Przywróć” w sekcji „Pominięte piloty”.
+„Zapisane akcje w tabeli” pokazują gest, działanie i kanał docelowy. Przed skopiowaniem strony do Markdown, np. rozszerzeniem .MD This Page, otwórz tę tabelę i zwiń formularz przypisań.
+
+W „Zarządzaj pilotem” zmienisz nazwę, skopiujesz przypisania z pilota o tym samym układzie lub usuniesz pilota z listy. Usunięcie kasuje przypisania, a urządzenie pozostaje w sieci Matter albo Zigbee. Wybierz „Przywróć” w sekcji „Pominięte piloty”, aby ponownie pokazać je na liście.
 
 ## Reguły czujników
 
-W panelu wybierz „Zmiana stanu kanału” i „Dodaj regułę”.
+W sekcji „Zmiana stanu kanału” wybierz „Dodaj regułę”. W panelu „Wyzwalacz” wybierz kanał źródłowy i jego zdarzenie. W panelu „Działanie” ustaw kanał celu i akcję. Po zapisie użyj przełącznika przy regule, aby ją włączyć albo wyłączyć. „Edytuj” otwiera tę samą konfigurację, a „Próba” zleca wykonanie akcji od razu.
 
 ![Reguły czujników: ruch zapala światło w nocy z wyłączeniem po 2 minutach, zalanie wyłącza pralkę (przykładowe dane)](../img/panel-reguly.png)
 
 Reguła czujnika: **gdy kanał zgłosi zdarzenie, wykonaj akcję na innym kanale**. Źródłem może być każdy kanał dwustanowy: czujnik zalania (woda / sucho), ruchu (ruch / brak ruchu), otwarcia (zamknięte / otwarte), a także gniazdko, światło i kanał wirtualny (włączony / wyłączony).
 
-Opcje:
+„Dodatkowe warunki” zawierają trzy opcje.
 
-- **Tylko gdy kanał … jest w stanie …** - warunek sprawdzany w chwili zdarzenia, np. „tylko gdy kanał wirtualny Tryb nocny jest włączony”.
+- **Tylko gdy kanał** i **Stan kanału** - warunek sprawdzany w chwili zdarzenia, np. „tylko gdy kanał wirtualny Tryb nocny jest włączony”.
 - **Tylko w godzinach** - okno godzinowe (niżej).
 - **Wyłącz cel po (s)** - po wykonaniu akcji cel zostanie wyłączony po podanym czasie. Każde kolejne wyzwolenie liczy czas od nowa, a dopóki źródło trwa w stanie wyzwalającym (np. czujnik nadal widzi ruch), wyłączenie czeka. Akcja reguły nie może wtedy być „wyłącz”.
 
@@ -66,6 +72,8 @@ Zachowanie:
 ## Reguły progowe
 
 ![Reguła progowa: moc pralki poniżej 5 W przez 3 minuty (przykładowe dane)](../img/panel-progi.png)
+
+W sekcji „Reguły progowe” wybierz „Dodaj regułę progową”. W „Wyzwalaczu” ustaw kanał, pomiar, próg i czas. W „Działaniu” wybierz kanał celu i akcję.
 
 Reguła progowa: **gdy pomiar jest powyżej (albo poniżej) progu - opcjonalnie przez podaną liczbę minut - wykonaj akcję**. Pomiary: temperatura, wilgotność, CO2, PM2.5 oraz moc, napięcie i prąd z liczników.
 
@@ -89,6 +97,8 @@ Okno ma godzinę początku, godzinę końca i dni tygodnia:
 ## Ostatnie zdarzenia i pliki
 
 Sekcja „Ostatnie zdarzenia” pokazuje do 50 ostatnich akcji pilotów i reguł (także nieudanych, porzuconych i wstrzymanych) od startu łącznika.
+
+![Ostatnie zdarzenia w zakładce „Akcje” na telefonie, na przykładowych danych](../img/panel-akcje-zdarzenia.png){ width="390" }
 
 Piloty są zapisane w `config/remotes.json`, reguły w `config/rules.json` (oba w [kopii zapasowej](kopia-zapasowa.md)). Usunięcie kanału wirtualnego usuwa reguły i przypisania, które go używały; odłączenie albo zamiana urządzenia pod kanałem ich nie zmienia - reguła dotyczy kanału SUPLA, nie konkretnego urządzenia.
 
