@@ -981,20 +981,60 @@ class BridgeCore:
             return False
         return True
 
+    def _tradfri(self, node_id: int) -> bool:
+        if not is_zigbee(node_id):
+            return False
+        attrs = self._nodes.get(node_id, {}).get("attributes") or {}
+        vendor = str(attrs.get("0/40/1")).strip().upper()
+        model = str(attrs.get("0/40/3")).upper().replace("Å", "A").replace(" ", "")
+        return vendor in ("IKEA", "IKEA OF SWEDEN") and model.startswith("TRADFRIBULB")
+
+    def _same_white(self, dev: Device, temperature: int) -> bool:
+        """Pomiń ramkę tylko przy znanej bieli. CWS może pamiętać biel, choć świeci kolorem."""
+        attrs = self._attributes(dev) or {}
+        report = getattr(self._zigbee, "reported_white", None)
+        if report is None or attrs.get(light.color_mode_path(dev.endpoint)) != light.COLOR_MODE_CT:
+            return False
+        mireds = report(dev.node_id, dev.endpoint)
+        low, high = light.mireds_range(attrs, dev.endpoint)
+        return (
+            mireds is not None and low <= mireds <= high
+            and mireds == attrs.get(light.mireds_path(dev.endpoint))
+            and light.mireds_to_temperature(mireds, low, high) == temperature
+        )
+
+    def _color_transition(self, dev: Device, current: dict[str, int], brightness: int | None) -> int:
+        """TRÅDFRI nie kończy rozjaśniania, gdy nakładają się dwa przejścia."""
+        if (brightness is not None and brightness > 0
+                and (current["state"] != 1 or brightness != current["brightness"])
+                and self._tradfri(dev.node_id)):
+            return 0
+        return self.transition_of(dev)
+
     def _light_frames(
-        self, natives: list[Device], brightness: int | None, temperature: int | None,
-        rgb: tuple[int, int, int] | None = None, transition: int = light.TRANSITION,
+        self, group: Device, natives: list[Device], brightness: int | None, temperature: int | None,
+        rgb: tuple[int, int, int] | None = None,
     ) -> list[tuple[int, str, dict[str, Any] | None]] | None:
         """Komendy dla natywnej grupy Zigbee; None, gdy światła potrzebują różnych wartości (zakres bieli)."""
         frames: list[tuple[int, str, dict[str, Any] | None]] = []
         options = {"optionsMask": light.EXECUTE_IF_OFF, "optionsOverride": light.EXECUTE_IF_OFF}
+        transition = color_transition = self.transition_of(group)
         if brightness is not None:
             brightness = max(0, min(100, brightness))
+        if brightness and (rgb is not None or temperature is not None):
+            # SUPLA zwykle przesyła pełną parę. Multicast dociera też do lamp chwilowo offline.
+            recipients = self._native_members(group, self.members_of(group))
+            if any(self._tradfri(m.node_id) for m in recipients):
+                if (rgb is None and temperature is not None and len(natives) == len(recipients)
+                        and all(self._same_white(m, temperature) for m in natives)):
+                    temperature = None
+                # Jeśli potrzebne są obie ramki, pierwsza ma skończyć się od razu.
+                color_transition = 0
         if rgb is not None and brightness != 0:
             hue, saturation = light.rgb_to_hs(*rgb)
             frames.append((
                 light.COLOR_CLUSTER, "MoveToHueAndSaturation",
-                {"hue": hue, "saturation": saturation, "transitionTime": transition, **options},
+                {"hue": hue, "saturation": saturation, "transitionTime": color_transition, **options},
             ))
         elif temperature is not None and 0 <= temperature <= 100 and brightness != 0:
             ranges = {light.mireds_range(self._attributes(m) or {}, m.endpoint) for m in natives}
@@ -1005,7 +1045,7 @@ class BridgeCore:
                 light.COLOR_CLUSTER, "MoveToColorTemperature",
                 {
                     "colorTemperatureMireds": light.temperature_to_mireds(temperature, low, high),
-                    "transitionTime": transition, **options,
+                    "transitionTime": color_transition, **options,
                 },
             ))
         if brightness == 0:
@@ -1110,7 +1150,7 @@ class BridgeCore:
                 dev,
                 lambda member: self.set_light(member, brightness, temperature),
                 lambda natives: self._light_frames(
-                    natives, brightness, None if dev.type == DIMMER_GROUP_TYPE else temperature, transition=self.transition_of(dev)
+                    dev, natives, brightness, None if dev.type == DIMMER_GROUP_TYPE else temperature
                 ),
             )
         current = self.light_state(dev)
@@ -1120,6 +1160,8 @@ class BridgeCore:
         ok = True
         if (temperature is not None and not 0 <= temperature <= 100) or dev.type == DIMMER_TYPE:
             temperature = None
+        if brightness is not None:
+            brightness = max(0, min(100, brightness))
         attrs = self._attributes(dev) or {}
         # CWS w grupie WS może nadal świecić kolorem mimo zapamiętanej docelowej temperatury.
         color_lamp = light.is_color_capable(attrs, dev.endpoint)
@@ -1136,13 +1178,12 @@ class BridgeCore:
                 "MoveToColorTemperature",
                 {
                     "colorTemperatureMireds": light.temperature_to_mireds(temperature, low, high),
-                    "transitionTime": self.transition_of(dev),
+                    "transitionTime": self._color_transition(dev, current, brightness),
                     "optionsMask": light.EXECUTE_IF_OFF,
                     "optionsOverride": light.EXECUTE_IF_OFF,
                 },
             )
         if brightness is not None:
-            brightness = max(0, min(100, brightness))
             if brightness == 0:
                 if current["state"] == 1:
                     ok &= await self._invoke(dev, ONOFF_CLUSTER, "Off")
@@ -1180,7 +1221,7 @@ class BridgeCore:
             return await self._fan_out(
                 dev,
                 lambda member: self.set_light_rgb(member, brightness, temperature, rgb),
-                lambda natives: self._light_frames(natives, brightness, temperature, rgb, self.transition_of(dev)),
+                lambda natives: self._light_frames(dev, natives, brightness, temperature, rgb),
             )
         current = self.light_state(dev)
         attributes = self._attributes(dev)
@@ -1199,7 +1240,8 @@ class BridgeCore:
                     dev,
                     light.COLOR_CLUSTER,
                     "MoveToHueAndSaturation",
-                    {"hue": hue, "saturation": saturation, "transitionTime": self.transition_of(dev), **options},
+                    {"hue": hue, "saturation": saturation,
+                     "transitionTime": self._color_transition(dev, current, brightness), **options},
                 )
         elif temperature is not None and brightness != 0:
             temperature = max(0, min(100, temperature))
@@ -1211,7 +1253,7 @@ class BridgeCore:
                     "MoveToColorTemperature",
                     {
                         "colorTemperatureMireds": light.temperature_to_mireds(temperature, low, high),
-                        "transitionTime": self.transition_of(dev),
+                        "transitionTime": self._color_transition(dev, current, brightness),
                         **options,
                     },
                 )
