@@ -22,7 +22,7 @@ m2s_radio() {   # m2s_radio <polecenie> [argumenty]: pomocnik z limitem czasu
 m2s_kv() {   # m2s_kv <przedrostek> <tekst klucz=wartość>: ustawia zmienne <przedrostek>_<klucz>
   local key value
   while IFS='=' read -r key value; do
-    [[ "$key" =~ ^[a-z_]{1,20}$ ]] || continue
+    [[ "$key" =~ ^[a-z_][a-z0-9_]{0,19}$ ]] || continue
     printf -v "${1}_${key}" '%s' "$value"
   done <<<"$2"
 }

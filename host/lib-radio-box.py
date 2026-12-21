@@ -17,6 +17,7 @@ Polecenia:
   wifi PORT                 standardowe wejście: nazwa sieci, hasło (dwa wiersze); polecenie `wifi` w konsoli
   claim-window PORT         `claim-window` w konsoli (pudełko bez właściciela), potem jak probe
   rcp PORT                  zapytanie Spinel o wersję (firmware ot_rcp, 460800 bodów)
+  rcp-identity PORT         sprzętowy EUI-64 z ot_rcp przez Spinel (460800 bodów)
   panel-wait URL            standardowe wejście: hasło panelu; czeka, aż panel odpowie
   panel-box URL ID          jak wyżej; czeka, aż łącznik zobaczy pudełko w sieci (mDNS)
   panel-adopt URL ID ODCISK przejęcie z odciskiem odczytanym kablem (odmowa, gdy łącznik widzi inny certyfikat)
@@ -704,6 +705,37 @@ def rcp(path: str) -> int:
     return 0
 
 
+def spinel_hardware_address(port: Port, timeout: float = 1.5) -> bytes | None:
+    # PROP_VALUE_GET(SPINEL_PROP_HWADDR), TID 2. LAST_STATUS i obce transakcje pomijamy.
+    query = hdlc(b"\x82\x02\x08")
+    for _ in range(2):
+        port.write(query)
+        deadline = time.monotonic() + timeout * TIMEOUT_SCALE / 2
+        data = b""
+        while time.monotonic() < deadline:
+            data += port.read(0.1)
+            for payload in spinel_frames(data):
+                if len(payload) == 11 and payload[:3] == b"\x82\x06\x08":
+                    address = payload[3:]
+                    if address not in (b"\x00" * 8, b"\xff" * 8):
+                        return address
+    return None
+
+
+def rcp_identity(path: str) -> int:
+    port = Port(path, RCP_BAUD)
+    try:
+        version = spinel_query(port)
+        address = spinel_hardware_address(port) if version else None
+    finally:
+        port.close()
+    if address is None:
+        say(f"{path}: ot_rcp nie potwierdził sprzętowego adresu EUI-64")
+        return 3
+    emit(firmware="ot_rcp", eui64=address.hex())
+    return 0
+
+
 def check(path: str) -> int:
     """Czy port jest wolny - bez otwierania (dla skryptów, np. przed wgrywaniem firmware)."""
     check_free(path)
@@ -895,7 +927,8 @@ def panel_main(command: str, args: list[str]) -> int:
 
 
 USAGE = {"scan": 0, "identify": 1, "usb-identity": 1, "usb-resolve": 1,
-         "check": 1, "probe": 1, "wifi": 1, "claim-window": 1, "rcp": 1, "panel-wait": 1, "panel-box": 2,
+         "check": 1, "probe": 1, "wifi": 1, "claim-window": 1, "rcp": 1, "rcp-identity": 1,
+         "validate-wifi": 0, "panel-wait": 1, "panel-box": 2,
          "panel-adopt": 3, "panel-thread": 3, "panel-zigbee": 2}
 
 
@@ -911,13 +944,16 @@ def main(argv: list[str]) -> int:
             lookup = usb_identity if command == "usb-identity" else usb_resolve
             print(lookup(args[0]))
             return 0
+        if command == "validate-wifi":
+            wifi_line(sys.stdin.readline().rstrip("\n"), sys.stdin.readline().rstrip("\n"))
+            return 0
         if command in {"wifi", "claim-window"}:
             action = wifi if command == "wifi" else claim_window
             return action(*args) if len(args) in (1, 3) else 2
         if command.startswith("panel-"):
             return panel_main(command, args)
         return {"identify": identify, "check": check, "probe": probe,
-                "rcp": rcp}[command](args[0])
+                "rcp": rcp, "rcp-identity": rcp_identity}[command](args[0])
     except PanelError as err:
         say(f"Błąd: {err}")
         return err.code
