@@ -604,6 +604,8 @@ class ZigbeeService:
         self._cluster_unsubs: dict[str, list[Callable[[], None]]] = {}
         self._tasks: set[asyncio.Task[Any]] = set()
         self._level_changes: dict[tuple[str, int], tuple[int, asyncio.Task[Any]]] = {}
+        # Tylko raport lub odczyt z lampy. W pamięci klastra jest też stan przewidywany.
+        self._reported_white: dict[tuple[str, int], int] = {}
         self._switches: dict[tuple[str, int], object] = {}
         self._next_switch_lookup = 0.0
         self._desired_groups: dict[str, set[tuple[str, int]]] = {}
@@ -1135,6 +1137,7 @@ class ZigbeeService:
             task.cancel()
         self._tasks.clear()
         self._level_changes.clear()
+        self._reported_white.clear()
         self._switches.clear()
         for unsub in self._unsubs:
             with contextlib.suppress(Exception):
@@ -1211,11 +1214,26 @@ class ZigbeeService:
         """Wypisuje słuchaczy zdarzeń urządzenia (samo usunięcie listy zostawiłoby je w obiektach zha)."""
         for key in [key for key in self._switches if key[0] == ieee]:
             del self._switches[key]
+        for key in [key for key in self._reported_white if key[0] == ieee]:
+            del self._reported_white[key]
         for key in [key for key in self._level_changes if key[0] == ieee]:
             self._level_changes.pop(key)[1].cancel()
         for unsub in self._cluster_unsubs.pop(ieee, []):
             with contextlib.suppress(Exception):
                 unsub()
+
+    def _white_report(self, event: Any) -> None:
+        key = (str(event.device_ieee), event.endpoint_id)
+        if event.attribute_id == 7:
+            if event.data_type is not None and isinstance(event.value, int) and not isinstance(event.value, bool):
+                self._reported_white[key] = int(event.value)
+            else:
+                self._reported_white.pop(key, None)
+        elif event.attribute_id == 8 and event.value != light.COLOR_MODE_CT:
+            self._reported_white.pop(key, None)
+
+    def reported_white(self, node_id: int, endpoint: int) -> int | None:
+        return self._reported_white.get((ieee_of(node_id), endpoint))
 
     def _watch(self, device: Any) -> None:
         """Zmiany atrybutów urządzenia (raporty) -> szybka publikacja stanu."""
@@ -1230,6 +1248,10 @@ class ZigbeeService:
                 on_event = getattr(cluster, "on_event", None)
                 if on_event is None:
                     continue
+                if getattr(cluster, "cluster_id", None) == zm.COLOR:
+                    for name in ("attribute_read", "attribute_report"):
+                        with contextlib.suppress(Exception):
+                            unsubs.append(on_event(name, self._white_report))
                 for name in ("attribute_updated", "attribute_cleared", "attribute_report", "attribute_written"):
                     with contextlib.suppress(Exception):
                         unsubs.append(on_event(name, lambda *_args, _ieee=ieee: self._mark(_ieee)))
@@ -1773,6 +1795,8 @@ class ZigbeeService:
         attrs = (self._pushed.get(node_id) or {}).get("attributes", {})
         command = zm.zcl_command(cluster_id, command_name, payload, {"on": attrs.get(f"{endpoint_id}/6/0")})
         cluster = self._cluster(device, endpoint_id, command.cluster)
+        if command.cluster == zm.COLOR:
+            self._reported_white.pop((str(device.ieee), endpoint_id), None)
         if command.cluster in (zm.LEVEL, zm.ONOFF):
             self._switches.pop((str(device.ieee), endpoint_id), None)
         try:
@@ -2005,6 +2029,9 @@ class ZigbeeService:
         if group is None:
             raise ZigbeeError(f"brak natywnej grupy Zigbee dla {group_name}")
         command = zm.zcl_command(cluster_id, command_name, payload)
+        if command.cluster == zm.COLOR:
+            for key in self._members_of(group):
+                self._reported_white.pop(key, None)
         if command.cluster in (zm.LEVEL, zm.ONOFF):
             for node_id, endpoint_id in members:
                 self._switches.pop((ieee_of(node_id), endpoint_id), None)

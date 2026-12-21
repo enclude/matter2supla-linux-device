@@ -136,6 +136,22 @@ def synthetic_device():
     return device
 
 
+async def test_real_white_report_is_distinct_from_predicted_group_color(tmp_path):
+    device = synthetic_device()
+    color = device.endpoints[1].add_input_cluster(lighting.Color.cluster_id)
+    service = zb.ZigbeeService(zm.ZigbeeSettings(), mock.Mock(), tmp_path)
+    node = zb.zigbee_key(str(device.ieee))
+    color.on_event("attribute_report", service._white_report)
+
+    # Lokalny wpis po multicast nie potwierdza koloru. Raport ZCL o tej samej wartości już tak.
+    color.update_attribute(7, 350)
+    assert service.reported_white(node, 1) is None
+    color.handle_message(*color.deserialize(bytes.fromhex("18 10 0a 07 00 21 5e 01")))
+    assert service.reported_white(node, 1) == 350
+    color.handle_message(*color.deserialize(bytes.fromhex("18 11 0a 08 00 30 00")))  # tryb HS
+    assert service.reported_white(node, 1) is None
+
+
 def test_cluster_cache_and_events_on_real_cluster():
     device = synthetic_device()
     onoff = device.endpoints[1].in_clusters[6]
