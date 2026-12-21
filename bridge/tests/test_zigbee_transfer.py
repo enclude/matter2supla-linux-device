@@ -11,11 +11,12 @@ import pytest
 pytest.importorskip("zigpy")
 pytest.importorskip("zha")
 
-from m2s_bridge import radios, zigbee, zigbee_model as zm, zigbee_transfer as transfer, zncp, zncp_radio
+from m2s_bridge import cli, radios, zigbee, zigbee_model as zm, zigbee_transfer as transfer, zigbee_z2s, zncp, zncp_radio
 from zncp_fakes import FakeBox
 
 BOX_ID = "a1b2c3d4e5f6"
 PIN = "a1" * 32
+TOKEN = "d2" * 32
 
 
 @pytest.fixture
@@ -43,10 +44,106 @@ def radio(tmp_path, monkeypatch):
     (tmp_path / zm.DB_NAME).touch()
     store = radios.RadioStore(tmp_path / radios.FILE_NAME)
     store.zigbee_radio = BOX_ID
-    store.put(radios.StoredRadio(id=BOX_ID, token="d2" * 32, cert_sha256=PIN, kind=radios.KIND_ZIGBEE_NCP,
+    store.put(radios.StoredRadio(id=BOX_ID, token=TOKEN, cert_sha256=PIN, kind=radios.KIND_ZIGBEE_NCP,
                                  address="192.0.2.11"))
     yield box
     assert not set(box.requests).intersection({zncp.FORM, zncp.KEY_SET, zncp.RESET, zncp.LEAVE_DEVICE})
+
+
+@pytest.fixture
+async def existing_backup(tmp_path, radio):
+    async with zigbee.diagnostic_controller(zm.settings_from_env(), tmp_path) as controller:
+        await controller.load_network_info(load_devices=True)
+        backup = controller.backups.from_network_state().as_open_coordinator_json()
+    (tmp_path / zm.BACKUP_NAME).write_text(json.dumps(backup))
+    radio.requests.clear()
+    return backup
+
+
+@pytest.mark.parametrize("wifi", [False, True])
+async def test_arm_before_opening_then_refresh_from_live_radio(tmp_path, radio, existing_backup, monkeypatch, wifi):
+    if wifi:
+        monkeypatch.setenv("M2S_ZIGBEE_PATH", f"box://{tmp_path / radios.FILE_NAME}")
+    config = str(tmp_path / "devices.yaml")
+    links = radio.links
+    assert await asyncio.to_thread(cli.main, ["--config", config, "zigbee-checkpoint", "--arm"]) == 0
+    assert radio.links == links and not radio.requests
+    path = tmp_path / transfer.GUARD
+    saved = transfer.load_guard(tmp_path)
+    assert saved["provisional"] is True
+    assert saved["network"] == existing_backup
+    assert TOKEN not in path.read_text()
+    assert path.stat().st_mode & 0o777 == 0o600
+
+    radio.fc += 1
+    assert await asyncio.to_thread(cli.main, ["--config", config, "zigbee-checkpoint"]) == 0
+    assert radio.requests
+    guard = transfer.load_guard(tmp_path)
+    assert guard.keys() == {"box", "pin", "network"}
+    assert guard["network"]["network_key"]["frame_counter"] == radio.fc
+
+
+@pytest.mark.parametrize("problem", ["db", "missing", "backup", "frame_counter", "takeover", "import", "ready"])
+async def test_arm_rejects_missing_or_inconsistent_local_state(tmp_path, radio, existing_backup, problem):
+    if problem == "db":
+        (tmp_path / zm.DB_NAME).unlink()
+    elif problem == "missing":
+        (tmp_path / zm.BACKUP_NAME).unlink()
+    elif problem == "backup":
+        (tmp_path / zm.BACKUP_NAME).write_text("{}")
+    elif problem == "frame_counter":
+        existing_backup["network_key"]["frame_counter"] = "7912"
+        (tmp_path / zm.BACKUP_NAME).write_text(json.dumps(existing_backup))
+    elif problem == "takeover":
+        (tmp_path / zigbee.TAKEOVER_NAME).write_text("{}")
+    elif problem == "import":
+        (tmp_path / zigbee_z2s.STATE).write_text(json.dumps({
+            "archive": zigbee_z2s.PREFIX + "12345678", "at": 0, "phase": "pending", "had_network": True,
+            "radio_id": BOX_ID, "pin": PIN,
+        }))
+    else:
+        (tmp_path / transfer.READY).write_text("{}")
+    with pytest.raises(zm.ZigbeeError):
+        await transfer.prepare(str(tmp_path / "devices.yaml"), arm=True)
+    assert not radio.requests
+    assert not (tmp_path / transfer.GUARD).exists()
+
+
+@pytest.mark.parametrize("bad", ["token", "pin", "box", "radio", "retry"])
+async def test_failure_retains_the_original_provisional_guard(tmp_path, radio, existing_backup, bad):
+    config = str(tmp_path / "devices.yaml")
+    await transfer.prepare(config, arm=True)
+    path = tmp_path / transfer.GUARD
+    before = path.read_bytes()
+    if bad == "radio":
+        radio.fc -= 1
+    elif bad != "retry":
+        registry = tmp_path / radios.FILE_NAME
+        data = json.loads(registry.read_text())
+        if bad == "token":
+            data["radios"][0]["token"] = "e3" * 32
+        elif bad == "pin":
+            data["radios"][0]["cert_sha256"] = "1b" * 32
+        else:
+            data["zigbee_radio"] = data["radios"][0]["id"] = "010203040506"
+        registry.write_text(json.dumps(data))
+    with pytest.raises(zm.ZigbeeError):
+        await transfer.prepare(config, arm=bad == "retry")
+    assert bool(radio.requests) is (bad == "radio")
+    assert path.read_bytes() == before
+
+
+async def test_checkpoint_does_not_replace_a_final_guard(tmp_path, radio):
+    config = str(tmp_path / "devices.yaml")
+    await transfer.prepare(config)
+    path = tmp_path / transfer.GUARD
+    before = path.read_bytes()
+    radio.requests.clear()
+    for arm in (False, True):
+        with pytest.raises(zm.ZigbeeError):
+            await transfer.prepare(config, arm=arm)
+    assert not radio.requests
+    assert path.read_bytes() == before
 
 
 @pytest.mark.parametrize("usb_first", [False, True])
