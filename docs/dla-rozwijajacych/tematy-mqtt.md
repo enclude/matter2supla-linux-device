@@ -106,7 +106,9 @@ Konfiguracja typu 2 przenosi cztery programy i 672 kwadranse. `Mode=9` włącza 
 
 ## Licznik trójfazowy DTSU
 
-Po dodaniu kanału `DtsuMeter` łącznik publikuje na `m2s/dtsu/state` jeden obiekt JSON na pomiar, bez `retain`. Zawiera `frequency` w Hz i pola `voltage_N` (V), `current_N` (A), `power_active_N` (W) i `power_factor_N` dla N od 1 do 3, z uwzględnieniem wybranego profilu faz. Sumy kWh dotyczą całego licznika i pozostają w bramce. [Opis pomiarów](plan-licznik-dtsu.md#dane-z-dtsu).
+Po dodaniu kanału `DtsuMeter` łącznik publikuje na `m2s/dtsu/state` jeden obiekt JSON na pomiar, bez `retain`. Zawiera `frequency` w Hz i pola `voltage_N` (V), `current_N` (A), `power_active_N` (W) i `power_factor_N` dla N od 1 do 3, z uwzględnieniem wybranego profilu faz. [Opis pomiarów](plan-licznik-dtsu.md#dane-z-dtsu).
+
+Po włączeniu `energy_on_l3` w tej samej wiadomości pojawiają się dwie liczby. `import_kwh` to narastająca energia czynna pobrana, a `export_kwh` to narastająca energia czynna oddana. Obie dotyczą całego licznika. [Odbiornik SUPLA](plan-licznik-dtsu.md#jak-przekazać-energię) wpisuje je raz na L3. Gdy wiadomość zawiera wyłącznie pomiary faz i częstotliwość, odbiornik czyści oba pola i flagi energii. Wartość zero jest poprawnym stanem licznika. Brak jednego z dwóch pól, liczba ujemna lub tekst zamiast liczby unieważniają całą próbkę.
 
 Wiadomość `{"online":false}`, niepełna próbka, utrata sesji MQTT albo upływ 15 s bez nowej próbki powodują przejście w stan offline. Powrót wymaga pomiaru z bieżącej sesji. Ten kanał służy wyłącznie do odczytu.
 

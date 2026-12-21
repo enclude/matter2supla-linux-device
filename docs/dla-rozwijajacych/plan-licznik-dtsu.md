@@ -7,9 +7,11 @@ Bramka odczytuje trójfazowy licznik DTSU666CT z lokalnego serwera HTTP. Pomiary
 | Obszar | Stan |
 | --- | --- |
 | Odczyt i ustawienia | Osobny moduł `dtsu.py` i plik `config/dtsu.json`. Panel udostępnia próbny odczyt, zapis źródła i podgląd bieżących pomiarów. |
-| SUPLA | Osobny kanał `DtsuMeter` dodawany po potwierdzeniu i dopiero przy świeżej próbce. Publikacja obejmuje pomiary trzech faz i częstotliwość. Sumy poboru i oddawania są dostępne w panelu. |
+| SUPLA | Jeden kanał `DtsuMeter` dodawany po potwierdzeniu przy świeżej próbce. Pomiary trzech faz i częstotliwość. W wersji rozwojowej opcjonalnie [oba stany energii czynnej na L3](#jak-przekazać-energię). |
 | Historia | Panel pokazuje moc oraz osobno energię pobraną i oddaną. Historia rozpoczyna się po dodaniu kanału. |
-| Sprawdzenia na sprzęcie | 20 grudnia 2026 sprawdzono źródło DTSU666CT, a następnie pięć kolejnych pomiarów modułem łącznika z WSL co 5 s w profilu A, C, B. Zapis kanału, utratę i powrót sesji MQTT oraz ramki SRPC sprawdzono na atrapach. Do potwierdzenia pozostają pełny tor na urządzeniu, widok kanału w SUPLA Cloud oraz skala oddawania na rzeczywistych pomiarach. |
+| Adapter HTTP | 20 grudnia 2026 sprawdzono odczyty DTSU666CT z WSL co 5 s w profilu A, C, B. 21 grudnia pobrano trzy kolejne świeże próbki z dodatnimi stanami obu liczników. W czasie próby instalacja pobierała energię. |
+| Testy lokalne | Wiadomości z tych trzech próbek odtworzono przez Mosquitto w izolowanym kontenerze. Klient SUPLA przekazał do atrapy SRPC v27 obie sumy na L3, poprawną krótką wartość kanału i moce trzech faz. Na danych testowych sprawdzono też przyrost oddawania, wyłączenie kWh, utratę i powrót sesji MQTT. |
+| Do sprawdzenia | Wyświetlanie i historia na osobnym koncie SUPLA oraz skala przyrostów `em_ExpEp` przy rzeczywistym oddawaniu energii. |
 
 ## Konfiguracja
 
@@ -86,13 +88,13 @@ Test sprawdzał połączenie co 250 ms. Standardowy licznik robi to co 5 s. Zmia
 
 ### Jak przekazać energię
 
-W 0.13.1 sumy poboru i oddawania pozostają w podglądzie oraz w historii panelu. Profil A, C, B przestawia wyłącznie pomiary faz.
+W 0.13.1 i 0.13.2 obie sumy są dostępne lokalnie. W wersji rozwojowej [ustawienie w panelu](../instrukcja/dtsu.md#energia-w-supla) zapisuje `energy_on_l3` w głównym obiekcie `config/dtsu.json`. Brak pola oznacza `false`. Żądania `POST /api/dtsu/check` i `POST /api/dtsu/save` przyjmują wartość logiczną. Gdy starszy panel pomija pole, API zachowuje dotychczasowe ustawienie. Zmiana samej opcji zachowuje numer kanału, `source_revision`, wiek dotychczasowej próbki i historię. Powtórzony `em_RdTime` nie odświeża danych w MQTT.
 
-**Energię całego licznika przekaż tylko raz.** Nie dziel jej po równo ani nie powielaj na trzech fazach. W starszym YAML obie sumy umieszczono na L3. W teście suma faz była wtedy poprawna, ale cała energia widniała na L3. Taki zapis można zachować jako wyraźnie oznaczony tryb zgodności. Sam wybór kolejności A, C, B nie powinien go uruchamiać.
+Po włączeniu opcji łącznik przesyła `em_ImpEp` i `em_ExpEp` w parze przez [MQTT](tematy-mqtt.md#licznik-trójfazowy-dtsu). W [protokole SUPLA](https://github.com/SUPLA/supla-core/blob/18abf34ca321b3bdad247dc5a92500791fc07ef5/supla-common/proto.h#L2056-L2103) zwykłe liczniki energii są przypisane do faz. `DtsuMeter` zaokrągla stany do 0,00001 kWh i wywołuje `setFwdActEnergy(2, ...)` oraz `setRvrActEnergy(2, ...)`. Daje to poprawne sumy i taki sam widok jak w starszym YAML. Obie sumy całego licznika widać na L3. L1 i L2 pokazują po 0 kWh. Profil faz przestawia tylko V, A, W i PF.
 
-Metody `setFwdBalancedEnergy` i `setRvrBalancedEnergy` w [bibliotece SUPLA](https://github.com/SUPLA/supla-device/blob/4e7240ccceb4ec4e49cc8c455eb1f0d9166aed0f/src/supla/sensor/electricity_meter.h) służą do zapisu energii bilansowanej wektorowo. W teście wypełnienie tylko tych pól pozostawiło zwykłe sumy faz równe zero.
+Zwykłe flagi poboru i oddawania udostępniają oba kierunki do wyboru na liście kanałów w [Androidzie](https://github.com/SUPLA/supla-android/blob/v26.09.01/app/src/main/java/org/supla/android/data/model/settings/eletricitymeter/ElectricityMeterMeasurementType.kt#L76-L85) i [iOS](https://github.com/SUPLA/supla-ios/blob/v26.11/SUPLA/Model/Settings/ElectricityMeterMeasurementType.swift#L31-L61). Osobne pola `BALANCED` są przeznaczone dla bilansu wektorowego. Znaczenie `em_ImpEp` i `em_ExpEp` przy przeciwnych kierunkach przepływu na różnych fazach wymaga jeszcze pomiaru, więc pola bilansu pozostają puste.
 
-Przed włączeniem publikacji sum w SUPLA sprawdź zachowanie DTSU przy jednoczesnym poborze na jednej fazie i oddawaniu na drugiej. Porównaj wyniki z widokiem obu kierunków na osobnym urządzeniu testowym SUPLA. Do tego czasu pokazuj sumy w podglądzie lokalnym. Jeżeli adapter udostępni energię każdej fazy, można będzie przekazać te wartości bezpośrednio zgodnie z wybraną kolejnością faz.
+[Krótka wartość kanału](https://github.com/SUPLA/supla-device/blob/4e7240ccceb4ec4e49cc8c455eb1f0d9166aed0f/src/supla/channels/channel.cpp#L279-L296) zawiera sumę poboru jako `uint32` w setnych kWh. Powyżej 42 949 672,95999 kWh łącznik zgłasza przekroczenie zakresu i pomija parę przy wysyłce. Wskazania lokalne i pomiary faz pozostają dostępne. Przy wyłączeniu kWh lub przejściu offline odbiornik czyści oba liczniki i ich flagi, żeby poprzedni pobór nie pozostał w krótkiej wartości.
 
 ## Historia i skokowe przyrosty
 

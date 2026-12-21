@@ -2,7 +2,7 @@
 
 „Energia” w panelu pokazuje moc i zużycie energii każdego kanału licznika (np. gniazdka IKEA GRILLPLATS). Historię zapisuje sam łącznik na dysku hosta, niezależnie od SUPLA Cloud.
 
-[Licznik DTSU](dtsu.md) pokazuje moc trzech faz łącznie. Dodatnia oznacza pobór, ujemna oddawanie. Dla energii pobranej i oddanej zobaczysz osobne wykresy. Ich historia rozpoczyna się po dodaniu kanału. Same bieżące wskazania sprawdzisz wcześniej w „Ustawienia” → „System”.
+[Licznik DTSU](dtsu.md) pokazuje moc trzech faz łącznie. Dodatnia oznacza pobór, ujemna oddawanie. Dla energii pobranej i oddanej zobaczysz osobne wykresy. Ich historia rozpoczyna się po dodaniu kanału i działa niezależnie od [wysyłania kWh do SUPLA](dtsu.md#energia-w-supla). Same bieżące wskazania sprawdzisz wcześniej w „Ustawienia” → „System”.
 
 Na telefonie wybierz [„Menu”](panel.md#zakładki) → „Energia”.
 

@@ -104,7 +104,7 @@ Co obsługuje łącznik:
 
 | Funkcja | Stan |
 | --- | --- |
-| [Trójfazowy licznik DTSU](docs/instrukcja/dtsu.md) | Opcja domyślnie wyłączona. Sprawdzono pomiary z adaptera HTTP. Jeden opcjonalny kanał SUPLA dla trzech faz przetestowano na atrapach. Łączna energia pobrana i oddana w kWh jest w panelu. |
+| [Trójfazowy licznik DTSU](docs/instrukcja/dtsu.md) | Jeden kanał SUPLA dla trzech faz. W wersji rozwojowej możesz też [włączyć pobór i oddawanie w kWh](docs/instrukcja/dtsu.md#energia-w-supla). SUPLA pokazuje obie sumy całego licznika na L3. Sprawdzono odczyty z adaptera HTTP i przekazanie do testowego serwera SUPLA. |
 | [Zmiana połączenia radia](docs/instrukcja/zmiana-polaczenia-radia.md) | `sudo ./host/switch-radio.sh --plan` pokazuje porty bez otwierania ich. Zmianę połączenia tej samej płytki Thread lub Zigbee w obie strony i powrót po błędzie sprawdzono na atrapach. |
 | [Klimatyzatory Midea](docs/instrukcja/midea.md) | Opcja domyślnie wyłączona. Wykrywanie V3 po IP sprawdzono 20 grudnia 2026 r. na klimatyzatorze. Sterowanie, autoryzację, termostat i termometr pokojowy sprawdzono na atrapach z lokalnym MQTT i testowym serwerem SUPLA. |
 | [Antena XIAO ESP32-C6](docs/pierwsze-kroki/pudelko-radiowe.md#antena-xiao-esp32-c6) | Od 0.8.1. Na XIAO z `zigbee-ncp` sprawdzono 2026-12-19 zmianę w obie strony przez HTTPS i powrót po 30 s bez potwierdzenia. Panel sprawdzono w Chromium z atrapą. Zasięgu Zigbee nie mierzono. |

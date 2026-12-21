@@ -554,7 +554,7 @@ def dtsu_history(channel: int, reading: Reading) -> tuple[EnergyStore, Reading]:
 
 
 async def dtsu_screenshots(open_page, login, open_tab) -> None:
-    if not any(wanted(name) for name in ("dtsu", "dtsu-energia")):
+    if not any(wanted(name) for name in ("dtsu", "dtsu-kanal", "dtsu-energia")):
         return
 
     # TEST-NET-1. Przeglądarka otrzymuje odpowiedź z atrapy /api/dtsu/check.
@@ -573,24 +573,39 @@ async def dtsu_screenshots(open_page, login, open_tab) -> None:
             "dtsu": {**ready, "ip": "", "configured": False, "online": False, "reading": None,
                      "last_seen": None, "age_sec": None, "total_errors": None},
         })
-        await page.route("**/api/dtsu/check", lambda route: route.fulfill(json={"ok": True, "preview": ready}))
+        preview = {**ready, "energy_on_l3": True}
+        await page.route("**/api/dtsu/check", lambda route: route.fulfill(json={"ok": True, "preview": preview}))
         await login(page)
         await open_tab(page, "system")
         await page.fill("#dtsu-ip", address)
         await page.select_option("#dtsu-order", "ACB")
+        await page.check("#dtsu-energy-on-l3")
         await page.click("#dtsu-check")
         await page.locator("#dtsu-preview").get_by_text("DTSU666CT").wait_for()
         await page.mouse.move(0, 0)
         await page.locator("#dtsu-settings").screenshot(path=OUT / "panel-dtsu.png", scale="css")
         await page.context.close()
 
+    channel = 18
+    device = {"name": "dtsu", "caption": "Licznik DTSU", "type": "dtsu_meter", "transport": "dtsu",
+              "supla_channel": channel, "state": "sensor", "last_seen": NOW}
+    if wanted("dtsu-kanal"):
+        phone = await open_page(412, 915, mobile=True, state_overrides={
+            "dtsu": {**ready, "channel": channel, "energy_on_l3": True},
+            "devices": [*STATE["devices"], device],
+        })
+        await login(phone)
+        await open_tab(phone, "kanaly")
+        row = phone.locator('#devices .item[data-key="dtsu"]')
+        await row.get_by_role("button", name="Szczegóły").tap()
+        await row.get_by_text("Energia oddana").wait_for()
+        await row.screenshot(path=OUT / "panel-dtsu-kanal.png", scale="css")
+        await phone.context.close()
+
     if wanted("dtsu-energia"):
-        channel = 18
         store, sample = dtsu_history(channel, reading)
-        meter = {"channel": channel, "name": "dtsu", "caption": "Licznik DTSU", "available": True,
+        meter = {"channel": channel, "name": device["name"], "caption": device["caption"], "available": True,
                  "values": {"power": sample.power}, **store.summary(channel, bidirectional=True)}
-        device = {"name": meter["name"], "caption": meter["caption"], "type": "dtsu_meter", "transport": "dtsu",
-                  "supla_channel": channel, "state": "sensor", "last_seen": NOW}
         page = await open_page(1320, 1200, state_overrides={
             "dtsu": {**ready, "channel": channel, "reading": asdict(sample)},
             "devices": [*STATE["devices"], device],

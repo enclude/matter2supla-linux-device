@@ -42,7 +42,11 @@ docker build -t m2s-supla-dtsu:integration-test supla-device
 python supla-device/tests/test_dtsu_meter.py
 ```
 
-Test odczytuje ramki rejestracji i pomiarów SRPC z tego samego obrazu, który przyjmuje dane z lokalnego Mosquitto. Sprawdza jeden kanał z trzema fazami, częstotliwość, pomiary ze znakiem i zakres prądu powyżej 65 A. Sumy kWh pozostają w panelu bramki. Test sprawdza brak flag tych liczników oraz stan offline przy niepełnej próbce, komunikacie `{"online":false}`, po 15 s bez danych i po krótkim restarcie brokera. Identyczną próbkę odebraną ponownie traktuje jako świeży odczyt. Po wyjęciu DTSU z konfiguracji sprawdza zachowanie numerów i definicji pozostałych kanałów.
+Test odczytuje ramki rejestracji i pomiarów SRPC z tego samego obrazu, który przyjmuje dane z lokalnego Mosquitto. Sprawdza jeden kanał z trzema fazami, częstotliwość, pomiary ze znakiem i zakres prądu powyżej 65 A.
+
+Przy wysyłaniu kWh sprawdza obie sumy na L3, flagi energii czynnej, krótką wartość kanału, zmianę samego eksportu oraz zera i granice zakresów. Po wyłączeniu wysyłania kWh sprawdza wyczyszczenie sum i flag przy zachowaniu pomiarów faz.
+
+Niepełna próbka, komunikat `{"online":false}`, 15 s bez danych oraz krótki restart brokera powinny przełączyć kanał w stan offline. Powtórzenie tych samych liczb w nowej próbce przedłuża ich ważność. Po wyjęciu DTSU z konfiguracji test sprawdza zachowanie numerów i definicji pozostałych kanałów.
 
 ## Test automatycznego wyboru serwera SUPLA
 

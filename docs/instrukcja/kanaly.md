@@ -98,7 +98,7 @@ Wyłączenie integracji lub zapomnienie klimatyzatora pozostawia kanały offline
 
 ## Licznik trójfazowy DTSU
 
-Włącz [odczyt DTSU](dtsu.md) w „Ustawienia” → „System”. Gdy pojawi się świeży pomiar, w „Urządzenia bez kanału” wybierz „Dodaj kanał SUPLA”. Wszystkie fazy zajmują jeden numer. Pomiary faz i częstotliwość trafią do SUPLA. Sumy energii pobranej i oddanej oraz ich historię sprawdzisz w zakładce [Energia](energia.md).
+Włącz [odczyt DTSU](dtsu.md) w „Ustawienia” → „System”. Gdy pojawi się świeży pomiar, w „Urządzenia bez kanału” wybierz „Dodaj kanał SUPLA”. Wszystkie fazy zajmują jeden numer. Oprócz pomiarów faz i częstotliwości możesz [przekazywać do SUPLA obie sumy w kWh](dtsu.md#energia-w-supla). Lokalną historię poboru i oddawania sprawdzisz w zakładce [Energia](energia.md).
 
 ## Nazwy kanałów
 

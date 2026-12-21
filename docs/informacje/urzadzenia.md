@@ -133,7 +133,7 @@ Prędkość wentylatora ustawisz w panelu bramki, zależnie od modelu i trybu. N
 
 ## Licznik DTSU przez HTTP
 
-Od 0.13.1 [DTSU666CT](../instrukcja/dtsu.md) z adapterem zwracającym `data.tblDTSU` może dostarczać pomiary faz i częstotliwość do jednego kanału `dtsu_meter`. Funkcję włącza się w ustawieniach systemu. Energię pobraną i oddaną dla całego licznika widać w panelu bramki.
+Od 0.13.1 [DTSU666CT](../instrukcja/dtsu.md) z adapterem zwracającym `data.tblDTSU` może dostarczać pomiary faz i częstotliwość do jednego kanału `dtsu_meter`. Funkcję włącza się w ustawieniach systemu. Obie sumy kWh widać w panelu. Po [włączeniu wysyłania energii do SUPLA](../instrukcja/dtsu.md#energia-w-supla) pojawiają się na tym samym kanale w polach L3.
 
 ## Urządzenia Matter na Wi-Fi
 
