@@ -55,11 +55,13 @@ m2s_check_archive() {   # m2s_check_archive <plik>: 0 - można rozpakować; inac
       total += $3
       if (total > max) { print "archiwum po rozpakowaniu przekracza limit"; exit } }')"
   [ -z "$bad" ] || { m2s_archive_text "$bad" >&2; echo >&2; return 1; }
-  printf '%s\n' "$names" | grep -qE '^data(/|$)' && printf '%s\n' "$names" | grep -qE '^config(/|$)' \
+  # Bez potoku: grep -q kończy po pierwszym trafieniu, a przy pipefail „Broken pipe” nadawcy dawał fałszywą odmowę.
+  grep -qE '^data(/|$)' <<<"$names" && grep -qE '^config(/|$)' <<<"$names" \
     || { echo "to nie wygląda na kopię bramki (brak katalogów data/ i config/)" >&2; return 1; }
   return 0
 }
 
 m2s_archive_has() {   # m2s_archive_has <plik> <element>: czy archiwum ma dany plik
-  LC_ALL=C tar --quoting-style=escape -tzf "$1" 2>/dev/null | grep -qxF "$2"
+  # Bez -q: grep czyta całą listę, więc tar nie dostaje SIGPIPE (pipefail).
+  LC_ALL=C tar --quoting-style=escape -tzf "$1" 2>/dev/null | grep -xF "$2" >/dev/null
 }

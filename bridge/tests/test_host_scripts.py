@@ -1350,6 +1350,14 @@ def test_backup_skips_paths_too_long_to_restore(tree):
             subprocess.run(["rm", "-rf", str(path)], check=False)
 
 
+def test_archive_check_long_listing_has_no_broken_pipe(tree):
+    """Lista nazw dłuższa niż bufor potoku: `printf | grep -q` przy pipefail odrzucał poprawną kopię."""
+    infos = [tarfile.TarInfo(f"config/dlugi/{i:05d}-{'x' * 100}") for i in range(3000)]
+    good = archive(tree.root / "backups" / "m2s-backup-20261217-033000.tar.gz", BACKUP_FILES, infos)
+    r = lib(tree, f'. host/lib-archive.sh; m2s_check_archive "{good}" && m2s_archive_has "{good}" data/supla/guid_auth.yaml')
+    assert r.returncode == 0, r.stderr
+
+
 @pytest.mark.parametrize("name", ["config/" + "a/" * 600 + "x", "config/" + "b" * 256])
 def test_archive_check_rejects_too_long_paths(tree, name):
     """R4 M2: ta sama granica w kontroli archiwum (odtworzenie i samokontrola kopii)."""
