@@ -39,6 +39,7 @@ from zigbee_fakes import (
     contact_snapshot,
     dimmer_snapshot,
     plug_snapshot,
+    sleepy_motion_snapshot,
 )
 
 PLUG_KEY = zigbee_key(PLUG_IEEE)
@@ -520,3 +521,25 @@ async def test_core_dimmer_state_and_commands():
     assert recorder.last("m2s/zigbee/0011223344556605/11/light_dimmer/state") == "1 100"
     assert await core.set_light(core.devices[0], 50, 30)
     assert [s[3] for s in sender.sent] == ["MoveToLevelWithOnOff"]  # biel pominięta
+
+
+def test_ewelink_ms01_is_motion_sensor_without_zone_type():
+    """MS01, który zasnął przed podaniem ZoneType: kanał ruchu dopiero po pierwszym stanie strefy."""
+    snapshot = sleepy_motion_snapshot()
+    zone = snapshot["endpoints"]["1"]["in"]["1280"]
+    attributes = zm.matter_attributes(snapshot)
+    assert zm.OCCUPANCY in attributes["1/29/1"] and sensor.slots(attributes) == []
+    for status, state in ((0x0001, 1), (0x0000, 0), (0x0008, 0)):  # bit 3 = słaba bateria, nie ruch
+        zone["2"] = status
+        attributes = zm.matter_attributes(snapshot)
+        assert sensor.slots(attributes) == [("motion", 1)]
+        assert sensor.values(attributes, "motion", 1, ()) == {"state": state}
+    zone["1"] = zm.ZONE_CONTACT  # typ podany przez urządzenie ma pierwszeństwo
+    assert sensor.slots(zm.matter_attributes(snapshot)) == [("contact", 1)]
+
+
+def test_unknown_ias_model_without_zone_type_has_no_channel():
+    snapshot = sleepy_motion_snapshot()
+    snapshot["model"] = "XX01"
+    snapshot["endpoints"]["1"]["in"]["1280"]["2"] = 1
+    assert sensor.slots(zm.matter_attributes(snapshot)) == []

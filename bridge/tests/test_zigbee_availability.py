@@ -23,12 +23,14 @@ from zigbee_fakes import (
     BULB2_IEEE,
     BULB_IEEE,
     CONTACT_IEEE,
+    MOTION_IEEE,
     PLUG_IEEE,
     FakeGateway,
     bulb_snapshot,
     contact_snapshot,
     factory_for,
     plug_snapshot,
+    sleepy_motion_snapshot,
 )
 
 T0 = 1_700_000_000.0  # last_seen urządzeń w atrapach
@@ -688,3 +690,67 @@ def test_bind_results_shown_at_info(caplog):
         logger.debug("[%s] Failed to read attributes %s from cluster %s: %s", "aa", [], "basic", "x")
     assert "Failed to bind cluster on_off" in caplog.text and "Failed to read" not in caplog.text
     assert all(r.levelname == "INFO" for r in caplog.records if "bind" in r.getMessage())
+
+
+# --- czujnik IAS, który zasnął w trakcie rozpoznania -------------------------------------------------
+
+MOTION_DEVICE = {"name": "pir", "transport": "zigbee", "ieee": MOTION_IEEE, "endpoint": 1, "type": "motion", "supla_channel": 0}
+MOTION_STATE = "m2s/zigbee/0011223344556606/1/motion/state"
+
+
+async def test_sleepy_ias_sensor_is_read_when_it_wakes_up(data_dir):
+    snapshot = sleepy_motion_snapshot()
+    snapshot["model"] = "Motion Z"  # model spoza tabeli: rodzaj wyłącznie z odczytu
+    core, recorder, gateway, service, clock, task = await start(data_dir, [snapshot], [MOTION_DEVICE])
+    ready = []
+
+    async def on_ready(node_id, joined_now):
+        ready.append((node_id, joined_now))
+
+    service.on_ready = on_ready
+    device = gateway.devices[MOTION_IEEE]
+    zone, power = device.cluster(1, 0x0500), device.cluster(1, 0x0001)
+    zone.device.update({1: 0x000D, 2: 1})
+    power.device[0x21] = 150
+    await settle()
+    assert zone.reads == []  # śpiącego czujnika nie pytamy
+
+    zone.read_fail = TimeoutError()
+    gateway.application_controller.frame(MOTION_IEEE)
+    gateway.application_controller.frame(MOTION_IEEE)  # kolejne ramki w tej samej chwili bez drugiego pytania
+    await settle()
+    assert zone.reads == [[1, 2]] and ready == []
+
+    zone.read_fail = None
+    clock.now += zb.PING_TIMEOUT_SEC + zb.IAS_READ_GAP_SEC
+    gateway.application_controller.frame(MOTION_IEEE)
+    await settle()
+    assert len(zone.reads) == 2 and power.reads == [[0x21]]
+    assert json.loads(recorder.last(MOTION_STATE)) == {"state": 1}
+    assert ready == [(zigbee_key(MOTION_IEEE), False)]
+
+    clock.now += 3600
+    gateway.application_controller.frame(MOTION_IEEE)
+    await settle()
+    assert len(zone.reads) == 2  # typ znany - bez dalszych pytań
+    await stop(task)
+
+
+async def test_ms01_reports_motion_even_when_reads_fail(data_dir):
+    _core, recorder, gateway, _service, _clock, task = await start(data_dir, [sleepy_motion_snapshot()], [MOTION_DEVICE])
+    zone = gateway.devices[MOTION_IEEE].cluster(1, 0x0500)
+    zone.read_fail = TimeoutError()
+    for status in (1, 0):
+        gateway.application_controller.frame(MOTION_IEEE, cluster=0x0500)
+        zone.update_attribute(2, status)  # zha zapisuje tak powiadomienie o zmianie stanu strefy
+        await settle()
+        assert json.loads(recorder.last(MOTION_STATE)) == {"state": status}
+    await stop(task)
+
+
+async def test_recognised_ias_sensor_is_not_asked(data_dir):
+    _core, _recorder, gateway, _service, _clock, task = await start(data_dir, [contact_snapshot()])
+    gateway.application_controller.frame(CONTACT_IEEE)
+    await settle()
+    assert gateway.devices[CONTACT_IEEE].cluster(1, 0x0500).reads == []
+    await stop(task)

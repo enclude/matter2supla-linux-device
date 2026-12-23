@@ -170,6 +170,8 @@ _WRITE_LIMITS = {(ONOFF, STARTUP_ON_OFF): (0, 2), (LEVEL, 0x4000): (0, 254), (LE
 ZONE_TYPE, ZONE_STATUS = 0x0001, 0x0002
 ZONE_MOTION, ZONE_CONTACT, ZONE_DOOR_HANDLE, ZONE_WATER = 0x000D, 0x0015, 0x0016, 0x002A
 ALARM1 = 0x0001
+# Rodzaj strefy znanych modeli, gdy czujnik zasnął, zanim podał ZoneType. Odczytany typ ma pierwszeństwo.
+IAS_MODEL_ZONES = {("EWELINK", "MS01"): ZONE_MOTION}  # czujnik ruchu, sprzedawany też jako SONOFF SNZB-03
 # Typy urządzeń Matter, po których sensor.py rozpoznaje rodzaj czujnika.
 M_CONTACT_SENSOR, M_LEAK_DETECTOR = 0x0015, 0x0043
 
@@ -238,7 +240,9 @@ def _scaled(raw: Any, multiplier: Any, divisor: Any, invalid: tuple[int, ...] = 
     return value * mult / div
 
 
-def _matter_endpoint(endpoint: int, data: dict[str, Any], attributes: dict[str, Any]) -> None:
+def _matter_endpoint(
+    endpoint: int, data: dict[str, Any], attributes: dict[str, Any], model_zone: int | None = None
+) -> None:
     servers: list[int] = []
     device_types: list[int] = []
     mapped = DEVICE_TYPES.get((_int(data.get("profile")) or 0, _int(data.get("device_type")) or -1))
@@ -262,7 +266,7 @@ def _matter_endpoint(endpoint: int, data: dict[str, Any], attributes: dict[str, 
             if cluster == IDENTIFY and not cache:
                 attributes[f"{endpoint}/{IDENTIFY}/0"] = 0  # klaster jest, więc „Znajdź” działa
         elif cluster == IAS_ZONE:
-            _ias_zone(endpoint, cache, attributes, servers, device_types, OCCUPANCY in clusters)
+            _ias_zone(endpoint, cache, attributes, servers, device_types, OCCUPANCY in clusters, model_zone)
         elif cluster == POWER_CONFIGURATION:
             servers.append(M_POWER_SOURCE)
             battery = _int(cache.get(0x0021))
@@ -282,9 +286,11 @@ def _matter_endpoint(endpoint: int, data: dict[str, Any], attributes: dict[str, 
 
 def _ias_zone(
     endpoint: int, cache: dict[int, Any], attributes: dict[str, Any], servers: list[int],
-    device_types: list[int], has_occupancy: bool,
+    device_types: list[int], has_occupancy: bool, model_zone: int | None = None,
 ) -> None:
     zone_type = _int(cache.get(ZONE_TYPE))
+    if zone_type is None:
+        zone_type = model_zone
     status = _int(cache.get(ZONE_STATUS))
     alarm = None if status is None else bool(status & ALARM1)
     if zone_type in (ZONE_CONTACT, ZONE_DOOR_HANDLE):
@@ -348,11 +354,14 @@ def matter_attributes(snapshot: dict[str, Any]) -> dict[str, Any]:
         str(snapshot.get("manufacturer")).strip().upper() == "GLEDOPTO"
         and str(snapshot.get("model")).strip().upper() == "GL-SD-001P"
     )
+    model_zone = IAS_MODEL_ZONES.get(
+        (str(snapshot.get("manufacturer")).strip().upper(), str(snapshot.get("model")).strip().upper())
+    )
     for endpoint, data in endpoints_of(snapshot).items():
         if gledopto_dimmer and endpoint == 11:
             inputs = {k: v for k, v in (data.get("in") or {}).items() if int(k) != COLOR}
             data = {**data, "profile": PROFILE_HA, "device_type": 0x0101, "in": inputs}
-        _matter_endpoint(endpoint, data, attributes)
+        _matter_endpoint(endpoint, data, attributes, model_zone)
     return {k: v for k, v in attributes.items() if v is not None or _nullable_path(k)}
 
 

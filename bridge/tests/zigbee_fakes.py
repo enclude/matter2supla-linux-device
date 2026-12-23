@@ -16,6 +16,7 @@ PLUG_IEEE = "00:11:22:33:44:55:66:01"
 BULB_IEEE = "00:11:22:33:44:55:66:02"
 BULB2_IEEE = "00:11:22:33:44:55:66:03"
 CONTACT_IEEE = "00:11:22:33:44:55:66:04"
+MOTION_IEEE = "00:11:22:33:44:55:66:06"
 COORDINATOR_IEEE = "00:11:22:33:44:55:66:00"
 
 
@@ -85,6 +86,21 @@ def contact_snapshot(opened: bool = False, battery: int = 180) -> dict[str, Any]
                 "profile": 260, "device_type": 0x0402,
                 "in": {"1": {"33": battery, "32": 30}, "1280": {"1": 0x0015, "2": int(opened)}},
                 "out": [],
+            },
+        },
+    }
+
+
+def sleepy_motion_snapshot() -> dict[str, Any]:
+    """Czujnik ruchu eWeLink MS01, który zasnął w trakcie rozpoznania: IAS Zone tylko z adresem centrali."""
+    return {
+        "ieee": MOTION_IEEE, "nwk": 0x5E6F, "manufacturer": "eWeLink", "model": "MS01", "power_source": "Battery",
+        "logical_type": "EndDevice", "available": True, "initialized": True, "last_seen": 1_700_000_000.0,
+        "endpoints": {
+            "1": {
+                "profile": 260, "device_type": 0x0402,
+                "in": {"0": {"4": "eWeLink", "5": "MS01"}, "1": {}, "3": {}, "1280": {"16": COORDINATOR_IEEE}},
+                "out": [3],
             },
         },
     }

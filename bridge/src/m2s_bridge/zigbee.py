@@ -102,6 +102,9 @@ OFFLINE_PING_DELAYS = (60.0, 120.0, 240.0, 300.0)  # powrót bez ogłoszenia si�
 REFRESH_DELAY_SEC = 1.0  # po ponownym dołączeniu urządzenie kończy start, zanim zapytamy o stan
 REFRESH_TIMEOUT_SEC = 5.0
 ZDO_DEVICE_ANNCE = 0x0013
+# Czujnik IAS na baterii może zasnąć w trakcie rozpoznania, zanim poda typ i stan strefy. Jego następna
+# ramka oznacza, że nie śpi - wtedy łącznik dopytuje o brakujące atrybuty, najwyżej raz na tyle sekund.
+IAS_READ_GAP_SEC = 10.0
 # Atrybuty stanu odczytywane po powrocie urządzenia (StartUpOnOff mogło zmienić stan bez raportu);
 # tylko te, które urządzenie już zgłaszało (są w pamięci klastra).
 STATE_ATTRS: dict[int, tuple[int, ...]] = {
@@ -608,6 +611,8 @@ class ZigbeeService:
         self._reported_white: dict[tuple[str, int], int] = {}
         self._switches: dict[tuple[str, int], object] = {}
         self._next_switch_lookup = 0.0
+        # Czujniki IAS bez typu albo stanu strefy (adres IEEE -> najwcześniejsza kolejna próba, zegar `clock`).
+        self._ias_pending: dict[str, float] = {}
         self._desired_groups: dict[str, set[tuple[str, int]]] = {}
         self._group_lock = asyncio.Lock()
         self._busy: str | None = None  # długa operacja (zmiana kanału, skan) - drugiej nie zaczynamy
@@ -1212,6 +1217,7 @@ class ZigbeeService:
 
     def _unwatch(self, ieee: str) -> None:
         """Wypisuje słuchaczy zdarzeń urządzenia (samo usunięcie listy zostawiłoby je w obiektach zha)."""
+        self._ias_pending.pop(ieee, None)
         for key in [key for key in self._switches if key[0] == ieee]:
             del self._switches[key]
         for key in [key for key in self._reported_white if key[0] == ieee]:
@@ -1261,6 +1267,43 @@ class ZigbeeService:
             with contextlib.suppress(Exception):
                 unsubs.append(device_on_event("zha_event", lambda event, _device=device: self._remote_event(_device, event)))
         self._cluster_unsubs[ieee] = unsubs
+        if self._ias_missing(device):
+            self._ias_pending[ieee] = 0.0
+
+    @staticmethod
+    def _ias_missing(device: Any) -> list[Any]:
+        """Klastry IAS Zone urządzenia, których typu albo stanu strefy jeszcze nie znamy."""
+        return [
+            cluster for ep_id, endpoint in getattr(device.device, "endpoints", {}).items()
+            if ep_id not in zm.SKIPPED_ENDPOINTS
+            and (cluster := getattr(endpoint, "in_clusters", {}).get(zm.IAS_ZONE)) is not None
+            and (cluster.get(zm.ZONE_TYPE) is None or cluster.get(zm.ZONE_STATUS) is None)
+        ]
+
+    async def _read_ias(self, ieee: str) -> None:
+        """Typ i stan strefy (oraz bateria) z czujnika, który właśnie się obudził."""
+        device = next((d for d in self._devices() if str(d.ieee) == ieee), None)
+        if device is None:
+            return
+        try:
+            for cluster in self._ias_missing(device):
+                async with asyncio.timeout(PING_TIMEOUT_SEC):
+                    await cluster.read_attributes([zm.ZONE_TYPE, zm.ZONE_STATUS], allow_cache=False)
+        except Exception as err:  # noqa: BLE001 - czujnik znów zasnął; ponowimy przy następnej ramce
+            log.info("Zigbee: czujnik %s - odczyt typu strefy: %s", ieee, _describe(err))
+            return
+        # Czujnik odpowiedział: nie pytamy więcej, także gdy nie podał któregoś atrybutu.
+        self._ias_pending.pop(ieee, None)
+        log.info("Zigbee: czujnik %s - typ i stan strefy odczytane po wybudzeniu", ieee)
+        for ep_id, endpoint in getattr(device.device, "endpoints", {}).items():
+            power = None if ep_id in zm.SKIPPED_ENDPOINTS else getattr(endpoint, "in_clusters", {}).get(zm.POWER_CONFIGURATION)
+            if power is not None and power.get(0x0021) is None:
+                with contextlib.suppress(Exception):  # bateria nie jest potrzebna do rozpoznania
+                    async with asyncio.timeout(PING_TIMEOUT_SEC):
+                        await power.read_attributes([0x0021], allow_cache=False)
+        await self._push(device)
+        if self.on_ready is not None:
+            await self.on_ready(zigbee_key(ieee), False)
 
     def _remote_event(self, device: Any, event: Any) -> None:
         data = getattr(event, "data", None)
@@ -1677,6 +1720,9 @@ class ZigbeeService:
             if self.radio_restart is not None:
                 self.radio_restart["recovered"] = True
                 log.info("Zigbee: radio znów odbiera ramki")
+        if self._ias_pending.get(ieee, float("inf")) <= self._last_frame:
+            self._ias_pending[ieee] = self._last_frame + PING_TIMEOUT_SEC + IAS_READ_GAP_SEC
+            self._spawn(self._read_ias(ieee), "typ strefy")
         announce = profile == 0 and cluster == ZDO_DEVICE_ANNCE
         health = self._health.get(ieee)
         if announce or (health is not None and (health.offline or health.failures)):

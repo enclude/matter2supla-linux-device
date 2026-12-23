@@ -297,3 +297,21 @@ def inspect_params(func):
     import inspect
 
     return inspect.signature(func).parameters
+
+
+def test_ms01_zone_status_on_real_cluster():
+    """MS01 bez odczytanego ZoneType: stan strefy zapisany w prawdziwym klastrze daje czujnik ruchu."""
+    device = zigpy.device.Device(mock.MagicMock(), t.EUI64.convert("00:11:22:33:44:55:66:06"), 0x1234)
+    endpoint = device.add_endpoint(1)
+    endpoint.profile_id, endpoint.device_type = 260, 0x0402
+    zone = endpoint.add_input_cluster(security.IasZone.cluster_id)
+    fake = mock.Mock(spec=["device", "ieee", "nwk", "available", "manufacturer", "model"])
+    fake.device, fake.ieee, fake.nwk, fake.available = device, device.ieee, device.nwk, True
+    fake.manufacturer, fake.model = "eWeLink", "MS01"
+    assert zb.ZigbeeService._ias_missing(fake) == [zone]
+    for status in (security.IasZone.ZoneStatus.Alarm_1, security.IasZone.ZoneStatus(0)):
+        zone.update_attribute(zm.ZONE_STATUS, status)
+        attributes = zm.node_of(zb.snapshot_of(fake))["attributes"]
+        assert sensor.values(attributes, "motion", 1, ()) == {"state": int(status)}
+    zone.update_attribute(zm.ZONE_TYPE, security.IasZone.ZoneType.Motion_Sensor)
+    assert zb.ZigbeeService._ias_missing(fake) == []
