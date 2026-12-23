@@ -9,7 +9,9 @@
 
 /**
  * Zapisuje klucz łącza urządzenia i sprawdza go odczytem z tablicy stosu. Pod blokadą stosu.
- * false = nowego klucza nie ma, a poprzedni (jeśli był) został przywrócony.
+ * false = nowego klucza nie ma, a poprzedni (jeśli był) został przywrócony albo czeka w NVS na zncp_key_recover().
  */
 bool zncp_key_replace(const ezb_secur_device_key_pair_info_t *key);
+/** Po wczytaniu sieci: przywraca klucz z przerwanej podmiany. false = błąd pamięci, wpis zostaje na później. */
+bool zncp_key_recover(void);
 #endif

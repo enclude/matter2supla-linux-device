@@ -206,6 +206,7 @@ typedef struct {
     uint8_t net_state;       // 0 brak sieci, 1 tworzenie, 2 działa
     uint8_t permit_left;
     const char *last_end;
+    const char *paused;      // powód wstrzymania stosu ("frame_counter", "form_finish", "form_conflict") albo ""
 } zncp_status_t;
 
 typedef struct {
@@ -279,6 +280,8 @@ esp_err_t ota_handle_upload(struct httpd_req *req, char *version, size_t version
  * w m2s_ota_decide). `local_ok` = stos OpenThread odpowiada i serwer HTTP działa.
  */
 void ota_check_pending(bool local_ok);
+/** Trwa próba po OTA: restart przywróci poprzedni firmware. */
+bool ota_unconfirmed(void);
 /** Numer bezpieczeństwa działającego firmware (CONFIG_M2S_FW_SECURITY_VERSION). */
 uint32_t ota_security_version(void);
 /** Najwyższy potwierdzony numer zapisany w NVS (0 = brak). */

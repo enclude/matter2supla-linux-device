@@ -288,6 +288,16 @@ bool m2s_zncp_fc_due(bool known, uint32_t saved, uint32_t now)
     return !known || (now > saved && now - saved >= M2S_ZNCP_FC_STEP);
 }
 
+bool m2s_zncp_fc_spent(bool known, uint32_t saved, uint32_t now)
+{
+    return !known || (now > saved && now - saved >= M2S_ZNCP_FC_LIMIT);
+}
+
+bool m2s_zncp_fc_fits(uint32_t now)
+{
+    return now <= UINT32_MAX - M2S_ZNCP_FC_MARGIN;
+}
+
 bool m2s_zncp_parse_form(const uint8_t *p, size_t len, m2s_zncp_form_t *out)
 {
     m2s_rd_t r;

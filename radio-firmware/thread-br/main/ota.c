@@ -271,6 +271,13 @@ void ota_schedule_reboot(int delay_ms)
     esp_timer_start_once(t, (uint64_t)delay_ms * 1000);
 }
 
+bool ota_unconfirmed(void)
+{
+    esp_ota_img_states_t st;
+    return esp_ota_get_state_partition(esp_ota_get_running_partition(), &st) == ESP_OK &&
+           (st == ESP_OTA_IMG_NEW || st == ESP_OTA_IMG_PENDING_VERIFY);
+}
+
 void ota_check_pending(bool local_ok)
 {
     static bool done;

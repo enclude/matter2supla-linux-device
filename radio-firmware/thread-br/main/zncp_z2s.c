@@ -144,7 +144,7 @@ static esp_err_t clear_source(void)
 /** Usuwa tylko parametry dawnej sieci. Dziennik importu pozostaje do następnej fazy. */
 static esp_err_t clear_network(void)
 {
-    static const char *const keys[] = {"form", "pan", "fc", "ieee"};
+    static const char *const keys[] = {"form", "pan", "fc", "ieee", "keyold"};
     nvs_handle_t nvs;
     esp_err_t err = nvs_open(ZNCP_NVS_NS, NVS_READWRITE, &nvs);
     if (err == ESP_OK) {

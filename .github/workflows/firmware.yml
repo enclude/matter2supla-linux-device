@@ -154,4 +154,12 @@ jobs:
           PY
           (cd dist && sha256sum --strict -c SHA256SUMS)
           (cd dist-z2m && sha256sum --strict -c SHA256SUMS-z2m211)
+          # Strona wgrywania pobiera zestaw, gdy tylko zobaczy firmware.json (auto-update.sh). Spis trafia więc do
+          # wydania na końcu, a przy ponownym przebiegu poprzedni znika przed podmianą obrazów.
+          mv dist/firmware.json firmware.json
+          if gh release view "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --json assets \
+              --jq '.assets[].name' | grep -Fxq firmware.json; then
+            gh release delete-asset "${GITHUB_REF_NAME}" firmware.json --yes --repo "${GITHUB_REPOSITORY}"
+          fi
           gh release upload "${GITHUB_REF_NAME}" dist/* dist-z2m/* --repo "${GITHUB_REPOSITORY}" --clobber
+          gh release upload "${GITHUB_REF_NAME}" firmware.json --repo "${GITHUB_REPOSITORY}"

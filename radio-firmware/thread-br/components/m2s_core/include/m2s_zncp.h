@@ -185,14 +185,20 @@ bool m2s_zncp_parse_send(const uint8_t *p, size_t len, m2s_zncp_send_t *out);
 bool m2s_zncp_confirm_matches(const m2s_zncp_send_t *sent, const m2s_zncp_send_t *confirm);
 
 // ---- licznik ramek NWK w NVS ----
-// Zapisany licznik rezerwuje MARGIN kolejnych wartości: po restarcie pudełko zaczyna za nimi. Nowy zapis powstaje
-// po STEP ramkach, więc na jego wykonanie zostaje jeszcze MARGIN - STEP.
+// Zapisany licznik rezerwuje MARGIN kolejnych wartości: po restarcie pudełko zaczyna za nimi (tak samo firmware do
+// 0.14.0, więc powrót do niego nie cofa licznika). Nowy zapis powstaje po STEP ramkach. Bez niego pudełko nadaje
+// jeszcze do LIMIT i wstrzymuje stos. Reszta zakresu to zapas na ramki wysłane między sprawdzeniami.
 #define M2S_ZNCP_FC_STEP 1024
 #define M2S_ZNCP_FC_MARGIN 2048
+#define M2S_ZNCP_FC_LIMIT 1536
 /** Licznik po starcie: nie niższy niż bieżący, zadany i koniec zapisanej rezerwacji. */
 uint32_t m2s_zncp_fc_start(uint32_t now, uint32_t at_least, bool known, uint32_t saved);
 /** Czy zapisać licznik (nowa rezerwacja). */
 bool m2s_zncp_fc_due(bool known, uint32_t saved, uint32_t now);
+/** Czy wstrzymać nadawanie do udanego zapisu. */
+bool m2s_zncp_fc_spent(bool known, uint32_t saved, uint32_t now);
+/** false = licznik u kresu, nie mieści się już cała rezerwacja (dalej 32 bity by się przepełniły). */
+bool m2s_zncp_fc_fits(uint32_t now);
 
 // ---- polecenie FORM ----
 typedef struct {

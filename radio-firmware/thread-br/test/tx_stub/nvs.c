@@ -14,15 +14,17 @@ static struct {
     bool used;
 } s_kv[8];
 int stub_nvs_writes_left = -1, stub_zb_network;
+bool stub_nvs_read_error;
 
 void stub_nvs_reset(void)
 {
     memset(s_kv, 0, sizeof(s_kv));
     stub_nvs_writes_left = -1;
+    stub_nvs_read_error = false;
     stub_zb_network = 0;
 }
 
-static bool powered(void)
+bool stub_nvs_powered(void)
 {
     if (stub_nvs_writes_left > 0) {
         stub_nvs_writes_left--;
@@ -67,7 +69,7 @@ esp_err_t nvs_erase_key(nvs_handle_t h, const char *key)
     if (i < 0) {
         return ESP_ERR_NVS_NOT_FOUND;
     }
-    if (!powered()) {
+    if (!stub_nvs_powered()) {
         return ESP_FAIL;
     }
     s_kv[i].used = false;
@@ -77,7 +79,7 @@ esp_err_t nvs_erase_key(nvs_handle_t h, const char *key)
 esp_err_t nvs_set_blob(nvs_handle_t h, const char *key, const void *value, size_t len)
 {
     (void)h;
-    if (!powered()) {
+    if (!stub_nvs_powered()) {
         return ESP_FAIL;
     }
     int i = find(key);
@@ -99,12 +101,15 @@ esp_err_t nvs_set_blob(nvs_handle_t h, const char *key, const void *value, size_
 esp_err_t nvs_get_blob(nvs_handle_t h, const char *key, void *out, size_t *len)
 {
     (void)h;
+    if (stub_nvs_read_error) {
+        return ESP_FAIL;
+    }
     int i = find(key);
     if (i < 0) {
         return ESP_ERR_NVS_NOT_FOUND;
     }
     if (*len < s_kv[i].len) {
-        return ESP_FAIL;
+        return ESP_ERR_NVS_INVALID_LENGTH;
     }
     memcpy(out, s_kv[i].data, s_kv[i].len);
     *len = s_kv[i].len;
@@ -116,10 +121,22 @@ esp_err_t nvs_set_u16(nvs_handle_t h, const char *key, uint16_t value)
     return nvs_set_blob(h, key, &value, sizeof(value));
 }
 
+esp_err_t nvs_get_u16(nvs_handle_t h, const char *key, uint16_t *out)
+{
+    size_t len = sizeof(*out);
+    return nvs_get_blob(h, key, out, &len);
+}
+
+esp_err_t nvs_get_u32(nvs_handle_t h, const char *key, uint32_t *out)
+{
+    size_t len = sizeof(*out);
+    return nvs_get_blob(h, key, out, &len);
+}
+
 esp_err_t nvs_flash_erase_partition(const char *label)
 {
     (void)label;
-    if (!powered()) {
+    if (!stub_nvs_powered()) {
         return ESP_FAIL;
     }
     stub_zb_network = 0;

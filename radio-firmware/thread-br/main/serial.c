@@ -257,7 +257,9 @@ static void cmd_status(void)
     const char *ws = !wifi_has_credentials() ? "nieustawione" : wifi_is_connected() ? "połączone" : "brak połączenia";
     printf("Wi-Fi: %s %s, RSSI %d, kanał %d, oszczędzanie energii %s\n", ws, ip, wifi_rssi(), wifi_channel(),
            wifi_ps_none() ? "wyłączone" : "włączone");
-    if (!zn_ok) {
+    if (zs.paused[0]) {
+        printf("Zigbee: stos wstrzymany (%s) - szczegóły w dzienniku\n", zs.paused);
+    } else if (!zn_ok) {
         printf("Zigbee: stos nie odpowiedział w 2 s (zajęty) - spróbuj ponownie\n");
     } else if (zn.state == 2) {
         printf("Zigbee: sieć działa, kanał %u, PAN 0x%04x, ext PAN %s, sąsiedzi %d, dzieci %d, otwarta %u s\n",

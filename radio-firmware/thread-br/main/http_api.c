@@ -293,6 +293,7 @@ static esp_err_t h_status(httpd_req_t *req)
     cJSON_AddBoolToObject(z, "connected", zs.connected);
     cJSON_AddStringToObject(z, "client", zs.connected ? zs.peer : "");
     cJSON_AddStringToObject(z, "link", zs.link);
+    cJSON_AddStringToObject(z, "paused", zs.paused);
     cJSON_AddNumberToObject(z, "connected_s", (double)zs.connected_s);
     cJSON_AddNumberToObject(z, "sessions", zs.sessions);
     cJSON_AddNumberToObject(z, "rejected", zs.rejected);
@@ -637,10 +638,8 @@ static esp_err_t h_z2s_import(httpd_req_t *req)
     }
     const esp_partition_t *running = esp_ota_get_running_partition();
     const esp_partition_t *boot = esp_ota_get_boot_partition();
-    esp_ota_img_states_t state;
     if (s_reboot_queued || zncp_z2s_busy() || !running || !boot || running->address != boot->address ||
-        (esp_ota_get_state_partition(running, &state) == ESP_OK &&
-         (state == ESP_OTA_IMG_NEW || state == ESP_OTA_IMG_PENDING_VERIFY))) {
+        ota_unconfirmed()) {
         return send_error(req, "409 Conflict", "busy");
     }
     uint8_t *body = malloc(BODY_LEN + 1);
