@@ -45,6 +45,10 @@ Rozwiń „Przypisania”. Przy wybranym geście ustaw **Kanał celu**, **Akcję
 
 „Zapisane akcje w tabeli” pokazują gest, działanie i kanał docelowy. Przed skopiowaniem strony do Markdown, np. rozszerzeniem .MD This Page, otwórz tę tabelę i zwiń formularz przypisań.
 
+Kliknięcie nazwy pilota zwija i rozwija jego opcje. Dostępność, bateria i ostatni gest pozostają widoczne. Przeglądarka zapamiętuje zwinięte piloty.
+
+Pilot Zigbee bez własnej nazwy przejmuje nazwę urządzenia z bramki, np. z Zigbee2MQTT. Gdy jej nie ma, widać model. Nazwa nadana w „Zarządzaj pilotem” ma pierwszeństwo, a wyczyszczenie pola przywraca nazwę urządzenia.
+
 W „Zarządzaj pilotem” zmienisz nazwę, skopiujesz przypisania z pilota o tym samym układzie lub usuniesz pilota z listy. Usunięcie kasuje przypisania, a urządzenie pozostaje w sieci Matter albo Zigbee. Wybierz „Przywróć” w sekcji „Pominięte piloty”, aby ponownie pokazać je na liście.
 
 ## Reguły czujników

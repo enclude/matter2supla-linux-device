@@ -215,6 +215,70 @@ async def test_actions_layout_and_keyboard(tmp_path, width):
     assert not errors, errors
 
 
+@pytest.mark.parametrize("width", [320, 1280])
+async def test_remote_name_folds_options(tmp_path, width):
+    manager, _, runner, listener = await panel(tmp_path, PANEL_PASSWORD)
+    api = ActionsPanel(manager.actions_view())
+    api.data["remotes"]["remotes"].append(
+        {**api.remote, "node_id": str(int(PILOT) + 1), "name": "PILOT_O_BARDZO_DŁUGIEJ_NAZWIE_W_SYPIALNI_NA_PIĘTRZE"})
+    errors = []
+    try:
+        async with playwright_api.async_playwright() as p:
+            browser = await browser_or_skip(p)
+            page = await browser.new_page(viewport={"width": width, "height": 850},
+                                          is_mobile=width < 500, has_touch=width < 500)
+            page.set_default_timeout(7000)
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            await api.attach(page)
+            await open_actions(page, listener)
+            card = page.get_by_role("article", name="Pilot w salonie Zigbee")
+            toggle = card.get_by_role("button", name="Pilot w salonie", exact=True)
+            assignments = card.get_by_text("Przypisania (1/2)", exact=True)
+            await assignments.click()
+            assert await toggle.get_attribute("aria-expanded") == "true"
+            target = card.get_by_role("group", name="Wyłącz (O)").get_by_label("Kanał celu")
+            await target.select_option("1")
+
+            await card.locator(".remote-name").click()
+            assert await toggle.get_attribute("aria-expanded") == "false"
+            options = page.locator("#" + await toggle.get_attribute("aria-controls"))
+            assert await options.is_hidden() and await card.locator(".remote-last").is_visible()
+            assert await page.locator(".remote-options:visible").count() == 1  # drugi pilot bez zmian
+            assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            if width < 500:
+                assert (await toggle.bounding_box())["height"] >= 44
+
+            # Niezapisany wybór przetrwał zwinięcie i odświeżenie widoku.
+            await page.evaluate("actionsLoad(true)")
+            assert await options.is_hidden()
+            await toggle.focus()
+            await page.keyboard.press("Enter")
+            assert await toggle.get_attribute("aria-expanded") == "true"
+            assert await target.input_value() == "1"
+            await card.get_by_role("button", name="Anuluj zmiany").click()
+
+            # Zwinięcie zostaje po przebudowie karty (nowe dane) i po ponownym otwarciu panelu.
+            await toggle.focus()
+            await page.keyboard.press("Space")
+            assert await options.is_hidden()
+            await toggle.evaluate("element => { element.dataset.old = '1'; }")
+            api.remote["gestures"][1]["binding"] = {"target": 1, "action": "off"}
+            await page.evaluate("actionsLoad(true)")
+            assert await toggle.get_attribute("data-old") is None
+            assert await toggle.evaluate("element => document.activeElement === element")
+            assert await options.is_hidden() and await toggle.get_attribute("aria-expanded") == "false"
+            await page.reload()
+            await toggle.wait_for()
+            assert await options.is_hidden()
+            await toggle.click()
+            await card.get_by_text("Przypisania (2/2)", exact=True).wait_for()
+            await browser.close()
+    finally:
+        await listener.close()
+        await runner.cleanup()
+    assert not errors, errors
+
+
 async def test_actions_read_only_preview(tmp_path):
     manager, _, runner, listener = await panel(tmp_path, None)
     api = ActionsPanel(manager.actions_view())

@@ -372,6 +372,10 @@
   .act-card { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 10px; }
   .act-card header { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; justify-content: space-between; }
   .act-card h3 { font-size: 15px; margin: 0 0 4px; overflow-wrap: anywhere; }
+  .remote-toggle { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; margin-left: -6px; padding: 4px 6px; border: 0; background: none; font-size: inherit; font-weight: inherit; text-align: left; }
+  .remote-toggle::before { content: ""; flex: none; border: 5px solid transparent; border-right-width: 0; border-left: 7px solid currentColor; }
+  .remote-toggle[aria-expanded=true]::before { transform: rotate(90deg); }
+  .remote-toggle .remote-name { min-width: 0; overflow-wrap: anywhere; }
   .remote-info { margin: 0 0 5px; }
   .act-card summary, #tab-akcje .rule-editor summary { font-weight: 600; }
   .act-card details, #tab-akcje .rule-editor { border-top: 1px solid var(--line); margin-top: 8px; }
@@ -6408,15 +6412,20 @@ window.addEventListener("resize", () => {
 });
 
 // --- Akcje lokalne: piloty ------------------------------------------------------------------------
-const actionsUi = { data: null, editing: new Set(), open: new Set(), reset: new Set(), request: 0, loading: false, saving: false };
+const REMOTES_FOLDED = "m2s-folded-remotes";
+const actionsUi = { data: null, folded: new Set((() => {
+  try { const saved = JSON.parse(localStorage.getItem(REMOTES_FOLDED)); return Array.isArray(saved) ? saved : []; } catch (_) { return []; }
+})()), editing: new Set(), open: new Set(), reset: new Set(), request: 0, loading: false, saving: false };
 
 function actionText(box, text) {
   if (box.textContent !== text) box.textContent = text;
 }
 
 function actionProtected(box, key) {
+  // Fokus na nazwie pilota zostaje po zwinięciu. Nie wstrzymuje nowych danych, przywraca go keepFocus.
+  const active = document.activeElement;
   return actionsUi.editing.has(key) || (!actionsUi.reset.has(key) &&
-    (box.contains(document.activeElement) || readingSelection(box)));
+    (box.contains(active) && !active.matches(".remote-toggle") || readingSelection(box)));
 }
 
 function renderActionRows(box, rows, empty) {
@@ -6582,6 +6591,26 @@ function actionDisclosure(label, key, content, detach = false) {
   return box;
 }
 
+function remoteToggle(nodeId, name, options) {
+  // Nazwa pilota zwija i rozwija jego opcje. Wybór zostaje w przeglądarce, niezapisane zmiany w formularzu.
+  const toggle = el("button", "remote-toggle");
+  toggle.type = "button";
+  toggle.id = "remote-toggle-" + nodeId;
+  toggle.setAttribute("aria-controls", options.id);
+  toggle.append(name);
+  const show = () => {
+    options.hidden = actionsUi.folded.has(nodeId);
+    toggle.setAttribute("aria-expanded", String(!options.hidden));
+  };
+  toggle.onclick = () => {
+    if (!actionsUi.folded.delete(nodeId)) actionsUi.folded.add(nodeId);
+    try { localStorage.setItem(REMOTES_FOLDED, JSON.stringify([...actionsUi.folded])); } catch (_) { /* tryb prywatny */ }
+    show();
+  };
+  show();
+  return toggle;
+}
+
 function remoteCard(r, data) {
   const key = "remote/" + r.node_id;
   const card = el("article", "act-card");
@@ -6589,12 +6618,17 @@ function remoteCard(r, data) {
   const header = el("header");
   const head = el("h3");
   head.id = "remote-heading-" + r.node_id;
-  head.append(el("span", "remote-name"), ...transportBadges(transportsOf(r)));
+  const options = el("div", "remote-options");
+  options.id = "remote-options-" + r.node_id;
+  let title = el("span", "remote-name");
+  // Podgląd bez zapisanych akcji nie ma czego zwijać.
+  if (!readOnly() || r.gestures.some(g => g.binding)) title = remoteToggle(r.node_id, title, options);
+  head.append(title, ...transportBadges(transportsOf(r)));
   header.append(head, el("span", "remote-state state"));
   card.setAttribute("aria-labelledby", head.id);
   const last = el("p", "remote-last");
   last.append(el("strong", null, "Ostatni gest "), el("span"));
-  card.append(header, el("p", "remote-info meta"), last);
+  card.append(header, el("p", "remote-info meta"), last, options);
 
   const status = $("remotes-status");
   const bound = r.gestures.filter(g => g.binding);
@@ -6640,7 +6674,7 @@ function remoteCard(r, data) {
     };
     buttons.append(save, cancel);
     form.append(buttons);
-    card.append(actionDisclosure("Przypisania (" + bound.length + "/" + r.gestures.length + ")", key, form, true));
+    options.append(actionDisclosure("Przypisania (" + bound.length + "/" + r.gestures.length + ")", key, form, true));
   }
 
   if (bound.length) {
@@ -6651,7 +6685,7 @@ function remoteCard(r, data) {
       const action = data.action_labels[binding.action] || binding.action;
       addFact(table, label, action + value + " · " + binding.target + " " + (target?.caption || "kanał niedostępny"));
     }
-    card.append(actionDisclosure("Zapisane akcje w tabeli", "saved/" + r.node_id, table));
+    options.append(actionDisclosure("Zapisane akcje w tabeli", "saved/" + r.node_id, table));
   }
   if (readOnly()) return card;
 
@@ -6685,7 +6719,7 @@ function remoteCard(r, data) {
     }
   };
   tools.append(remove);
-  card.append(actionDisclosure("Zarządzaj pilotem", "manage/" + r.node_id, tools, true));
+  options.append(actionDisclosure("Zarządzaj pilotem", "manage/" + r.node_id, tools, true));
   return card;
 }
 
@@ -6704,7 +6738,7 @@ function actionsRender() {
   })), "Brak pilotów. Dodaj pilot w zakładce Urządzenia, a po sparowaniu naciśnij jego przycisk.");
 
   const ignored = $("remotes-ignored");
-  const ignoredConfig = JSON.stringify([readOnly(), rd.ignored]);
+  const ignoredConfig = JSON.stringify([readOnly(), rd.ignored, rd.ignored_names]);
   if (ignored.actionConfig !== ignoredConfig && !actionProtected(ignored, "ignored")) {
     ignored.actionConfig = ignoredConfig;
     const inner = el("div");
@@ -6714,7 +6748,7 @@ function actionsRender() {
       const back = el("button", null, "Przywróć");
       back.disabled = readOnly();
       back.onclick = () => actionsAct(() => post("/api/remotes/" + nodeId + "/restore", {}), $("remotes-status"), "ignored");
-      row.append(el("div", "meta", nodeName(nodeId)), back);
+      row.append(el("div", "meta", [rd.ignored_names?.[nodeId], nodeName(nodeId)].filter(Boolean).join(" · ")), back);
       inner.append(row);
     }
     ignored.replaceChildren(...(rd.ignored.length ? [actionDisclosure("Pominięte piloty (" + rd.ignored.length + ")", "ignored", inner)] : []));
