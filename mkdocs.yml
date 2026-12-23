@@ -108,6 +108,7 @@ nav:
       - Bezpieczeństwo: informacje/bezpieczenstwo.md
       - Dane diagnostyczne: informacje/dane-diagnostyczne.md
   - Wydania:
+      - "0.14.0": wydania/v0.14.0.md
       - "0.13.4": wydania/v0.13.4.md
       - "0.13.3": wydania/v0.13.3.md
       - "0.13.2": wydania/v0.13.2.md

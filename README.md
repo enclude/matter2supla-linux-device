@@ -2,6 +2,8 @@
 
 Bramka na Linuksie łączy urządzenia **Matter** (Thread i Wi-Fi), **Zigbee**, klimatyzatory **Midea** i licznik trójfazowy **DTSU** z SUPLA Cloud. Sterujesz nimi w aplikacji SUPLA i w lokalnym panelu WWW. Kanały należą do jednego urządzenia „Matter2Supla”.
 
+**[Wydanie 0.14.0](docs/wydania/v0.14.0.md)** pokazuje [datę sparowania urządzeń](docs/instrukcja/panel.md#data-sparowania), porządkuje listę [pilotów](docs/instrukcja/akcje-lokalne.md#piloty) i naprawia kontrolę kopii zapasowych. Dołącza też eksperymentalne obrazy koordynatora Zigbee dla ESP32-C5 i XIAO ESP32-C6 z poprawką parowania.
+
 **[Wydanie 0.13.4](docs/wydania/v0.13.4.md)** zmienia krok przycisków „+” i „-” w [termostatach Midea w SUPLA](docs/instrukcja/midea.md#sterowanie-ręczne) na 1°C. Panel lokalny i program tygodniowy zachowują krok 0,5°C.
 
 **[Wydanie 0.13.3](docs/wydania/v0.13.3.md)** pozwala wysyłać do SUPLA [energię pobraną i oddaną w kWh](docs/instrukcja/dtsu.md#energia-w-supla) na dotychczasowym kanale DTSU. Opcję włączysz w ustawieniach licznika.
@@ -143,6 +145,7 @@ Co obsługuje łącznik:
 | [Parowanie Zigbee z SUPLA Cloud](docs/instrukcja/zigbee.md#parowanie-z-supla-cloud) | 5 min, bez dodatkowego kanału. Matter pozostaje w panelu. Testy z atrapą radia, do sprawdzenia na koncie SUPLA. |
 | [Zigbee](docs/instrukcja/zigbee.md) - koordynator `zigbee-ncp` przez Wi-Fi lub USB, dongle Sonoff, ESP z Ziggurat | Na RPi sprawdzono ESP z Ziggurat oraz przejęcie sieci przez ESP32-C5 z `zigbee-ncp` przez Wi-Fi, żarówkę Adeo i aktualizację pudełka (2026-12-18). Na XIAO ESP32-C6 sprawdzono USB, Wi-Fi z TLS i [migrację próbki Espressifa](docs/dla-rozwijajacych/zigbee-koordynator-na-esp.md#8-import-z-kopii-z2s) (2026-12-19). Przejęcie z Zigbee2MQTT sprawdzono na XIAO w zakresie opisanym poniżej. Dongle Sonoff pozostaje do sprawdzenia. |
 | [XIAO ESP32-C6 z obsługą kluczy łącza Zigbee2MQTT](radio-firmware/README.md#xiao-esp32-c6) | 2026-12-19, XIAO ESP32-C6 z wariantem `z2m211` i Linux 0.8.3. Po imporcie z Zigbee2MQTT 2.14.2 odczytano 60 z 60 wpisów kluczy. Sprawdzono liczbę wpisów. Zgodność zawartości i trwałość po restarcie pozostają do sprawdzenia. |
+| [Czujnik ruchu eWeLink MS01](docs/instrukcja/zigbee.md#czujnik-ruchu-ewelink-ms01) | Rozpoznanie po wybudzeniu sprawdzone testami z atrapami, na sprzęcie niesprawdzone. |
 | [Czujnik obecności Tuya TS0601](docs/instrukcja/zigbee.md#czujnik-obecności-tuya-ts0601) | Wariant `_TZE204_sxm7l9xa`. Rozpoznanie obecności i jej braku po raporcie DP 105 sprawdzone z biblioteką ZHA na syntetycznych ramkach. Dla m2s-ncp panel pokazuje też raporty odległości i liczbę powtórzeń. |
 | [Kreator przejęcia sieci z Zigbee2MQTT](docs/instrukcja/zigbee.md#przejęcie-sieci-z-zigbee2mqtt) | Przyjmuje ZIP do 8 MiB albo osobny plik kopii koordynatora i opcjonalny plik YAML z nazwami. Po imporcie na XIAO 7 urządzeń zgłosiło się samoczynnie. Aktywne wykrywanie podczas kolejnych importów sprawdzono w testach z atrapami. Funkcja dotyczy nowych importów od wersji 0.8.4. |
 | [Eksperymentalny import sieci Z2S](docs/instrukcja/zigbee.md#kopia-z-z2s-zigbee2supla) na jednym koordynatorze Wi-Fi | 2026-12-19. Na ESP32-C5 przez Wi-Fi odtworzono kopię Z2S 1.9.8 z XIAO ESP32-C6. Po odświeżeniu mapy żarówka IKEA TRÅDFRI wróciła bez parowania. SUPLA przyjęła kanał. Sterowania nie sprawdzano. |
