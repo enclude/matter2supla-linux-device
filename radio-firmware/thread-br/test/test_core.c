@@ -1564,22 +1564,66 @@ static void test_zncp_form(void)
         CHECK(form_boot() == -1 && stub_zb_network == 1 && !nvs_has("form", NULL, 0));
     }
 
-    // Wpis firmware do 0.14.0. Bez PAN ID i adresu nowej sieci polecenie nie doszło do skutku.
+    // Wpis firmware do 0.14.0, zapisywany kolejno: form, pan, ieee, potem kasowanie starej sieci.
+    // Przerwany przed PAN ID: polecenie nie doszło do skutku, stara sieć ma swoje ustawienia.
     stub_nvs_reset();
     stub_zb_network = 1;
     nvs_set_blob(1, "form", params, sizeof(params));
     nvs_set_blob(1, "pan", &old_pan, 2);
-    CHECK(form_boot() == 1 && nvs_has("form", NULL, 0) && nvs_has("pan", &old_pan, 2));
-    // Z nimi rozstrzyga stos. Do tego czasu nic się nie zmienia, a potwierdzona zmiana kończy się bez kasowania.
-    nvs_set_blob(1, "form", params, sizeof(params));
-    nvs_set_u16(1, "pan", f.pan_id);
-    nvs_set_blob(1, "ieee", f.ieee, 8);
-    CHECK(zncp_form_boot(&got, &pending) == ESP_OK && pending == ZNCP_FORM_PROBE && got.pan_id == 0x2222);
-    CHECK(stub_zb_network == 1 && nvs_has("form", params, sizeof(params)));
-    CHECK(zncp_form_adopt() == ESP_OK);
-    CHECK(zncp_form_boot(&got, &pending) == ESP_OK && pending == ZNCP_FORM_READY && stub_zb_network == 1);
-    CHECK(zncp_form_adopt() != ESP_OK);
+    nvs_set_blob(1, "ieee", old_ieee, 8);
+    CHECK(form_boot() == 1 && nvs_has("form", NULL, 0) && nvs_has("pan", &old_pan, 2) &&
+          nvs_has("ieee", old_ieee, 8));
+    // Nowy PAN ID już zapisany, a zapis adresu się udał albo nie: rozstrzyga stos. Kolejne starty nie ruszają ani
+    // sieci, ani wpisu, więc PAN ID nowej sieci nigdy nie trafi do starej.
+    for (int ieee_written = 0; ieee_written < 2; ++ieee_written) {
+        nvs_set_blob(1, "form", params, sizeof(params));
+        nvs_set_u16(1, "pan", f.pan_id);
+        nvs_set_blob(1, "ieee", ieee_written ? f.ieee : old_ieee, 8);
+        nvs_set_blob(1, "fc", &old_fc, 4);
+        for (int boots = 0; boots < 2; ++boots) {
+            CHECK(zncp_form_boot(&got, &pending) == ESP_OK && pending == ZNCP_FORM_PROBE);
+            CHECK(stub_zb_network == 1 && nvs_has("form", params, sizeof(params)) && nvs_has("fc", &old_fc, 4));
+        }
+        // Stos nie ma sieci: zmiana kończy się z kompletem nowych ustawień, także po zaniku zasilania.
+        for (int writes = 0; writes < 8; ++writes) {
+            stub_nvs_reset();
+            nvs_set_blob(1, "form", params, sizeof(params));
+            nvs_set_u16(1, "pan", f.pan_id);
+            nvs_set_blob(1, "ieee", ieee_written ? f.ieee : old_ieee, 8);
+            nvs_set_blob(1, "fc", &old_fc, 4);
+            stub_nvs_writes_left = writes;
+            (void)zncp_form_adopt();
+            stub_nvs_writes_left = -1;
+            CHECK(zncp_form_boot(&got, &pending) == ESP_OK && pending != ZNCP_FORM_NONE);
+            if (pending == ZNCP_FORM_PROBE) {
+                CHECK(zncp_form_adopt() == ESP_OK);
+            }
+            CHECK(form_boot() == 2 && nvs_has("pan", &f.pan_id, 2) && nvs_has("ieee", f.ieee, 8) &&
+                  nvs_has("fc", NULL, 0));
+            CHECK(zncp_form_adopt() != ESP_OK);
+        }
+        stub_nvs_reset();
+        stub_zb_network = 1;
+    }
     stub_nvs_reset();
+}
+
+static void test_zncp_ota(void)
+{
+    // Błąd pamięci: bez zatwierdzenia mimo Wi-Fi i zapytania właściciela, po czasie próby powrót.
+    // Pozostałe powody: zatwierdzenie, bo poprzedni firmware zaszkodziłby sieci albo czeka na nie dokończenie FORM.
+    const struct {
+        m2s_zncp_pause_t pause;
+        bool confirm;
+    } cases[] = {{M2S_ZNCP_RUN, true},           {M2S_ZNCP_DISABLED, false},   {M2S_ZNCP_PAUSE_COUNTER, false},
+                 {M2S_ZNCP_PAUSE_EXHAUSTED, true}, {M2S_ZNCP_PAUSE_ADOPT, true}, {M2S_ZNCP_PAUSE_CONFLICT, true}};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        m2s_ota_inputs_t in = {.now_ms = 300000, .local_ok = m2s_zncp_ota_ok(cases[i].pause), .wifi_configured = true,
+                               .wifi_up_since_ms = 5000, .owner_request_seen = true};
+        CHECK(m2s_ota_decide(&in, 60000, 180000, 600000) == (cases[i].confirm ? M2S_OTA_CONFIRM : M2S_OTA_WAIT));
+        in.now_ms = 600000;
+        CHECK(m2s_ota_decide(&in, 60000, 180000, 600000) == (cases[i].confirm ? M2S_OTA_CONFIRM : M2S_OTA_ROLLBACK));
+    }
 }
 
 // Tablica kluczy z jednym wpisem. Zapis przy istniejącym wpisie i błąd NVS jak w secur_key_api.c.obj.
@@ -1696,6 +1740,7 @@ int main(void)
     test_zncp_confirm();
     test_zncp_frame_counter();
     test_zncp_form();
+    test_zncp_ota();
     test_zncp_keys();
     test_antenna_trial();
     test_improv_wifi_settings();

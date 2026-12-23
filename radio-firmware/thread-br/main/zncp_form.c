@@ -78,10 +78,11 @@ esp_err_t zncp_form_save(const uint8_t params[M2S_ZNCP_FORM_LEN])
     return e;
 }
 
-static esp_err_t replace_network(nvs_handle_t h, const m2s_zncp_form_t *f, record_t *r)
+/** Starej sieci już nie ma: jej ustawienia zastępują parametry nowej, na końcu etap. */
+static esp_err_t write_params(nvs_handle_t h, const m2s_zncp_form_t *f, record_t *r)
 {
     static const char *const OLD[] = {"fc", "keyold"};
-    esp_err_t e = nvs_flash_erase_partition(ZNCP_ZB_PARTITION);
+    esp_err_t e = ESP_OK;
     for (size_t i = 0; i < sizeof(OLD) / sizeof(OLD[0]) && e == ESP_OK; i++) {
         e = erase_key(h, OLD[i]);
     }
@@ -101,25 +102,6 @@ static esp_err_t replace_network(nvs_handle_t h, const m2s_zncp_form_t *f, recor
     return e;
 }
 
-/** Czy starszy firmware zdążył zapisać PAN ID i adres IEEE nowej sieci (dopiero potem ją kasował). */
-static esp_err_t legacy_params_written(nvs_handle_t h, const m2s_zncp_form_t *f, bool *written)
-{
-    uint16_t pan = 0;
-    esp_err_t e = nvs_get_u16(h, "pan", &pan);
-    if (e != ESP_OK && e != ESP_ERR_NVS_NOT_FOUND) {
-        return e;
-    }
-    bool pan_ok = e == ESP_OK && pan == f->pan_id;
-    uint8_t ieee[8] = {0};
-    size_t len = sizeof(ieee);
-    e = nvs_get_blob(h, "ieee", ieee, &len);
-    if (e != ESP_OK && e != ESP_ERR_NVS_NOT_FOUND) {
-        return e;
-    }
-    *written = pan_ok && memcmp(ieee, f->ieee, 8) == 0;
-    return ESP_OK;
-}
-
 static esp_err_t boot(nvs_handle_t h, m2s_zncp_form_t *form, zncp_form_state_t *state, record_t *r)
 {
     size_t len = sizeof(*r);
@@ -136,15 +118,20 @@ static esp_err_t boot(nvs_handle_t h, m2s_zncp_form_t *form, zncp_form_state_t *
         return ESP_ERR_INVALID_STATE;
     }
     if (legacy) {
-        bool written = false;
-        e = legacy_params_written(h, form, &written);
-        if (e == ESP_OK && !written) {
-            // Zapis przerwany przed odpowiedzią dla łącznika: polecenie nie zostało przyjęte, stara sieć jest cała.
+        // Starszy firmware zapisywał kolejno „form”, „pan” i „ieee”, a dopiero potem kasował starą sieć.
+        uint16_t pan = 0;
+        e = nvs_get_u16(h, "pan", &pan);
+        if (e != ESP_OK && e != ESP_ERR_NVS_NOT_FOUND) {
+            return e;
+        }
+        if (e == ESP_ERR_NVS_NOT_FOUND || pan != form->pan_id) {
+            // Przerwane przed zmianą ustawień: polecenie nie zostało przyjęte, stara sieć jest cała.
             e = erase_key(h, "form");
             return e == ESP_OK ? nvs_commit(h) : e;
         }
-        *state = e == ESP_OK ? ZNCP_FORM_PROBE : ZNCP_FORM_NONE;
-        return e;
+        // „pan” (i może „ieee”) jest już z nowej sieci. Jeśli stara nadal istnieje, jej PAN ID przepadł.
+        *state = ZNCP_FORM_PROBE;
+        return ESP_OK;
     }
     if (r->stage == STAGE_ERASE) {
         bool known;
@@ -158,7 +145,10 @@ static esp_err_t boot(nvs_handle_t h, m2s_zncp_form_t *form, zncp_form_state_t *
             e = erase_key(h, "form");
             return e == ESP_OK ? nvs_commit(h) : e;
         }
-        e = replace_network(h, form, r);
+        e = nvs_flash_erase_partition(ZNCP_ZB_PARTITION);
+        if (e == ESP_OK) {
+            e = write_params(h, form, r);
+        }
     }
     if (e == ESP_OK) {
         *state = ZNCP_FORM_READY;
@@ -194,14 +184,15 @@ esp_err_t zncp_form_adopt(void)
     record_t r = {0};
     size_t len = sizeof(r.params);
     e = nvs_get_blob(h, "form", r.params, &len);
-    if (e == ESP_OK && len != sizeof(r.params)) {
+    m2s_zncp_form_t f = {0};
+    if (e == ESP_OK && (len != sizeof(r.params) || !m2s_zncp_parse_form(r.params, sizeof(r.params), &f))) {
         e = ESP_ERR_INVALID_STATE;
     }
     if (e == ESP_OK) {
-        r.stage = STAGE_FORM;
-        e = put(h, &r);
+        e = write_params(h, &f, &r);
     }
     nvs_close(h);
+    memset(&f, 0, sizeof(f));
     memset(&r, 0, sizeof(r));
     return e;
 }

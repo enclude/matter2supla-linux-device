@@ -45,6 +45,7 @@ static void radio_tick(bool lock_ok)
     (void)lock_ok;
 }
 #define LOCK_PROBE rcp_lock_probe
+#define RADIO_OTA_OK() true
 #elif CONFIG_M2S_BOX_ZIGBEE_NCP
 // Koordynator Zigbee: blokadę trzyma zadanie stosu Zigbee; „w sieci” = sieć Zigbee działa.
 static void radio_tick(bool lock_ok)
@@ -62,6 +63,7 @@ static void radio_tick(bool lock_ok)
     (void)lock_ok;
 }
 #define LOCK_PROBE zncp_lock_probe
+#define RADIO_OTA_OK() zncp_ota_ok()
 #else
 static bool thread_attached(const thread_status_t *ts)
 {
@@ -88,6 +90,7 @@ static void radio_tick(bool lock_ok)
     }
 }
 #define LOCK_PROBE thread_lock_probe
+#define RADIO_OTA_OK() true
 #endif
 
 static void health_task(void *arg)
@@ -110,7 +113,7 @@ static void health_task(void *arg)
             }
             esp_task_wdt_reset();
             radio_tick(lock_ok);
-            ota_check_pending(lock_ok && http_api_running());
+            ota_check_pending(lock_ok && RADIO_OTA_OK() && http_api_running());
         }
 #if CONFIG_M2S_CLAIM_BUTTON
         if (gpio_get_level(CONFIG_M2S_CLAIM_BUTTON_PIN) == 0) {

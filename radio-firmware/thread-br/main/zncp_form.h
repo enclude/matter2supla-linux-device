@@ -20,7 +20,7 @@ esp_err_t zncp_form_save(const uint8_t params[M2S_ZNCP_FORM_LEN]);
  * PAN ID oraz adres IEEE nowej. Błąd (także nieczytelny wpis) = nie uruchamiać stosu. Można powtarzać.
  */
 esp_err_t zncp_form_boot(m2s_zncp_form_t *form, zncp_form_state_t *state);
-/** ZNCP_FORM_PROBE, gdy sieci nie ma albo jest już nowa: następny start dokończy zmianę bez kasowania. */
+/** ZNCP_FORM_PROBE, gdy stos nie ma żadnej sieci: następny start utworzy nową. */
 esp_err_t zncp_form_adopt(void);
 /** Sieć utworzona, a jej licznik ramek zapisany. */
 void zncp_form_clear(void);

@@ -206,7 +206,7 @@ typedef struct {
     uint8_t net_state;       // 0 brak sieci, 1 tworzenie, 2 działa
     uint8_t permit_left;
     const char *last_end;
-    const char *paused;      // powód wstrzymania stosu ("frame_counter", "form_finish", "form_conflict") albo ""
+    const char *paused;      // powód wstrzymania stosu albo "" (README: `paused`)
 } zncp_status_t;
 
 typedef struct {
@@ -223,6 +223,8 @@ void zncp_get_status(zncp_status_t *s);
 /** false = stos nie oddał blokady w 2 s (pola poza `state` niewiarygodne). */
 bool zncp_get_network(zncp_network_t *n);
 bool zncp_lock_probe(int timeout_ms);
+/** false = stos stoi przez błąd, przez który nie wolno zatwierdzić nowego firmware (m2s_zncp_ota_ok). */
+bool zncp_ota_ok(void);
 void zncp_drop_session(const char *why);
 /** Kasuje sieć Zigbee (klucz) i ustawienia koordynatora; blokada stosu zostaje zajęta - zrestartować. */
 esp_err_t zncp_erase_network(void);

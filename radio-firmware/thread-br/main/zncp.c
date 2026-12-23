@@ -150,19 +150,13 @@ static const char *s_drop_why;
 // Stan sieci (zadanie stosu pisze, inni czytają pod s_lock).
 static volatile uint8_t s_net_state;  // 0 brak sieci, 1 uruchamianie/tworzenie, 2 działa
 static bool s_network_ready;         // pierwszy odczyt stanu, pod blokadą stosu
-static bool s_stack_disabled;
+static bool s_stack_disabled;         // stos nie wystartował, port protokołu zamknięty
 static volatile bool s_z2s_bad_start;
 static uint8_t s_permit_left;
 static zncp_form_state_t s_form_state;
 // Stos wstrzymany: nic nie nadaje, bo stoi w obsłudze sygnału startu albo blokadę trzyma request_task. Ustawia go
 // zadanie stosu (przy starcie) lub request_task, zdejmuje tylko request_task. Polecenia odczytu działają dalej.
-typedef enum {
-    PAUSE_NONE,
-    PAUSE_COUNTER,   // brak trwałej rezerwacji licznika ramek NWK
-    PAUSE_ADOPT,     // FORM sprzed aktualizacji: po potwierdzeniu OTA restart i dokończenie
-    PAUSE_CONFLICT,  // FORM sprzed aktualizacji, a działa inna sieć: rozstrzyga właściciel
-} pause_t;
-static volatile pause_t s_pause;
+static volatile m2s_zncp_pause_t s_pause;
 static bool s_pause_locked;  // tylko request_task: blokada stosu jest zajęta na czas wstrzymania
 // PAN ID sieci z kopii: stos przy tworzeniu sieci losuje własny (nie ma ustawienia „użyj tego PAN ID”),
 // więc zadany PAN ID jest zapisany w NVS i ustawiany po utworzeniu sieci i przy każdym starcie.
@@ -616,12 +610,17 @@ static bool reserve_fc(uint32_t fc)
     return false;
 }
 
+static m2s_zncp_pause_t counter_pause(uint32_t fc)
+{
+    return m2s_zncp_fc_fits(fc) ? M2S_ZNCP_PAUSE_COUNTER : M2S_ZNCP_PAUSE_EXHAUSTED;
+}
+
 /** Zadanie stosu, w obsłudze sygnału: stos stoi (z zajętą blokadą), dopóki request_task nie zdejmie wstrzymania. */
-static void pause_here(pause_t why)
+static void pause_here(m2s_zncp_pause_t why)
 {
     s_net_state = 1;  // sieci nie zgłaszamy jako brak, żeby łącznik nie tworzył jej od nowa
     s_pause = why;
-    while (s_pause != PAUSE_NONE) {
+    while (s_pause != M2S_ZNCP_RUN) {
         vTaskDelay(pdMS_TO_TICKS(100));
     }
 }
@@ -637,7 +636,7 @@ static void apply_fc(uint32_t at_least)
     }
     if (!reserve_fc(want)) {
         ESP_LOGE(TAG, "stos Zigbee wstrzymany do zapisu licznika ramek");
-        pause_here(PAUSE_COUNTER);
+        pause_here(counter_pause(want));
     }
 }
 
@@ -730,16 +729,16 @@ static bool app_signal(const ezb_app_signal_t *sig)
             break;
         }
         if (s_form_state == ZNCP_FORM_PROBE) {
-            ezb_extpanid_t xp;
-            ezb_nwk_get_extended_panid(&xp);
-            bool ours = ezb_bdb_is_factory_new() || memcmp(xp.u8, s_form.ext_pan, 8) == 0;
-            if (ours) {
+            // Istniejącej sieci nie zmieniamy: ustawienia w NVS mogą być już z nowej, a po samych parametrach
+            // (np. ta sama kopia na innym kanale) nie da się poznać, czy to ona.
+            bool empty = ezb_bdb_is_factory_new();
+            if (empty) {
                 ESP_LOGW(TAG, "zmiana sieci zaczęta przez starszy firmware - dokończenie po restarcie");
             } else {
-                ESP_LOGE(TAG, "przerwana zmiana sieci ze starszego firmware, a w pamięci jest inna sieć - Zigbee "
+                ESP_LOGE(TAG, "zmiana sieci zaczęta przez starszy firmware, a w pamięci jest już sieć - Zigbee "
                          "wstrzymane. Żeby zacząć od nowa: `unclaim yes`, potem przejęcie i sieć z kopii");
             }
-            pause_here(ours ? PAUSE_ADOPT : PAUSE_CONFLICT);
+            pause_here(empty ? M2S_ZNCP_PAUSE_ADOPT : M2S_ZNCP_PAUSE_CONFLICT);
             break;
         }
         s_network_ready = true;
@@ -1043,12 +1042,12 @@ static void expire_pending(void)
 /** request_task: blokada stosu, a przy wstrzymanym stosie nic (stan się nie zmienia). */
 static bool stack_enter(void)
 {
-    return s_pause != PAUSE_NONE || esp_zigbee_lock_acquire(pdMS_TO_TICKS(STACK_LOCK_MS));
+    return s_pause != M2S_ZNCP_RUN || esp_zigbee_lock_acquire(pdMS_TO_TICKS(STACK_LOCK_MS));
 }
 
 static void stack_leave(void)
 {
-    if (s_pause == PAUSE_NONE) {
+    if (s_pause == M2S_ZNCP_RUN) {
         esp_zigbee_lock_release();
     }
 }
@@ -1272,7 +1271,7 @@ static void handle_request(req_t *r)
         return;
     }
     if (r->cmd == M2S_ZNCP_PING) {
-        bool ok = s_pause == PAUSE_NONE && esp_zigbee_lock_acquire(pdMS_TO_TICKS(STACK_LOCK_MS));
+        bool ok = s_pause == M2S_ZNCP_RUN && esp_zigbee_lock_acquire(pdMS_TO_TICKS(STACK_LOCK_MS));
         if (ok) {
             esp_zigbee_lock_release();
         }
@@ -1289,7 +1288,7 @@ static void handle_request(req_t *r)
     }
     bool changes = r->cmd == M2S_ZNCP_SEND || r->cmd == M2S_ZNCP_PERMIT || r->cmd == M2S_ZNCP_GROUP ||
                    r->cmd == M2S_ZNCP_KEY_SET || r->cmd == M2S_ZNCP_LEAVE_DEVICE;
-    if ((changes && s_pause != PAUSE_NONE) || !stack_enter()) {
+    if ((changes && s_pause != M2S_ZNCP_RUN) || !stack_enter()) {
         respond_status(r->link, r->cmd, r->id, M2S_ZNCP_E_BUSY);
         return;
     }
@@ -1372,17 +1371,17 @@ static void handle_request(req_t *r)
 static void pause_check(void)
 {
     // Kasowanie sieci (zncp_erase_network) trzyma s_network_change do restartu - wtedy stos ma stać.
-    if (s_pause == PAUSE_CONFLICT || xSemaphoreTake(s_network_change, 0) != pdTRUE) {
+    if (xSemaphoreTake(s_network_change, 0) != pdTRUE) {
         return;
     }
-    if (s_pause == PAUSE_COUNTER && reserve_fc(ezb_nwk_get_frame_counter())) {
+    if (s_pause == M2S_ZNCP_PAUSE_COUNTER && reserve_fc(ezb_nwk_get_frame_counter())) {
         ESP_LOGW(TAG, "licznik ramek NWK zapisany - stos Zigbee działa dalej");
-        s_pause = PAUSE_NONE;
+        s_pause = M2S_ZNCP_RUN;
         if (s_pause_locked) {
             s_pause_locked = false;
             esp_zigbee_lock_release();
         }
-    } else if (s_pause == PAUSE_ADOPT && !ota_unconfirmed() && zncp_form_adopt() == ESP_OK) {
+    } else if (s_pause == M2S_ZNCP_PAUSE_ADOPT && !ota_unconfirmed() && zncp_form_adopt() == ESP_OK) {
         esp_restart();
     }
     xSemaphoreGive(s_network_change);
@@ -1395,7 +1394,7 @@ static void fc_check(void)
     if (box_now_ms() - s_check_ms < FC_CHECK_MS) {
         return;
     }
-    if (s_pause != PAUSE_NONE) {
+    if (s_pause != M2S_ZNCP_RUN) {
         s_check_ms = box_now_ms();
         pause_check();
         return;
@@ -1413,7 +1412,7 @@ static void fc_check(void)
         // Blokada zostaje zajęta: stos nie nada niczego poza zapisanym zakresem.
         ESP_LOGE(TAG, "stos Zigbee wstrzymany do zapisu licznika ramek");
         s_pause_locked = true;
-        s_pause = PAUSE_COUNTER;
+        s_pause = counter_pause(fc);
         return;
     }
     esp_zigbee_lock_release();
@@ -2169,8 +2168,9 @@ void zncp_get_status(zncp_status_t *out)
     out->event_next = s_evq.next;
     out->events_dropped = s_evq.dropped;
     xSemaphoreGive(s_lock);
-    static const char *const PAUSED[] = {"", "frame_counter", "form_finish", "form_conflict"};
-    out->paused = PAUSED[s_pause];
+    static const char *const PAUSED[] = {"", "storage", "frame_counter", "frame_counter_end", "form_finish",
+                                         "form_conflict"};
+    out->paused = PAUSED[s_stack_disabled ? M2S_ZNCP_DISABLED : s_pause];
     out->net_state = s_net_state;
     out->permit_left = s_permit_left;
 }
@@ -2179,7 +2179,7 @@ bool zncp_get_network(zncp_network_t *n)
 {
     memset(n, 0, sizeof(*n));
     n->state = s_net_state;
-    if (s_stack_disabled || s_pause != PAUSE_NONE || !esp_zigbee_lock_acquire(pdMS_TO_TICKS(STACK_LOCK_MS))) {
+    if (s_stack_disabled || s_pause != M2S_ZNCP_RUN || !esp_zigbee_lock_acquire(pdMS_TO_TICKS(STACK_LOCK_MS))) {
         return false;
     }
     if (s_net_state == 2) {
@@ -2201,9 +2201,14 @@ bool zncp_get_network(zncp_network_t *n)
     return true;
 }
 
+bool zncp_ota_ok(void)
+{
+    return m2s_zncp_ota_ok(s_stack_disabled ? M2S_ZNCP_DISABLED : s_pause);
+}
+
 bool zncp_lock_probe(int timeout_ms)
 {
-    if (s_stack_disabled || s_pause != PAUSE_NONE) {
+    if (s_stack_disabled || s_pause != M2S_ZNCP_RUN) {
         return true;  // API i konsola działają, stos celowo stoi po błędzie pamięci - restart nic nie da
     }
     if (!esp_zigbee_lock_acquire(pdMS_TO_TICKS(timeout_ms))) {
@@ -2231,7 +2236,7 @@ esp_err_t zncp_erase_network(void)
         return ESP_ERR_INVALID_STATE;
     }
     // Wyłączony albo wstrzymany stos nie pisze do pamięci. Wznawia go tylko pause_check() pod s_network_change.
-    bool idle = s_stack_disabled || s_pause != PAUSE_NONE;
+    bool idle = s_stack_disabled || s_pause != M2S_ZNCP_RUN;
     if (zncp_z2s_busy() || (!idle && !esp_zigbee_lock_acquire(pdMS_TO_TICKS(STACK_LOCK_MS)))) {
         xSemaphoreGive(s_network_change);
         return ESP_ERR_TIMEOUT;

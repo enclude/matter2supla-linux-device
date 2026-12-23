@@ -197,6 +197,22 @@ uint32_t m2s_zncp_fc_start(uint32_t now, uint32_t at_least, bool known, uint32_t
 bool m2s_zncp_fc_due(bool known, uint32_t saved, uint32_t now);
 /** Czy wstrzymać nadawanie do udanego zapisu. */
 bool m2s_zncp_fc_spent(bool known, uint32_t saved, uint32_t now);
+// ---- wstrzymanie stosu ----
+typedef enum {
+    M2S_ZNCP_RUN,
+    M2S_ZNCP_DISABLED,        // stos nie wystartował: pamięć nieczytelna albo niedokończona zmiana sieci
+    M2S_ZNCP_PAUSE_COUNTER,   // brak trwałej rezerwacji licznika ramek NWK
+    M2S_ZNCP_PAUSE_EXHAUSTED, // licznik ramek NWK u kresu
+    M2S_ZNCP_PAUSE_ADOPT,     // FORM sprzed aktualizacji: po potwierdzeniu OTA restart i dokończenie
+    M2S_ZNCP_PAUSE_CONFLICT,  // FORM sprzed aktualizacji, a stara sieć nadal istnieje: rozstrzyga właściciel
+} m2s_zncp_pause_t;
+/**
+ * Czy wstrzymanie pozwala zatwierdzić firmware po OTA. Błąd pamięci nie, bo może go powodować nowy firmware (po
+ * czasie próby wraca poprzedni). Pozostałe powody zastał on w NVS i powrót by zaszkodził: poprzedni firmware użyłby
+ * ponownie wartości licznika albo nadał starej sieci PAN ID nowej. ADOPT czeka na samo zatwierdzenie.
+ */
+bool m2s_zncp_ota_ok(m2s_zncp_pause_t pause);
+
 /** false = licznik u kresu, nie mieści się już cała rezerwacja (dalej 32 bity by się przepełniły). */
 bool m2s_zncp_fc_fits(uint32_t now);
 

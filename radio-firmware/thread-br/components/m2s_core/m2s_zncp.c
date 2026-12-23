@@ -293,6 +293,11 @@ bool m2s_zncp_fc_spent(bool known, uint32_t saved, uint32_t now)
     return !known || (now > saved && now - saved >= M2S_ZNCP_FC_LIMIT);
 }
 
+bool m2s_zncp_ota_ok(m2s_zncp_pause_t pause)
+{
+    return pause != M2S_ZNCP_DISABLED && pause != M2S_ZNCP_PAUSE_COUNTER;
+}
+
 bool m2s_zncp_fc_fits(uint32_t now)
 {
     return now <= UINT32_MAX - M2S_ZNCP_FC_MARGIN;
