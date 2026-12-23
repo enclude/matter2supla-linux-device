@@ -70,6 +70,7 @@ Zobacz też [usługi, porty i pliki](../informacje/jak-to-dziala.md), [tematy MQ
 | `virtual.py` | kanały wirtualne: rodzaje, stan i jego zapis w `config/virtual-state.json`, format tematów |
 | `replace.py` | dopasowanie funkcji nowego urządzenia do kanałów starego (zamiana urządzenia pod kanałem) |
 | `identity.py` | odcisk certyfikatu urządzenia (DAC) i jego zapis w `config/fingerprints.json` - rozpoznanie po ponownym parowaniu |
+| `pairing_dates.py` | daty sparowania urządzeń Zigbee w `config/paired.json`; dla Matter panel pokazuje `date_commissioned` z kontrolera |
 | `version.py` | wersja wbudowana w obraz i sprawdzanie najnowszego wydania na GitHubie |
 | `energy.py` | historia liczników energii w SQLite (`data/bridge/energy.db`): próbki co 10 s zbierane w pamięci, zapis paczką co 15 minut, kubełki minutowe (10 dni), godzinowe (2 lata) i dzienne (bez limitu), obsługa resetu licznika i przerw, dane wykresów dla panelu, kopia bazy (`energy-backup`) |
 | `zigbee.py` | sieć Zigbee na `zha.Gateway` (bez Home Assistanta): start w tle z ponawianiem, kreator (nowa sieć albo przejęcie z `coordinator_backup.json`), zdarzenia urządzeń, zrzuty dla core.py, komendy i zapis atrybutów, natywne grupy, parowanie, usuwanie, skan zakłóceń, zmiana kanału, skan topologii, kopia sieci; importuje `zha` dopiero przy starcie (dodatek `zigbee` w `pyproject.toml`) |

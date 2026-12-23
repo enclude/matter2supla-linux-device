@@ -115,6 +115,7 @@ Wpis na liście `devices`: `name` (litery, cyfry, `_`, `-`), opcjonalny `caption
 | `config/pairing-codes.json` | zapisane kody parowania Matter, jeśli włączono ich zapamiętywanie | nie |
 | `config/virtual-state.json` | stan kanałów wirtualnych | nie |
 | `config/fingerprints.json` | odciski certyfikatów urządzeń (rozpoznanie po ponownym parowaniu) | nie |
+| `config/paired.json` | [daty sparowania](../instrukcja/panel.md#data-sparowania) urządzeń Zigbee | nie |
 | `mosquitto/mosquitto.conf` | konfiguracja brokera (katalog roota, poza `config/`, który może zmieniać łącznik) | tak |
 | `data/otbr` | sieć Thread przy donglu USB; przy pudełku sieć jest na płytce i w kopii bramki | nie |
 | `data/matter` | tożsamość kontrolera Matter i parowania | nie |

@@ -206,6 +206,15 @@ Kliknij „Lista urządzeń Matter” w formularzu dodawania, aby przejść do s
 
 Gdy działa sieć Zigbee, przycisk „Lista urządzeń Zigbee” przenosi do [sparowanych urządzeń Zigbee](zigbee.md#lista-urządzeń-zigbee), także tych bez kanału SUPLA. Ustawienia sieci i skan zakłóceń znajdziesz w „Sieć” → „Zigbee”.
 
+### Data sparowania
+
+Od wersji 0.14.0 wiersz „Sparowane” w szczegółach kanału i na liście urządzeń Zigbee pokazuje datę i godzinę parowania.
+
+- **Matter** - datę podaje kontroler, także dla urządzeń sparowanych przed aktualizacją bramki.
+- **Zigbee** - bramka zapisuje datę przy parowaniu z panelu, począwszy od wersji 0.14.0. Urządzenia sparowane wcześniej lub przejęte z inną siecią nie mają tego wiersza. Data pojawi się po ponownym sparowaniu.
+
+Daty Zigbee są w pliku `config/paired.json` i trafiają do [kopii zapasowej](kopia-zapasowa.md). Usunięcie urządzenia z sieci usuwa jego datę.
+
 ## Parowanie urządzenia
 
 W „Kanałach” wybierz „Dodaj urządzenie”. Domyślnie zobaczysz formularz „Dodaj urządzenie Matter”. Jeśli bramka obsługuje też Zigbee, wybierz „Zigbee”, aby przejść do formularza „Dodaj urządzenie Zigbee” i [otworzyć sieć](zigbee.md#parowanie). Okno Zigbee możesz również otworzyć [z SUPLA Cloud](zigbee.md#parowanie-z-supla-cloud).
