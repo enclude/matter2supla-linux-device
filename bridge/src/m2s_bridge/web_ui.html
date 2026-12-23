@@ -4957,15 +4957,21 @@ function renderWifi(w) {
   if (!wifiDirty && !["wifi-ssid", "wifi-password"].includes(document.activeElement.id)) $("wifi-ssid").value = w.ssid || "";
 }
 
+let refreshStarted = 0;
+let refreshShown = 0;
 async function refresh(periodic = false) {
   if (pickerDragging) return;  // przeciąganie po kole kolorów nie może zostać przerwane przebudową listy
+  const number = ++refreshStarted;  // spóźniona odpowiedź na starsze zapytanie nie cofa pokazanego stanu
   try {
     const response = await fetch("/api/state");
     if (response.status === 401) { location.href = panelLoginUrl(); return; }
     if (!response.ok) throw new Error("błąd " + response.status);
     const state = await response.json();
-    if (periodic !== true || !readingSelection()) render(state);
+    if (number < refreshShown || (periodic === true && readingSelection())) return;
+    refreshShown = number;
+    render(state);
   } catch (err) {
+    if (number < refreshShown) return;
     $("pills").replaceChildren(el("span", "pill bad", "Brak połączenia z łącznikiem"));
     renderGatewayLost();
   }
@@ -7684,8 +7690,8 @@ async function mideaPost(path, payload, output, success, after) {
   try {
     const result = await post("/api/midea/" + path, payload);
     if (after) after(result);
+    await refresh();  // potwierdzenie dopiero, gdy panel pokazuje już nowy stan
     notice(output, "ok", success);
-    await refresh();
     return true;
   } catch (err) {
     const credentials = [payload.password, payload.token, payload.key, payload.account];

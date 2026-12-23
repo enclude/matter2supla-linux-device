@@ -3,6 +3,7 @@
 
 """Zakładka Midea w Chromium z atrapą API i przykładowymi klimatyzatorami."""
 
+import asyncio
 import time
 
 import pytest
@@ -274,6 +275,61 @@ async def test_midea_discovery_control_and_channels(tmp_path):
         await listener.close()
         await runner.cleanup()
     assert not errors, errors
+
+
+async def test_midea_disable_waits_for_state_and_ignores_late_response(tmp_path):
+    """Potwierdzenie pojawia się z nowym stanem, a spóźniona starsza odpowiedź go nie cofa."""
+    _, _, runner, listener = await panel(tmp_path, PANEL_PASSWORD)
+    base = f"http://127.0.0.1:{listener.ports[0]}"
+    api = MideaPanel(enabled=True)
+    phase = "normal"
+    held = asyncio.Event()
+    release = asyncio.Event()
+    finish = asyncio.Event()
+
+    async def state(route):
+        started = phase
+        if started == "blocked":  # kolejne odświeżenie nie może ukryć cofnięcia stanu
+            await finish.wait()
+            await route.abort()
+            return
+        data = await (await route.fetch()).json()
+        data["midea"] = dict(enabled=api.enabled, cloud=True, error=None, devices=[])
+        if started == "hold":
+            held.set()
+            await release.wait()
+        elif started == "slow":
+            await asyncio.sleep(0.5)
+        await route.fulfill(json=data)
+
+    try:
+        async with playwright_api.async_playwright() as p:
+            browser = await browser_or_skip(p)
+            page = await browser.new_page(viewport={"width": 1440, "height": 1000})
+            await page.route("**/api/state", state)
+            await page.route("**/api/midea/*", api.action)
+            await login(page, base, "system")
+            nav = page.locator("#nav-midea")
+            await nav.wait_for()
+            phase = "hold"
+            await page.evaluate("() => { window.lateRefresh = refresh(); }")
+            await asyncio.wait_for(held.wait(), 10)
+            phase = "slow"
+            await page.get_by_role("switch", name="Włącz integrację Midea").click()
+            await page.get_by_text("Wyłączono integrację.").wait_for()
+            assert await nav.is_hidden()
+            phase = "blocked"
+            release.set()
+            await page.evaluate("window.lateRefresh")
+            assert await nav.is_hidden()
+            finish.set()
+            await page.unroute_all(behavior="ignoreErrors")
+            await browser.close()
+    finally:
+        release.set()
+        finish.set()
+        await listener.close()
+        await runner.cleanup()
 
 
 @pytest.mark.parametrize("width", [320, 412])
