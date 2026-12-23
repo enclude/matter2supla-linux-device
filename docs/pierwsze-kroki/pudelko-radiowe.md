@@ -114,7 +114,7 @@ Do OTA używaj obrazu zgodnego z rolą i wariantem odczytanym w **Radiach**. Zwy
 | Zigbee, koordynator | `m2s-zigbee-ncp-esp32c6-xiao-ota.bin` |
 | Zigbee, koordynator z kluczami Zigbee2MQTT | `m2s-zigbee-ncp-esp32c6-xiao-z2m211-ota.bin` |
 
-Warianty XIAO buduje się [osobno](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#xiao-esp32-c6). Dla routera Thread w poleceniu budowy ustaw `M2S_KINDS=thread-br` bez `M2S_Z2M_KEYS`. Wariant XIAO dla Thread skompilowano, ale nie sprawdzono go na płytce.
+Obraz z kluczami Zigbee2MQTT jest od wersji 0.14.0 [w plikach wydania](sprzet.md#radio-zigbee). Pozostałe warianty XIAO buduje się [osobno](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#xiao-esp32-c6). Dla routera Thread w poleceniu budowy ustaw `M2S_KINDS=thread-br` bez `M2S_Z2M_KEYS`. Wariant XIAO dla Thread skompilowano, ale nie sprawdzono go na płytce.
 
 ## 3. Pudełko jako radio Thread
 
