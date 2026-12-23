@@ -123,6 +123,7 @@ STATE = {
          "type": "light_rgb", "supla_channel": 5, "state": "on", "caption_linked": False,
          "can_group": True, "subdevice_id": 2, "subdevice_channels": [5],
          "brightness": 70, "temperature": 40, "mode": "color", "color": "#ff5a1e", "startup": "previous",
+         "paired_at": "2026-12-05T17:20:00+01:00",
          **{**COMMON, "product": "KAJPLATS E27 CWS globe 1055lm", "firmware": "1.2.0"}},
         {"name": "klippbok_water_leak_sensor_15_leak", "caption": "Czujnik zalania - łazienka", "node_id": "15",
          "endpoint": 1, "type": "leak", "supla_channel": 6, "state": "measuring",
@@ -144,7 +145,7 @@ STATE = {
         {"name": "plug_z1_zb000a01", "caption": "Lampka - balkon", "node_id": str((1 << 64) + 0x00124B000000A01),
          "transport": "zigbee", "ieee": "00:01:24:b0:00:00:0a:01", "endpoint": 1, "type": "onoff", "supla_channel": 11,
          "state": "off", "caption_linked": False, "vendor": "Przykładowy producent", "product": "Gniazdko Zigbee",
-         "firmware": None, "last_seen": NOW, "can_identify": True, "groups": []},
+         "paired_at": "2026-12-20T18:05:00+01:00", "firmware": None, "last_seen": NOW, "can_identify": True, "groups": []},
         {"name": "door_z_zb000a02_contact", "caption": "Okno - kuchnia", "node_id": str((1 << 64) + 0x00124B000000A02),
          "transport": "zigbee", "ieee": "00:01:24:b0:00:00:0a:02", "endpoint": 1, "type": "contact", "supla_channel": 12,
          "state": "measuring", "caption_linked": False, "sensor": {"state": 1, "battery": 87}, "can_command": False,
@@ -388,7 +389,8 @@ async def actions_demo() -> tuple[object, Path]:
     from m2s_bridge.manager import Manager
 
     folder = Path(tempfile.mkdtemp())
-    demo = Manager(parse_config({"devices": ACTION_DEVICES}), folder / "devices.yaml", folder / "supla" / "s.yaml", "s", "m")
+    names = [{"ieee": "00:11:22:33:44:55:66:77", "endpoint": 1, "caption": "Pilot - korytarz"}]
+    demo = Manager(parse_config({"devices": ACTION_DEVICES, "names": names}), folder / "devices.yaml", folder / "supla" / "s.yaml", "s", "m")
     demo.matter_client = DemoClient()
     demo.mqtt = DemoMqtt()
     bilresa = {"0/40/3": "BILRESA", "0/47/12": 134}
@@ -445,7 +447,7 @@ class FakeManager:
     def zigbee_devices_view(self) -> dict:
         devices = [
             {"name": d["caption"], "node_id": d["node_id"], "ieee": "<adres-gniazdka>" if d["type"] == "onoff" else "<adres-czujnika>",
-             "model": d["product"], "initialized": True,
+             "model": d["product"], "initialized": True, "paired_at": d.get("paired_at"),
              "available": True, "last_seen": NOW - 12, "channels": [d], "groups": [], "lqi": 176,
              "power_source": "Mains" if d["type"] == "onoff" else "Battery",
              "logical_type": "Router" if d["type"] == "onoff" else "EndDevice"}
@@ -976,6 +978,7 @@ async def main() -> None:
             await page.locator("#remotes-list article").first.wait_for()
             if wanted("akcje"):
                 await page.locator("#akcje-piloty").get_by_text("Zapisane akcje w tabeli", exact=True).click()
+                await page.get_by_role("button", name="Pilot - korytarz", exact=True).click()  # zwinięte opcje
                 await shot("akcje", "#akcje-piloty", "panel-akcje")
             if wanted("reguly"):
                 await page.locator("#rule-form-box summary").click()
