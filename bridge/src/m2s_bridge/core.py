@@ -512,6 +512,8 @@ class BridgeCore:
         self._nodes[node_id] = {
             "available": bool(data.get("available")),
             "attributes": dict(attributes) if isinstance(attributes, dict) else {},
+            "date_commissioned": data.get("date_commissioned")
+            or (self._nodes.get(node_id) or {}).get("date_commissioned"),
         }
         return node_id
 

@@ -15,6 +15,7 @@ import pytest
 import yaml
 from aiohttp.test_utils import TestClient, TestServer
 
+from m2s_bridge import pairing_dates
 from m2s_bridge import zigbee as zb
 from conftest import PANEL_AUTH, PANEL_PASSWORD
 from m2s_bridge.config import load_config, parse_config, zigbee_key
@@ -109,6 +110,11 @@ async def test_join_without_channel_with_name(tmp_path):
     assert "bez kanału" in messages[0]["message"]
     candidate = next(c for c in manager.snapshot()["candidates"] if c["node_id"] == str(key))
     assert candidate["transport"] == "zigbee" and candidate["control"] is not None  # światło sterowane z panelu
+    # data sparowania: w widoku urządzeń i sieci Zigbee, zachowana po restarcie łącznika
+    paired = manager.paired_dates.get(key)
+    assert paired and pairing_dates.PairingDates(tmp_path / pairing_dates.FILE_NAME).get(key) == paired
+    assert next(c for c in manager.snapshot()["candidates"] if c["node_id"] == str(key))["control"]["paired_at"] == paired
+    assert next(d for d in manager.zigbee_devices_view()["devices"] if d["ieee"] == BULB_IEEE)["paired_at"] == paired
     await finish(task)
 
 
@@ -243,6 +249,7 @@ async def test_remove_zigbee_device_without_channel(tmp_path):
     await manager.remove_node(key)
     assert gateway.removed == [BULB_IEEE]
     assert all(t[0] != key for t in manager.config.no_channel)
+    assert manager.paired_dates.get(key) is None
     await finish(task)
 
 
@@ -479,3 +486,12 @@ async def test_z2m_bad_archive_keeps_wizard_open(tmp_path, monkeypatch):
     finally:
         await client.close()
         await finish(task)
+
+
+def test_damaged_pairing_dates_file_does_not_stop_bridge(tmp_path):
+    path = tmp_path / pairing_dates.FILE_NAME
+    path.write_text("[uszkodzony", encoding="utf-8")
+    dates = pairing_dates.PairingDates(path)
+    assert dates.get(1) is None
+    dates.set_now(1)
+    assert pairing_dates.PairingDates(path).get(1) == dates.get(1)

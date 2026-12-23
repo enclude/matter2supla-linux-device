@@ -20,7 +20,7 @@ from typing import Any
 
 import aiomqtt
 
-from . import actions, cover, device_updates, energy, identity, light, logs, meter, notify, pairing_codes, radios, relay_cover, remotes, rules, sensor, supla_identity, supla_status, thread_map, virtual, wifi
+from . import actions, cover, device_updates, energy, identity, light, logs, meter, notify, pairing_codes, pairing_dates, radios, relay_cover, remotes, rules, sensor, supla_identity, supla_status, thread_map, virtual, wifi
 from . import device_settings as ds
 from . import dtsu, midea, z2s
 from . import replace as replacing
@@ -286,6 +286,10 @@ class Manager:
         self._known_before_commission: set[int] | None = None
         # Odciski egzemplarzy urządzeń (identity.py): rozpoznanie urządzenia sparowanego ponownie.
         self.fingerprints = identity.FingerprintStore(config_path.parent / identity.FILE_NAME if config_path else None)
+        # Kiedy sparowano urządzenia Zigbee (pairing_dates.py); dla Matter datę podaje kontroler.
+        self.paired_dates = pairing_dates.PairingDates(
+            config_path.parent / pairing_dates.FILE_NAME if config_path else None
+        )
         self._identity_checked: set[int] = set()  # nowe węzły już sprawdzone (z odciskiem albo bez)
         self._identity_pending: set[int] = set()  # trwa odczyt odcisku - `auto_add` czeka z kanałami
         self._fingerprint_retry: dict[int, float] = {}  # węzeł -> najbliższa próba odczytu (time.monotonic)
@@ -1590,6 +1594,7 @@ class Manager:
         names = [n for n in self.config.names if n[0] != node_id]
         await self._apply(list(self.config.devices), no_channel, names, regenerate=False)
         self.remotes.forget_node(node_id)
+        self.paired_dates.forget(node_id)
         log.info("%s usunięte z sieci Zigbee", node_text(node_id))
 
     async def convert_to_group(self, name: str) -> Device:
@@ -2425,6 +2430,7 @@ class Manager:
         try:
             if join is not None and node_id not in join["known"] and node_id not in join["done"]:
                 join["pending"].add(node_id)
+                self.paired_dates.set_now(node_id)
                 try:
                     if joined_now and "cloud_ready" in join:
                         # Zapis nowych kanałów powoduje restart supla-device. Daj mu czas na wynik SRPC.
@@ -2536,6 +2542,7 @@ class Manager:
                 **item,
                 "node_id": str(key),
                 "name": name,
+                "paired_at": self.paired_dates.get(key),
                 "channels": own,
                 "groups": groups.get(key, []),
                 "pending": pending,
@@ -2811,6 +2818,7 @@ class Manager:
             "product": attrs.get("0/40/3"),
             "firmware": attrs.get("0/40/10"),
             "last_seen": self.core.last_seen(dev.node_id),
+            "paired_at": self._paired_at(dev.node_id) if dev.has_node else None,
             "groups": [g.caption or g.name for g in self._groups_of((dev.node_id, dev.endpoint))]
             if dev.type in SINGLE_LIGHTS and dev.has_node
             else [],
@@ -2878,6 +2886,11 @@ class Manager:
             view["meter"] = values
             view["energy"] = self.energy.summary(dev.supla_channel)  # dziś i w tym miesiącu, z historii
         return view
+
+    def _paired_at(self, node_id: int) -> str | None:
+        if is_zigbee(node_id):
+            return self.paired_dates.get(node_id)
+        return (self.core.nodes.get(node_id) or {}).get("date_commissioned")
 
     def _device_info(self, dev: Device, attrs: dict[str, Any]) -> dict[str, Any]:
         """Szczegóły urządzenia dla panelu: Zigbee - z sieci łącznika (adres sieciowy, LQI, RSSI, zasilanie,

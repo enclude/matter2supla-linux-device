@@ -2579,6 +2579,7 @@ function detailsBox(dev, options) {
   }
   facts.push(["Kanał SUPLA", dev.supla_channel >= 0 ? String(dev.supla_channel) : (isGroup(dev) ? "powstanie po dodaniu pierwszego światła" : "brak (bez osobnego kanału)")]);
   if (dev.groups && dev.groups.length) facts.push(["Grupy", dev.groups.join(", ")]);
+  if (dev.paired_at && !dev.detached) facts.push(["Sparowane", pairedDate(dev.paired_at)]);
   if (!dev.virtual && !dev.detached) facts.push(["Ostatnio widziane", dev.state === "unavailable" ? timeAgo(dev.last_seen)
     : "teraz dostępne" + (dev.transport === "zigbee" && dev.last_seen ? ` (ostatni komunikat: ${timeAgo(dev.last_seen)})` : "")]);
   const info = dev.device_info || {};
@@ -4681,6 +4682,7 @@ function zbDetails(d) {
   const facts = [["Urządzenie", [d.manufacturer, d.model].filter(Boolean).join(" · ") || "?"]];
   if (d.firmware) facts.push(["Firmware", d.firmware]);
   facts.push(["Zigbee", `adres ${d.ieee}`]);
+  if (d.paired_at) facts.push(["Sparowane", pairedDate(d.paired_at)]);
   facts.push(["Sieć Zigbee", [d.nwk ? `adres sieciowy ${d.nwk}` : null, d.lqi != null ? `LQI ${d.lqi}` : null, d.rssi != null ? `RSSI ${d.rssi} dBm` : null].filter(Boolean).join(" · ") || "?"]);
   facts.push(["Rola i zasilanie", zbRole(d) || "?"]);
   if (d.quirk) facts.push(["Quirk (zha-quirks)", String(d.quirk).split(".").pop()]);
@@ -5542,6 +5544,7 @@ const CODE_SHOW_SEC = 120;
 const shownCodes = {};   // id wpisu -> { manual, manual_formatted, payload, img (adres blob:), until }
 const codeEntries = () => ((lastState.pairing_codes || {}).entries || []);
 const nodeCodeEntry = (nodeId) => codeEntries().find((e) => e.paired && e.node_id === String(nodeId));
+const pairedDate = (iso) => { const d = new Date(iso); return isNaN(d) ? "?" : d.toLocaleString("pl-PL", { dateStyle: "medium", timeStyle: "short" }); };
 const savedDate = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleDateString("pl-PL"); };
 const CODE_ADD_PROMPT = "Kod parowania z naklejki urządzenia albo z pudełka: MT:… z kodu QR albo kod numeryczny (11 lub 21 cyfr).";
 const CODE_REMOVE_CONFIRM = "Usunąć zapisany kod parowania? Bez naklejki ponowne sparowanie tego urządzenia (np. z nową bramką) może być niemożliwe. Kopie zapasowe zrobione wcześniej nadal go zawierają.";
