@@ -8,6 +8,13 @@ menu "Matter2Supla - pudełko radiowe"
         depends on IDF_TARGET_ESP32C5 && M2S_BOX_ZIGBEE_NCP
         default n
 
+    config M2S_ZB_JOIN_RESTART
+        bool "Ponowne wysłanie klucza sieci przy powtórnym skojarzeniu (esp-zigbee-lib 2.1.1)"
+        depends on M2S_BOX_ZIGBEE_NCP
+        default n
+        help
+            Włącza tylko build-docker.sh razem ze zmianą w bibliotece (zigbee-join-patch.sh). Nie dla 2.0.5.
+
     choice M2S_BOX_KIND
         prompt "Rodzaj pudełka"
         default M2S_BOX_THREAD_BR

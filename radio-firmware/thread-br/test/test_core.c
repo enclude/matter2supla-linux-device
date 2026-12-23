@@ -1237,10 +1237,81 @@ static void test_zncp_tx(void)
     CHECK(stub_breaks == st.breaks);
 }
 
+// Atrapa centrum zaufania esp-zigbee-lib 2.1.1: jeden wpis dołączającego, krok w bajcie 8.
+typedef struct {
+    uint8_t src[8], dev[8];
+    uint16_t short_addr;
+    uint8_t status;
+    const void *tlvs;
+} stub_update_t;
+void m2s_update_device_indication(const stub_update_t *ind);
+static uint8_t s_joiner[16], s_joiner_ieee[8];
+static bool s_joiner_used, s_permit;
+static unsigned s_keys_sent, s_removed, s_rejected, s_indications;
+
+bool nwk_is_permit_joining(void)
+{
+    return s_permit;
+}
+
+uint8_t *zdo_tc_joiner_list_find_by_extaddr(const uint8_t *ieee)
+{
+    return s_joiner_used && memcmp(ieee, s_joiner_ieee, 8) == 0 ? s_joiner : NULL;
+}
+
+int zdo_app_tc_reject_joiner(const uint8_t *ieee)
+{
+    if (!zdo_tc_joiner_list_find_by_extaddr(ieee)) {
+        return 5;
+    }
+    s_removed += s_joiner[8] > 3;
+    s_joiner_used = false;
+    s_rejected++;
+    return 0;
+}
+
+void apsme_update_device_indication(const stub_update_t *ind)
+{
+    s_indications++;
+    if (ind->status == 1 && s_permit && !s_joiner_used) {
+        s_joiner_used = true;
+        memcpy(s_joiner_ieee, ind->dev, 8);
+        memset(s_joiner, 0, sizeof(s_joiner));
+        s_joiner[8] = 4;  // klucz sieci wysłany
+        s_keys_sent++;
+    }
+}
+
+static void test_zncp_join(void)
+{
+    stub_update_t a = {.dev = {1, 2, 3, 4, 5, 6, 7, 8}, .short_addr = 0x1234, .status = 1};
+    stub_update_t b = {.dev = {9}, .short_addr = 0x4321, .status = 1};
+    s_permit = true;
+    m2s_update_device_indication(&a);
+    CHECK(s_keys_sent == 1 && s_rejected == 0);
+    // Ponowne skojarzenie: nowy klucz, bez Remove Device.
+    m2s_update_device_indication(&a);
+    CHECK(s_keys_sent == 2 && s_rejected == 1 && s_removed == 0 && s_joiner_used);
+    // Inne urządzenie i pozostałe stany nie ruszają trwającej próby.
+    m2s_update_device_indication(&b);
+    for (uint8_t status = 0; status <= 3; ++status) {
+        if (status != 1) {
+            a.status = status;
+            m2s_update_device_indication(&a);
+        }
+    }
+    a.status = 1;
+    s_permit = false;
+    m2s_update_device_indication(&a);
+    CHECK(s_keys_sent == 2 && s_rejected == 1 && s_joiner[8] == 4 && s_joiner_used);
+    CHECK(s_indications == 7);  // oryginał dostaje każde zgłoszenie dokładnie raz
+}
+
 int main(void)
 {
     test_zncp_medium();
     test_zncp_tx();
+    test_zncp_join();
     test_antenna_trial();
     test_improv_wifi_settings();
     test_improv_bad_rpc();

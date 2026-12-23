@@ -19,6 +19,9 @@ elseif(CONFIG_M2S_BOX_ZIGBEE_NCP)
     if(CONFIG_M2S_C5_5G_ONLY)
         list(APPEND srcs "zncp_tx.c")
     endif()
+    if(CONFIG_M2S_ZB_JOIN_RESTART)
+        list(APPEND srcs "zncp_join.c")
+    endif()
 else()
     list(APPEND srcs "thread.c")
 endif()
@@ -29,6 +32,10 @@ idf_component_register(SRCS ${srcs}
                                      json mbedtls vfs esp_partition esp_driver_uart
                                      esp_driver_usb_serial_jtag esp_driver_gpio mdns led_strip bootloader_support
                                      ${M2S_ZB_LIB})
+if(CONFIG_M2S_ZB_JOIN_RESTART)
+    # Definicja ma zastąpić słabą z biblioteki, a w kodzie projektu nikt jej nie wywołuje.
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-u m2s_zncp_join")
+endif()
 # Opis M2S (numer bezpieczeństwa) zostaje w obrazie zawsze - czyta go OTA z przychodzącego pliku.
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-u m2s_fw_desc")
 if(CONFIG_M2S_C5_5G_ONLY)

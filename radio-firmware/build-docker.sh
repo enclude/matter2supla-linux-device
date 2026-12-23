@@ -102,7 +102,9 @@ for target in "${TARGETS[@]}"; do
       --exclude=sdkconfig.old --exclude=dependencies.lock -cf - .) | tar -xf - -C "$work"
   cd "$work"
   if [ "$Z2M_KEYS" = 1 ]; then
-    # Tylko w tymczasowej kopii. Domyślna wersja 2.0.5 obsługuje ponowne skojarzenia pilotów.
+    # Tylko w tymczasowej kopii. Domyślna wersja 2.0.5 obsługuje ponowne skojarzenia pilotów,
+    # a dla 2.1.1 robi to main/zncp_join.c (zigbee-join-patch.sh po pobraniu biblioteki).
+    echo CONFIG_M2S_ZB_JOIN_RESTART=y >> sdkconfig.defaults
     if [ "$target" = esp32c5 ]; then echo CONFIG_M2S_C5_5G_ONLY=y >> sdkconfig.defaults; fi
     component=zigbee-components/m2s_zigbee/idf_component.yml
     sed -i 's/^  espressif\/esp-zigbee-lib: "==2\.0\.5"$/  espressif\/esp-zigbee-lib: "==2.1.1"/' "$component"
@@ -121,6 +123,9 @@ for target in "${TARGETS[@]}"; do
   fi
   log="/tmp/build-$kind-$target.log"
   idf.py -DM2S_BOX_KIND="$kind" set-target "$target" >/dev/null
+  if [ "$Z2M_KEYS" = 1 ]; then
+    bash zigbee-join-patch.sh "managed_components/espressif__esp-zigbee-lib/lib/$target/libesp-zigbee-core.zczr.release.a"
+  fi
   idf.py -DM2S_BOX_KIND="$kind" build > "$log" 2>&1 || { tail -60 "$log"; exit 1; }
   if [ "$kind" = zigbee-rcp ]; then
     opts=(CONFIG_M2S_BOX_ZIGBEE_RCP CONFIG_OPENTHREAD_RADIO CONFIG_OPENTHREAD_RCP_UART)
@@ -134,6 +139,10 @@ for target in "${TARGETS[@]}"; do
   fi
   if [ "$XIAO" = 1 ]; then
     opts+=(CONFIG_M2S_XIAO_EXTERNAL_ANTENNA CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG)
+  fi
+  if [ "$Z2M_KEYS" = 1 ]; then
+    opts+=(CONFIG_M2S_ZB_JOIN_RESTART)
+    riscv32-esp-elf-objdump -d "build/$project.elf" | python3 -I test/check-join-elf.py
   fi
   if [ "$Z2M_KEYS" = 1 ] && [ "$target" = esp32c5 ]; then
     opts+=(CONFIG_M2S_C5_5G_ONLY CONFIG_IEEE802154_TXRX_STATISTIC)
