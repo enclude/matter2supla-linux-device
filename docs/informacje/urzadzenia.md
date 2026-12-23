@@ -110,7 +110,7 @@ Urządzenia Zigbee ([Zigbee](../instrukcja/zigbee.md)) przechodzą przez to samo
 | Metering (0x0702) w kWh, ElectricalMeasurement (0x0B04) | ElectricalEnergyMeasurement 0x0091 (mWh), ElectricalPowerMeasurement 0x0090 (mV, mA, mW) z mnożnikami i dzielnikami urządzenia | `meter` (`MatterMeter`) |
 | IAS Zone (0x0500), typ „kontaktron” albo „klamka” | BooleanState 0x0045 na typie 0x0015 (alarm = otwarte, czyli `false`) | `contact` (`BinaryParsed`) |
 | IAS Zone, typ „czujnik wody” | BooleanState 0x0045 na typie 0x0043 | `leak` (`BinaryParsed`) |
-| IAS Zone, typ „czujnik ruchu” (gdy brak klastra OccupancySensing) | OccupancySensing 0x0406 | `motion` (`BinaryParsed`) |
+| IAS Zone, typ „czujnik ruchu” (gdy brak klastra OccupancySensing), także eWeLink MS01 bez odczytanego typu | OccupancySensing 0x0406 | `motion` (`BinaryParsed`) |
 | TemperatureMeasurement (0x0402), RelativeHumidity (0x0405) | bez zmian | `climate` albo `thermo` |
 | PowerConfiguration (0x0001), BatteryPercentageRemaining | PowerSource 0x002F/12 (ta sama skala 0,5 %) | pole `battery` kanału czujnika |
 | WindowCovering (0x0102) | bez zmian | `cover` (`MatterCover`) |

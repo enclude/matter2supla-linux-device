@@ -292,6 +292,10 @@ W wierszu:
 
 Lista pochodzi z `GET /api/zigbee/devices` (tylko odczyt, bez klucza sieci) i odświeża się co 2 s, gdy zakładka jest otwarta.
 
+### Czujnik ruchu eWeLink MS01
+
+Czujnik (sprzedawany też jako SONOFF SNZB-03) daje kanał ruchu, gdy bramka pozna stan jego strefy. Jeśli zasnął w trakcie parowania, zostaje na liście [Urządzenia bez kanału](kanaly.md#urządzenia-bez-kanału) do pierwszego wykrycia ruchu. Każdy czujnik ruchu, otwarcia lub zalania bez odczytanego typu bramka dopytuje sama, gdy się obudzi. Gdy przejście przed czujnikiem nic nie zmienia, sprawdź baterię i sparuj go ponownie blisko bramki. Obsługa sprawdzona testami z atrapami, jeszcze nie na sprzęcie.
+
 ### Czujnik obecności Tuya TS0601
 
 Wariant `_TZE204_sxm7l9xa` przekazuje obecność jako raport Tuya DP 105. Po otrzymaniu pierwszego raportu bramka rozpoznaje go jako czujnik ruchu. Dopóki raport nie nadejdzie, stan pozostaje nieznany. Inne urządzenia z oznaczeniem TS0601 mogą mieć inne funkcje.
