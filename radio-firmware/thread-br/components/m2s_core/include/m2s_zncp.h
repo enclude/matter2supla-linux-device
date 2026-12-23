@@ -186,7 +186,7 @@ bool m2s_zncp_confirm_matches(const m2s_zncp_send_t *sent, const m2s_zncp_send_t
 
 // ---- licznik ramek NWK w NVS ----
 // Zapisany licznik rezerwuje MARGIN kolejnych wartości: po restarcie pudełko zaczyna za nimi (tak samo firmware do
-// 0.14.0, więc powrót do niego nie cofa licznika). Nowy zapis powstaje po STEP ramkach. Bez niego pudełko nadaje
+// 0.13.4, więc powrót do niego nie cofa licznika). Nowy zapis powstaje po STEP ramkach. Bez niego pudełko nadaje
 // jeszcze do LIMIT i wstrzymuje stos. Reszta zakresu to zapas na ramki wysłane między sprawdzeniami.
 #define M2S_ZNCP_FC_STEP 1024
 #define M2S_ZNCP_FC_MARGIN 2048

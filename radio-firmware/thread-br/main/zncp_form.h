@@ -10,7 +10,7 @@
 typedef enum {
     ZNCP_FORM_NONE,
     ZNCP_FORM_READY,  // stara sieć skasowana: stos ma utworzyć nową z `form` albo właśnie ją utworzył
-    ZNCP_FORM_PROBE,  // wpis firmware do 0.14.0: dopiero stos powie, czy stara sieć jeszcze istnieje
+    ZNCP_FORM_PROBE,  // wpis firmware do 0.13.4: dopiero stos powie, czy stara sieć jeszcze istnieje
 } zncp_form_state_t;
 
 /** Zapisuje jednym wpisem parametry nowej sieci. Do restartu stara sieć i jej ustawienia zostają bez zmian. */

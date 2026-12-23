@@ -368,7 +368,7 @@ Liczniki 32-bitowe działają od uruchomienia ESP niezależnie od `radio-stat cl
 M2S_Z2M_KEYS=1 M2S_TARGETS=esp32c5 M2S_KINDS=zigbee-ncp bash radio-firmware/build-docker.sh /tmp/m2s-c5-5g
 ```
 
-W panelu do aktualizacji OTA wybierz `m2s-zigbee-ncp-esp32c5-z2m211-5g-ota.bin`. Przed zmianą zachowaj kopię sieci. Od 0.14.0 wydanie GitHub ma ten plik i `m2s-zigbee-ncp-esp32c6-xiao-z2m211-ota.bin` obok standardowych obrazów (z sumami w `SHA256SUMS-z2m211`), zbudowane w osobnym zadaniu [firmware.yml](../.github/workflows/firmware.yml), które przed publikacją sprawdza układ, rolę, wersję i sumy (`firmware_tool.py verify-z2m`). Strona wgrywania ich nie proponuje.
+W panelu do aktualizacji OTA wybierz `m2s-zigbee-ncp-esp32c5-z2m211-5g-ota.bin`. Przed zmianą zachowaj kopię sieci. Od 0.15.0 wydanie GitHub ma ten plik i `m2s-zigbee-ncp-esp32c6-xiao-z2m211-ota.bin` obok standardowych obrazów (z sumami w `SHA256SUMS-z2m211`), zbudowane w osobnym zadaniu [firmware.yml](../.github/workflows/firmware.yml), które przed publikacją sprawdza układ, rolę, wersję i sumy (`firmware_tool.py verify-z2m`). Strona wgrywania ich nie proponuje.
 
 W `GET /api/status` sekcja `zigbee` zlicza od startu radia poprawne potwierdzenia (`aps_confirmed`), potwierdzenia z błędem (`send_failed`, ostatni kod w `last_aps_error`), brak potwierdzenia w terminie (`aps_timeout`) i odrzucenia przy przekazaniu do stosu (`aps_rejected`). Nie wszystkie wysyłki wymagają potwierdzenia. Oddzielne statystyki w panelu dotyczą wysyłek do znanych urządzeń od startu kontrolera w łączniku.
 

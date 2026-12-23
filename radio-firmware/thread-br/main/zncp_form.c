@@ -5,7 +5,7 @@
 // o zmianie decyduje sam wpis „form”: parametry i etap. Kasowanie starej sieci odbywa się dopiero po restarcie
 // i po każdej przerwie zaczyna się od nowa.
 //
-// Firmware do 0.14.0 zapisuje 41 B bez etapu, a dłuższego wpisu nie odczyta i pominie. Po powrocie do niego stara
+// Firmware do 0.13.4 zapisuje 41 B bez etapu, a dłuższego wpisu nie odczyta i pominie. Po powrocie do niego stara
 // sieć może więc działać dalej z naszym wpisem w NVS. Dlatego wpis pamięta licznik ramek z chwili polecenia:
 // każdy start sieci zapisuje nowy, a zmieniony licznik unieważnia zmianę.
 

@@ -1564,7 +1564,7 @@ static void test_zncp_form(void)
         CHECK(form_boot() == -1 && stub_zb_network == 1 && !nvs_has("form", NULL, 0));
     }
 
-    // Wpis firmware do 0.14.0, zapisywany kolejno: form, pan, ieee, potem kasowanie starej sieci.
+    // Wpis firmware do 0.13.4, zapisywany kolejno: form, pan, ieee, potem kasowanie starej sieci.
     // Przerwany przed PAN ID: polecenie nie doszło do skutku, stara sieć ma swoje ustawienia.
     stub_nvs_reset();
     stub_zb_network = 1;
