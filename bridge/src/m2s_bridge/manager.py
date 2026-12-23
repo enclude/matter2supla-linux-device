@@ -316,6 +316,8 @@ class Manager:
         self.remotes = remotes.RemoteService(
             self.runner, remotes.RemoteStore(config_path.parent / remotes.FILE_NAME if config_path else None), self.action_log
         )
+        self.remotes.nodes = lambda: self.core.nodes
+        self.remotes.local_name = self._remote_local_name
         # Reguły lokalne (rules.py): config/rules.json; zmiana stanu w łączniku od razu je sprawdza.
         self.rules = rules.RuleEngine(
             self.runner, rules.RuleStore(config_path.parent / rules.FILE_NAME if config_path else None), self.action_log
@@ -359,7 +361,7 @@ class Manager:
         service.on_ready = self._zigbee_ready
         service.on_connected = self._zigbee_connected
         service.on_remote_event = lambda key, data, model: self.remotes.zigbee_event(
-            key, data, self._local_name(key, None) or model, model=model
+            key, data, model, model=model
         )
         self._attach_zigbee_updates(service)
 
@@ -763,6 +765,13 @@ class Manager:
             if (named_node, named_endpoint) == (node_id, endpoint or 0):
                 return caption
         return None
+
+    def _remote_local_name(self, node_id: int) -> str | None:
+        """Nazwa całego urządzenia (endpoint 0), a dla Zigbee także nadana jego endpointowi - jak w zakładce Zigbee."""
+        name = self._local_name(node_id, 0)
+        if name is None and is_zigbee(node_id):
+            name = next((caption for node, _, caption in self.config.names if node == node_id), None)
+        return name
 
     def _endpoint_caption(self, node_id: int, endpoint: int, multiple_endpoints: bool) -> str | None:
         caption = self._local_name(node_id, endpoint)
@@ -2935,8 +2944,8 @@ class Manager:
             if dev.has_node and dev.node_id == node_id and dev.type != "meter":
                 return dev.caption or dev.name
         remote = self.remotes.find(node_id)
-        if remote is not None and remote.name:
-            return remote.name
+        if remote is not None and (title := self.remotes.title(remote)):
+            return title
         for group in self.groups():
             if any(n == node_id for n, _ in group.members):
                 return f"{self._local_name(node_id, None) or node_text(node_id)} (grupa {group.caption or group.name})"
@@ -2946,7 +2955,7 @@ class Manager:
         remote = self.remotes.find(node_id)
         if remote is None:
             return f"{node_text(node_id)}: {gesture}"
-        return f"{remote.name or node_text(node_id)}: {dict(remote.gestures()).get(gesture, gesture)}"
+        return f"{self.remotes.title(remote) or node_text(node_id)}: {dict(remote.gestures()).get(gesture, gesture)}"
 
     def _watched_nodes(self) -> set[int]:
         """Węzły sprawdzane przez powiadomienia o dostępności i baterii: za kanałami, w grupach i piloty."""

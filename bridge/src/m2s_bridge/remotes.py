@@ -345,6 +345,9 @@ class RemoteService:
         self._tasks: set[asyncio.Task[Any]] = set()
         # Powiadomienia o gestach (notify.py): wywołanie (węzeł, gest) po rozpoznaniu gestu.
         self.gesture_listeners: list[Callable[[int, str], None]] = []
+        # Węzły bramki i nazwa urządzenia nadana poza zakładką „Akcje” (manager.py: sekcja `names`).
+        self.nodes: Callable[[], dict[int, dict[str, Any]]] = dict
+        self.local_name: Callable[[int], str | None] = lambda _node_id: None
 
     # --- rejestr ------------------------------------------------------------
 
@@ -359,6 +362,16 @@ class RemoteService:
 
     def _save(self) -> None:
         self.store.save(self.remotes, self.ignored)
+
+    def title(self, remote: Remote) -> str:
+        """Nazwa pilota do pokazania: nadana pilotowi, potem nazwa urządzenia w bramce, na końcu model.
+
+        Nowy pilot zapisuje w `name` model urządzenia, więc taka nazwa nie zasłania nazwy z bramki.
+        """
+        automatic = remote.name in ZIGBEE_PRESETS or remote.name == _product(self.nodes().get(remote.node_id) or {})
+        if remote.name and not automatic:
+            return remote.name
+        return self.local_name(remote.node_id) or remote.name
 
     def _state_of(self, node_id: int) -> _State:
         return self._state.setdefault(node_id, _State())
@@ -394,7 +407,7 @@ class RemoteService:
                 remote = Remote(node_id, layout_for(len(endpoints)), endpoints, name=_product(node))
                 self.remotes.append(remote)
                 added.append(remote)
-                self.log.add("pilot", f"nowy pilot: {remote.name or node_id} ({LAYOUT_LABELS[remote.layout]})")
+                self.log.add("pilot", f"nowy pilot: {self.title(remote) or node_id} ({LAYOUT_LABELS[remote.layout]})")
             elif remote.endpoints != endpoints and remote.layout != ZIGBEE:
                 remote.endpoints = endpoints
                 remote.layout = layout_for(len(endpoints))
@@ -419,12 +432,14 @@ class RemoteService:
             return None
         remote = Remote(node_id, ZIGBEE, name=name, seen=list(ZIGBEE_PRESETS.get(name, ())))
         self.remotes.append(remote)
-        self.log.add("pilot", f"nowy pilot Zigbee: {remote.name or node_id}")
+        self.log.add("pilot", f"nowy pilot Zigbee: {self.title(remote) or node_id}")
         return remote
 
     def rename(self, node_id: int, name: str) -> None:
         remote = self._get(node_id)
-        remote.name = " ".join(str(name).split())[:MAX_NAME]
+        name = " ".join(str(name).split())
+        # Zatwierdzenie podpowiedzianej nazwy z bramki nie tworzy kopii: pilot dalej pokazuje jej zmiany.
+        remote.name = "" if name == self.local_name(node_id) else name[:MAX_NAME]
         self._save()
 
     def set_bindings(self, node_id: int, bindings: dict[str, Any]) -> None:
@@ -495,7 +510,7 @@ class RemoteService:
         dst.bindings = {k: Binding(b.target, b.action, b.value) for k, b in src.bindings.items()}
         if dst.layout == ZIGBEE:
             dst.seen = list(dict.fromkeys([*dst.seen, *src.seen]))[:MAX_SEEN]
-        if not dst.name:
+        if not self.title(dst):
             dst.name = src.name
         self._state_of(to).hold = None
         self._save()
@@ -642,7 +657,7 @@ class RemoteService:
                 return
             remote = Remote(node_id, ZIGBEE, name=name[:MAX_NAME], seen=list(ZIGBEE_PRESETS.get(model, ())))
             self.remotes.append(remote)
-            self.log.add("pilot", f"nowy pilot Zigbee: {remote.name or node_id}")
+            self.log.add("pilot", f"nowy pilot Zigbee: {self.title(remote) or node_id}")
         if key not in remote.seen:
             remote.seen = [*remote.seen, key][-MAX_SEEN:]
             new = True
@@ -682,7 +697,7 @@ class RemoteService:
         if binding is None or (not first and binding.action not in actions.STEP_ACTIONS):
             return
         label = dict(remote.gestures()).get(key, key)
-        text = f"{remote.name or remote.node_id}, {label} -> kanał {binding.target}: {actions.action_text(binding.action, binding.value)}"
+        text = f"{self.title(remote) or remote.node_id}, {label} -> kanał {binding.target}: {actions.action_text(binding.action, binding.value)}"
         self._spawn(self._run(binding, amount, text, first))
 
     async def _run(self, binding: Binding, amount: int, text: str, first: bool) -> None:
@@ -737,7 +752,7 @@ class RemoteService:
                 {
                     "node_id": str(remote.node_id),
                     "transport": "zigbee" if is_zigbee(remote.node_id) else "matter",
-                    "name": remote.name,
+                    "name": self.title(remote),
                     "model_label": "IKEA E1743" if remote.layout == ZIGBEE and _product(node or {}) in ZIGBEE_PRESETS else "",
                     "layout": remote.layout,
                     "layout_label": LAYOUT_LABELS[remote.layout] + (f" ({len(remote.endpoints)})" if remote.layout == BUTTONS else ""),
@@ -751,7 +766,8 @@ class RemoteService:
                     "last": last,
                 }
             )
-        return {"remotes": items, "ignored": [str(n) for n in self.ignored], "limit": MAX_REMOTES, "error": self.store.error}
+        ignored_names = {str(n): name for n in self.ignored if (name := self.local_name(n))}
+        return {"remotes": items, "ignored": [str(n) for n in self.ignored], "ignored_names": ignored_names, "limit": MAX_REMOTES, "error": self.store.error}
 
 
 def _product(node: dict[str, Any]) -> str:

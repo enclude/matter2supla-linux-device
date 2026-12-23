@@ -608,6 +608,50 @@ async def test_manager_treats_switch_node_as_remote(tmp_path):
     assert manager.remotes.find(REMOTE) is not None
 
 
+async def test_zigbee_remote_shows_name_from_gateway(tmp_path):
+    """Nazwa urządzenia z bramki (np. z Zigbee2MQTT) zastępuje w Akcjach model, ale nie nazwę nadaną pilotowi."""
+    from m2s_bridge.manager import Manager
+
+    from test_manager import FakeMqtt
+
+    def node(model):
+        return {"available": True, "attributes": {"0/40/3": model, "1/29/0": [], "1/29/1": [], "1/29/2": [6]}}
+
+    addresses = [f"00:11:22:33:44:55:66:{i:02x}" for i in (1, 2, 3)]
+    known, other, silent = map(zigbee_key, addresses)
+    config = parse_config({"names": [
+        {"ieee": addresses[0], "endpoint": 0, "caption": "Pilot kuchnia"},
+        {"ieee": addresses[1], "endpoint": 1, "caption": "Pilot garaż"},
+        {"ieee": addresses[2], "endpoint": 0, "caption": "Pilot strych"},
+    ]})
+    manager = Manager(config, tmp_path / "devices.yaml", tmp_path / "supla" / "supla-device.yaml", "s", "m")
+    manager.mqtt = FakeMqtt()
+    svc = manager.remotes
+
+    def names():
+        return {int(r["node_id"]): r["name"] for r in manager.actions_view()["remotes"]["remotes"]}
+
+    manager.core.nodes.update({known: node("TRADFRI on/off switch"), other: node("Pilot X1")})
+    svc.sync(manager.core.nodes)
+    svc.zigbee_event(silent, {"endpoint_id": 1, "cluster_id": 6, "command": "on"})  # model jeszcze nieznany
+    assert svc.find(known).name == "TRADFRI on/off switch"
+    assert names() == {known: "Pilot kuchnia", other: "Pilot garaż", silent: "Pilot strych"}
+    assert manager._node_title(known) == "Pilot kuchnia"
+    assert manager._gesture_title(known, "1:on").startswith("Pilot kuchnia: ")
+
+    # Zatwierdzenie podpowiedzianej nazwy nie odcina późniejszych zmian z zakładki Zigbee.
+    manager.remote_call("rename", known, "Pilot kuchnia")
+    await manager.set_name(known, 0, "Pilot jadalnia")
+    assert names()[known] == "Pilot jadalnia"
+    manager.remote_call("rename", known, "Mój pilot")
+    assert names()[known] == "Mój pilot"
+    manager.remote_call("rename", known, "")
+    assert names()[known] == "Pilot jadalnia"
+
+    manager.remote_call("remove", known)
+    assert manager.actions_view()["remotes"]["ignored_names"] == {str(known): "Pilot jadalnia"}
+
+
 async def test_web_actions_api(tmp_path):
     from aiohttp.test_utils import TestClient, TestServer
 
