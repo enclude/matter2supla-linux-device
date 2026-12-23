@@ -4449,6 +4449,18 @@ const ZB_JOIN = {
   no_descriptor: "nie udało się odczytać opisu urządzenia",
   incomplete: "nie udało się zakończyć rozpoznawania",
 };
+const ZB_JOIN_DELAYED = ["waiting", "no_descriptor", "incomplete"];
+// Zasilanie podaje samo urządzenie (j.power). Gdy go jeszcze nie znamy, pokazujemy obie wskazówki.
+function zbJoinHelp(j) {
+  const mains = "zresetuj je według instrukcji producenta i spróbuj ponownie bliżej radia Zigbee, przy otwartej sieci.";
+  const battery = "wybudź je krótkim naciśnięciem przycisku.";
+  const box = el("div", "meta join-help");
+  if (j.status === "joining" || j.status === "interview") box.append(el("div", null, "Trwa to dłużej niż zwykle."));
+  box.append(el("div", null, "Najpierw sprawdź, czy urządzenia nie ma już na liście urządzeń."));
+  if (j.power !== "Mains") box.append(el("div", null, (j.power === "Battery" ? "Urządzenie na baterii - " : "Jeśli urządzenie jest na baterii, ") + battery));
+  if (j.power !== "Battery") box.append(el("div", null, (j.power === "Mains" ? "Urządzenie zasilane z sieci - " : "Jeśli jest zasilane z sieci elektrycznej, ") + mains));
+  return box;
+}
 let zbChannelsFilled = false;
 let zbFactsOpen = false;
 
@@ -4574,8 +4586,8 @@ function renderZigbee(z) {
   renderZ2s(z.z2s);
   $("zigbee-setup").hidden = z.state !== "setup";
   $("zigbee-join").hidden = z.state !== "running";
-  const delayed = ["waiting", "no_descriptor", "incomplete"];
-  const needsTime = (z.joining || []).some(j => j.status === "retrying" || delayed.includes(j.status));
+  const needsHelp = (j) => j.slow || ZB_JOIN_DELAYED.includes(j.status);
+  const needsTime = (z.joining || []).some(j => j.status === "retrying" || needsHelp(j));
   $("zb-join-duration").hidden = needsTime;
   $("pair-zigbee-state").textContent = z.state === "setup" ? "Najpierw skonfiguruj sieć." :
     z.state !== "running" ? (ZB_STATE[z.state] || z.state) + "." :
@@ -4591,9 +4603,8 @@ function renderZigbee(z) {
   $("zb-join-stop").hidden = !open;
   const rows = (z.joining || []).map((j) => {
     const li = el("li", null, `${[j.manufacturer, j.model].filter(Boolean).join(" ") || "urządzenie"} · ${j.ieee} · ${ZB_JOIN[j.status] || j.status}`);
-    if (delayed.includes(j.status))
-      li.append(el("div", "meta", "Urządzenie na baterii wybudź krótkim naciśnięciem przycisku. Sprawdź, czy pojawiło się na liście urządzeń."));
-    if (j.status === "retrying") {
+    if (needsHelp(j)) li.append(zbJoinHelp(j));
+    if (j.status === "retrying" && j.power !== "Mains") {
       const help = el("div", "meta", "Jeśli to pilot, po komunikacie „gotowe” naciśnij przycisk jeszcze raz. Sprawdź gest w ");
       const link = el("a", null, "Akcje → Piloty");
       link.href = "#akcje";

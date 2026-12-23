@@ -67,6 +67,10 @@ TX_FAILURES_KEPT = 20
 JOIN_LIST_KEPT = 20
 JOIN_SLOW_SEC = 45
 JOIN_HISTORY_SEC = 600
+JOIN_UNRESOLVED = ("joining", "interview")
+CAPABILITIES_KEPT = 32  # flagi zasilania z ostatnich ogłoszeń
+# TO-Q-SY1-ZT ma zasilanie sieciowe mimo flagi w deskryptorze używanej przez zha.
+MAINS_DESPITE_FLAG = ("_TZ3000_gzvniqjb", "TS0011")
 REMOTE_WAKE_SEC = 5.0  # naciśnięcie w trakcie nieudanej próby ma sens tylko tuż po wybudzeniu
 GROUP_PREFIX = "m2s:"  # nazwa natywnej grupy Zigbee dla grupy świateł łącznika
 GROUP_ID_RANGE = (0x0100, 0xFEFF)  # jak w zha: poniżej 0x0100 przydzielają piloty touchlink
@@ -168,12 +172,22 @@ def _enum_name(value: Any) -> str | None:
 
 
 def _power_source(device: Any) -> str:
-    # TO-Q-SY1-ZT ma zasilanie sieciowe mimo flagi w deskryptorze używanej przez zha.
     # Sprawdzanie dostępności nadal korzysta z flagi zha.
-    if getattr(device, "manufacturer", None) == "_TZ3000_gzvniqjb" and getattr(device, "model", None) == "TS0011":
+    if (getattr(device, "manufacturer", None), getattr(device, "model", None)) == MAINS_DESPITE_FLAG:
         return "Mains"
     mains = getattr(device, "is_mains_powered", None)
     return "Mains" if mains else "Battery" if mains is False else "Unknown"
+
+
+def _capability_power(flags: Any) -> str | None:
+    """Zasilanie z flag MAC, które urządzenie samo podaje w ogłoszeniu i w Node Descriptor.
+
+    Bez flagi zasilania z sieci, ale ze stale włączonym odbiornikiem, opis jest niejednoznaczny - None."""
+    if flags is None:
+        return None
+    if int(flags) & 0x04:
+        return "Mains"
+    return None if int(flags) & 0x08 else "Battery"
 
 
 def snapshot_of(device: Any) -> dict[str, Any]:
@@ -298,9 +312,16 @@ class _RadioListener:
         if woke is not None and time.monotonic() - woke <= REMOTE_WAKE_SEC:
             self._service._queue_join_retry(device, entry)
 
+    def device_capability(self, ieee: Any, flags: int) -> None:
+        """Flagi z ogłoszenia Device_annce przekazane osobnym zdarzeniem pudełka (`zncp_radio.py`)."""
+        self._service._note_capability(str(ieee), int(flags))
+
     def handle_message(self, sender: Any, profile: int, cluster: int, src_ep: int, dst_ep: int, message: bytes) -> None:
         try:
             self._service._on_frame(str(sender.ieee), int(profile), int(cluster))
+            if profile == 0 and cluster == ZDO_DEVICE_ANNCE and len(message) >= 12:
+                # Device_annce: [tsn][nwk u16][ieee 8][capability]
+                self._service._note_capability(str(sender.ieee), message[11])
             # Komenda pilota (Scenes, OnOff, LevelControl). Odpowiedzi na odczyty
             # i raporty atrybutów nie są naciśnięciem i nie mogą zapętlić prób.
             if (profile in (zm.PROFILE_HA, zm.PROFILE_ZLL) and cluster in (0x0005, zm.ONOFF, zm.LEVEL)
@@ -590,6 +611,7 @@ class ZigbeeService:
         # Piloty (remotes.py): komenda wysłana przez urządzenie (`zha_event`) -> (klucz węzła, dane zdarzenia, model).
         self.on_remote_event: Callable[[int, dict[str, Any], str], None] | None = None
         self.joining: collections.OrderedDict[str, dict[str, Any]] = collections.OrderedDict()
+        self._capabilities: collections.OrderedDict[str, int] = collections.OrderedDict()  # IEEE -> flagi z ogłoszenia
         self.permit_until = 0.0
         self._permit_task: asyncio.Task[None] | None = None
         self.tx_failures: collections.deque[dict[str, Any]] = collections.deque(maxlen=TX_FAILURES_KEPT)
@@ -899,7 +921,8 @@ class ZigbeeService:
             "setup": self.setup_choice(),
             "permit_left": max(0, round(self.permit_until - time.monotonic())) if self.running else 0,
             "joining": [
-                {"ieee": item["ieee"], "manufacturer": item["manufacturer"], "model": item["model"], "at": item["at"], "status": status}
+                {"ieee": item["ieee"], "manufacturer": item["manufacturer"], "model": item["model"], "at": item["at"], "status": status,
+                 "slow": self._join_slow(item, status), "power": self._join_power(item)}
                 for item in self.joining.values() if (status := self._join_status(item)) is not None
             ],
             "tx_failures": list(self.tx_failures),
@@ -1369,11 +1392,40 @@ class ZigbeeService:
             return "retrying"
         return item["status"]
 
+    @staticmethod
+    def _join_slow(item: dict[str, Any], status: str) -> bool:
+        """Czy pokazać wskazówki. Kolejne dołączenia zerują `_t`, więc liczy się czas od pierwszego zgłoszenia."""
+        if status in ("waiting", "no_descriptor", "incomplete"):
+            return True
+        return item["status"] in JOIN_UNRESOLVED and time.monotonic() - item["_since"] >= JOIN_SLOW_SEC
+
+    def _note_capability(self, ieee: str, flags: int) -> None:
+        self._capabilities.pop(ieee, None)
+        self._capabilities[ieee] = flags
+        while len(self._capabilities) > CAPABILITIES_KEPT:
+            self._capabilities.popitem(last=False)
+
+    def _join_power(self, item: dict[str, Any]) -> str | None:
+        """Zasilanie dołączającego urządzenia: Mains, Battery albo None (jeszcze nieznane).
+
+        Tylko z tego, co urządzenie podało: Node Descriptor, a przed jego odczytem ogłoszenie w sieci."""
+        ieee = item["ieee"]
+        devices = getattr(getattr(self.gateway, "application_controller", None), "devices", None) or {}
+        device = next((dev for key, dev in devices.items() if str(key) == ieee), None)
+        if (item["manufacturer"], item["model"]) == MAINS_DESPITE_FLAG:
+            return "Mains"
+        flags = getattr(getattr(device, "node_desc", None), "mac_capability_flags", None)
+        return _capability_power(flags if flags is not None else self._capabilities.get(ieee))
+
     def _join_entry(self, ieee: str, status: str, **extra: Any) -> None:
         # Zmiana etapu unieważnia wybudzenia i odroczone próby z poprzedniego.
         prev = self.joining.pop(ieee, {})
         entry = {"ieee": ieee, "model": prev.get("model"), "manufacturer": prev.get("manufacturer")}
-        entry.update(status=status, at=time.time(), _t=time.monotonic(), **{k: v for k, v in extra.items() if v})
+        now = time.monotonic()
+        same_try = (status in JOIN_UNRESOLVED and prev.get("status") in JOIN_UNRESOLVED
+                    and now - prev["_t"] < JOIN_HISTORY_SEC)
+        entry.update(status=status, at=time.time(), _t=now, _since=prev["_since"] if same_try else now,
+                     **{k: v for k, v in extra.items() if v})
         self.joining[ieee] = entry
         while len(self.joining) > JOIN_LIST_KEPT:
             self.joining.popitem(last=False)

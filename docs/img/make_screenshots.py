@@ -894,7 +894,9 @@ async def main() -> None:
                 manager.state["zigbee"] = {
                     **STATE["zigbee"], "radio": "m2s-ncp", "join": None,
                     "joining": [{"ieee": "00:01:24:b0:00:00:0a:04", "model": None, "manufacturer": None,
-                                 "status": "retrying", "at": NOW - 2}],
+                                 "status": "retrying", "at": NOW - 2, "slow": False, "power": "Battery"},
+                                {"ieee": "00:01:24:b0:00:00:0a:05", "model": None, "manufacturer": None,
+                                 "status": "no_descriptor", "at": NOW - 60, "slow": True, "power": "Mains"}],
                 }
                 await page.click("#pair-zigbee")
                 await page.locator("#zb-joining li", has_text="ponowne rozpoznawanie").wait_for()

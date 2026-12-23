@@ -224,9 +224,17 @@ Wybierz „Sieć” → „Zigbee”, żeby sprawdzić kanał i liczbę urządze
 
 Adres IEEE oznacza, że bramka odebrała zgłoszenie urządzenia. Potrzebuje jeszcze jego opisu, żeby rozpoznać model i funkcje.
 
-- **Po 45 s nadal brak potwierdzenia rozpoznania** - bramka czeka na wynik. Urządzenie na baterii wybudź krótkim naciśnięciem przycisku.
-- **Nie udało się odczytać opisu urządzenia** - pierwsza próba odczytu opisu węzła (`Node Descriptor`) nie powiodła się. Wybudź urządzenie i sprawdź, czy pojawiło się na liście urządzeń Zigbee.
+- **Po 45 s nadal brak potwierdzenia rozpoznania** - bramka czeka na wynik.
+- **Nie udało się odczytać opisu urządzenia** - pierwsza próba odczytu opisu węzła (`Node Descriptor`) nie powiodła się.
 - **Nie udało się zakończyć rozpoznawania** - bramka zna już opis węzła. Sprawdź szczegóły urządzenia, jeśli jest na liście.
+- **Trwa to dłużej niż zwykle** - urządzenie od ponad 45 s dołącza albo jest rozpoznawane. Panel liczy czas od pierwszego zgłoszenia, także gdy urządzenie co chwilę dołącza od nowa.
+
+Najpierw sprawdź, czy urządzenia nie ma już na liście. Potem zastosuj wskazówkę z panelu.
+
+- **Urządzenie na baterii** (pilot, czujnik) - wybudź je krótkim naciśnięciem przycisku.
+- **Urządzenie zasilane z sieci** (żarówka, gniazdko) - zresetuj je według instrukcji producenta. Spróbuj ponownie bliżej radia Zigbee, przy otwartej sieci.
+
+Rodzaj zasilania podaje samo urządzenie, gdy ogłasza się w sieci, oraz w opisie węzła. Jeśli bramka nie ma jeszcze tej informacji albo jest ona niejednoznaczna, panel pokazuje obie wskazówki. Wskazówki sprawdzono testami z atrapą radia, bez próby na sprzęcie.
 
 Od 0.13.1 świeży sygnał od nierozpoznanego urządzenia może wznowić odczyt opisu. Panel pokazuje wtedy „odebrano sygnał - ponowne rozpoznawanie…”. Łącznik nie przerywa już trwającej próby. Dokończenie rozpoznawania nie wymaga ponownego otwierania sieci; samo zgłoszenie bez `Node Descriptor` nie potwierdza jeszcze zakończonego parowania. Dotyczy to zwłaszcza modeli na baterii, które szybko zasypiają.
 

@@ -638,6 +638,7 @@ class ControllerApplication(zigpy.application.ControllerApplication):
         elif event.kind == zncp.EV_ANNCE:
             data = event.data
             ieee, nwk = _eui(data["ieee"]), t.NWK(data["nwk"])
+            self.listener_event("device_capability", ieee, data["capability"])
             if event.replayed and self._old_wake(ieee, nwk):
                 return
             log.info("pudełko Zigbee: 0x%04x, ogłoszenie urządzenia%s", nwk, " (z kolejki)" if event.replayed else "")

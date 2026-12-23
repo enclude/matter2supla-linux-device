@@ -263,7 +263,8 @@ async def test_join_without_node_descriptor_and_late_success(data_dir):
         listener.device_init_failure(device)
         result = service.status()["joining"][0]
         assert result["status"] == "no_descriptor"
-        assert set(result) == {"ieee", "model", "manufacturer", "at", "status"}
+        assert set(result) == {"ieee", "model", "manufacturer", "at", "status", "slow", "power"}
+        assert result["slow"] and result["power"] is None
         assert entry["status"] == "joining"  # informacja w panelu nie zmienia obsługi dołączenia
         gateway.emit(Event("device_joined", device_info=device))
         assert service.status()["joining"][0]["status"] == "joining"
@@ -279,6 +280,45 @@ async def test_join_without_node_descriptor_and_late_success(data_dir):
         listener.device_init_failure(device)
         assert service.status()["joining"][0]["status"] == "ready"
         assert service.devices_overview()[0]["join_status"] == "ready"
+    finally:
+        await stop(task)
+
+
+async def test_repeated_joins_become_slow_and_power_comes_from_device(data_dir):
+    core, _ = make_core()
+    gateway = FakeGateway([])
+    service = zb.ZigbeeService(SETTINGS, core, data_dir, factory_for(gateway))
+    task = await started(service)
+
+    def joining():
+        return service.status()["joining"][0]
+
+    try:
+        listener = gateway.application_controller.radio_listeners[0]
+        device = Info(ieee=BULB_IEEE, node_desc=None)
+        gateway.emit(Event("device_joined", device_info=device))
+        assert not joining()["slow"] and joining()["power"] is None
+        service.joining[BULB_IEEE]["_since"] -= zb.JOIN_SLOW_SEC + 1
+        # Pętla skojarzeń: każde kolejne zgłoszenie odnawia wpis „dołącza…”.
+        gateway.emit(Event("device_joined", device_info=device))
+        assert joining()["status"] == "joining" and joining()["slow"]
+        # Device_annce: [tsn][nwk][ieee][flagi]
+        listener.handle_message(device, 0, zb.ZDO_DEVICE_ANNCE, 0, 0, bytes(11) + b"\x8e")
+        assert joining()["power"] == "Mains"
+        listener.device_capability(BULB_IEEE, 0x80)
+        assert joining()["power"] == "Battery"
+        listener.device_capability(BULB_IEEE, 0x88)
+        assert joining()["power"] is None   # odbiornik stale włączony, ale bez flagi zasilania z sieci
+        # Node Descriptor ma pierwszeństwo przed ogłoszeniem.
+        gateway.application_controller.devices = {BULB_IEEE: Info(node_desc=Info(mac_capability_flags=0x8E))}
+        assert joining()["power"] == "Mains"
+        gateway.emit(Event("raw_device_initialized", device_info=Info(ieee=BULB_IEEE, model="X", manufacturer="Y")))
+        assert joining()["status"] == "interview" and joining()["slow"]
+        gateway.emit(Event("device_fully_initialized", device_info=Info(
+            ieee=BULB_IEEE, model="X", pairing_status=Info(name="INITIALIZED"))))
+        assert joining()["status"] == "ready" and not joining()["slow"]
+        gateway.emit(Event("device_joined", device_info=device))
+        assert not joining()["slow"]   # nowe parowanie liczy czas od początku
     finally:
         await stop(task)
 

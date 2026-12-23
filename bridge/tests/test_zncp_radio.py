@@ -368,15 +368,17 @@ async def test_deferred_remote_retry_respects_lifecycle(pending_remote, change):
 
 
 async def test_old_join_notifications_do_not_wake_pending_device(pending_remote, monkeypatch):
-    _, app, remote, _, attempts = pending_remote
+    service, app, remote, _, attempts = pending_remote
     first = remote.schedule_initialize()
     await asyncio.sleep(0)
     attempts[0].set()
     await first
     monkeypatch.setattr(zncp_radio, "ANNCE_GRACE_SEC", 0)
-    data = {"ieee": remote.ieee.serialize(), "nwk": remote.nwk, "parent": 0, "status": 1, "tc_action": 0}
+    data = {"ieee": remote.ieee.serialize(), "nwk": remote.nwk, "parent": 0, "status": 1, "tc_action": 0,
+            "capability": 0x80}
     for kind in (zncp.EV_JOIN, zncp.EV_ANNCE):
         app._on_event(zncp.Event(1, kind, 0, data, replayed=True))
+    assert service.status()["joining"][0]["power"] == "Battery"   # flagi z ogłoszenia trafiają do wskazówek
     annce = b"\x01" + remote.nwk.serialize() + remote.ieee.serialize() + b"\x80"
     aps = zncp.ApsEvent(remote.nwk, None, None, 0xFFFD, 0, 0, 0, 0x0013, 100, -66, 0, annce)
     app._on_event(zncp.Event(2, zncp.EV_APS, 0, aps, replayed=True))
