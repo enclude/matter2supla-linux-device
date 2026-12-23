@@ -293,11 +293,12 @@
   .dev-settings .ds-head .hint { display: inline; }
   .ds-row { display: grid; grid-template-columns: minmax(150px, 210px) 1fr; gap: 4px 12px; align-items: center; font-size: 13px; }
   .ds-row label { font-weight: 400; margin: 0; font-size: 13px; }
-  .ds-row label small { color: var(--muted); }
+  .ds-row label small { color: var(--muted); overflow-wrap: anywhere; }
   .ds-ctl { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-  .ds-ctl select { width: auto; flex: 0 1 180px; padding: 5px 8px; font-size: 13px; }
+  .ds-ctl select { width: auto; min-width: 0; max-width: 100%; flex: 0 1 180px; padding: 5px 8px; font-size: 13px; }
   .ds-ctl input[type=number] { width: 84px; font: inherit; font-size: 13px; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--field-line); background: var(--field); color: var(--ink); }
   .ds-ctl .hint { margin: 0; }
+  @media (max-width: 480px) { .ds-row { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); } }
   .ds-status .notice { margin: 4px 0 0; }
   details.clusters { margin-top: 10px; padding-top: 8px; }
   details.clusters .facts { font-size: 12px; }
@@ -2595,7 +2596,7 @@ function detailsBox(dev, options) {
   else if (dev.can_detach) facts.push(["Po resecie i ponownym parowaniu", dev.fingerprint
     ? "rozpozna się samo (certyfikat urządzenia odczytany)"
     : "jeszcze nie rozpozna się samo - certyfikat zostanie odczytany, gdy urządzenie będzie dostępne"]);
-  if (!midea && ((dev.settings && Object.keys(dev.settings).length) || dev.transition != null || (dev.can_read_settings && dev.transport === "zigbee"))) left.append(settingsBox(dev));
+  if (!midea && ((dev.settings && Object.keys(dev.settings).length) || dev.transition != null || limitedLights(dev).length || (dev.can_read_settings && dev.transport === "zigbee"))) left.append(settingsBox(dev));
   const list = factsTable();
   for (const [term, value] of facts) addFact(list, term, value);
   const right = el("div");
@@ -2747,6 +2748,12 @@ function settingMode(value) {
   return typeof value === "number" ? "value" : value;
 }
 
+// Światła Zigbee, którym można ograniczyć jasność: samo światło albo każde światło grupy.
+function limitedLights(dev) {
+  const lights = isGroup(dev) ? (dev.members || []).map((m) => m.device) : [dev];
+  return lights.filter((light) => light && light.max_brightness != null);
+}
+
 function settingsBox(dev) {
   const box = el("div", "dev-settings");
   const readOnly = !lastState.auth;
@@ -2767,7 +2774,7 @@ function settingsBox(dev) {
     if (document.activeElement && box.contains(document.activeElement)) document.activeElement.blur();
     act(async () => {
       try {
-        const r = await post(`/api/devices/${encodeURIComponent(dev.name)}${path}`, payload);
+        const r = await post(path.startsWith("/api/") ? path : `/api/devices/${encodeURIComponent(dev.name)}${path}`, payload);
         settingsStatus[dev.name] = { kind: r.ok === false ? "warn" : "ok", text: r.message || "Zapisano." };
         return true;
       } catch (err) {
@@ -2876,6 +2883,46 @@ function settingsBox(dev) {
     row.append(label, controls);
     box.append(row);
   }
+  const limited = limitedLights(dev);
+  for (const light of limited) {
+    // Ustawienie bramki przypisane do urządzenia Zigbee, nie do kanału ani grupy.
+    const draftKey = `${dev.name}/max_brightness/${light.node_id}/${light.endpoint}`;
+    const path = `/api/nodes/${encodeURIComponent(light.node_id)}/max-brightness`;
+    const row = el("div", "ds-row ds-max");
+    const label = el("label", null, "Maksymalna jasność");
+    if (isGroup(dev)) label.append(el("small", null, ` - ${light.caption || light.name}`));
+    const controls = el("div", "ds-ctl");
+    const locked = readOnly || !light.can_set_max_brightness;
+    const input = el("input");
+    input.type = "number"; input.min = 10; input.max = 100; input.step = 1;
+    input.setAttribute("aria-label", label.textContent + " (%)");
+    input.value = settingsDraft[draftKey] != null ? settingsDraft[draftKey] : String(light.max_brightness);
+    input.disabled = locked;
+    input.oninput = () => { settingsDraft[draftKey] = input.value; };
+    const save = el("button", null, "Zapisz");
+    save.disabled = locked;
+    save.onclick = () => {
+      const number = Number(input.value);
+      if (input.value === "" || !Number.isInteger(number) || number < 10 || number > 100) {
+        settingsStatus[dev.name] = { kind: "bad", text: "Maksymalna jasność: podaj liczbę całkowitą 10-100%." };
+        show();
+        return;
+      }
+      delete settingsDraft[draftKey];
+      run(path, { endpoint: light.endpoint, percent: number }, "Maksymalna jasność: zapisuję…");
+    };
+    input.onkeydown = (event) => { if (event.key === "Enter") save.click(); };
+    controls.append(input, el("span", "hint", "%"), save);
+    if (light.max_brightness < 100) {
+      const reset = el("button", null, "Przywróć 100%");
+      reset.disabled = locked;
+      reset.onclick = () => { delete settingsDraft[draftKey]; run(path, { endpoint: light.endpoint, percent: null }, "Maksymalna jasność: zapisuję…"); };
+      controls.append(reset);
+    }
+    row.append(label, controls);
+    box.append(row);
+  }
+  if (limited.length) box.append(el("p", "hint", "100% z SUPLA odpowiada tej jasności urządzenia. Pilot powiązany bezpośrednio z lampą omija to ustawienie."));
   const tools = el("div", "actions");
   if (dev.can_read_settings && dev.settings) {
     const read = el("button", null, "Odczytaj z urządzenia");

@@ -1087,6 +1087,15 @@ def create_app(
         await manager.set_transition(request.match_info["name"], data.get("seconds"))
         return web.json_response({"ok": True})
 
+    async def node_max_brightness(request: web.Request) -> web.Response:
+        """Maksymalna jasność światła Zigbee: {"endpoint": 1, "percent": 96} albo {"percent": null} (100%)."""
+        data = await body(request)
+        endpoint = data.get("endpoint")
+        if type(endpoint) is not int:
+            raise ValueError("endpoint musi być liczbą całkowitą")
+        return web.json_response(await manager.set_max_brightness(
+            int(request.match_info["node_id"]), endpoint, data.get("percent")))
+
     async def zigbee_reconfigure(request: web.Request) -> web.Response:
         await body(request)
         message = await manager.zigbee_reconfigure(int(request.match_info["node_id"]))
@@ -1999,6 +2008,7 @@ def create_app(
             web.post("/api/devices/{name}/settings", device_setting),
             web.post("/api/devices/{name}/settings/read", device_settings_read),
             web.post("/api/devices/{name}/transition", device_transition),
+            web.post("/api/nodes/{node_id}/max-brightness", node_max_brightness),
             web.post("/api/nodes/{node_id}/zigbee-reconfigure", zigbee_reconfigure),
             web.post("/api/devices/{name}/light", device_light),
             web.post("/api/devices/{name}/cover", device_cover),

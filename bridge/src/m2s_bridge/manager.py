@@ -63,7 +63,7 @@ from .supla_config import (
 from .subdevices import METER_SUFFIX, SENSOR_CAPTION_SUFFIX
 from .topics import set_topic
 from .version import UpdateChecker
-from .zigbee_model import BACKUP_NAME, ZigbeeError, ZigbeeSettings, check_backup, z2m_names
+from .zigbee_model import BACKUP_NAME, LEVEL_LIMIT_RANGE, ZigbeeError, ZigbeeSettings, check_backup, z2m_names
 from .zigbee_switch import SwitchError
 
 log = logging.getLogger(__name__)
@@ -1264,6 +1264,32 @@ class Manager:
             devices = [dataclasses.replace(d, transition=tenths) if d is target else d for d in self.config.devices]
             await self._apply(devices, regenerate=False)
             log.info("%s: czas przejścia %s", name, "domyślny" if tenths is None else f"{tenths / 10:g} s")
+
+    async def set_max_brightness(self, node_id: int, endpoint: int, percent: Any) -> dict[str, Any]:
+        """Maksymalna jasność światła Zigbee (100% z SUPLA = `percent` w lampie); `None` = 100, bez ograniczenia.
+
+        Ustawienie urządzenia, nie kanału: działa tak samo w kanale, w grupie i bez kanału."""
+        if not is_zigbee(node_id):
+            raise ManagerError("maksymalną jasność ustawia się tylko dla świateł Zigbee")
+        if percent is None:
+            percent = 100
+        low, high = LEVEL_LIMIT_RANGE
+        if isinstance(percent, bool) or not isinstance(percent, (int, float)) or not low <= percent <= high \
+                or percent != int(percent):
+            raise ManagerError(f"maksymalna jasność: liczba całkowita {low}-{high} %")
+        service = self._zigbee_service()
+        attributes = (self.core.nodes.get(node_id) or {}).get("attributes") or {}
+        if light.level_path(endpoint) not in attributes:
+            raise ManagerError("to urządzenie nie ma regulacji jasności")
+        try:
+            problem = await service.set_max_brightness(node_id, endpoint, int(percent))
+        except ZigbeeError as err:
+            raise ManagerError(str(err)) from None
+        message = f"Maksymalna jasność: {int(percent)}%" + (" (bez ograniczenia)." if percent == high else ".")
+        if problem:
+            message += (f" Zapisano, ale światło nadal może świecić jaśniej: {problem}."
+                        " Ograniczenie zadziała przy następnym ustawieniu jasności.")
+        return {"ok": problem is None, "message": message, "percent": int(percent)}
 
     async def set_caption(self, name: str, caption: str) -> None:
         async with self._change_lock:
@@ -2851,6 +2877,12 @@ class Manager:
             # ustawienie łącznika (devices.yaml), nie urządzenia: czas przejścia komend jasności i barwy
             view["transition"] = self.core.transition_of(dev) / 10
             view["transition_custom"] = dev.transition is not None
+        if dev.type in SINGLE_LIGHTS and is_zigbee(dev.node_id) and light.level_path(dev.endpoint) in attrs:
+            # ustawienie urządzenia w sieci Zigbee łącznika (nie kanału): 100% z SUPLA = tyle procent w lampie
+            limit = getattr(self.zigbee, "max_brightness", None)
+            if limit is not None:
+                view["max_brightness"] = limit(dev.node_id, dev.endpoint)
+                view["can_set_max_brightness"] = self._zigbee_running()
         if dev.has_node:
             view["device_info"] = self._device_info(dev, attrs)
             info = view["device_info"]

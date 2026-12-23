@@ -11,7 +11,7 @@ dongle z układem Silicon Labs (`ezsp`).
 Cała wiedza o sieci (klucz, PAN, urządzenia, liczniki ramek) jest w bazie `zigbee.db` w katalogu danych
 Zigbee; serwer Ziggurat nie przechowuje stanu. Obok baza dostaje okresowo kopię sieci w formacie Open
 Coordinator Backup (`coordinator_backup.json`, ten sam format co w Zigbee2MQTT). Oba pliki są w kopii
-zapasowej (host/backup.sh).
+zapasowej (host/backup.sh), tak samo `level-limits.json` z maksymalną jasnością świateł.
 
 Biblioteki Zigbee są opcjonalne (dodatek `zigbee` w pyproject.toml, instalowany w obrazie): moduł
 importuje je dopiero przy starcie radia, więc łącznik bez nich działa normalnie, a testy reszty kodu ich
@@ -20,6 +20,9 @@ przerwą), a stan i błąd widać w panelu.
 
 Dla core.py sieć jest źródłem węzłów jak kontroler Matter (`device_command`, `write_attribute`): każde
 urządzenie to węzeł o kluczu z adresu IEEE z atrybutami w postaci Matter (zigbee_model.py).
+
+Maksymalna jasność światła jest przeliczana tutaj: core.py zna tylko poziom logiczny (254 = ustawione
+maksimum), a radio, pamięć zigpy, `_level_changes` i diagnostyka - surowy.
 """
 
 from __future__ import annotations
@@ -74,6 +77,7 @@ MAINS_DESPITE_FLAG = ("_TZ3000_gzvniqjb", "TS0011")
 REMOTE_WAKE_SEC = 5.0  # naciśnięcie w trakcie nieudanej próby ma sens tylko tuż po wybudzeniu
 GROUP_PREFIX = "m2s:"  # nazwa natywnej grupy Zigbee dla grupy świateł łącznika
 GROUP_ID_RANGE = (0x0100, 0xFEFF)  # jak w zha: poniżej 0x0100 przydzielają piloty touchlink
+LIMITS_NAME = "level-limits.json"  # maksymalna jasność świateł: {adres IEEE: {endpoint: procent}}
 TAKEOVER_NAME = "takeover.json"  # kopia z Zigbee2MQTT czekająca na zapis do radia (zawiera klucz sieci)
 DISCOVERY_START_SEC = 30.0
 DISCOVERY_INTERVAL_SEC = 5.0
@@ -629,6 +633,10 @@ class ZigbeeService:
         self._cluster_unsubs: dict[str, list[Callable[[], None]]] = {}
         self._tasks: set[asyncio.Task[Any]] = set()
         self._level_changes: dict[tuple[str, int], tuple[int, asyncio.Task[Any]]] = {}
+        self._limits = self._load_limits()
+        # (IEEE, endpoint, atrybut) -> ostatnio wysłana para (logiczny, surowy): podwójne zaokrąglenie
+        # nie zmienia wtedy procentu ustawionego w SUPLA.
+        self._sent_levels: dict[tuple[str, int, int], tuple[int, int]] = {}
         # Tylko raport lub odczyt z lampy. W pamięci klastra jest też stan przewidywany.
         self._reported_white: dict[tuple[str, int], int] = {}
         self._switches: dict[tuple[str, int], object] = {}
@@ -681,6 +689,164 @@ class ZigbeeService:
     def _write_private(self, name: str, data: dict[str, Any]) -> None:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         z2s.write_json(self._path(name), data)
+
+    # --- maksymalna jasność świateł --------------------------------------------------------------
+
+    def _load_limits(self) -> dict[tuple[str, int], int]:
+        try:
+            data = json.loads(self._path(LIMITS_NAME).read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError) as err:
+            log.error("Zigbee: nie odczytano maksymalnej jasności świateł (%s): %s", LIMITS_NAME, err)
+            return {}
+        low, high = zm.LEVEL_LIMIT_RANGE
+        limits: dict[tuple[str, int], int] = {}
+        for ieee, endpoints in (data.items() if isinstance(data, dict) else ()):
+            for ep, percent in (endpoints.items() if isinstance(endpoints, dict) else ()):
+                if str(ep).isdecimal() and type(percent) is int and low <= percent < high:
+                    limits[ieee, int(ep)] = percent
+                else:
+                    log.warning("Zigbee: pominięto niepoprawną maksymalną jasność %s, endpoint %s", ieee, ep)
+        return limits
+
+    def _save_limits(self, limits: dict[tuple[str, int], int]) -> None:
+        data: dict[str, dict[str, int]] = {}
+        for (ieee, ep), percent in sorted(limits.items()):
+            data.setdefault(ieee, {})[str(ep)] = percent
+        self._write_private(LIMITS_NAME, data)
+        self._limits = limits
+
+    def _forget_levels(self, ieee: str, endpoint_id: int | None = None) -> None:
+        for key in [k for k in self._sent_levels if k[0] == ieee and endpoint_id in (None, k[1])]:
+            del self._sent_levels[key]
+
+    def _limit(self, ieee: str, endpoint_id: int) -> int:
+        return zm.limit_level(self._limits.get((ieee, endpoint_id), 100))
+
+    def _raw_level(self, ieee: str, endpoint_id: int, attribute: int, level: int) -> int:
+        """Poziom do wysłania; zapamiętuje parę dla `_logical_level`."""
+        raw = zm.to_raw_level(level, self._limit(ieee, endpoint_id))
+        if (ieee, endpoint_id) in self._limits:
+            self._sent_levels[ieee, endpoint_id, attribute] = (level, raw)
+        return raw
+
+    def _logical_level(self, ieee: str, endpoint_id: int, attribute: int, raw: Any) -> Any:
+        if (ieee, endpoint_id) not in self._limits or isinstance(raw, bool) or not isinstance(raw, int):
+            return raw
+        sent = self._sent_levels.get((ieee, endpoint_id, attribute))
+        if sent is not None and sent[1] == raw:
+            return sent[0]
+        return zm.to_logical_level(raw, self._limit(ieee, endpoint_id))
+
+    def _limited(self, command: zm.ZclCommand, ieee: str, endpoint_id: int) -> zm.ZclCommand:
+        """Komenda jasności z poziomem surowym dla tego światła; inne bez zmian."""
+        if command.cluster != zm.LEVEL:
+            return command
+        raw = self._raw_level(ieee, endpoint_id, 0, command.args["level"])
+        return dataclasses.replace(
+            command, args={**command.args, "level": raw}, expected={**command.expected, (zm.LEVEL, 0): raw},
+        )
+
+    def _node(self, snapshot: dict[str, Any]) -> dict[str, Any]:
+        """Węzeł dla core.py: jak `zm.node_of`, z poziomami w skali logicznej."""
+        node = zm.node_of(snapshot)
+        ieee, attributes = snapshot["ieee"], node["attributes"]
+        for limited, ep in self._limits:
+            if limited != ieee:
+                continue
+            for attribute in zm.LEVEL_LIMITED_ATTRS:
+                path = f"{ep}/{zm.LEVEL}/{attribute}"
+                if path in attributes:
+                    attributes[path] = self._logical_level(ieee, ep, attribute, attributes[path])
+        return node
+
+    def _over_limit(self, device: Any, endpoint_id: int) -> int | None:
+        """Surowe maksimum światła, gdy pamiętany przez nie poziom jest wyższy (ustawiony przed
+        ograniczeniem albo pilotem); inaczej None. Samo On przywróciłoby wtedy ten wyższy poziom."""
+        ieee = str(device.ieee)
+        if (ieee, endpoint_id) not in self._limits:
+            return None
+        endpoint = device.device.endpoints.get(endpoint_id)
+        cluster = endpoint.in_clusters.get(zm.LEVEL) if endpoint is not None else None
+        level = cluster.get(0) if cluster is not None else None
+        limit = self._limit(ieee, endpoint_id)
+        if isinstance(level, int) and not isinstance(level, bool) and limit < level <= light.MAX_LEVEL:
+            return limit
+        return None
+
+    def _on_within_limit(self, command: zm.ZclCommand, device: Any, endpoint_id: int) -> zm.ZclCommand:
+        """Włączenie światła pamiętającego poziom ponad maksimum idzie jako MoveToLevelWithOnOff do maksimum."""
+        if command.cluster != zm.ONOFF or command.expected.get((zm.ONOFF, 0)) is not True:
+            return command
+        limit = self._over_limit(device, endpoint_id)
+        if limit is None:
+            return command
+        self._sent_levels[str(device.ieee), endpoint_id, 0] = (light.MAX_LEVEL, limit)
+        return zm.ZclCommand(
+            zm.LEVEL, "move_to_level_with_on_off", {"level": limit, "transition_time": light.TRANSITION},
+            {(zm.LEVEL, 0): limit, (zm.ONOFF, 0): True},
+        )
+
+    def group_over_limit(self, group_name: str) -> bool:
+        """Czy któreś światło natywnej grupy pamięta poziom ponad swoje maksimum (wtedy On idzie osobno)."""
+        group = self._zigpy_groups().get(group_name) if self.running else None
+        if group is None or not self._limits:
+            return False
+        devices = {str(d.ieee): d for d in self._devices()}
+        return any(
+            ieee in devices and self._over_limit(devices[ieee], ep) is not None for ieee, ep in self._members_of(group)
+        )
+
+    def max_brightness(self, node_id: int, endpoint_id: int) -> int:
+        """Maksymalna jasność światła w procentach (100 = bez ograniczenia)."""
+        return self._limits.get((ieee_of(node_id), endpoint_id), 100)
+
+    def group_max_level(self, group_name: str) -> int | None:
+        """Wspólny najwyższy poziom świateł natywnej grupy; None, gdy jest różny.
+
+        Liczą się wszyscy członkowie grupy w sieci, także niedostępni - ramka grupowa do nich dociera."""
+        group = self._zigpy_groups().get(group_name) if self.running else None
+        members = self._members_of(group) if group is not None else set()
+        limits = {self._limit(ieee, ep) for ieee, ep in members} or {light.MAX_LEVEL}
+        return limits.pop() if len(limits) == 1 else None
+
+    async def set_max_brightness(self, node_id: int, endpoint_id: int, percent: int) -> str | None:
+        """Zapisuje maksymalną jasność światła. Świecące jaśniej jest od razu przyciemniane.
+
+        Zwraca opis kłopotu z przyciemnieniem (ustawienie jest już wtedy zapisane) albo None."""
+        low, high = zm.LEVEL_LIMIT_RANGE
+        if type(percent) is not int or not low <= percent <= high:
+            raise ZigbeeError(f"maksymalna jasność: {low}-{high} %")
+        device = self._device(node_id)
+        cluster = self._cluster(device, endpoint_id, zm.LEVEL)
+        ieee = str(device.ieee)
+        key = (ieee, endpoint_id)
+        limits = {k: v for k, v in self._limits.items() if k != key}
+        if percent < high:
+            limits[key] = percent
+        try:
+            self._save_limits(limits)
+        except OSError as err:
+            raise ZigbeeError(f"nie zapisano maksymalnej jasności: {err}") from None
+        self._forget_levels(ieee, endpoint_id)
+        log.info("Zigbee: %s ep %d - maksymalna jasność %d%%", ieee, endpoint_id, percent)
+        self._pushed.pop(node_id, None)  # ten sam poziom surowy znaczy teraz inny procent
+        await self._push(device)
+        pending = self._level_changes.get(key)
+        level = pending[0] if pending else cluster.get(0)
+        onoff = device.device.endpoints[endpoint_id].in_clusters.get(zm.ONOFF)
+        if (onoff is not None and not onoff.get(0)) or not isinstance(level, int) \
+                or not self._limit(ieee, endpoint_id) < level <= light.MAX_LEVEL:
+            return None
+        if self._down(ieee) or not device.available:
+            return "światło jest niedostępne"
+        try:
+            await self.device_command(node_id, endpoint_id, zm.LEVEL, "MoveToLevel",
+                                      {"level": light.MAX_LEVEL, "transitionTime": light.TRANSITION})
+        except ZigbeeError as err:
+            return str(err)
+        return None
 
     async def setup_new(self, channel: int) -> None:
         """Kreator: nowa sieć na wybranym kanale (powstanie przy najbliższym starcie radia)."""
@@ -1053,7 +1219,7 @@ class ZigbeeService:
             self._watch(device)
             snapshot = self._snap(device)
             if snapshot["initialized"]:
-                node = zm.node_of(snapshot)
+                node = self._node(snapshot)
                 nodes[zigbee_key(snapshot["ieee"])] = node
         self._pushed = {key: node for key, node in nodes.items()}
         await self.core.zigbee_connected(self, nodes)
@@ -1355,7 +1521,7 @@ class ZigbeeService:
         key = zigbee_key(snapshot["ieee"])
         if not snapshot["initialized"]:
             return  # rodzaj kanału ustalamy dopiero po pełnym rozpoznaniu urządzenia
-        node = zm.node_of(snapshot)
+        node = self._node(snapshot)
         old = self._pushed.get(key)
         if old is not None and old["available"] == node["available"] and old["attributes"] == node["attributes"]:
             return
@@ -1531,7 +1697,9 @@ class ZigbeeService:
     # --- dostępność urządzeń zasilanych z sieci ---------------------------------------------------
 
     def _snap(self, device: Any) -> dict[str, Any]:
-        """Zrzut urządzenia z dostępnością według łącznika (zha nie wie o naszym sprawdzaniu)."""
+        """Zrzut urządzenia z dostępnością według łącznika (zha nie wie o naszym sprawdzaniu).
+
+        Poziomy są surowe, także w diagnostyce. Na logiczne przelicza je `_node`."""
         snapshot = snapshot_of(device)
         # W trakcie przejścia supla-device mógłby zapamiętać chwilowe 6% jako
         # jasność następnego włączenia. Pamięć zigpy dalej przyjmuje raporty.
@@ -1846,10 +2014,11 @@ class ZigbeeService:
 
     async def switch_from_panel(self, node_id: int, endpoint_id: int, name: str) -> None:
         """Tylko jawne On i Off pojedynczego urządzenia. Bez rolet, Toggle i grup."""
-        if self.settings.radio != "m2s-ncp" or name not in ("On", "Off"):
+        device = self._device(node_id)
+        if (self.settings.radio != "m2s-ncp" or name not in ("On", "Off")
+                or (name == "On" and self._over_limit(device, endpoint_id) is not None)):
             await self.device_command(node_id, endpoint_id, zm.ONOFF, name)
             return
-        device = self._device(node_id)
         key = (str(device.ieee), endpoint_id)
         cluster = self._cluster(device, endpoint_id, zm.ONOFF)
         command = zm.zcl_command(zm.ONOFF, name, None)
@@ -1892,6 +2061,8 @@ class ZigbeeService:
         device = self._device(node_id)
         attrs = (self._pushed.get(node_id) or {}).get("attributes", {})
         command = zm.zcl_command(cluster_id, command_name, payload, {"on": attrs.get(f"{endpoint_id}/6/0")})
+        command = self._limited(command, str(device.ieee), endpoint_id)
+        command = self._on_within_limit(command, device, endpoint_id)
         cluster = self._cluster(device, endpoint_id, command.cluster)
         if command.cluster == zm.COLOR:
             self._reported_white.pop((str(device.ieee), endpoint_id), None)
@@ -1954,9 +2125,11 @@ class ZigbeeService:
             await asyncio.sleep(delay)
             cluster = self._cluster(device, ep, zm.LEVEL)
 
+            def percent(raw: int) -> int:
+                return light.level_to_percent(self._logical_level(ieee, ep, 0, raw))
+
             def matches(value: Any) -> bool:
-                return (isinstance(value, int) and 0 <= value <= light.MAX_LEVEL
-                        and light.level_to_percent(value) == light.level_to_percent(target))
+                return isinstance(value, int) and 0 <= value <= light.MAX_LEVEL and percent(value) == percent(target)
 
             report = cluster.get(0)
             if matches(report):
@@ -1991,6 +2164,8 @@ class ZigbeeService:
         """Zapis ustawienia urządzenia (device_settings.py) podany jak w Matter; ZigbeeError, gdy urządzenie odmówi."""
         device = self._device(node_id)
         endpoint_id, cluster_id, attr_id, zcl_value = zm.zcl_write(attribute_path, value)
+        if cluster_id == zm.LEVEL and attr_id in zm.LEVEL_LIMITED_ATTRS and value is not None:
+            zcl_value = self._raw_level(str(device.ieee), endpoint_id, attr_id, zcl_value)
         cluster = self._cluster(device, endpoint_id, cluster_id)
         what = f"{ieee_of(node_id)} zapis {attribute_path}"
         try:
@@ -2032,7 +2207,10 @@ class ZigbeeService:
             raise ZigbeeError(_describe(err)) from None
         self._mark(str(device.ieee))
         if attr_id in success:
-            return zm.zcl_to_matter(cluster_id, attr_id, _jsonable(success[attr_id]))
+            value = zm.zcl_to_matter(cluster_id, attr_id, _jsonable(success[attr_id]))
+            if cluster_id == zm.LEVEL and attr_id in zm.LEVEL_LIMITED_ATTRS:
+                value = self._logical_level(str(device.ieee), endpoint_id, attr_id, value)
+            return value
         status = _enum_name((failure or {}).get(attr_id))
         if status == "UNSUPPORTED_ATTRIBUTE":
             raise zm.UnsupportedAttribute("urządzenie nie ma tego ustawienia (UNSUPPORTED_ATTRIBUTE)")
@@ -2127,6 +2305,14 @@ class ZigbeeService:
         if group is None:
             raise ZigbeeError(f"brak natywnej grupy Zigbee dla {group_name}")
         command = zm.zcl_command(cluster_id, command_name, payload)
+        if command.cluster == zm.ONOFF and command.name != "off" and self.group_over_limit(group_name):
+            raise ZigbeeError("światło grupy pamięta jasność ponad swoje maksimum - potrzebne osobne polecenia")
+        if command.cluster == zm.LEVEL:
+            if self.group_max_level(group_name) is None:
+                raise ZigbeeError("światła grupy mają różną maksymalną jasność - potrzebują osobnych poleceń")
+            logical = command
+            for ieee, ep in self._members_of(group):  # wspólne ograniczenie = ten sam poziom surowy
+                command = self._limited(logical, ieee, ep)
         if command.cluster == zm.COLOR:
             for key in self._members_of(group):
                 self._reported_white.pop(key, None)
@@ -2211,6 +2397,13 @@ class ZigbeeService:
             raise ZigbeeError(_describe(err)) from None
         self._pushed.pop(node_id, None)
         self._health.pop(str(device.ieee), None)
+        ieee = str(device.ieee)
+        self._forget_levels(ieee)
+        if any(k[0] == ieee for k in self._limits):
+            try:
+                self._save_limits({k: v for k, v in self._limits.items() if k[0] != ieee})
+            except OSError as err:  # urządzenia już nie ma w sieci - usuwanie ma się dokończyć
+                log.error("Zigbee: nie usunięto maksymalnej jasności %s: %s", ieee, err)
         await self.core.zigbee_node(node_id, None)
         log.info("Zigbee: usunięto urządzenie %s", device.ieee)
 
@@ -2223,6 +2416,9 @@ class ZigbeeService:
         with contextlib.suppress(Exception):
             extra["zha"] = json.loads(json.dumps(device.get_diagnostics_json(), default=str))
             extra["zha"].pop("ieee", None)
+        limits = {str(ep): v for (ieee, ep), v in self._limits.items() if ieee == str(device.ieee)}
+        if limits:
+            extra["max_brightness"] = limits  # poziomy w zrzucie są surowe (sprzed przeliczenia dla SUPLA)
         return zm.diagnostics(self._snap(device), extra)
 
     def snapshots(self) -> list[dict[str, Any]]:

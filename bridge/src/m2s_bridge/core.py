@@ -733,10 +733,13 @@ class BridgeCore:
         if dev.type in GROUP_TYPES:
             if command == "Toggle":
                 command = "Off" if self.state_of(dev) == 1 else "On"
+            # Światło pamiętające poziom ponad swoją maksymalną jasność włączamy osobno (zigbee.py).
+            over_limit = getattr(self._zigbee, "group_over_limit", None)
+            apart = command == "On" and over_limit is not None and over_limit(dev.name)
             return await self._fan_out(
                 dev,
                 lambda member: self._invoke(member, ONOFF_CLUSTER, command),
-                lambda _natives: [(ONOFF_CLUSTER, command, None)],
+                lambda _natives: None if apart else [(ONOFF_CLUSTER, command, None)],
             )
         return await self._invoke(dev, ONOFF_CLUSTER, command, panel=panel)
 
@@ -1020,12 +1023,17 @@ class BridgeCore:
         self, group: Device, natives: list[Device], brightness: int | None, temperature: int | None,
         rgb: tuple[int, int, int] | None = None,
     ) -> list[tuple[int, str, dict[str, Any] | None]] | None:
-        """Komendy dla natywnej grupy Zigbee; None, gdy światła potrzebują różnych wartości (zakres bieli)."""
+        """Komendy dla natywnej grupy Zigbee; None, gdy światła potrzebują różnych wartości
+        (zakres bieli, maksymalna jasność)."""
         frames: list[tuple[int, str, dict[str, Any] | None]] = []
         options = {"optionsMask": light.EXECUTE_IF_OFF, "optionsOverride": light.EXECUTE_IF_OFF}
         transition = color_transition = self.transition_of(group)
         if brightness is not None:
             brightness = max(0, min(100, brightness))
+        if brightness:
+            max_level = getattr(self._zigbee, "group_max_level", None)
+            if max_level is not None and max_level(group.name) is None:
+                return None
         if brightness and (rgb is not None or temperature is not None):
             # SUPLA zwykle przesyła pełną parę. Multicast dociera też do lamp chwilowo offline.
             recipients = self._native_members(group, self.members_of(group))

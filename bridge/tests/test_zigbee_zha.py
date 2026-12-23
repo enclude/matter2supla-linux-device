@@ -315,3 +315,11 @@ def test_ms01_zone_status_on_real_cluster():
         assert sensor.values(attributes, "motion", 1, ()) == {"state": int(status)}
     zone.update_attribute(zm.ZONE_TYPE, security.IasZone.ZoneType.Motion_Sensor)
     assert zb.ZigbeeService._ias_missing(fake) == []
+
+
+def test_max_brightness_accepts_zigpy_integers(tmp_path):
+    """Raport i odczyt dają uint8_t (podklasa int), a nie zwykłą liczbę."""
+    service = zb.ZigbeeService(zm.ZigbeeSettings(), None, tmp_path)
+    service._save_limits({("00:11:22:33:44:55:66:02", 1): 50})
+    assert service._logical_level("00:11:22:33:44:55:66:02", 1, 0, t.uint8_t(127)) == 254
+    assert service._logical_level("00:11:22:33:44:55:66:02", 1, 0, t.uint8_t(255)) == 255

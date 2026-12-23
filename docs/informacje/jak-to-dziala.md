@@ -121,7 +121,7 @@ Wpis na liście `devices`: `name` (litery, cyfry, `_`, `-`), opcjonalny `caption
 | `data/matter` | tożsamość kontrolera Matter i parowania | nie |
 | `data/supla` | GUID / AUTHKEY urządzenia SUPLA | nie |
 | `data/bridge` | historia liczników energii `energy.db` ([Wykresy energii](../instrukcja/energia.md)) | nie |
-| `data/zigbee` | sieć Zigbee: baza `zigbee.db` i kopia `coordinator_backup.json`, z kluczem sieci ([Zigbee](../instrukcja/zigbee.md)) | nie |
+| `data/zigbee` | sieć Zigbee: baza `zigbee.db` i kopia `coordinator_backup.json`, z kluczem sieci ([Zigbee](../instrukcja/zigbee.md)), oraz [maksymalna jasność świateł](../instrukcja/kanaly.md#maksymalna-jasność-światła-zigbee) w `level-limits.json` | nie |
 | `backups/` | kopie zapasowe | nie |
 
 ## Porty

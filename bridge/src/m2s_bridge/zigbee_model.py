@@ -444,6 +444,36 @@ def zcl_command(cluster: int, command: str, payload: dict[str, Any] | None, curr
     raise ZigbeeError(f"komenda {command} klastra 0x{cluster:04x} nie jest obsługiwana dla urządzeń Zigbee")
 
 
+# --- maksymalna jasność urządzenia ---------------------------------------------------------------
+# Poziom „logiczny” 1-254 to skala dla core.py, SUPLA i panelu, „surowy” - to, co dostaje i zgłasza lampa.
+
+LEVEL_LIMIT_RANGE = (10, 100)  # procent; 100 = bez ograniczenia
+LEVEL_LIMITED_ATTRS = (0x0000, 0x4000, 0x0011)  # CurrentLevel, StartUpCurrentLevel, OnLevel
+_MAX_LEVEL = 254
+
+
+def limit_level(percent: int) -> int:
+    """Najwyższy surowy poziom lampy z maksymalną jasnością `percent`."""
+    return round(_MAX_LEVEL * percent / 100)
+
+
+def to_raw_level(level: int, limit: int) -> int:
+    """Poziom logiczny -> surowy. 0 i wartości specjalne (0xFF) przechodzą bez zmian.
+
+    Surowe 1 to dla lampy poziom minimalny, przy którym MoveToLevelWithOnOff ją gasi (jak w `zcl_command`),
+    więc przy niskim ograniczeniu poziomy 2 i wyższe nie schodzą poniżej 2."""
+    if limit >= _MAX_LEVEL or not 0 < level <= _MAX_LEVEL:
+        return level
+    return max(min(2, level), round(level * limit / _MAX_LEVEL))
+
+
+def to_logical_level(raw: int, limit: int) -> int:
+    """Poziom surowy -> logiczny; powyżej ograniczenia (np. po pilocie) 254."""
+    if limit >= _MAX_LEVEL or not 0 < raw <= _MAX_LEVEL:
+        return raw
+    return min(_MAX_LEVEL, max(1, round(raw * _MAX_LEVEL / limit)))
+
+
 def _options(payload: dict[str, Any]) -> dict[str, int]:
     if "optionsMask" not in payload:
         return {}

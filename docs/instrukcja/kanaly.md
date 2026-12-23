@@ -78,6 +78,20 @@ W szczegółach kanału, w bloku **Ustawienia w urządzeniu**, są ustawienia za
 
 **Czas przejścia poleceń bramki** (tylko kanały świateł i grup) to ustawienie bramki, nie urządzenia: jak długo trwa płynna zmiana jasności i barwy po poleceniu z SUPLA albo panelu. Domyślnie 0,3 s; „Domyślny” wraca do tej wartości. Zapisuje się w `config/devices.yaml` (pole `transition`, w dziesiątych częściach sekundy) i nie restartuje `supla-device`. Samo włączenie i wyłączenie nie ma czasu przejścia w poleceniu - jego płynność ustawia „Czas włączania i wyłączania” w urządzeniu.
 
+### Maksymalna jasność światła Zigbee
+
+Ustaw **Maksymalną jasność**, gdy światło lub jego zasilacz nie działa stabilnie przy pełnej mocy. Wartość 10-100% dotyczy konkretnego urządzenia Zigbee, także gdy steruje nim grupa. Przy ustawieniu 96% polecenie 100% z SUPLA lub panelu daje 96% w urządzeniu, a niższe wartości są przeliczane proporcjonalnie. SUPLA i panel nadal pokazują 0-100%. „Jasność po włączeniu” i „Jasność po powrocie zasilania” używają tej samej skali.
+
+- W szczegółach grupy każde światło Zigbee ma osobny wiersz. Światło bez ograniczenia zachowuje pełny zakres. Przy różnych ograniczeniach bramka wysyła polecenia jasności do każdego światła osobno.
+- Jeśli światło świeci jaśniej niż nowe maksimum, bramka przyciemnia je raz, zaraz po zapisie. „Przywróć 100%” usuwa ograniczenie i nie zmienia bieżącej jasności.
+- Pilot powiązany bezpośrednio z lampą omija to ustawienie. Jasność powyżej maksimum panel pokazuje jako 100% i jej nie koryguje.
+- Zgaszone światło pamięta poprzednią jasność. Jeśli jest wyższa niż maksimum, zwykłe włączenie z SUPLA lub panelu ustawia jasność na maksimum. Jeśli „Jasność po włączeniu” lub „Jasność po powrocie zasilania” ma wpisaną wartość %, zapisz ją ponownie po ustawieniu ograniczenia.
+- Światła Matter nie mają tej opcji.
+
+Ustawienie zostaje po restarcie i jest w kopii zapasowej bramki. Usunięcie urządzenia z sieci Zigbee je kasuje. Sprawdzone testami na atrapie sieci Zigbee i w Chromium, na sprzęcie niesprawdzone.
+
+### Stan sprawdzenia ustawień
+
 **Stan sprawdzenia:** napisane i sprawdzone testami (atrapa kontrolera Matter na zrzutach prawdziwych żarówek KAJPLATS i gniazdka GRILLPLATS, atrapa sieci Zigbee: brak atrybutu, wartość „poprzednia”, odmowa zapisu, inna wartość po zapisie, brak odpowiedzi, grupa) oraz w prawdziwym Chromium na atrapie łącznika. **Na sprzęcie (2026-12-17, właściciel, żarówka Zigbee Adeo ZBEK-5):** „Po powrocie zasilania” działa w obie strony - ustawione „wyłączona”: po powrocie prądu żarówka zostaje zgaszona, ustawione „włączona”: zapala się; zapis potwierdzony odczytem w ok. 200 ms, żarówka wróciła do sieci w ciągu kilku sekund. Pozostałe ustawienia (jasność i barwa po powrocie zasilania, jasność po włączeniu, czas włączania i wyłączania) żarówka zwraca przy odczycie, ale ich działania nie sprawdzano. Urządzenia Matter i grupy niesprawdzone.
 
 ### Dlaczego jasność po włączeniu mogła spaść ze 100% do kilku procent?

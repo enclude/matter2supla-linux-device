@@ -165,3 +165,69 @@ async def test_settings_read_only_without_password(tmp_path):
         await listener.close()
         await runner.cleanup()
     assert not errors, errors
+
+
+async def test_max_brightness_in_browser(tmp_path):
+    """Pojedyncze światło Zigbee i grupa: osobny wiersz na każde światło, zapis, powrót, wąski ekran."""
+    manager, client, task, runner, listener = await panel(tmp_path, PANEL_PASSWORD)
+    errors: list[str] = []
+    try:
+        lamp = next(d for d in manager.config.devices if d.transport == "zigbee")
+        matter = next(d for d in manager.config.devices if d.transport == "matter")
+        await manager.create_group("Kuchnia", [(lamp.node_id, lamp.endpoint), (matter.node_id, matter.endpoint)])
+        async with playwright_api.async_playwright() as p:
+            try:
+                browser = await p.chromium.launch(executable_path=os.environ.get("M2S_CHROMIUM") or None)
+            except Exception as err:
+                pytest.skip(f"Chromium niedostępny: {err}")
+            page = await browser.new_page(viewport={"width": 412, "height": 1000})
+            page.on("pageerror", lambda err: errors.append(str(err)))
+            base = f"http://127.0.0.1:{listener.ports[0]}"
+            await page.goto(base + "/login")
+            await page.fill("#password", PANEL_PASSWORD)
+            await page.click("button")
+            await page.wait_for_url(base + "/")
+            await page.goto(base + "/#kanaly")
+
+            single = await open_details(page, lamp.caption or lamp.name)
+            row = single.locator(".ds-max")
+            assert await row.count() == 1 and await row.locator("label").inner_text() == "Maksymalna jasność"
+            field = row.locator("input")
+            assert await field.input_value() == "100" and await row.get_by_text("Przywróć").count() == 0
+            await field.fill("5")
+            await row.get_by_role("button", name="Zapisz").click()
+            await wait_js(page, "document.querySelector('.ds-status').textContent.includes('10-100%')")
+            assert manager.zigbee.max_brightness(lamp.node_id, lamp.endpoint) == 100
+            await field.fill("96")
+            await page.wait_for_timeout(2300)   # odświeżenie listy nie kasuje wpisywanej wartości
+            assert await field.input_value() == "96"
+            await field.press("Enter")
+            await wait_js(page, "document.querySelector('.ds-status').textContent.includes('Maksymalna jasność: 96%')")
+            assert manager.zigbee.max_brightness(lamp.node_id, lamp.endpoint) == 96
+
+            other = await open_details(page, matter.caption or matter.name)
+            assert await other.locator(".ds-max").count() == 0   # Matter bez tej opcji
+
+            # Szczegóły światła też wymieniają nazwę grupy, dlatego szukamy po tytule wiersza.
+            group = page.locator(".item").filter(has=page.locator(".title", has_text="Kuchnia")).first
+            await group.get_by_role("button", name="Szczegóły", exact=True).click()
+            await group.locator(".dev-settings").wait_for()
+            row = group.locator(".ds-max")
+            assert await row.count() == 1   # światło Matter z tej grupy nie ma wiersza
+            assert (lamp.caption or lamp.name) in await row.locator("label").inner_text()
+            assert await row.locator("input").input_value() == "96"
+            assert "Pilot powiązany" in await group.locator(".dev-settings").inner_text()
+            for width in (320, 412, 1280):
+                await page.set_viewport_size({"width": width, "height": 1000})
+                assert await page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), width
+                if os.environ.get("M2S_SHOTS"):
+                    await group.locator(".dev-settings").screenshot(path=f"{os.environ['M2S_SHOTS']}/max-{width}.png")
+            await row.get_by_role("button", name="Przywróć 100%").click()
+            await wait_js(page, "[...document.querySelectorAll('.ds-status')].some(e => e.textContent.includes('bez ograniczenia'))")
+            assert manager.zigbee.max_brightness(lamp.node_id, lamp.endpoint) == 100
+            await browser.close()
+    finally:
+        task.cancel()
+        await listener.close()
+        await runner.cleanup()
+    assert not errors, errors
