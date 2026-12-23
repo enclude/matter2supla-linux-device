@@ -169,7 +169,7 @@ async def test_light_becomes_channel_by_default(tmp_path):
         "type": "MatterLight",
         "name": dev.name,
         "channel_number": 0,
-        "initial_caption": "Światło",
+        "initial_caption": "KAJPLATS E27 WS globe 1521lm",  # nazwa z panelu
         "state_topic": "m2s/3/1/light_cct/state",
         "set_topic": "m2s/3/1/light_cct/set",
         "expiration_time_sec": 120,
