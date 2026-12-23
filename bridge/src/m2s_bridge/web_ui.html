@@ -1287,7 +1287,7 @@
   <div class="tab" id="tab-aktualizacje" hidden>
   <section id="gw-section">
     <h2>Wersja bramki</h2>
-    <p class="lead" id="gw-info"></p>
+    <p class="lead" id="gw-info" role="status"></p>
     <div class="actions" style="justify-content:flex-start; flex-wrap:wrap; margin-bottom:12px">
       <button type="button" id="gw-update" class="primary">Aktualizuj…</button>
       <button type="button" id="gw-check">Sprawdź teraz</button>
@@ -1304,7 +1304,7 @@
       <p>Wersje rozwojowe wymagają ręcznej aktualizacji. Niezależnie od aktualizacji host restartuje działający łącznik we wtorki między 02:30 a 04:00. Jeśli trwa kopia zapasowa lub inne zadanie serwisowe, host pomija restart.</p>
     </details>
     <details class="more" id="gw-log-box"><summary>Dziennik ostatniej aktualizacji</summary><pre id="gw-log"></pre></details>
-    <div id="gw-history"></div>
+    <details class="more" id="gw-history-box" hidden><summary>Ostatnie aktualizacje bramki <span id="gw-history-count"></span></summary><div id="gw-history"></div></details>
   </section>
   <section>
     <h2>Aktualizacje urządzeń</h2>
@@ -1319,10 +1319,7 @@
     <div id="ota-job"></div>
     <div id="ota-zigbee-job"></div>
     <div id="ota-devices"><p class="empty">Wczytywanie…</p></div>
-  </section>
-  <section>
-    <h2>Ostatnie aktualizacje</h2>
-    <div id="ota-history"><p class="empty">Brak.</p></div>
+    <details class="more" id="ota-history-box" hidden><summary>Ostatnie aktualizacje <span id="ota-history-count"></span></summary><div id="ota-history"></div></details>
   </section>
   </div>
 
@@ -3786,6 +3783,7 @@ function gwEntryText(e) {
   const jump = `${e.from || "?"} → ${e.to || "?"}`;
   let text = `${gwWhen(e.finished || e.started)}: ${jump}, ${GW_STATE[e.state] || e.state}`;
   if (e.message && e.state !== "ok") text += ` - ${e.message}`;
+  if (e.backup) text += ` · kopia sprzed aktualizacji: ${e.backup}`;
   return text;
 }
 
@@ -3795,11 +3793,19 @@ function renderGatewayUpdate(state) {
   gwLost = false;
   const v = state.version || {};
   if (gwPageVersion === null) gwPageVersion = v.current || "";
-  const info = [`Zainstalowana: ${gw.current || "?"}`];
-  info.push(gw.latest ? `najnowsze wydanie: ${gw.latest}` : "najnowsze wydanie: nie sprawdzono");
-  if (gw.available) info.push("dostępna aktualizacja");
-  $("gw-info").textContent = info.join(" · ");
+  const active = gw.pending || gw.running;
+  const upToDate = !!(gw.release && gw.latest && !gw.available && !active);
+  const info = [];
+  if (upToDate) {
+    info.push(`Bramka jest aktualna (${gw.current})`);
+    if (gw.last && gw.last.state === "ok" && gw.last.to === gw.current && gw.last.finished) info.push(`zaktualizowano ${gwWhen(gw.last.finished)}`);
+  } else {
+    info.push(`Zainstalowana: ${gw.current || "?"}`, gw.latest ? `najnowsze wydanie: ${gw.latest}` : "najnowsze wydanie: nie sprawdzono");
+    if (gw.available) info.push("dostępna aktualizacja");
+  }
+  actionText($("gw-info"), info.join(" · "));
   const button = $("gw-update");
+  button.hidden = !gw.available && !active;   // bez nowszej wersji wystarcza wiersz stanu
   button.disabled = !gw.can_update || busy;
   button.textContent = gw.available && gw.latest ? `Aktualizuj do ${gw.latest}…` : "Aktualizuj…";
   const automatic = gw.auto_update;
@@ -3813,7 +3819,8 @@ function renderGatewayUpdate(state) {
   }
   // Wyjaśnienie, gdy przycisk nie działa; polecenie dla hosta, gdy trzeba coś na nim włączyć.
   const hint = $("gw-hint");
-  if (gw.can_update || !gw.reason || gw.reason === "zainstalowana wersja jest aktualna" || gw.running || gw.pending) {
+  const unchecked = gw.supported && gw.release && !gw.latest && state.auth;   // to samo mówi wiersz stanu
+  if (gw.can_update || !gw.reason || upToDate || unchecked || active) {
     hint.replaceChildren();
   } else {
     const box = el("div", "notice", gw.reason + ". ");
@@ -3837,15 +3844,14 @@ function renderGatewayUpdate(state) {
     notice(status, "ok", `Aktualizacja ${last.from || "?"} → ${last.to || "?"} w toku: ${last.phase || "przygotowanie"}. Panel zniknie na mniej więcej minutę i wróci sam - nie zamykaj strony.`);
   } else if (refused && refused.time >= ((last && (last.finished || last.started)) || 0)) {
     notice(status, "bad", `Host odrzucił zlecenie (${gwWhen(refused.time)}): ${refused.message}`);
-  } else if (last && last.state === "ok") {
+  } else if (last && last.state === "ok" && gwPageVersion && v.current && v.current !== gwPageVersion) {
+    // Tylko po aktualizacji w trakcie oglądania strony. Wcześniejsze są w wierszu stanu i w historii.
     const box = el("div", "notice ok", `Zaktualizowano ${last.from || "?"} → ${last.to || "?"} (${gwWhen(last.finished)}).` +
       (last.backup ? ` Kopia sprzed aktualizacji: ${last.backup}.` : ""));
-    if (gwPageVersion && v.current && v.current !== gwPageVersion) {
-      const reload = el("button", null, "Odśwież stronę");
-      reload.type = "button";
-      reload.onclick = () => location.reload();
-      box.append(" Panel jest już w nowej wersji. ", reload);
-    }
+    const reload = el("button", null, "Odśwież stronę");
+    reload.type = "button";
+    reload.onclick = () => location.reload();
+    box.append(" Panel jest już w nowej wersji. ", reload);
     status.replaceChildren(box);
   } else if (last && (last.state === "rolled_back" || last.state === "error")) {
     const text = last.state === "rolled_back"
@@ -3856,8 +3862,9 @@ function renderGatewayUpdate(state) {
     notice(status, "ok", null);
   }
   const history = (gw.history || []).slice(0, 5);
-  $("gw-history").replaceChildren(...(history.length ? [el("h3", null, "Ostatnie aktualizacje bramki")] : []),
-    ...history.map((e) => {
+  $("gw-history-box").hidden = !history.length;
+  $("gw-history-count").textContent = `(${history.length})`;
+  $("gw-history").replaceChildren(...history.map((e) => {
       const row = el("div", "row");
       row.append(el("div", e.state === "ok" ? "meta" : "meta warn", gwEntryText(e)));
       return row;
@@ -8023,7 +8030,17 @@ function listBlock(items) {
 }
 
 // --- Aktualizacje urządzeń ----------------------------------------------------------------------
-const otaUi = { data: null, busy: false, zbSettingsKey: null };
+const otaUi = { data: null, busy: false, zbSettingsKey: null, newest: undefined };
+
+function otaSummary(devices) {
+  // Jedna linia o wyniku sprawdzenia. „Brak nowszych” tylko dla urządzeń, które naprawdę sprawdzono.
+  const supported = devices.filter((d) => d.supported);
+  if (!supported.length) return "";
+  const offers = supported.filter((d) => d.offer).length;
+  const unknown = supported.filter((d) => !d.offer && (!d.checked || d.check_error)).length;
+  if (unknown === supported.length) return supported.some((d) => d.check_error) ? "sprawdzenie nie dało wyniku" : "nie sprawdzono jeszcze żadnego urządzenia";
+  return (offers ? `dostępne aktualizacje: ${offers}` : "brak nowszych wersji") + (unknown ? `, bez wyniku sprawdzenia: ${unknown}` : "");
+}
 
 async function otaLoad(periodic = false) {
   if ($("tab-aktualizacje").hidden) return;
@@ -8263,9 +8280,9 @@ function otaRender() {
   const zb = data.zigbee || null;
   $("ota-check-all").disabled = readOnly() || otaUi.busy || data.check_all_running || (zb && zb.check_all_running) || (!lastState.matter_connected && !(zb && zb.running));
   $("ota-check-all").textContent = data.check_all_running || (zb && zb.check_all_running) ? "Sprawdzanie…" : "Sprawdź wszystkie";
-  const info = [];
+  const info = [otaSummary(data.devices || [])].filter(Boolean);
   if (!data.enabled) info.push("codzienne sprawdzanie wyłączone (update_check: false)");
-  if (data.last_check_all) info.push(`ostatnio: ${otaWhen(data.last_check_all)}`);
+  if (data.last_check_all) info.push(`ostatnie sprawdzenie: ${otaWhen(data.last_check_all)}`);
   $("ota-info").textContent = info.join(" · ");
   if (!$("ota-status").querySelector(".bad")) notice($("ota-status"), "warn", data.error || (zb && zb.error) || null);
   otaZigbeeSettings(zb);
@@ -8344,7 +8361,15 @@ function otaRender() {
     }));
   }
   const history = data.history || [];
-  $("ota-history").replaceChildren(...(history.length ? history.map((r) => {
+  $("ota-history-box").hidden = !history.length;
+  $("ota-history-count").textContent = `(${history.length})`;
+  // Zwinięta, ale świeży wynik i ostatnie niepowodzenie mają być widoczne bez szukania.
+  const newest = history.length ? `${history[0].node_id}/${history[0].finished}` : "";
+  if (newest !== otaUi.newest) {
+    if (newest && (otaUi.newest !== undefined || !history[0].ok)) $("ota-history-box").open = true;
+    otaUi.newest = newest;
+  }
+  $("ota-history").replaceChildren(...history.map((r) => {
     const row = el("div", "row");
     row.style.gridTemplateColumns = "1fr";
     const info = el("div");
@@ -8354,7 +8379,7 @@ function otaRender() {
     info.append(el("div", r.ok ? "meta" : "meta err", `${otaWhen(r.finished)} · ${r.message}${r.from_string ? ` (było: ${r.from_string})` : ""}`));
     row.append(info);
     return row;
-  }) : [el("p", "empty", "Brak.")]));
+  }));
 }
 
 $("ota-check-all").addEventListener("click", () => otaAct(() => post("/api/device-updates/check", {}), $("ota-status")));

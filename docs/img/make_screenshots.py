@@ -1024,6 +1024,16 @@ async def main() -> None:
             await phone.context.close()
 
         await shot("aktualizacje", "#gw-section", "panel-wersja")
+        if wanted("wersja-aktualna"):
+            done = {"state": "ok", "from": "0.9.0", "to": "0.9.1", "requested": NOW - 86500, "started": NOW - 86460,
+                    "finished": NOW - 86400, "phase": "", "message": "", "backup": None}
+            current = await open_page(1320, 640, state_overrides={
+                "gateway_update": {**STATE["gateway_update"], "current": "0.9.1", "available": False, "can_update": False,
+                                   "reason": "zainstalowana wersja jest aktualna", "last": done, "history": [done]},
+                "version": {**STATE["version"], "current": "0.9.1", "update_available": False}})
+            await login(current)
+            await shot("aktualizacje", "#gw-section", "panel-wersja-aktualna", current)
+            await current.context.close()
         if wanted("aktualizacje"):
             await open_tab(page, "aktualizacje")
             await page.wait_for_selector("#ota-devices button")

@@ -98,9 +98,13 @@ Po `docker compose up -d bridge` łącznik przestaje okresowo odpytywać o wydan
 
 ![Wersja bramki i aktualizacja z panelu (przykładowe dane)](../img/panel-wersja.png)
 
-Zakładka „Ustawienia” → „Aktualizacje”, sekcja **„Wersja bramki”**: zainstalowana wersja, najnowsze wydanie, przyciski „Aktualizuj do X…” i „Sprawdź teraz”, postęp, wynik, dziennik ostatniej aktualizacji i lista ostatnich prób. Pod spodem działa ten sam `host/update.sh` co z konsoli - z kopią zapasową przed zmianami i samoczynnym wycofaniem przy błędzie.
+Zakładka „Ustawienia” → „Aktualizacje”, sekcja **„Wersja bramki”**: zainstalowana wersja, najnowsze wydanie, przyciski „Aktualizuj do X…” i „Sprawdź teraz”, postęp, wynik, dziennik ostatniej aktualizacji i zwinięta lista „Ostatnie aktualizacje bramki”. Pod spodem działa ten sam `host/update.sh` co z konsoli - z kopią zapasową przed zmianami i samoczynnym wycofaniem przy błędzie.
 
 **Stan sprawdzenia:** napisane i sprawdzone testami - łącznik (zlecenie, warunki przycisku, wrogi plik stanu), skrypty hosta w drzewach w `/tmp` z atrapami (`docker`, `curl`, `git`, `systemctl`, bez prawdziwego roota), przebieg w panelu w Chromium (okno potwierdzenia, postęp, zniknięcie łącznika w trakcie, powrót w nowej wersji). **Na prawdziwym hoście nieuruchomione** - wymaga instalacji z wydania i nowszego wydania do zainstalowania.
+
+Gdy nie ma nowszego wydania, zamiast przycisku „Aktualizuj” jest jedna linia, np. „Bramka jest aktualna (0.9.1)”, z datą ostatniej aktualizacji. Komunikat o udanej aktualizacji widać tylko na stronie otwartej w jej trakcie. Potem wynik i nazwę kopii znajdziesz na liście. Komunikat o nieudanej lub odrzuconej aktualizacji pozostaje widoczny.
+
+![Wersja bramki bez dostępnej aktualizacji (przykładowe dane)](../img/panel-wersja-aktualna.png)
 
 ### Włączenie
 
@@ -368,6 +372,7 @@ Zakładka „Ustawienia” → „Aktualizacje” w panelu pokazuje wersję firm
 ![Panel WWW - aktualizacje urządzeń](../img/panel-aktualizacje.png)
 
 - **Sprawdzanie.** Przycisk „Sprawdź” przy urządzeniu albo „Sprawdź wszystkie”. Łącznik pyta kontroler (`check_node_update`). Wynik to wersja dostępna w DCL, nowsza od zainstalowanej, z odnośnikiem do opisu wersji, jeśli producent go podał. Raz na dobę (pierwszy raz 15 min po starcie) łącznik sprawdza wszystkie urządzenia sam i **tylko informuje**: plakietka na zakładce i powiadomienie „aktualizacje urządzeń” ([Powiadomienia](powiadomienia.md)), raz dla każdej nowej wersji. Wyłącznik jest ten sam co dla wersji bramki: `update_check: false`.
+- **Stan w jednej linii.** Obok „Sprawdź wszystkie” panel podaje liczbę dostępnych aktualizacji albo „brak nowszych wersji”. Osobno liczy urządzenia bez wyniku sprawdzenia.
 - **Aktualizacja.** Przycisk „Aktualizuj” i potwierdzenie. Okno ostrzega, że urządzenie może być niedostępne przez kilka minut, a urządzenia na baterii aktualizują się wolno (do kilku godzin) i przy słabej baterii mogą przerwać. Łącznik wysyła `update_node`. Kontroler sam z siebie nie aktualizuje niczego: domyślnie nie ogłasza się urządzeniom jako dostawca i czeka na zgodę.
 
   ![Panel WWW - potwierdzenie aktualizacji](../img/panel-aktualizacje-potwierdzenie.png)
@@ -379,7 +384,7 @@ Zakładka „Ustawienia” → „Aktualizacje” w panelu pokazuje wersję firm
     - zostało usunięte,
     - minęły 3 godziny.
 
-    Wynik trafia do listy „Ostatnie aktualizacje” i do powiadomień.
+    Wynik trafia do zwiniętej listy „Ostatnie aktualizacje” i do powiadomień. Lista rozwija się sama po nowym wyniku i wtedy, gdy ostatnia aktualizacja się nie powiodła.
 - **Jedna naraz.** Łącznik nie zleci drugiej aktualizacji, dopóki trwa pierwsza. Nie zleci jej też, gdy inne urządzenie samo pobiera albo instaluje firmware.
 - **Restart w trakcie.** Bieżąca aktualizacja jest zapisana w `config/device-updates.json`, więc restart łącznika jej nie gubi. Po utracie połączenia z kontrolerem łącznik czeka na powrót i dalej śledzi urządzenie: restart kontrolera nie przerywa aktualizacji po stronie urządzenia.
 

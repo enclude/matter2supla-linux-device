@@ -112,10 +112,26 @@ async def test_gateway_update_button_flow(tmp_path):
             status = await page.locator("#gw-status").inner_text()
             assert "m2s-backup-20261218-101010.tar.gz" in status
             assert await page.locator("#gw-status button", has_text="Odśwież stronę").count() == 1
-            assert "zaktualizowano" in await page.locator("#gw-history").inner_text()
-            assert await page.locator("#gw-update").is_disabled()
+            # nic do aktualizacji: jedna linia stanu bez przycisku, historia zwinięta
+            assert (await page.locator("#gw-info").inner_text()).startswith("Bramka jest aktualna (0.7.0) · zaktualizowano ")
+            assert await page.locator("#gw-update").is_hidden()
+            assert await page.locator("#gw-hint").inner_text() == ""
+            assert await page.locator("#gw-history").is_hidden()
+            await page.click("#gw-history-box summary")
+            history = await page.locator("#gw-history").inner_text()
+            assert "zaktualizowano" in history and "m2s-backup-20261218-101010.tar.gz" in history
+            await page.wait_for_timeout(2500)
+            assert await page.locator("#gw-history").is_visible()   # odświeżanie nie zwija historii
             await page.click("#gw-log-box summary")
             await wait_js(page, text_of("gw-log") + ".includes('Aktualizacja zakończona')")
+            # po wczytaniu nowej strony dawny sukces nie jest już banerem
+            await page.reload()
+            await wait_js(page, text_of("gw-info") + ".includes('Bramka jest aktualna')")
+            assert await page.locator("#gw-status").inner_text() == ""
+            # nieudana aktualizacja nadal ma komunikat, także gdy nie ma nowszego wydania
+            bad = {**ok, "state": "error", "message": "brak miejsca na dysku"}
+            (cfg / gu.STATUS_NAME).write_text(json.dumps({"version": 1, "last": bad, "refused": None, "history": [bad]}))
+            await wait_js(page, text_of("gw-status") + ".includes('brak miejsca na dysku')")
             await browser.close()
     finally:
         await stop_panel(runner, listener)

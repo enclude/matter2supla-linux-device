@@ -103,6 +103,7 @@ async def test_zigbee_updates_tab(tmp_path):
             await page.locator("#ota-zigbee-job button", has_text="Przerwij").click()
             await wait_js(page, "document.querySelector('#ota-history').textContent.includes('przerwana w panelu')")
             assert service.job is None
+            assert await page.locator("#ota-history").is_visible()   # świeży wynik rozwija historię
             # plik właściciela: wybór pliku, opis z nagłówka, aktualizacja z pliku
             async with page.expect_file_chooser() as chooser_info:
                 await bulb.locator("button", has_text="Plik…").click()
@@ -137,6 +138,22 @@ async def test_zigbee_updates_read_only(tmp_path):
             for i in range(await buttons.count()):
                 assert await buttons.nth(i).is_disabled()
             assert await page.locator("#ota-check-all").is_disabled()
+            assert await page.locator("#ota-info").inner_text() == "nie sprawdzono jeszcze żadnego urządzenia"
+            assert await page.locator("#ota-history-box").is_hidden()
+            lines = await page.evaluate("""() => {
+                const d = (o) => ({supported: true, checked: 1, offer: null, check_error: null, ...o});
+                return [[d()], [d(), d({offer: {}})], [d(), d({check_error: "x"})], [d({supported: false})], [d({check_error: "x"})]].map(otaSummary);
+            }""")
+            assert lines == ["brak nowszych wersji", "dostępne aktualizacje: 1",
+                             "brak nowszych wersji, bez wyniku sprawdzenia: 1", "", "sprawdzenie nie dało wyniku"]
+            # Wcześniejszy udany wynik zostaje zwinięty, nieudany jest widoczny.
+            shown = await page.evaluate("""() => [true, false].map((ok) => {
+                otaUi.newest = undefined; $("ota-history-box").open = false;
+                otaUi.data = {...otaUi.data, history: [{node_id: "1", label: "Lampa", ok, message: "wynik", finished: 1}]};
+                otaRender();
+                return [$("ota-history-box").hidden, $("ota-history-box").open];
+            })""")
+            assert shown == [[False, False], [False, True]]
             assert backend.checks == []
             await browser.close()
     finally:
