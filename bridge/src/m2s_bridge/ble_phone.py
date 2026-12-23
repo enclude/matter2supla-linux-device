@@ -151,6 +151,26 @@ class BlePhoneRelay:
         self.started: float | None = None
         self.peer: str | None = None
         self.last_command: str | None = None
+        self.lost = False                      # Bluetooth zerwany nie na polecenie kontrolera
+        self._released = False                 # kontroler sam zlecił rozłączenie
+        self._connect_id: Any = None           # id ostatniego polecenia `connect`
+
+    def forget(self) -> None:
+        """Nowe parowanie bez telefonu: wynik poprzedniej sesji już go nie dotyczy."""
+        if not self.active:
+            self.lost = False
+
+    def _from_phone(self, message: dict[str, Any]) -> None:
+        if message.get("event") == "disconnected":
+            self.lost = self.lost or not self._released
+        elif self._connect_id is not None and message.get("id") == self._connect_id and message.get("success") is True:
+            self.lost = self._released = False
+
+    def _from_controller(self, message: dict[str, Any]) -> None:
+        if message.get("command") == "connect":
+            self._connect_id = message.get("id")
+        elif message.get("command") == "disconnect":
+            self._released = True
 
     @property
     def active(self) -> bool:
@@ -158,7 +178,7 @@ class BlePhoneRelay:
 
     def view(self) -> dict[str, Any]:
         return {"active": self.active, "since": int(self.started) if self.started else None,
-                "last_command": self.last_command}
+                "last_command": self.last_command, "lost": self.lost}
 
     async def run(self, phone: Any, peer: str | None) -> str:
         """`phone` to aiohttp WebSocketResponse (po prepare). Zwraca powód zakończenia (do dziennika)."""
@@ -170,6 +190,7 @@ class BlePhoneRelay:
             return "zajęte"
         async with self._lock:
             self.started, self.peer, self.last_command = time.time(), peer, None
+            self.lost, self._released, self._connect_id = False, False, None
             try:
                 upstream = await websockets.connect(self.url, max_size=MAX_FRAME, open_timeout=10,
                                                     ping_interval=None)
@@ -186,10 +207,12 @@ class BlePhoneRelay:
                         if len(msg.data) > MAX_FRAME:
                             return "za duża ramka z telefonu"
                         try:
-                            if not isinstance(json.loads(msg.data), dict):
-                                return "błędny JSON z telefonu"
+                            message = json.loads(msg.data)
                         except ValueError:
                             return "błędny JSON z telefonu"
+                        if not isinstance(message, dict):
+                            return "błędny JSON z telefonu"
+                        self._from_phone(message)
                         await upstream.send(msg.data)
                     elif msg.type == WSMsgType.BINARY:
                         data = msg.data
@@ -204,9 +227,11 @@ class BlePhoneRelay:
                 async for data in upstream:
                     if isinstance(data, str):
                         try:
-                            command = json.loads(data).get("command")
+                            message = json.loads(data)
+                            command = message.get("command")
                         except (ValueError, AttributeError):
-                            command = None
+                            message, command = {}, None
+                        self._from_controller(message)
                         if command in COMMAND_LOG:
                             self.last_command = command
                             log.info("bluetooth telefonu: kontroler zleca %s", command)
@@ -235,4 +260,6 @@ class BlePhoneRelay:
                     await phone.close()
                 log.info("bluetooth telefonu: sesja zakończona (%s)", reason)
                 self.started = None
+                # Koniec sesji to też koniec Bluetootha. Panel pokazuje to tylko w trakcie parowania.
+                self.lost = self.lost or not self._released
             return reason

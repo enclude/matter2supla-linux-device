@@ -1112,6 +1112,18 @@ async def main() -> None:
                 await page.select_option("#report-node", "4", timeout=5000)
                 await page.locator("section:has(#report-prepare)").screenshot(path=OUT / "panel-diagnostyka.png")
 
+        if wanted("ble-przerwane"):
+            phone = await open_page(412, 915, mobile=True, state_overrides={
+                "commission": {"running": True, "message": "Parowanie trwa (do kilku minut)…", "error": None},
+                "server": {**STATE["server"], "bluetooth": False, "ble_proxy": True},
+                "ble_phone": {"active": True, "since": int(NOW), "last_command": "connect", "lost": True}})
+            await phone.add_init_script("Object.defineProperty(navigator, 'bluetooth', {value: {}})")
+            await login(phone)
+            await open_tab(phone, "parowanie")
+            await phone.locator("#commission-status .notice").wait_for()
+            await shot("parowanie", "#commission-status", "panel-ble-przerwane", phone)
+            await phone.context.close()
+
         if any(wanted(name) for name in ("telefon", "energia-telefon", "menu", "ble-telefon")):
             phone = await open_page(412, 915, mobile=True)
             if wanted("ble-telefon"):

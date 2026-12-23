@@ -116,6 +116,7 @@ Dodatkowo:
 - `GET /api/ble-phone/ws` (WebSocket): wymaga zalogowanej sesji, hasła panelu, nagłówka `Origin` zgodnego z adresem panelu (połączenie WebSocket to GET, więc strażnik CSRF go nie obejmuje) i trybu pośrednika w kontrolerze. Jedna sesja naraz (druga dostaje 409), najwyżej 15 minut, heartbeat 15 s.
 - Ramki przechodzą bez zmian; od telefonu łącznik przyjmuje tylko obiekty JSON i ramki binarne `0x02`/`0x03` (≤ 64 KB) - inna ramka kończy sesję. Do dziennika trafiają tylko nazwy poleceń (`start_scan`, `connect`, ...), bez treści.
 - `POST /api/ble-phone/advert {code}` zwraca dane `fff6` z kodu; stan sesji w `/api/state` (`ble_phone`).
+- `ble_phone.lost` oznacza Bluetooth zerwany nie na polecenie kontrolera: zdarzenie `disconnected` bez wcześniejszego `disconnect` albo koniec sesji telefonu. Udane ponowne `connect` i nowe parowanie zerują pole. Panel używa go tylko w trakcie parowania.
 - Thread dataset i Wi-Fi przekazuje urządzeniu kontroler, jak przy Bluetooth serwera - przez kanał PASE, którego przeglądarka nie odczyta.
 
 ## Strona (zakładka „Parowanie”)
@@ -126,6 +127,7 @@ Kolejność po „Sparuj” w trybie telefonu: `requestDevice` (gest) → Wake L
 - `connect`: tylko adres wybranego urządzenia (inny = `device_not_found`), uchwyt 1.
 - `write_and_subscribe`: najpierw nasłuch `characteristicvaluechanged` na C2, potem zapis C1, potem `startNotifications()`, potem odpowiedź.
 - Ramki `0x01`: kolejka zapisów C1 jeden po drugim; błąd zapisu = rozłączenie i zdarzenie `disconnected`.
+- `gattserverdisconnected` bez polecenia `disconnect`: strona od razu pokazuje zerwanie i czeka na wynik kontrolera, niczego nie przerywa. Zerwanie po przekazaniu danych sieci bywa normalne. W `ControllerCommissioningFlow` z matter.js (sprawdzone w obrazie `matterjs-server`) utrata BLE przy `connectNetwork` prowadzi do kroku `Reconnect`, w którym kontroler do 5 minut szuka urządzenia już przez sieć (CASE). Strona nie wie, na którym etapie jest kontroler, więc komunikat obejmuje oba przypadki.
 - Wiersz diagnostyki: bezpieczny kontekst, Web Bluetooth, `getAvailability()`, `watchAdvertisements`, `maxWriteWithoutResponseSize`, Wake Lock.
 
 ## Pomiary na sprzęcie (2026-12-17)

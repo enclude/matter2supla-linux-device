@@ -3982,6 +3982,20 @@ function renderMatterDevices(state) {
 }
 $("matter-dev-filter").addEventListener("input", () => renderMatterDevices(lastState));
 
+// Zerwanie Bluetootha nie kończy parowania: po przekazaniu sieci urządzenie może przejść na Thread lub Wi-Fi.
+const BLE_LOST = "Połączenie Bluetooth z urządzeniem zostało przerwane. Bramka czeka na wynik od kontrolera. " +
+  "Jeśli urządzenie dostało już dane sieci, może dokończyć parowanie bez Bluetootha. " +
+  "Jeśli nie, kontroler ponowi połączenie albo zgłosi błąd.";
+function renderCommission(state) {
+  const c = state.commission;
+  // Własna sesja wie o zerwaniu od razu, stan z łącznika obejmuje też inne karty i ponowne wczytanie strony.
+  const lost = c.running && (phoneSession ? phoneSession.lost : !!(state.ble_phone && state.ble_phone.lost));
+  $("commission-button").disabled = c.running || !state.matter_connected;
+  $("commission-button").textContent = lost ? "Czekanie na kontroler…" : c.running ? "Parowanie trwa…" : "Sparuj";
+  if (lost) notice($("commission-status"), "warn", BLE_LOST);
+  else notice($("commission-status"), c.error ? "bad" : "ok", c.error ? "Parowanie nie powiodło się: " + c.error : (c.message || state.identity_message));
+}
+
 function render(state) {
   lastState = state;
   clearOutdatedSwitchErrors(state);
@@ -4028,10 +4042,7 @@ function render(state) {
     $("supla-mail").value = state.supla.mail || "";
   }
 
-  const c = state.commission;
-  $("commission-button").disabled = c.running || !state.matter_connected;
-  $("commission-button").textContent = c.running ? "Parowanie trwa…" : "Sparuj";
-  notice($("commission-status"), c.error ? "bad" : "ok", c.error ? "Parowanie nie powiodło się: " + c.error : (c.message || state.identity_message));
+  renderCommission(state);
   const anyBle = state.server.bluetooth || state.server.ble_proxy;
   $("commission-hint").textContent = anyBle ? "" :
     "Kontroler nie ma Bluetootha - można parować tylko urządzenia, które są już w sieci.";
@@ -5276,6 +5287,8 @@ function renderBleMode(state) {
   }
   $("ble-filter-label").hidden = !(state.server.ble_proxy && s.secure && s.bluetooth);
   if (phoneSession && !state.commission.running && Date.now() - phoneSession.started > 5000) {
+    // Komunikaty z przebiegu („Trwa parowanie…”) po wyniku są nieaktualne. Przyczyna zerwania pomaga przy błędzie.
+    if (!(state.commission.error && phoneSession.reason)) notice($("ble-phone-status"), "ok", null);
     phoneSession.close(); phoneSession = null;
   }
 }
@@ -5302,6 +5315,13 @@ class PhoneBle {
     this.chars = {}; this.subscribed = new Set(); this.writeTarget = null;
     this.chain = Promise.resolve(); this.scanTimer = null; this.connected = false;
     this.started = Date.now(); this.closed = false; this.wakeLock = null; this.realAdvert = false;
+    this.lost = false; this.released = false; this.reason = "";
+  }
+  linkLost(text) {
+    // Bez przerywania parowania - o wyniku decyduje kontroler.
+    this.lost = true;
+    this.status(text + (this.reason ? " " + this.reason : ""), "warn");
+    if (lastState.commission) renderCommission(lastState);
   }
   status(text, kind) { notice(this.box, kind || "ok", text); }
   run(fn) { const p = this.chain.then(fn); this.chain = p.catch(() => {}); return p; }   // jedna operacja GATT naraz
@@ -5386,8 +5406,12 @@ class PhoneBle {
         if (args.address !== this.device.id) throw bleError("device_not_found", "to nie jest urządzenie wybrane na telefonie");
         return this.run(async () => {
           this.status("Łączenie z urządzeniem przez Bluetooth telefonu…");
-          this.server = await withTimeout(this.device.gatt.connect(), args.timeout || 30000, "connection_failed");
-          this.connected = true;
+          try { this.server = await withTimeout(this.device.gatt.connect(), args.timeout || 30000, "connection_failed"); }
+          catch (err) {
+            this.status("Nie udało się połączyć z urządzeniem przez Bluetooth: " + err.message, "warn");
+            throw err;
+          }
+          this.connected = true; this.lost = this.released = false; this.reason = "";
           const max = this.server.maxWriteWithoutResponseSize;
           this.mtu = typeof max === "number" && max >= 20 ? Math.min(max + 3, 247) : 23;
           this.status("Połączono z urządzeniem (MTU " + this.mtu + "). Trwa parowanie - nie wygaszaj ekranu…");
@@ -5450,6 +5474,8 @@ class PhoneBle {
         return { mtu: this.mtu };
       case "disconnect":
         clearInterval(this.scanTimer); this.scanTimer = null;
+        this.released = true;
+        if (!this.lost) this.status("Kontroler zakończył połączenie Bluetooth. Bramka czeka na wynik parowania…");
         if (this.device.gatt.connected) this.device.gatt.disconnect();
         this.connected = false;
         return {};
@@ -5462,7 +5488,7 @@ class PhoneBle {
       if (!this.writeTarget || !this.connected) return;
       try { await this.writeTarget.writeValueWithResponse(bytes); }
       catch (err) {
-        this.status("Zapis do urządzenia nie powiódł się: " + err.message, "bad");
+        this.reason = "Zapis do urządzenia nie powiódł się: " + err.message;
         if (this.device.gatt.connected) this.device.gatt.disconnect(); else this.onGattDisconnected();
       }
     });
@@ -5471,11 +5497,15 @@ class PhoneBle {
     if (!this.connected) return;
     this.connected = false;
     this.send({ event: "disconnected", data: { connection_handle: this.handle, reason: "rozłączone przez telefon" } });
+    if (!this.released && !this.closed) this.linkLost("Bluetooth: połączenie z urządzeniem przerwane.");
   }
   onClose() {
     clearInterval(this.scanTimer); this.scanTimer = null;
-    if (!this.closed) this.status("Połączenie z łącznikiem zostało zamknięte.", lastState.commission && lastState.commission.running ? "bad" : "ok");
+    if (this.closed) return;
     this.close();
+    if (!(lastState.commission && lastState.commission.running)) this.status("Połączenie z łącznikiem zostało zamknięte.");
+    else if (this.released) this.status("Połączenie z łącznikiem zostało zamknięte. Bramka czeka na wynik parowania…");
+    else this.linkLost("Połączenie z łącznikiem zostało zamknięte, więc Bluetooth tej przeglądarki już nie działa.");
   }
   close() {
     if (this.closed) return;
@@ -5519,7 +5549,7 @@ document.addEventListener("visibilitychange", async () => {
   if (!phoneSession) return;
   if (document.visibilityState === "visible" && navigator.wakeLock) {
     try { phoneSession.wakeLock = await navigator.wakeLock.request("screen"); } catch (err) { /* bez blokady */ }
-  } else if (document.visibilityState === "hidden") {
+  } else if (document.visibilityState === "hidden" && !phoneSession.lost && !phoneSession.released) {
     phoneSession.status("Strona przeszła w tło - parowanie przez Bluetooth telefonu może się przerwać. Wróć do tej karty.", "warn");
   }
 });

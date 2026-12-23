@@ -16,7 +16,7 @@ from aiohttp import WSMsgType
 from aiohttp.test_utils import TestClient, TestServer
 
 from m2s_bridge import ble_phone
-from m2s_bridge.ble_phone import PairingCodeError, ble_url, parse_pairing_code
+from m2s_bridge.ble_phone import BlePhoneRelay, PairingCodeError, ble_url, parse_pairing_code
 from m2s_bridge.config import parse_config
 from m2s_bridge.manager import Manager
 from m2s_bridge.web import create_app
@@ -151,6 +151,55 @@ async def test_phone_session_is_relayed_both_ways(tmp_path):
                 break
             await asyncio.sleep(0.02)
         assert not (await (await client.get("/api/state")).json())["ble_phone"]["active"]
+    finally:
+        await client.close()
+        await fake.stop()
+
+
+async def test_relay_tells_bluetooth_loss_from_ordered_disconnect(tmp_path):
+    relay = BlePhoneRelay("ws://127.0.0.1:1/ble")
+    lost = {"event": "disconnected", "data": {"connection_handle": 1}}
+    relay._from_controller({"id": 4, "command": "connect"})
+    relay._from_phone({"id": 4, "success": True})
+    assert relay.view()["lost"] is False
+    relay._from_phone(lost)
+    assert relay.view()["lost"] is True
+    relay._from_controller({"id": 5, "command": "connect"})
+    relay._from_phone({"id": 5, "success": False, "error": "connection_failed"})
+    assert relay.view()["lost"] is True   # nieudane ponowienie niczego nie naprawia
+    relay._from_controller({"id": 6, "command": "connect"})
+    relay._from_phone({"id": 6, "success": True})
+    assert relay.view()["lost"] is False
+    relay._from_controller({"id": 7, "command": "disconnect"})
+    relay._from_phone(lost)
+    assert relay.view()["lost"] is False
+
+
+async def test_closed_phone_page_counts_as_loss_until_next_pairing(tmp_path):
+    fake = FakeBleController()
+    await fake.start()
+    manager, client = await make(tmp_path, f"ws://127.0.0.1:{fake.port}/ws")
+
+    async def view():
+        return (await (await client.get("/api/state")).json())["ble_phone"]
+
+    try:
+        ws = await client.ws_connect("/api/ble-phone/ws", headers=origin(client))
+        await ws.send_str(json.dumps({"type": "hello", "version": 1}))
+        await ws.receive()
+        assert (await view())["lost"] is False
+        await ws.close()
+        await asyncio.wait_for(fake.closed.wait(), 5)
+        for _ in range(50):
+            if not (await view())["active"]:
+                break
+            await asyncio.sleep(0.02)
+        assert (await view())["lost"] is True
+        # Parowanie urządzenia z sieci, bez telefonu: stara sesja go nie dotyczy.
+        r = await client.post("/api/commission", json={"code": "34970112332", "network_only": True},
+                              headers=origin(client))
+        assert r.status == 200, await r.text()
+        assert (await view())["lost"] is False
     finally:
         await client.close()
         await fake.stop()

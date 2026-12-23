@@ -110,6 +110,10 @@ Parowanie:
 
 Parowanie przez telefon jest wolniejsze niż przez adapter serwera: Chrome nie podaje stronie rozmiaru pakietu Bluetooth, więc dane idą porcjami po 20 bajtów. Ostrzeżenie kontrolera o przekroczonym czasie sprawdzania unieważnionych certyfikatów (DCL) jest niegroźne - kontroler przyjmuje wtedy certyfikat urządzenia bez tego sprawdzenia.
 
+**Zerwany Bluetooth.** Gdy połączenie z urządzeniem zerwie się w trakcie parowania, panel od razu to napisze, a na przycisku pojawi się „Czekanie na kontroler…”. Bramka nie przerywa wtedy parowania. Jeśli urządzenie dostało już dane sieci Thread lub Wi-Fi, może się samo rozłączyć i dokończyć parowanie przez sieć. Jeśli Bluetooth zerwał się wcześniej, kontroler ponowi połączenie albo zgłosi błąd. Poczekaj na wynik, zanim spróbujesz jeszcze raz. Komunikat sprawdzono w Chromium z atrapą Bluetootha, bez próby na telefonie.
+
+![Komunikat o zerwanym połączeniu Bluetooth (przykładowe dane)](../img/panel-ble-przerwane.png){ width="390" }
+
 Panel parowania przez telefon prowadzi jedna osoba naraz; druga dostaje komunikat, że parowanie trwa.
 
 Niesprawdzone: filtr „tylko urządzenia ogłaszające usługę Matter” na urządzeniach IKEA, wygaszenie ekranu w trakcie parowania, inne urządzenia niż MYGGSPRAY.

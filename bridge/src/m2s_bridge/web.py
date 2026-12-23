@@ -888,6 +888,7 @@ def create_app(
         manager.start_commission(
             str(data.get("code", "")), bool(data.get("network_only")), str(data.get("target") or "channel"), name
         )
+        ble_relay.forget()
         return web.json_response({"ok": True})
 
     def members(data: dict[str, Any]) -> list[tuple[int, int]]:
