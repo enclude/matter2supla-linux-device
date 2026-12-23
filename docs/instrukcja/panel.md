@@ -208,10 +208,10 @@ Gdy działa sieć Zigbee, przycisk „Lista urządzeń Zigbee” przenosi do [sp
 
 ### Data sparowania
 
-Od wersji 0.14.0 wiersz „Sparowane” w szczegółach kanału i na liście urządzeń Zigbee pokazuje datę i godzinę parowania.
+Od wersji 0.15.0 wiersz „Sparowane” w szczegółach kanału i na liście urządzeń Zigbee pokazuje datę i godzinę parowania.
 
 - **Matter** - datę podaje kontroler, także dla urządzeń sparowanych przed aktualizacją bramki.
-- **Zigbee** - bramka zapisuje datę przy parowaniu z panelu, począwszy od wersji 0.14.0. Urządzenia sparowane wcześniej lub przejęte z inną siecią nie mają tego wiersza. Data pojawi się po ponownym sparowaniu.
+- **Zigbee** - bramka zapisuje datę przy parowaniu z panelu, począwszy od wersji 0.15.0. Urządzenia sparowane wcześniej lub przejęte z inną siecią nie mają tego wiersza. Data pojawi się po ponownym sparowaniu.
 
 Daty Zigbee są w pliku `config/paired.json` i trafiają do [kopii zapasowej](kopia-zapasowa.md). Usunięcie urządzenia z sieci usuwa jego datę.
 

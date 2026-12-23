@@ -177,9 +177,9 @@ Urządzenia zostają w dotychczasowej sieci - bez ponownego parowania, o ile prz
 !!! warning "Zmiana koordynatora na ESP32"
     Firmware `zigbee-ncp` ze stosem 2.0.5 nie zapisuje indywidualnych kluczy łącza z kopii. Część urządzeń może wymagać ponownego parowania. Jeśli zależy Ci na zachowaniu sparowań, wybierz dotychczasowy obsługiwany dongle.
 
-    Dla ESP32-C5 z mostkiem USB-UART istnieje [eksperymentalny wariant z obsługą kluczy](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#esp32-c5-z-wi-fi-5-ghz-i-kluczami-zigbee2mqtt). Przed importem sprawdź, czy w miejscu montażu działa Wi-Fi **5 GHz**. Wersja `-z2m211-5g` wymaga tego pasma przy każdym starcie. Jeśli masz tylko Wi-Fi 2,4 GHz, zachowaj obsługiwany dongle USB. Od wydania 0.14.0 wariant zawiera poprawkę parowania urządzeń, które kojarzą się z siecią kilka razy.
+    Dla ESP32-C5 z mostkiem USB-UART istnieje [eksperymentalny wariant z obsługą kluczy](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#esp32-c5-z-wi-fi-5-ghz-i-kluczami-zigbee2mqtt). Przed importem sprawdź, czy w miejscu montażu działa Wi-Fi **5 GHz**. Wersja `-z2m211-5g` wymaga tego pasma przy każdym starcie. Jeśli masz tylko Wi-Fi 2,4 GHz, zachowaj obsługiwany dongle USB. Od wydania 0.15.0 wariant zawiera poprawkę parowania urządzeń, które kojarzą się z siecią kilka razy.
 
-    Dla XIAO ESP32-C6 dostępny jest [eksperymentalny wariant z obsługą kluczy](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#xiao-esp32-c6). Wersję z końcówką `-xiao-z2m211` wgraj przed importem. Od wydania 0.14.0 zawiera poprawkę parowania urządzeń na baterii, jeszcze niesprawdzoną na XIAO. Zgodność zapisanych wartości i trwałość tabeli po restarcie wymagają potwierdzenia na sprzęcie.
+    Dla XIAO ESP32-C6 dostępny jest [eksperymentalny wariant z obsługą kluczy](https://github.com/enclude/matter2supla-linux-device/blob/main/radio-firmware/README.md#xiao-esp32-c6). Wersję z końcówką `-xiao-z2m211` wgraj przed importem. Od wydania 0.15.0 zawiera poprawkę parowania urządzeń na baterii, jeszcze niesprawdzoną na XIAO. Zgodność zapisanych wartości i trwałość tabeli po restarcie wymagają potwierdzenia na sprzęcie.
 
     Oba obrazy OTA są [w plikach wydania](../pierwsze-kroki/sprzet.md#radio-zigbee).
 

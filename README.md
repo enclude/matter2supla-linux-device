@@ -2,7 +2,7 @@
 
 Bramka na Linuksie łączy urządzenia **Matter** (Thread i Wi-Fi), **Zigbee**, klimatyzatory **Midea** i licznik trójfazowy **DTSU** z SUPLA Cloud. Sterujesz nimi w aplikacji SUPLA i w lokalnym panelu WWW. Kanały należą do jednego urządzenia „Matter2Supla”.
 
-**[Wydanie 0.14.0](docs/wydania/v0.14.0.md)** pokazuje [datę sparowania urządzeń](docs/instrukcja/panel.md#data-sparowania), porządkuje listę [pilotów](docs/instrukcja/akcje-lokalne.md#piloty) i naprawia kontrolę kopii zapasowych. Dołącza też eksperymentalne obrazy koordynatora Zigbee dla ESP32-C5 i XIAO ESP32-C6 z poprawką parowania.
+**[Wydanie 0.15.0](docs/wydania/v0.15.0.md)** pokazuje [datę sparowania urządzeń](docs/instrukcja/panel.md#data-sparowania), porządkuje listę [pilotów](docs/instrukcja/akcje-lokalne.md#piloty) naprawia kontrolę kopii zapasowych i daje czytelniejsze komunikaty przy parowaniu i aktualizacji. Dołącza też eksperymentalne obrazy koordynatora Zigbee dla ESP32-C5 i XIAO ESP32-C6 z poprawką parowania.
 
 **[Wydanie 0.13.4](docs/wydania/v0.13.4.md)** zmienia krok przycisków „+” i „-” w [termostatach Midea w SUPLA](docs/instrukcja/midea.md#sterowanie-ręczne) na 1°C. Panel lokalny i program tygodniowy zachowują krok 0,5°C.
 
