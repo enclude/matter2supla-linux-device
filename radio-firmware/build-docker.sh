@@ -12,7 +12,8 @@
 #
 # Wariant XIAO ESP32-C6 z przełącznikiem anteny i konsolą USB Serial/JTAG:
 # M2S_XIAO=1 M2S_KINDS=zigbee-ncp ./radio-firmware/build-docker.sh /tmp/m2s-xiao
-# Użyj osobnego katalogu (osobne manifesty).
+# Użyj osobnego katalogu (osobne manifesty). Warianty M2S_XIAO=1 i M2S_Z2M_KEYS=1 budują się w obrazie przypiętym
+# w webflasher/idf-image.txt; inny obraz wskazuje M2S_IDF_IMAGE.
 #
 # Wynik w katalogu wyjściowym (<rodzaj> = thread-br, zigbee-ncp albo zigbee-rcp):
 #   m2s-<rodzaj>-<układ>.bin        scalony obraz do wgrania od adresu 0 (bootloader, partycje, aplikacja)
@@ -51,8 +52,9 @@ IMAGE="${M2S_IDF_IMAGE:-espressif/idf:release-v5.5}"
 if [ "${1:-}" != "--inside" ]; then
   OUT_ARG="${1:?Użycie: $0 <katalog-wyjściowy>}"
   HERE="$(cd "$(dirname "$0")" && pwd)"
-  if [ "$Z2M_KEYS" = 1 ] && [ "$XIAO" = 0 ] && [ -z "${M2S_IDF_IMAGE:-}" ]; then
-    # Ten wariant używa wewnętrznych funkcji sterownika 802.15.4.
+  if { [ "$Z2M_KEYS" = 1 ] || [ "$XIAO" = 1 ]; } && [ -z "${M2S_IDF_IMAGE:-}" ]; then
+    # Warianty spoza webflasher/build-all.sh: ten sam obraz co zwykły zestaw. C5 5 GHz używa też wewnętrznych
+    # funkcji sterownika 802.15.4.
     IMAGE="$(grep -m1 '^espressif/idf:.*@sha256:' "$HERE/../webflasher/idf-image.txt")"
   fi
   mkdir -p "$OUT_ARG"

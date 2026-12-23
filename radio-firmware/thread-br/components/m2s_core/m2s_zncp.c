@@ -259,6 +259,35 @@ bool m2s_zncp_parse_send(const uint8_t *p, size_t len, m2s_zncp_send_t *out)
     return true;
 }
 
+bool m2s_zncp_confirm_matches(const m2s_zncp_send_t *sent, const m2s_zncp_send_t *confirm)
+{
+    if (sent->dst_mode != confirm->dst_mode || sent->dst_ep != confirm->dst_ep || sent->src_ep != confirm->src_ep ||
+        sent->profile != confirm->profile || sent->cluster != confirm->cluster ||
+        sent->asdu_len != confirm->asdu_len) {
+        return false;
+    }
+    if (sent->dst_mode == M2S_ZNCP_ADDR_IEEE ? memcmp(sent->dst_ieee, confirm->dst_ieee, 8) != 0
+                                             : sent->dst_short != confirm->dst_short) {
+        return false;
+    }
+    return sent->asdu_len == 0 || (confirm->asdu && memcmp(sent->asdu, confirm->asdu, sent->asdu_len) == 0);
+}
+
+uint32_t m2s_zncp_fc_start(uint32_t now, uint32_t at_least, bool known, uint32_t saved)
+{
+    uint32_t start = now > at_least ? now : at_least;
+    if (known) {
+        uint32_t end = saved > UINT32_MAX - M2S_ZNCP_FC_MARGIN ? UINT32_MAX : saved + M2S_ZNCP_FC_MARGIN;
+        start = start > end ? start : end;
+    }
+    return start;
+}
+
+bool m2s_zncp_fc_due(bool known, uint32_t saved, uint32_t now)
+{
+    return !known || (now > saved && now - saved >= M2S_ZNCP_FC_STEP);
+}
+
 bool m2s_zncp_parse_form(const uint8_t *p, size_t len, m2s_zncp_form_t *out)
 {
     m2s_rd_t r;

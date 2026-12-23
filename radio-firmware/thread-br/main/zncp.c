@@ -78,6 +78,9 @@ extern ezb_err_t aps_group_table_remove(uint16_t group_addr, uint8_t endpoint);
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "sdkconfig.h"
+#include "zncp_form.h"
+#include "zncp_join.h"
+#include "zncp_keys.h"
 #include "zncp_z2s.h"
 
 #define TAG "m2s_zncp"
@@ -111,12 +114,7 @@ typedef struct {
     link_t link;
     uint32_t req_id;
     int64_t deadline;
-    uint8_t dst_mode;
-    uint16_t dst_short;
-    uint8_t dst_ieee[8];
-    uint8_t dst_ep, src_ep;
-    uint16_t profile, cluster;
-    uint16_t asdu_len;
+    m2s_zncp_send_t send;  // asdu wskazuje do bufora niżej
     uint8_t asdu[M2S_ZNCP_MAX_ASDU];
 } pending_t;
 
@@ -162,11 +160,10 @@ static bool s_pan_fixed;
 static uint16_t s_pan;
 // Licznik ramek NWK: stos 2.1.1 nie zapisuje licznika ustawionego przez ezb_nwk_set_frame_counter (po
 // restarcie wraca do własnego, np. 1024), a urządzenia odrzucają ramki z licznikiem niższym niż ostatnio
-// widziany. Pudełko zapisuje więc licznik samo (NVS, co FC_SAVE_STEP ramek, sprawdzane co FC_CHECK_MS)
-// i po starcie ustawia co najmniej zapisany + FC_MARGIN.
-#define FC_SAVE_STEP 256
-#define FC_MARGIN 2048
-#define FC_CHECK_MS 30000
+// widziany. Zapis w NVS rezerwuje więc z góry M2S_ZNCP_FC_MARGIN wartości, a po starcie licznik zaczyna się za
+// nimi. Sprawdzenie co FC_CHECK_MS także podczas ciągłego ruchu, zapis co M2S_ZNCP_FC_STEP ramek.
+#define FC_CHECK_MS 1000
+#define FC_WARN_MS 60000
 static uint32_t s_fc_saved;
 static bool s_fc_known;
 static m2s_zncp_form_t s_form;
@@ -327,16 +324,23 @@ static void join_timer_cb(void *arg)
     coex_update("koniec okna dołączania");
 }
 
-static void timer_start(esp_timer_handle_t *t, esp_timer_cb_t cb, const char *name, uint32_t sec)
+/** false = zegar nie działa, więc nic nie cofnie zmiany priorytetu - wołający nie może jej włączyć. */
+static bool timer_start(esp_timer_handle_t *t, esp_timer_cb_t cb, const char *name, uint32_t sec)
 {
     if (!*t) {
         const esp_timer_create_args_t a = {.callback = cb, .name = name};
         if (esp_timer_create(&a, t) != ESP_OK) {
-            return;
+            *t = NULL;
+            ESP_LOGW(TAG, "brak zegara %s - priorytet 802.15.4 bez zmian", name);
+            return false;
         }
     }
     esp_timer_stop(*t);
-    esp_timer_start_once(*t, (uint64_t)sec * 1000000ULL);
+    if (esp_timer_start_once(*t, (uint64_t)sec * 1000000ULL) != ESP_OK) {
+        ESP_LOGW(TAG, "zegar %s nie działa - priorytet 802.15.4 bez zmian", name);
+        return false;
+    }
+    return true;
 }
 
 static void coex_permit(bool open)
@@ -350,8 +354,7 @@ static void coex_join(uint16_t nwk)
     if (!s_boost_sec) {
         return;
     }
-    s_join_boost = true;
-    timer_start(&s_join_timer, join_timer_cb, "m2s_coex_join", s_boost_sec);
+    s_join_boost = timer_start(&s_join_timer, join_timer_cb, "m2s_coex_join", s_boost_sec);
     char why[32];
     snprintf(why, sizeof(why), "dołącza 0x%04x", nwk);
     coex_update(why);
@@ -364,12 +367,19 @@ void zncp_wifi_down(void)
 #if CONFIG_M2S_C5_5G_ONLY
     zncp_tx_set_link(false);
 #endif
-    // Bez Wi-Fi zawsze domyślnie (średni priorytet 802.15.4 nie daje się połączyć); po odzyskaniu Wi-Fi
-    // podwyższenie wraca z najbliższym otwarciem sieci albo dołączeniem.
+    // Bez Wi-Fi zawsze domyślnie (przy średnim priorytecie 802.15.4 Wi-Fi się nie łączy) - pilnuje tego
+    // coex_update(). Stan otwarcia sieci i okno po skojarzeniu nadal zmieniają stos i zegar.
     s_override = false;
-    s_permit_boost = false;
-    s_join_boost = false;
     coex_update("utrata Wi-Fi");
+#endif
+}
+
+void zncp_wifi_up(void)
+{
+#if CONFIG_ESP_COEX_SW_COEXIST_ENABLE
+    if (s_permit_boost || s_join_boost) {
+        coex_update("powrót Wi-Fi w czasie parowania");
+    }
 #endif
 }
 
@@ -497,30 +507,33 @@ static bool aps_indication(const ezb_apsde_data_ind_t *ind)
     return ind->dst_endpoint != 0;
 }
 
-static bool pending_match(const pending_t *p, const ezb_apsde_data_confirm_t *c, bool exact_addr)
-{
-    if (!p->used || p->cluster != c->cluster_id || p->profile != c->profile_id || p->src_ep != c->src_endpoint ||
-        p->asdu_len != c->asdu_length || (p->asdu_len && memcmp(p->asdu, c->asdu, p->asdu_len) != 0)) {
-        return false;
-    }
-    if (!exact_addr) {
-        return true;
-    }
-    if (c->dst_address.addr_mode == EZB_ADDR_MODE_EXT) {
-        return p->dst_mode == M2S_ZNCP_ADDR_IEEE && memcmp(p->dst_ieee, c->dst_address.u.extended_addr.u8, 8) == 0;
-    }
-    return p->dst_mode == M2S_ZNCP_ADDR_NWK && p->dst_short == c->dst_address.u.short_addr;
-}
-
 static void aps_confirm(const ezb_apsde_data_confirm_t *c)
 {
+    // Stos (2.0.5 i 2.1.1, apsde_data_request_continue i aps_send_data_confirm) odkłada całe żądanie i oddaje
+    // adres w niezmienionej postaci, także gdy sam zamienił IEEE na adres krótki. Porównanie jest więc dokładne.
+    m2s_zncp_send_t got = {
+        .dst_ep = c->dst_endpoint,
+        .src_ep = c->src_endpoint,
+        .profile = c->profile_id,
+        .cluster = c->cluster_id,
+        .asdu_len = c->asdu_length,
+        .asdu = c->asdu,
+    };
+    if (c->dst_address.addr_mode == EZB_ADDR_MODE_EXT) {
+        got.dst_mode = M2S_ZNCP_ADDR_IEEE;
+        memcpy(got.dst_ieee, c->dst_address.u.extended_addr.u8, 8);
+    } else if (c->dst_address.addr_mode == EZB_ADDR_MODE_SHORT) {
+        got.dst_mode = M2S_ZNCP_ADDR_NWK;
+        got.dst_short = c->dst_address.u.short_addr;
+    } else {
+        return;  // grupa - odpowiedź poszła od razu
+    }
     pending_t *hit = NULL;
-    for (int pass = 0; pass < 2 && !hit; pass++) {
-        for (int i = 0; i < MAX_PENDING; i++) {
-            if (pending_match(&s_pending[i], c, pass == 0)) {
-                hit = &s_pending[i];
-                break;
-            }
+    for (int i = 0; i < MAX_PENDING; i++) {
+        pending_t *p = &s_pending[i];
+        // Przy powtórzonym takim samym nadaniu wynik dostaje najstarsze.
+        if (p->used && m2s_zncp_confirm_matches(&p->send, &got) && (!hit || p->deadline < hit->deadline)) {
+            hit = p;
         }
     }
     if (!hit) {
@@ -537,36 +550,31 @@ static void aps_confirm(const ezb_apsde_data_confirm_t *c)
     hit->used = false;
 }
 
-static void nvs_form_clear(void)
-{
-    nvs_handle_t h;
-    if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
-        nvs_erase_key(h, "form");
-        nvs_commit(h);
-        nvs_close(h);
-    }
-}
-
 static void save_fc(uint32_t fc)
 {
     nvs_handle_t h;
+    bool ok = false;
     if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
         if (nvs_set_u32(h, "fc", fc) == ESP_OK && nvs_commit(h) == ESP_OK) {
             s_fc_saved = fc;
             s_fc_known = true;
+            ok = true;
         }
         nvs_close(h);
+    }
+    // Bez zapisu sieć działa dalej (kolejna próba za FC_CHECK_MS), ale po restarcie licznik może się cofnąć.
+    static int64_t s_warn_ms;
+    if (!ok && (!s_warn_ms || box_now_ms() - s_warn_ms >= FC_WARN_MS)) {
+        s_warn_ms = box_now_ms();
+        ESP_LOGE(TAG, "nie udało się zapisać licznika ramek NWK (%lu)", (unsigned long)fc);
     }
 }
 
 /** Po starcie i po utworzeniu sieci (zadanie stosu): licznik ramek nie niższy niż zapisany. */
 static void apply_fc(uint32_t at_least)
 {
-    uint32_t want = at_least;
-    if (s_fc_known && s_fc_saved + FC_MARGIN > want) {
-        want = s_fc_saved + FC_MARGIN;
-    }
     uint32_t now = ezb_nwk_get_frame_counter();
+    uint32_t want = m2s_zncp_fc_start(now, at_least, s_fc_known, s_fc_saved);
     if (now < want) {
         ESP_LOGI(TAG, "licznik ramek NWK %lu -> %lu", (unsigned long)now, (unsigned long)want);
         ezb_nwk_set_frame_counter(want);
@@ -612,7 +620,7 @@ static bool z2s_network_check(void)
     mbedtls_platform_zeroize(key, sizeof(key));
     if (ezb_bdb_is_factory_new() || ezb_nwk_get_short_address() != 0 || ezb_nwk_get_panid() == 0xffff ||
         pan.u64 == 0 || pan.u64 == UINT64_MAX || channel < 11 || channel > 26 ||
-        !key_ok || !any_set || !any_clear || ezb_nwk_get_frame_counter() > UINT32_MAX - FC_MARGIN) {
+        !key_ok || !any_set || !any_clear || ezb_nwk_get_frame_counter() > UINT32_MAX - M2S_ZNCP_FC_MARGIN) {
         return false;
     }
     ezb_extaddr_t ieee;
@@ -622,6 +630,18 @@ static bool z2s_network_check(void)
         return false;
     }
     return true;
+}
+
+/** Sieć z polecenia FORM istnieje: licznik z kopii i koniec zmiany sieci (zadanie stosu). */
+static void form_finish(void)
+{
+    apply_fc(s_form.frame_counter);
+    ezb_nwk_set_update_id(s_form.update_id);
+    s_form_pending = false;
+    memset(&s_form, 0, sizeof(s_form));
+    if (s_fc_known) {
+        zncp_form_clear();  // bez zapisanego licznika parametry zostają na następny start
+    }
 }
 
 static bool app_signal(const ezb_app_signal_t *sig)
@@ -655,6 +675,11 @@ static bool app_signal(const ezb_app_signal_t *sig)
         }
         s_network_ready = true;
         if (!ezb_bdb_is_factory_new()) {
+            ezb_extpanid_t xp;
+            ezb_nwk_get_extended_panid(&xp);
+            if (s_form_pending && memcmp(xp.u8, s_form.ext_pan, 8) == 0) {
+                form_finish();  // restart po utworzeniu sieci, a przed usunięciem parametrów z NVS
+            }
             apply_pan();
             apply_fc(0);
             log_network("sieć Zigbee wczytana");
@@ -679,8 +704,6 @@ static bool app_signal(const ezb_app_signal_t *sig)
         if (s_form_pending) {
             // Licznik ramek z kopii (wyższy niż stary, inaczej urządzenia odrzucą nasze ramki).
             s_fc_known = false;  // nowa sieć: liczy się licznik z kopii, nie zapisany dla starej
-            apply_fc(s_form.frame_counter);
-            ezb_nwk_set_update_id(s_form.update_id);
             ezb_extpanid_t xp;
             ezb_nwk_get_extended_panid(&xp);
             if (ezb_nwk_get_panid() != s_form.pan_id || memcmp(xp.u8, s_form.ext_pan, 8) != 0 ||
@@ -688,9 +711,7 @@ static bool app_signal(const ezb_app_signal_t *sig)
                 ESP_LOGW(TAG, "sieć utworzona z innymi parametrami niż zadane (PAN 0x%04x zamiast 0x%04x)",
                          ezb_nwk_get_panid(), s_form.pan_id);
             }
-            s_form_pending = false;
-            memset(&s_form, 0, sizeof(s_form));
-            nvs_form_clear();
+            form_finish();
         }
         apply_pan();
         log_network("sieć Zigbee utworzona");
@@ -748,6 +769,11 @@ static bool app_signal(const ezb_app_signal_t *sig)
         emit_event(M2S_ZNCP_EV_PERMIT, &d, 1);
 #if CONFIG_ESP_COEX_SW_COEXIST_ENABLE
         coex_permit(d != 0);
+#endif
+#if CONFIG_M2S_ZB_JOIN_RESTART
+        if (d == 0) {
+            zncp_join_window_closed();
+        }
 #endif
         if (d) {
             ESP_LOGI(TAG, "sieć otwarta na %u s", d);
@@ -907,14 +933,8 @@ static void do_send(const req_t *r)
         slot->link = r->link;
         slot->req_id = r->id;
         slot->deadline = box_now_ms() + SEND_TIMEOUT_MS;
-        slot->dst_mode = s.dst_mode;
-        slot->dst_short = s.dst_short;
-        memcpy(slot->dst_ieee, s.dst_ieee, 8);
-        slot->dst_ep = s.dst_ep;
-        slot->src_ep = s.src_ep;
-        slot->profile = s.profile;
-        slot->cluster = s.cluster;
-        slot->asdu_len = s.asdu_len;
+        slot->send = s;
+        slot->send.asdu = slot->asdu;
         if (s.asdu_len) {
             memcpy(slot->asdu, s.asdu, s.asdu_len);
         }
@@ -955,37 +975,15 @@ static void do_form(const req_t *r)
         respond_status(r->link, r->cmd, r->id, M2S_ZNCP_E_INVALID);
         return;
     }
-    nvs_handle_t h;
-    esp_err_t e = nvs_open(NVS_NS, NVS_READWRITE, &h);
-    if (e == ESP_OK) {
-        e = nvs_set_blob(h, "form", r->payload, r->len);
-        bool has_ieee = false;
-        for (int i = 0; i < 8; i++) {
-            has_ieee |= f.ieee[i] != 0;
-        }
-        if (e == ESP_OK) {
-            e = nvs_set_u16(h, "pan", f.pan_id);
-        }
-        if (e == ESP_OK) {
-            e = has_ieee ? nvs_set_blob(h, "ieee", f.ieee, 8) : nvs_erase_key(h, "ieee");
-            if (e == ESP_ERR_NVS_NOT_FOUND) {
-                e = ESP_OK;
-            }
-        }
-        if (e == ESP_OK) {
-            e = nvs_commit(h);
-        }
-        nvs_close(h);
-    }
     memset(&f, 0, sizeof(f));
-    if (e != ESP_OK) {
+    if (zncp_form_save(r->payload) != ESP_OK) {
         respond_status(r->link, r->cmd, r->id, M2S_ZNCP_E_STACK);
         return;
     }
     respond_status(r->link, r->cmd, r->id, M2S_ZNCP_OK);
-    ESP_LOGW(TAG, "nowa sieć Zigbee na polecenie łącznika - kasowanie starej i restart");
+    ESP_LOGW(TAG, "nowa sieć Zigbee na polecenie łącznika - restart i kasowanie starej");
     vTaskDelay(pdMS_TO_TICKS(300));  // odpowiedź zdąży wyjść
-    esp_zigbee_factory_reset();      // kasuje zbiory stosu i restartuje; po starcie: tworzenie sieci z NVS
+    esp_restart();                   // starą sieć kasuje zncp_form_boot(), potem stos tworzy nową
 }
 
 static void do_reset(const req_t *r)
@@ -1071,16 +1069,8 @@ static void do_key_set(const req_t *r)
         respond_status(r->link, r->cmd, r->id, M2S_ZNCP_E_INVALID);
         return;
     }
-    ezb_secur_remove_device_key_pair(&k.device_address);
-    ezb_err_t e = ezb_secur_set_device_key_pair(&k);
     // Potwierdź dopiero po odczycie wpisu z tablicy stosu. Nie wypisuj kluczy w dzienniku.
-    ezb_secur_device_key_pair_info_t saved = {0};
-    bool verified = e == EZB_ERR_NONE &&
-                    ezb_secur_get_device_key_pair(&k.device_address, &saved) == EZB_ERR_NONE &&
-                    memcmp(saved.link_key, k.link_key, sizeof(k.link_key)) == 0 &&
-                    saved.outgoing_frame_cntr >= k.outgoing_frame_cntr &&
-                    saved.incoming_frame_cntr >= k.incoming_frame_cntr;
-    memset(&saved, 0, sizeof(saved));
+    bool verified = zncp_key_replace(&k);
     memset(&k, 0, sizeof(k));
     respond_status(r->link, r->cmd, r->id, verified ? M2S_ZNCP_OK : M2S_ZNCP_E_STACK);
 #endif
@@ -1256,7 +1246,20 @@ static void handle_request(req_t *r)
     esp_zigbee_lock_release();
 }
 
-static int64_t s_fc_check_ms;
+/** Zadanie poleceń, po każdym poleceniu i w bezczynności - ciągły ruch nie odsuwa zapisu licznika. */
+static void fc_check(void)
+{
+    static int64_t s_check_ms;
+    if (box_now_ms() - s_check_ms < FC_CHECK_MS || !esp_zigbee_lock_acquire(pdMS_TO_TICKS(STACK_LOCK_MS))) {
+        return;
+    }
+    uint32_t fc = s_net_state == 2 ? ezb_nwk_get_frame_counter() : 0;
+    esp_zigbee_lock_release();
+    s_check_ms = box_now_ms();
+    if (fc && m2s_zncp_fc_due(s_fc_known, s_fc_saved, fc)) {
+        save_fc(fc);
+    }
+}
 
 static void request_task(void *arg)
 {
@@ -1272,16 +1275,9 @@ static void request_task(void *arg)
             free(r);
         } else if (esp_zigbee_lock_acquire(pdMS_TO_TICKS(STACK_LOCK_MS))) {
             expire_pending();
-            uint32_t fc = s_net_state == 2 ? ezb_nwk_get_frame_counter() : 0;
             esp_zigbee_lock_release();
-            int64_t now = box_now_ms();
-            if (fc && now - s_fc_check_ms >= FC_CHECK_MS) {
-                s_fc_check_ms = now;
-                if (!s_fc_known || fc >= s_fc_saved + FC_SAVE_STEP) {
-                    save_fc(fc);
-                }
-            }
         }
+        fc_check();
     }
 }
 
@@ -1805,20 +1801,14 @@ static void pump_task(void *arg)
 
 // ---------------- start stosu ----------------
 
-static void load_form_params(void)
+static void load_network_params(void)
 {
     nvs_handle_t h;
     if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) {
         return;
     }
-    uint8_t blob[M2S_ZNCP_FORM_LEN];
-    size_t len = sizeof(blob);
-    if (nvs_get_blob(h, "form", blob, &len) == ESP_OK && m2s_zncp_parse_form(blob, len, &s_form)) {
-        s_form_pending = true;
-    }
     s_pan_fixed = nvs_get_u16(h, "pan", &s_pan) == ESP_OK && s_pan != 0xFFFF;
     s_fc_known = nvs_get_u32(h, "fc", &s_fc_saved) == ESP_OK;
-    memset(blob, 0, sizeof(blob));
     nvs_close(h);
 }
 
@@ -1904,8 +1894,7 @@ static void stack_task(void *arg)
     // Na XIAO C6 i C5 z Wi-Fi 5 GHz skanowanie przy FORM potrafi utknąć podczas startu Wi-Fi. Daj radiu
     // 5 s pierwszeństwa tylko przy tworzeniu sieci i tylko z działającym zegarem powrotu.
     if (s_form_pending) {
-        timer_start(&s_override_timer, override_timer_cb, "m2s_coex", 5);
-        if (s_override_timer && esp_timer_is_active(s_override_timer)) {
+        if (timer_start(&s_override_timer, override_timer_cb, "m2s_coex", 5)) {
             s_override_cfg = (esp_ieee802154_coex_config_t){
                 .idle = IEEE802154_HIGH, .txrx = IEEE802154_HIGH, .txrx_at = IEEE802154_HIGH};
             s_override = true;
@@ -1950,6 +1939,13 @@ void zncp_init(void)
         s_stack_disabled = true;
         return;
     }
+    e = zncp_form_boot(&s_form, &s_form_pending);
+    if (e != ESP_OK) {
+        // Parametry zostają w NVS, kolejny start ponawia zmianę. Stara sieć z ustawieniami nowej nie może ruszyć.
+        ESP_LOGE(TAG, "nie można dokończyć zmiany sieci Zigbee: %s", esp_err_to_name(e));
+        s_stack_disabled = true;
+        return;
+    }
     e = nvs_flash_init_partition(ZB_PARTITION);
     if (e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         ESP_LOGW(TAG, "pamięć stosu Zigbee w nieznanym formacie - kasowanie");
@@ -1957,7 +1953,7 @@ void zncp_init(void)
         e = nvs_flash_init_partition(ZB_PARTITION);
     }
     ESP_ERROR_CHECK(e);
-    load_form_params();
+    load_network_params();
     if (z2s_checking()) {
         s_net_state = 1;
     }
@@ -2059,7 +2055,7 @@ esp_err_t zncp_erase_network(void)
     }
     // Zwolnienie pudełka: sieć z kluczem znika (jak sieć Thread w pudełku thread-br).
     zncp_drop_session("pudełko zwolnione");
-    nvs_form_clear();
+    zncp_form_clear();
     nvs_handle_t h;
     if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
         nvs_erase_all(h);
@@ -2099,21 +2095,23 @@ bool zncp_set_coex(int idle, int txrx, int txrx_at)
         return false;
     }
     esp_ieee802154_coex_config_t c = {.idle = idle, .txrx = txrx, .txrx_at = txrx_at};
+    bool wanted = !(c.idle == COEX_DEFAULT.idle && c.txrx == COEX_DEFAULT.txrx && c.txrx_at == COEX_DEFAULT.txrx_at);
+    bool on = false;
+    if (wanted) {
+        on = timer_start(&s_override_timer, override_timer_cb, "m2s_coex", COEX_OVERRIDE_SEC);
+    } else if (s_override_timer) {
+        esp_timer_stop(s_override_timer);
+    }
 #if CONFIG_M2S_C5_5G_ONLY
     portENTER_CRITICAL(&s_coex_mux);
 #endif
-    s_override = !(c.idle == COEX_DEFAULT.idle && c.txrx == COEX_DEFAULT.txrx && c.txrx_at == COEX_DEFAULT.txrx_at);
+    s_override = on;
     s_override_cfg = c;
 #if CONFIG_M2S_C5_5G_ONLY
     portEXIT_CRITICAL(&s_coex_mux);
 #endif
-    if (s_override) {
-        timer_start(&s_override_timer, override_timer_cb, "m2s_coex", COEX_OVERRIDE_SEC);
-    } else if (s_override_timer) {
-        esp_timer_stop(s_override_timer);
-    }
-    coex_update(s_override ? "ręcznie, wraca samo po 120 s albo po utracie Wi-Fi" : "ręcznie");
-    return true;
+    coex_update(on ? "ręcznie, wraca samo po 120 s albo po utracie Wi-Fi" : "ręcznie");
+    return on == wanted;
 #else
     return false;
 #endif

@@ -35,6 +35,8 @@ jobs:
         run: python3 webflasher/test/diag-test.py
       - name: Automat serwera (bez ponawiania nieudanej budowy, automat starszy niż repozytorium)
         run: bash webflasher/test/automat-test.sh
+      - name: Sprawdzanie obrazów z kluczami Zigbee2MQTT przed publikacją
+        run: python3 webflasher/test/z2m-verify-test.py
       - name: Konfiguracja nginx
         run: docker run --rm --add-host diag:127.0.0.1 -v "$PWD/webflasher/nginx.conf:/etc/nginx/conf.d/default.conf:ro" nginx:1.27-alpine nginx -t
       - name: Składnia JavaScript i skryptów

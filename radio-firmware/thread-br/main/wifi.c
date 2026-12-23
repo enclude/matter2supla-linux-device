@@ -106,6 +106,9 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         s_backoff_s = 1;
         ESP_LOGI(TAG, "Wi-Fi połączone, adres " IPSTR, IP2STR(&ev->ip_info.ip));
         xEventGroupSetBits(s_events, BIT_GOT_IP);
+#if CONFIG_M2S_BOX_ZIGBEE_NCP
+        zncp_wifi_up();
+#endif
         if (s_on_got_ip) {
             s_on_got_ip();
         }

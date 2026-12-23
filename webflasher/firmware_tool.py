@@ -13,6 +13,9 @@ Polecenia (tylko biblioteka standardowa; na serwerze uruchamiać ``python3 -I``)
       ``radio-firmware/build-docker.sh`` (pudełka), sprawdza je i zapisuje spis oraz sumy,
   verify --dir DIR
       sprawdza zestaw (nazwy, rozmiary, sumy, nagłówki obrazów) - dane z sieci traktuje jak obce,
+  verify-z2m --dir DIR [--tag vX.Y.Z]
+      sprawdza oba obrazy OTA pudełka Zigbee z kluczami Zigbee2MQTT (poza zestawem strony): układ, projekt,
+      końcówkę wersji (z tagiem: całą wersję), sumę wewnątrz obrazu i SHA256SUMS-z2m211,
   names --file firmware.json
       wypisuje nazwy plików ze spisu (po sprawdzeniu) - do pobierania plików wydania,
   field --file firmware.json --key KLUCZ
@@ -54,6 +57,12 @@ NAME_RES = [
     (re.compile(r"^m2s-(thread-br|zigbee-ncp|zigbee-rcp)-(esp32c5|esp32c6)-ota\.bin$"), "box", "ota"),
     (re.compile(r"^partitions-(thread-br|zigbee-ncp|zigbee-rcp)-(esp32c5|esp32c6)\.csv$"), "box", "partitions"),
 ]
+# Obrazy OTA z esp-zigbee-lib 2.1.1: układ i końcówka wersji nadawana w radio-firmware/build-docker.sh.
+Z2M_FILES = {
+    "m2s-zigbee-ncp-esp32c5-z2m211-5g-ota.bin": ("esp32c5", "-c5-z2m211-5g"),
+    "m2s-zigbee-ncp-esp32c6-xiao-z2m211-ota.bin": ("esp32c6", "-xiao-z2m211"),
+}
+Z2M_SUMS = "SHA256SUMS-z2m211"
 TEXT_RE = re.compile(r"^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$")
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 SHA_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -234,18 +243,48 @@ def load_index(path):
     return index
 
 
-def verify_dir(d):
-    index = load_index(os.path.join(d, "firmware.json"))
+def load_sums(d, name="SHA256SUMS"):
     sums = {}
-    sp = os.path.join(d, "SHA256SUMS")
+    sp = os.path.join(d, name)
     if os.path.islink(sp) or not os.path.isfile(sp) or os.path.getsize(sp) > 64 * 1024:
-        raise Bad("SHA256SUMS: brak albo za duży")
+        raise Bad("%s: brak albo za duży" % name)
     with open(sp, encoding="ascii", errors="replace") as f:
         for line in f:
             m = re.match(r"^([0-9a-f]{64}) [ *](?:\./)?(\S+)$", line.rstrip("\n"))
             if not m:
-                raise Bad("SHA256SUMS: nieprawidłowy wiersz")
+                raise Bad("%s: nieprawidłowy wiersz" % name)
             sums[m.group(2)] = m.group(1)
+    return sums
+
+
+def verify_z2m(d, tag=""):
+    if set(os.listdir(d)) != set(Z2M_FILES) | {Z2M_SUMS}:
+        raise Bad("%s: oczekiwane dokładnie dwa obrazy OTA i %s" % (d, Z2M_SUMS))
+    sums = load_sums(d, Z2M_SUMS)
+    if set(sums) != set(Z2M_FILES):
+        raise Bad("%s wymienia inne pliki" % Z2M_SUMS)
+    versions = []
+    for name, (chip, suffix) in Z2M_FILES.items():
+        p = os.path.join(d, name)
+        if os.path.islink(p) or not os.path.isfile(p):
+            raise Bad("brak pliku %s" % name)
+        version = inspect(p, {"kind": "zigbee-ncp", "chip": chip, "type": "ota"})["app_version"]
+        if sha256_of(p) != sums[name]:
+            raise Bad("%s: suma SHA-256 niezgodna z %s" % (name, Z2M_SUMS))
+        with open(p, "rb") as f:
+            data = f.read()
+        # Bajt 23 nagłówka: na końcu obrazu jest SHA-256 całej wcześniejszej treści.
+        if data[23] != 1 or hashlib.sha256(data[:-32]).digest() != data[-32:]:
+            raise Bad("%s: obraz ucięty albo zmieniony (suma wewnątrz obrazu)" % name)
+        if not version.endswith(suffix) or tag and version != tag + suffix:
+            raise Bad("%s: wersja %r, oczekiwana %s%s" % (name, version, tag or "*", suffix))
+        versions.append(version)
+    return versions
+
+
+def verify_dir(d):
+    index = load_index(os.path.join(d, "firmware.json"))
+    sums = load_sums(d)
     names = {e["name"] for e in index["files"]}
     if set(sums) != names:
         raise Bad("SHA256SUMS i firmware.json wymieniają różne pliki")
@@ -362,6 +401,9 @@ def main(argv=None):
     a.add_argument("--channel", default="edge")
     v = sub.add_parser("verify")
     v.add_argument("--dir", required=True)
+    z = sub.add_parser("verify-z2m")
+    z.add_argument("--dir", required=True)
+    z.add_argument("--tag", default="")
     n = sub.add_parser("names")
     n.add_argument("--file", required=True)
     fl = sub.add_parser("field")
@@ -378,6 +420,8 @@ def main(argv=None):
         elif args.cmd == "verify":
             idx = verify_dir(args.dir)
             print("zestaw %s w porządku: %d plików" % (idx["version"], len(idx["files"])))
+        elif args.cmd == "verify-z2m":
+            print("obrazy z kluczami Zigbee2MQTT w porządku: %s" % ", ".join(verify_z2m(args.dir, args.tag)))
         elif args.cmd == "names":
             for e in load_index(args.file)["files"]:
                 print(e["name"])

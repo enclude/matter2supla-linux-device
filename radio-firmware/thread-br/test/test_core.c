@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // Testy na komputerze dla czystego C z components/m2s_core (Improv, hex, argumenty, przejęcie,
-// Host/Origin, SHA-256/HMAC, potwierdzanie OTA, strumień Spinel pudełka Zigbee).
+// Host/Origin, SHA-256/HMAC, potwierdzanie OTA, strumień Spinel pudełka Zigbee) i części main/ z atrapami.
 // Uruchomienie: ./test/run-host-tests.sh
 
 #include <stdio.h>
@@ -10,6 +10,9 @@
 #include <string.h>
 
 #include "../main/antenna_trial.h"
+#include "../main/zncp_form.h"
+#include "../main/zncp_join.h"
+#include "../main/zncp_keys.h"
 #include "../main/zncp_tx.h"
 #include "esp_ieee802154_util.h"
 #include "m2s_api.h"
@@ -21,6 +24,7 @@
 #include "m2s_spinel.h"
 #include "m2s_util.h"
 #include "m2s_zncp.h"
+#include "nvs.h"
 
 static int s_failed;
 static int s_checks;
@@ -1237,15 +1241,21 @@ static void test_zncp_tx(void)
     CHECK(stub_breaks == st.breaks);
 }
 
-// Atrapa centrum zaufania esp-zigbee-lib 2.1.1: jeden wpis dołączającego, krok w bajcie 8.
+// Atrapa centrum zaufania esp-zigbee-lib 2.1.1: jeden wpis dołączającego. Bajty 8 (krok), 9 (maska kroków),
+// 11 (rodzaj) i 14 (flagi) jak w zdo_app_tc.c.obj; stany klucza łącza jak w aps_secur_keys.c.obj.
 typedef struct {
     uint8_t src[8], dev[8];
     uint16_t short_addr;
     uint8_t status;
     const void *tlvs;
 } stub_update_t;
+typedef struct {
+    const uint8_t *ieee;
+    uint8_t states, types;
+} stub_key_query_t;
 void m2s_update_device_indication(const stub_update_t *ind);
 static uint8_t s_joiner[16], s_joiner_ieee[8];
+static uint8_t s_joiner_keys;  // maska stanów kluczy urządzenia: 1 tymczasowy, 2 niepotwierdzony, 4 potwierdzony
 static bool s_joiner_used, s_permit;
 static unsigned s_keys_sent, s_removed, s_rejected, s_indications;
 
@@ -1257,6 +1267,12 @@ bool nwk_is_permit_joining(void)
 uint8_t *zdo_tc_joiner_list_find_by_extaddr(const uint8_t *ieee)
 {
     return s_joiner_used && memcmp(ieee, s_joiner_ieee, 8) == 0 ? s_joiner : NULL;
+}
+
+void *aps_secur_key_pair_find(const stub_key_query_t *q)
+{
+    return memcmp(q->ieee, s_joiner_ieee, 8) == 0 && (q->states & s_joiner_keys) && q->types == 3 ? &s_joiner_keys
+                                                                                                    : NULL;
 }
 
 int zdo_app_tc_reject_joiner(const uint8_t *ieee)
@@ -1273,13 +1289,22 @@ int zdo_app_tc_reject_joiner(const uint8_t *ieee)
 void apsme_update_device_indication(const stub_update_t *ind)
 {
     s_indications++;
-    if (ind->status == 1 && s_permit && !s_joiner_used) {
-        s_joiner_used = true;
-        memcpy(s_joiner_ieee, ind->dev, 8);
-        memset(s_joiner, 0, sizeof(s_joiner));
-        s_joiner[8] = 4;  // klucz sieci wysłany
-        s_keys_sent++;
+    if (s_joiner_used || !((ind->status == 1 && s_permit) || ind->status == 3)) {
+        return;
     }
+    s_joiner_used = true;
+    memcpy(s_joiner_ieee, ind->dev, 8);
+    memset(s_joiner, 0, sizeof(s_joiner));
+    s_joiner[10] = 15;
+    if (ind->status == 1) {  // maska 0x31: klucz łącza, klucz sieci, oczekiwanie w kroku 5
+        s_joiner_keys = 1;
+        s_joiner[8] = 5;
+        s_joiner[11] = 1;
+        s_joiner[14] = 2;
+    } else {                 // maska 0x11: klucz sieci w kroku 4 i koniec
+        s_joiner[8] = 4;
+    }
+    s_keys_sent++;
 }
 
 static void test_zncp_join(void)
@@ -1289,7 +1314,7 @@ static void test_zncp_join(void)
     s_permit = true;
     m2s_update_device_indication(&a);
     CHECK(s_keys_sent == 1 && s_rejected == 0);
-    // Ponowne skojarzenie: nowy klucz, bez Remove Device.
+    // Klucz sieci wysłany, urządzenie milczy i kojarzy się ponownie: nowy klucz, bez Remove Device.
     m2s_update_device_indication(&a);
     CHECK(s_keys_sent == 2 && s_rejected == 1 && s_removed == 0 && s_joiner_used);
     // Inne urządzenie i pozostałe stany nie ruszają trwającej próby.
@@ -1303,8 +1328,244 @@ static void test_zncp_join(void)
     a.status = 1;
     s_permit = false;
     m2s_update_device_indication(&a);
-    CHECK(s_keys_sent == 2 && s_rejected == 1 && s_joiner[8] == 4 && s_joiner_used);
+    CHECK(s_keys_sent == 2 && s_rejected == 1 && s_joiner[8] == 5 && s_joiner_used);
     CHECK(s_indications == 7);  // oryginał dostaje każde zgłoszenie dokładnie raz
+    s_permit = true;
+
+    // Trwająca wymiana klucza TC: Request-Key (klucz niepotwierdzony), potem Verify-Key (potwierdzony).
+    s_joiner_keys = 1 | 2;
+    m2s_update_device_indication(&a);
+    s_joiner_keys = 4;
+    m2s_update_device_indication(&a);
+    CHECK(s_rejected == 1 && s_joiner[8] == 5);
+    s_joiner_keys = 1;
+
+    // Wstrzymany wpis, niewykonane kroki i każdy inny krok, w tym negocjacja klucza przed kluczem sieci (krok 1).
+    s_joiner[14] = 2 | 1;
+    m2s_update_device_indication(&a);
+    s_joiner[14] = 2;
+    s_joiner[9] = 0x10;
+    m2s_update_device_indication(&a);
+    s_joiner[9] = 0;
+    for (uint8_t step = 0; step <= 6; ++step) {
+        if (step != 5) {
+            s_joiner[8] = step;
+            m2s_update_device_indication(&a);
+            CHECK(s_joiner[8] == step);
+        }
+    }
+    CHECK(s_rejected == 1 && s_keys_sent == 2);
+
+    // Wcześniejszy powrót przez centrum zaufania, a potem zgłoszenie skojarzenia.
+    s_joiner_used = false;
+    a.status = 3;
+    m2s_update_device_indication(&a);
+    CHECK(s_keys_sent == 3 && s_joiner[8] == 4 && s_joiner[14] == 0);
+    a.status = 1;
+    m2s_update_device_indication(&a);
+    s_joiner[8] = 5;  // sam numer kroku nie wystarcza bez bitu pierwotnego skojarzenia
+    m2s_update_device_indication(&a);
+    CHECK(s_keys_sent == 3 && s_rejected == 1);
+
+    // Limit ponowień: jedno zużyte wyżej. Flagi inne niż dwa sprawdzane (TLV) nie przeszkadzają.
+    s_joiner_used = false;
+    m2s_update_device_indication(&a);
+    s_joiner[14] |= 4;
+    for (unsigned i = 1; i < ZNCP_JOIN_RESTARTS + 3; ++i) {
+        m2s_update_device_indication(&a);
+    }
+    CHECK(s_rejected == ZNCP_JOIN_RESTARTS && s_joiner_used);
+    zncp_join_window_closed();
+    m2s_update_device_indication(&a);
+    CHECK(s_rejected == ZNCP_JOIN_RESTARTS + 1);
+    // Każde urządzenie ma własny licznik, ale liczba urządzeń w oknie też jest ograniczona.
+    s_rejected = 0;
+    for (uint8_t dev = 1; dev < ZNCP_JOIN_DEVICES + 3; ++dev) {
+        b.dev[0] = 100 + dev;
+        s_joiner_used = false;
+        m2s_update_device_indication(&b);
+        m2s_update_device_indication(&b);
+    }
+    CHECK(s_rejected == ZNCP_JOIN_DEVICES - 1 && s_removed == 0);
+    zncp_join_window_closed();
+}
+
+static void test_zncp_confirm(void)
+{
+    const uint8_t data[] = {1, 2, 3}, other[] = {1, 2, 4};
+    const m2s_zncp_send_t sent = {.dst_mode = M2S_ZNCP_ADDR_NWK, .dst_short = 0x1234, .dst_ep = 1, .src_ep = 1,
+                                  .profile = 0x0104, .cluster = 6, .asdu_len = 3, .asdu = data};
+    m2s_zncp_send_t c = sent;
+    c.radius = 9;  // potwierdzenie nie ma promienia ani opcji
+    CHECK(m2s_zncp_confirm_matches(&sent, &c));
+    c.dst_ep = 2;
+    CHECK(!m2s_zncp_confirm_matches(&sent, &c));
+    c = sent;
+    c.dst_short = 0x1235;
+    CHECK(!m2s_zncp_confirm_matches(&sent, &c));
+    c = sent;
+    c.src_ep = 2;
+    CHECK(!m2s_zncp_confirm_matches(&sent, &c));
+    c = sent;
+    c.asdu = other;
+    CHECK(!m2s_zncp_confirm_matches(&sent, &c));
+    c.asdu = NULL;  // stos bez pamięci na kopię danych
+    CHECK(!m2s_zncp_confirm_matches(&sent, &c));
+    c = sent;
+    c.dst_mode = M2S_ZNCP_ADDR_IEEE;
+    CHECK(!m2s_zncp_confirm_matches(&sent, &c));
+    m2s_zncp_send_t ieee = {.dst_mode = M2S_ZNCP_ADDR_IEEE, .dst_ieee = {1, 2}, .dst_ep = 1};
+    c = ieee;
+    c.dst_short = 5;  // bez znaczenia w tym trybie
+    CHECK(m2s_zncp_confirm_matches(&ieee, &c));
+    c.dst_ieee[7] = 1;
+    CHECK(!m2s_zncp_confirm_matches(&ieee, &c));
+}
+
+static void test_zncp_frame_counter(void)
+{
+    CHECK(m2s_zncp_fc_start(1024, 0, false, 0) == 1024);
+    CHECK(m2s_zncp_fc_start(1024, 70000, false, 0) == 70000);
+    CHECK(m2s_zncp_fc_start(1024, 0, true, 5000) == 5000 + M2S_ZNCP_FC_MARGIN);
+    CHECK(m2s_zncp_fc_start(9000, 0, true, 5000) == 9000);
+    CHECK(m2s_zncp_fc_start(1, 0, true, UINT32_MAX - 5) == UINT32_MAX);
+    CHECK(m2s_zncp_fc_due(false, 0, 1) && !m2s_zncp_fc_due(true, 100, 100) && !m2s_zncp_fc_due(true, 100, 50));
+    // Ciągły ruch, 300 ramek między sprawdzeniami, zanik zasilania w dowolnej chwili: nic nie cofa licznika.
+    uint32_t saved = 5000, writes = 0;
+    for (uint32_t fc = saved; fc < 305000; fc += 300) {
+        CHECK(m2s_zncp_fc_start(1024, 0, true, saved) > fc);
+        if (m2s_zncp_fc_due(true, saved, fc)) {
+            saved = fc;
+            writes++;
+        }
+    }
+    CHECK(writes <= 300000 / M2S_ZNCP_FC_STEP);
+}
+
+// Start pudełka: 1 = działa sieć 1 (stara), 2 = sieć 2 (nowa), 0 = brak.
+static int form_boot(void)
+{
+    m2s_zncp_form_t f;
+    bool pending;
+    if (zncp_form_boot(&f, &pending) != ESP_OK) {
+        return -1;
+    }
+    if (stub_zb_network == 0 && pending) {
+        stub_zb_network = 2;
+    }
+    return stub_zb_network;
+}
+
+static bool nvs_has(const char *key, const void *want, size_t want_len)
+{
+    uint8_t buf[64];
+    size_t len = sizeof(buf);
+    nvs_handle_t h;
+    nvs_open("", NVS_READONLY, &h);
+    bool found = nvs_get_blob(h, key, buf, &len) == ESP_OK;
+    return want ? found && len == want_len && memcmp(buf, want, len) == 0 : !found;
+}
+
+static void test_zncp_form(void)
+{
+    const m2s_zncp_form_t f = {.channel = 15, .pan_id = 0x2222, .ext_pan = {2}, .key = {2}, .frame_counter = 77,
+                               .ieee = {2, 2, 2, 2, 2, 2, 2, 2}, .update_id = 1};
+    const uint8_t old_ieee[8] = {1};
+    const uint16_t old_pan = 0x1111;
+    const uint32_t old_fc = 1000;
+    uint8_t params[M2S_ZNCP_FORM_LEN];
+    CHECK(m2s_zncp_build_form(&f, params, sizeof(params)) == sizeof(params));
+    m2s_zncp_form_t got;
+    bool pending = true;
+    stub_nvs_reset();
+    CHECK(zncp_form_boot(&got, &pending) == ESP_OK && !pending);
+
+    // Zanik zasilania po każdej liczbie zapisów. Zawsze albo cała stara sieć, albo cała nowa.
+    int olds = 0;
+    for (int writes = 0; writes < 12; ++writes) {
+        stub_nvs_reset();
+        stub_zb_network = 1;
+        nvs_set_blob(1, "pan", &old_pan, 2);
+        nvs_set_blob(1, "ieee", old_ieee, 8);
+        nvs_set_blob(1, "fc", &old_fc, 4);
+        stub_nvs_writes_left = writes;
+        bool accepted = zncp_form_save(params) == ESP_OK;
+        form_boot();
+        stub_nvs_writes_left = -1;
+        int net = form_boot();
+        if (net == 1) {
+            CHECK(!accepted && nvs_has("pan", &old_pan, 2) && nvs_has("ieee", old_ieee, 8) &&
+                  nvs_has("fc", &old_fc, 4) && nvs_has("form", NULL, 0));
+            olds++;
+        } else {
+            CHECK(net == 2 && nvs_has("pan", &f.pan_id, 2) && nvs_has("ieee", f.ieee, 8) && nvs_has("fc", NULL, 0));
+            // Parametry zostały mimo utworzenia sieci: kolejne starty jej nie kasują.
+            CHECK(zncp_form_boot(&got, &pending) == ESP_OK && pending && stub_zb_network == 2);
+            CHECK(got.frame_counter == 77 && got.pan_id == 0x2222);
+            zncp_form_clear();
+            CHECK(zncp_form_boot(&got, &pending) == ESP_OK && !pending && stub_zb_network == 2);
+        }
+    }
+    CHECK(olds == 1);
+    // Wpis starszego firmware (bez etapu) nie kasuje istniejącej sieci.
+    stub_nvs_reset();
+    stub_zb_network = 1;
+    nvs_set_blob(1, "form", params, sizeof(params));
+    CHECK(zncp_form_boot(&got, &pending) == ESP_OK && pending && stub_zb_network == 1);
+    stub_nvs_reset();
+}
+
+// Tablica kluczy z jednym wpisem. Zapis przy istniejącym wpisie i błąd NVS jak w secur_key_api.c.obj.
+static ezb_secur_device_key_pair_info_t s_key_entry;
+static bool s_key_used;
+static int s_key_failures;
+
+ezb_err_t ezb_secur_set_device_key_pair(const ezb_secur_device_key_pair_info_t *key)
+{
+    if (s_key_used) {
+        return EZB_ERR_EXISTED;
+    }
+    if (s_key_failures > 0) {
+        s_key_failures--;
+        return EZB_ERR_NO_MEM;
+    }
+    s_key_entry = *key;
+    s_key_used = true;
+    return EZB_ERR_NONE;
+}
+
+ezb_err_t ezb_secur_get_device_key_pair(const ezb_extaddr_t *ieee, ezb_secur_device_key_pair_info_t *key)
+{
+    if (!s_key_used || memcmp(ieee, &s_key_entry.device_address, 8) != 0) {
+        return EZB_ERR_NOT_FOUND;
+    }
+    *key = s_key_entry;
+    return EZB_ERR_NONE;
+}
+
+ezb_err_t ezb_secur_remove_device_key_pair(const ezb_extaddr_t *ieee)
+{
+    if (!s_key_used || memcmp(ieee, &s_key_entry.device_address, 8) != 0) {
+        return EZB_ERR_NOT_FOUND;
+    }
+    s_key_used = false;
+    return EZB_ERR_NONE;
+}
+
+static void test_zncp_keys(void)
+{
+    const ezb_secur_device_key_pair_info_t a = {.device_address = {{1}}, .outgoing_frame_cntr = 10, .key_attr = 2,
+                                                .link_key = {1}};
+    ezb_secur_device_key_pair_info_t b = a;
+    b.link_key[0] = 2;
+    b.outgoing_frame_cntr = 5;
+    s_key_failures = 1;
+    CHECK(!zncp_key_replace(&a) && !s_key_used);
+    CHECK(zncp_key_replace(&a) && s_key_entry.link_key[0] == 1);
+    s_key_failures = 1;
+    CHECK(!zncp_key_replace(&b));
+    CHECK(s_key_used && s_key_entry.link_key[0] == 1 && s_key_entry.outgoing_frame_cntr == 10);
+    CHECK(zncp_key_replace(&b) && s_key_entry.link_key[0] == 2 && s_key_entry.outgoing_frame_cntr == 5);
 }
 
 int main(void)
@@ -1312,6 +1573,10 @@ int main(void)
     test_zncp_medium();
     test_zncp_tx();
     test_zncp_join();
+    test_zncp_confirm();
+    test_zncp_frame_counter();
+    test_zncp_form();
+    test_zncp_keys();
     test_antenna_trial();
     test_improv_wifi_settings();
     test_improv_bad_rpc();

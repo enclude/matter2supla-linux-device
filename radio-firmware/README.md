@@ -120,11 +120,11 @@ Ustalenia z 2.1.1 dotyczą też 2.0.5, na której pudełko jest budowane od 2026
 
 | Pytanie | Wynik | Skąd |
 | --- | --- | --- |
-| Surowe APS w obie strony | `ezb_apsde_data_request()`, `ezb_apsde_data_indication_handler_register()` (zwrot `true` = obsłużone przez aplikację), `ezb_apsde_data_confirm_handler_register()` (potwierdzenie bez numeru - dopasowanie po treści) | `ezbee/aps.h`; na płytce: ZCL (odczyt, polecenia, raporty) i ZDO (`Node_Desc_req` z punktu 0, profil 0) działają |
+| Surowe APS w obie strony | `ezb_apsde_data_request()`, `ezb_apsde_data_indication_handler_register()` (zwrot `true` = obsłużone przez aplikację), `ezb_apsde_data_confirm_handler_register()` (potwierdzenie bez numeru - dopasowanie po treści, obu punktach końcowych i adresie, który stos oddaje w postaci z żądania; przy takich samych nadaniach wynik dostaje najstarsze) | `ezbee/aps.h`; na płytce: ZCL (odczyt, polecenia, raporty) i ZDO (`Node_Desc_req` z punktu 0, profil 0) działają |
 | ZDO do łącznika | ramki ZDO przychodzą do wywołania APS; pudełko przekazuje kopię, a odpowiada stos (zwrot `false` dla punktu 0) | na płytce: `Node_Desc_rsp` od żarówki dotarł |
 | Tablica grup | `ezb_aps_group_table_add/remove()`; w 2.0.5 nie ma ich w API, pudełko woła funkcje wewnętrzne `aps_group_table_add/remove()`, które w 2.1.1 te publiczne tylko wywołują (kod obu funkcji w bibliotekach 2.0.5 i 2.1.1 identyczny, sprawdzone `objdump`) | `ezbee/aps.h`, biblioteki |
 | Parametry sieci z kopii | kanał (`ezb_bdb_set_primary_channel_set`), ext PAN (`ezb_aps_set_use_extended_panid`), klucz sieci (`ezb_secur_set_network_key`), adres IEEE (`ezb_set_extended_address`) - przyjęte przy tworzeniu sieci. **PAN ID** - stos losuje własny (nie ma ustawienia „użyj tego PAN ID”); `ezb_nwk_set_panid()` po utworzeniu działa, ale nie przetrwa restartu, więc pudełko zapisuje zadany PAN ID w NVS i ustawia go po każdym starcie | na płytce |
-| Licznik ramek NWK | `ezb_nwk_set_frame_counter()` działa do restartu; po restarcie stos wraca do swojego (zaobserwowane 1024) i urządzenia odrzucają ramki. Pudełko zapisuje licznik samo (NVS co 256 ramek, sprawdzane co 30 s) i po starcie ustawia co najmniej zapisany + 2048 | na płytce |
+| Licznik ramek NWK | `ezb_nwk_set_frame_counter()` działa do restartu; po restarcie stos wraca do swojego (zaobserwowane 1024) i urządzenia odrzucają ramki. Pudełko zapisuje licznik samo i po starcie ustawia co najmniej zapisany + 2048. Zapis rezerwuje więc 2048 wartości z góry, a następny powstaje po 1024 ramkach (sprawdzane co sekundę, także podczas ciągłego ruchu). Błąd zapisu trafia do dziennika i jest ponawiany | na płytce |
 | Klucze łącza urządzeń | `ezb_secur_set/get_device_key_pair()`, `ezb_secur_get_next_device_key_pair()` (z licznikami) | `ezbee/secur.h`; zapis i odczyt na płytce |
 | Tablica sąsiadów i dzieci | `ezb_nwk_get_next_neighbor()` (relacja, LQI, RSSI, głębokość); dzieci z kopii nie da się wpisać (brak API) - urządzenia końcowe dołączają ponownie same | `ezbee/nwk.h` |
 | ESP32-C5 | biblioteki `lib/esp32c5` (koordynator i router, radio wbudowane) | pakiet komponentu |
@@ -191,7 +191,7 @@ A5 5A | długość treści u16 | typ u8 | polecenie u8 | id u32 | dane ... | CRC
 | --- | --- | --- | --- |
 | 1 | HELLO | wersja u16, boot_id u32, ostatnie zdarzenie u32 | wersja u16, boot_id u32, wznowione u8, następne zdarzenie u32, czas pudełka ms u32, stan sieci u8, IEEE 8 B, dł. u8 + wersja firmware |
 | 2 | NET_INFO | - | stan u8 (0 brak, 1 tworzenie, 2 działa), kanał u8, PAN u16, ext PAN 8 B, NWK u16, IEEE 8 B, klucz 16 B, nr klucza u8, licznik ramek u32, update_id u8, moc i8, otwarte jeszcze s u8, dzieci u8 |
-| 3 | FORM | kanał u8 (11-26), PAN u16 (nie 0xFFFF), ext PAN 8 B, klucz 16 B, nr klucza u8, licznik ramek u32, IEEE 8 B (zera = fabryczny), update_id u8 - razem 41 B | - (pudełko zapisuje parametry, kasuje starą sieć i uruchamia się ponownie) |
+| 3 | FORM | kanał u8 (11-26), PAN u16 (nie 0xFFFF), ext PAN 8 B, klucz 16 B, nr klucza u8, licznik ramek u32, IEEE 8 B (zera = fabryczny), update_id u8 - razem 41 B | - (pudełko zapisuje parametry jednym wpisem i uruchamia się ponownie, a starą sieć kasuje przy starcie; po zaniku zasilania działa cała stara sieć albo zmiana jest dokańczana) |
 | 4 | RESET | 0 restart, 1 kasowanie sieci i restart | - |
 | 5 | PERMIT | czas s u8 (0 zamyka, najwyżej 254) | - |
 | 6 | SEND | tryb u8 (1 grupa, 2 NWK, 3 IEEE), adres (u16 albo 8 B), ep odbiorcy u8, ep nadawcy u8, profil u16, klaster u16, opcje u8 (0x01 szyfrowanie APS, 0x04 potwierdzenie APS, 0x08 fragmentacja), promień u8, dł. u16, ASDU | kod stosu u8; odpowiedź po potwierdzeniu APS (do 30 s), dla grupy i rozgłoszenia od razu |
@@ -229,7 +229,7 @@ A5 5A | długość treści u16 | typ u8 | polecenie u8 | id u32 | dane ... | CRC
 
 - **mDNS TXT:** `kind=zigbee-ncp`, `zp` (port protokołu), `link` (`1` = łącznik połączony), `net` (`1` = sieć Zigbee działa); bez `role`, `xp`, `ch`.
 - **`GET /api/status`:** zamiast `thread` obiekt `zigbee`: `port`, `listening`, `connected`, `client`, `link` (`tls`/`serial`), `connected_s`, `sessions`, `rejected`, `events`, `events_lost`, `event_buffer`, `aps_rx`, `aps_tx`, `send_failed`, `last_end`, `network` (`none`/`forming`/`up`), `permit_s`, a przy działającej sieci `channel`, `panid`, `ext_panid`, `neighbors`, `children`. Klucza sieci API HTTPS nie zwraca.
-- **Konsola:** `status` (stan sieci i łącza), `wifi-ps`, `wifi-band` jak w `zigbee-rcp`; `coex IDLE TXRX TXRX_AT` - ręczna zmiana wraca sama po 120 s i po utracie Wi-Fi; `join-boost SEK [TXRX]` - priorytet 802.15.4 przy otwartej sieci i przez SEK po skojarzeniu urządzenia (domyślnie 20 s, średni; 0 wyłącza); `radio-stat [clear]` - liczniki ramek 802.15.4 z przerwaniami przez Wi-Fi (`tx_coex_break`, `rx_coex_break`); `radio-rec` - ostatnie ramki i przerwania; `aps-log SEK` - każda ramka APS w dzienniku przez SEK s (najwyżej 1800); `unclaim yes` i `factory-reset yes` kasują też sieć Zigbee.
+- **Konsola:** `status` (stan sieci i łącza), `wifi-ps`, `wifi-band` jak w `zigbee-rcp`; `coex IDLE TXRX TXRX_AT` - ręczna zmiana wraca sama po 120 s i po utracie Wi-Fi; `join-boost SEK [TXRX]` - priorytet 802.15.4 przy otwartej sieci i przez SEK po skojarzeniu urządzenia (domyślnie 20 s, średni; 0 wyłącza). Bez Wi-Fi obowiązuje priorytet domyślny, a po powrocie Wi-Fi podwyższenie wraca, jeśli sieć jest nadal otwarta. Gdy nie da się uruchomić zegara, który je cofa, priorytet zostaje bez zmian; `radio-stat [clear]` - liczniki ramek 802.15.4 z przerwaniami przez Wi-Fi (`tx_coex_break`, `rx_coex_break`); `radio-rec` - ostatnie ramki i przerwania; `aps-log SEK` - każda ramka APS w dzienniku przez SEK s (najwyżej 1800); `unclaim yes` i `factory-reset yes` kasują też sieć Zigbee.
 
 ### Parowanie urządzeń na baterii (2026-12-18/19)
 
@@ -246,11 +246,18 @@ Przebieg na 2.1.1: pilot IKEA E1743 przy pudełku (żarówki wyłączone, dołą
 
 #### Ponowne skojarzenie na 2.1.1
 
-Warianty `M2S_Z2M_KEYS=1` ponawiają klucz sieci, gdy urządzenie kojarzy się drugi raz w trakcie dołączania. Przy otwartej sieci [`zncp_join.c`](thread-br/main/zncp_join.c) usuwa wpis poprzedniej próby, a stos zaczyna dołączanie od nowa. W konsoli widać wtedy `ponowne skojarzenie w trakcie dołączania - klucz sieci jeszcze raz`, a po nim `decyzja 0`. Wpis „autoryzacja nieudana” dotyczy porzuconej próby. Przy zamkniętej sieci zachowanie stosu się nie zmienia.
+Warianty `M2S_Z2M_KEYS=1` ponawiają klucz sieci, gdy urządzenie po jego wysłaniu milczy i kojarzy się drugi raz. [`zncp_join.c`](thread-br/main/zncp_join.c) usuwa wpis poprzedniej próby, a stos zaczyna dołączanie od nowa. Wszystkie warunki muszą być spełnione:
 
-- **Sprawdzone na sprzęcie (2026-12-23, ESP32-C5 z Wi-Fi 5 GHz):** próbna wersja tej poprawki sparowała żarówkę TRADFRI E27 i pilot TRADFRI, które wcześniej wpadały w pętlę skojarzeń. Po OTA zgadzało się 61 kluczy łącza. Wersja z repozytorium dodaje warunek otwartej sieci i kontrole budowy. Sprawdzono ją budową i testem z atrapą stosu, bez próby na płytce. Wariantu XIAO ESP32-C6 z poprawką nie uruchamiano.
-- **Zależność od biblioteki.** Stos nie ma do tego publicznego API. [`zigbee-join-patch.sh`](thread-br/zigbee-join-patch.sh) zmienia w pobranej bibliotece cel wywołań `apsme_update_device_indication`, a `zncp_join.c` korzysta z funkcji wewnętrznych i bajtu 8 wpisu dołączającego (numer kroku). Odrzucenie wpisu w kroku powyżej 3 wysyła Remove Device i wyrzuca urządzenie z sieci, dlatego krok jest najpierw zerowany.
-- **Kontrole budowy.** Skrypt porównuje sumy SHA-256 obu użytych obiektów biblioteki (jednakowe dla C5 i C6), a [kontrola ELF](thread-br/test/check-join-elf.py) sprawdza przekierowanie po linkowaniu. Inny kod biblioteki przerywa budowę. Przed wpisaniem nowych sum sprawdź w `objdump` sygnatury, układ wpisu i warunek Remove Device w `zdo_tc_auth_joiner`. Jeśli Espressif przywróci ponawianie klucza ([#951](https://github.com/espressif/esp-zigbee-sdk/issues/951)), usuń poprawkę.
+- sieć jest otwarta, a zgłoszenie dotyczy niezabezpieczonego skojarzenia (status 1),
+- istniejący wpis też powstał ze skojarzenia i czeka w kroku 5 bez dalszych kroków, czyli klucz sieci został wysłany. Powrót przez centrum zaufania kończy w kroku 4, a negocjacja klucza przed kluczem sieci trwa w kroku 1, więc nie są przerywane,
+- urządzenie nie ma niepotwierdzonego ani potwierdzonego klucza łącza. Taki klucz oznacza trwającą wymianę z centrum zaufania (Request-Key albo Verify-Key), podczas której wpis nadal stoi w kroku 5,
+- w tym oknie parowania urządzenie miało mniej niż 5 ponowień. Pamiętanych jest 16 urządzeń, kolejne nie dostają ponowień. Liczniki zeruje zamknięcie sieci, a przedłużenie okna nie.
+
+W konsoli widać wtedy `ponowne skojarzenie w trakcie dołączania - klucz sieci jeszcze raz`, a po nim `decyzja 0`. Wpis „autoryzacja nieudana” dotyczy porzuconej próby. W pozostałych przypadkach zachowanie stosu się nie zmienia.
+
+- **Sprawdzone na sprzęcie (2026-12-23, ESP32-C5 z Wi-Fi 5 GHz):** próbna wersja tej poprawki sparowała żarówkę TRADFRI E27 i pilot TRADFRI, które wcześniej wpadały w pętlę skojarzeń. Po OTA zgadzało się 61 kluczy łącza. Obecne warunki wynikają z analizy kodu biblioteki. Sprawdzono je budową i testem z atrapą stosu, bez próby na płytce. Wariantu XIAO ESP32-C6 z poprawką nie uruchamiano.
+- **Zależność od biblioteki.** Stos nie ma do tego publicznego API. [`zigbee-join-patch.sh`](thread-br/zigbee-join-patch.sh) zmienia w pobranej bibliotece cel wywołań `apsme_update_device_indication`, a `zncp_join.c` korzysta z funkcji wewnętrznych i bajtów 8, 9 i 14 wpisu dołączającego (krok, maska dalszych kroków, flagi). Odrzucenie wpisu w kroku powyżej 3 wysyła Remove Device i wyrzuca urządzenie z sieci, dlatego krok jest najpierw zerowany.
+- **Kontrole budowy.** Skrypt porównuje sumy SHA-256 pięciu użytych obiektów biblioteki (jednakowe dla C5 i C6), a [kontrola ELF](thread-br/test/check-join-elf.py) sprawdza po linkowaniu, że wywołują ją tylko `apsme_update_device_request` i `aps_handle_cmd`. Inny kod biblioteki przerywa budowę. Przed wpisaniem nowych sum sprawdź w `objdump` sygnatury, układ wpisu i warunek Remove Device w `zdo_tc_auth_joiner`. Jeśli Espressif przywróci ponawianie klucza ([#951](https://github.com/espressif/esp-zigbee-sdk/issues/951)), usuń poprawkę.
 
 Zwykłe obrazy z 2.0.5 nie zawierają tej zmiany.
 
@@ -329,7 +336,7 @@ Do prób migracji z Zigbee2MQTT z indywidualnymi kluczami łącza służy osobny
 M2S_Z2M_KEYS=1 M2S_XIAO=1 M2S_KINDS=zigbee-ncp bash radio-firmware/build-docker.sh /tmp/m2s-xiao-z2m211
 ```
 
-Przez OTA wgraj wyłącznie `m2s-zigbee-ncp-esp32c6-xiao-z2m211-ota.bin`. Przed importem sprawdź końcówkę wersji `-xiao-z2m211`. W tym wariancie KEY_SET potwierdza wpis po odczycie klucza i sprawdzeniu obu liczników w stosie. Nie potwierdza to trwałości danych po zaniku zasilania. Nie wracaj na 2.0.5 z działającą siecią bez osobnej kopii i planu przejścia.
+Przez OTA wgraj wyłącznie `m2s-zigbee-ncp-esp32c6-xiao-z2m211-ota.bin`. Przed importem sprawdź końcówkę wersji `-xiao-z2m211`. W tym wariancie KEY_SET potwierdza wpis po odczycie klucza i sprawdzeniu obu liczników w stosie. Przy błędzie zapisu przywraca poprzedni klucz urządzenia. Nie potwierdza to trwałości danych po zaniku zasilania, a zanik między usunięciem starego i zapisem nowego wpisu zostawia urządzenie bez klucza. Nie wracaj na 2.0.5 z działającą siecią bez osobnej kopii i planu przejścia.
 
 Wariant XIAO dodaje do `GET /api/status` obiekt `antenna` z polami `active`, `pending`, `remaining_s` i `trial_id` (0 poza próbą). Oba polecenia wymagają tokenu przejętego pudełka i HTTPS z przypiętym odciskiem.
 
@@ -361,7 +368,7 @@ Liczniki 32-bitowe działają od uruchomienia ESP niezależnie od `radio-stat cl
 M2S_Z2M_KEYS=1 M2S_TARGETS=esp32c5 M2S_KINDS=zigbee-ncp bash radio-firmware/build-docker.sh /tmp/m2s-c5-5g
 ```
 
-W panelu do aktualizacji OTA wybierz `m2s-zigbee-ncp-esp32c5-z2m211-5g-ota.bin`. Przed zmianą zachowaj kopię sieci. Od 0.14.0 wydanie GitHub ma ten plik i `m2s-zigbee-ncp-esp32c6-xiao-z2m211-ota.bin` obok standardowych obrazów (z sumami w `SHA256SUMS-z2m211`), zbudowane w osobnym zadaniu [firmware.yml](../.github/workflows/firmware.yml). Strona wgrywania ich nie proponuje.
+W panelu do aktualizacji OTA wybierz `m2s-zigbee-ncp-esp32c5-z2m211-5g-ota.bin`. Przed zmianą zachowaj kopię sieci. Od 0.14.0 wydanie GitHub ma ten plik i `m2s-zigbee-ncp-esp32c6-xiao-z2m211-ota.bin` obok standardowych obrazów (z sumami w `SHA256SUMS-z2m211`), zbudowane w osobnym zadaniu [firmware.yml](../.github/workflows/firmware.yml), które przed publikacją sprawdza układ, rolę, wersję i sumy (`firmware_tool.py verify-z2m`). Strona wgrywania ich nie proponuje.
 
 W `GET /api/status` sekcja `zigbee` zlicza od startu radia poprawne potwierdzenia (`aps_confirmed`), potwierdzenia z błędem (`send_failed`, ostatni kod w `last_aps_error`), brak potwierdzenia w terminie (`aps_timeout`) i odrzucenia przy przekazaniu do stosu (`aps_rejected`). Nie wszystkie wysyłki wymagają potwierdzenia. Oddzielne statystyki w panelu dotyczą wysyłek do znanych urządzeń od startu kontrolera w łączniku.
 

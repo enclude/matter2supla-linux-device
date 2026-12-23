@@ -236,6 +236,7 @@ bool zncp_set_coex(int idle, int txrx, int txrx_at);  // jak rcp_set_coex; inne 
 bool zncp_set_aps_log(int sec);                      // konsola: każda ramka APS w dzienniku przez SEK s
 bool zncp_set_join_boost(int sec, int txrx);          // podwyższony priorytet 802.15.4 po skojarzeniu urządzenia
 void zncp_wifi_down(void);                            // utrata Wi-Fi: koegzystencja wraca do domyślnej
+void zncp_wifi_up(void);                              // powrót Wi-Fi: podwyższenie, jeśli sieć nadal otwarta
 void zncp_radio_stat(bool clear);                     // statystyka nadawania/odbioru 802.15.4
 void zncp_radio_record(void);                         // ostatnie ramki i przerwania 802.15.4
 

@@ -105,6 +105,11 @@ jobs:
           mkdir dist-z2m
           cp /tmp/z2m/m2s-zigbee-ncp-esp32c5-z2m211-5g-ota.bin /tmp/z2m-xiao/m2s-zigbee-ncp-esp32c6-xiao-z2m211-ota.bin dist-z2m/
           (cd dist-z2m && sha256sum ./*.bin > SHA256SUMS-z2m211 && cat SHA256SUMS-z2m211)
+      - name: Sprawdzenie obrazów (układ, rola, wersja, sumy)
+        run: |
+          TAG=""
+          if [[ "${GITHUB_REF}" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then TAG="${GITHUB_REF_NAME}"; fi
+          python3 -I webflasher/firmware_tool.py verify-z2m --dir dist-z2m --tag "$TAG"
       - uses: actions/upload-artifact@v4
         with:
           name: zigbee-z2m
@@ -147,4 +152,6 @@ jobs:
           idx = json.load(open(os.path.join(sys.argv[1], "firmware.json")))
           assert idx["version"] == os.environ["GITHUB_REF_NAME"], "wersja zestawu inna niż tag"
           PY
+          (cd dist && sha256sum --strict -c SHA256SUMS)
+          (cd dist-z2m && sha256sum --strict -c SHA256SUMS-z2m211)
           gh release upload "${GITHUB_REF_NAME}" dist/* dist-z2m/* --repo "${GITHUB_REPOSITORY}" --clobber
