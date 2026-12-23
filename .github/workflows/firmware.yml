@@ -87,10 +87,33 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  # Osobno od zestawu strony wgrywania: eksperymentalny wariant pudełka Zigbee (esp-zigbee-lib 2.1.1, Wi-Fi 5 GHz)
+  # dla sieci przejętych z kluczami z Zigbee2MQTT. Do wydania trafia tylko obraz OTA - strona wgrywania go nie
+  # proponuje, a panel nie przełącza na niego urządzeń sam.
+  z2m:
+    name: Pudełko Zigbee C5 z kluczami Zigbee2MQTT
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # git describe potrzebuje historii i tagów
+      - name: Budowa
+        run: |
+          M2S_Z2M_KEYS=1 M2S_TARGETS=esp32c5 M2S_KINDS=zigbee-ncp bash radio-firmware/build-docker.sh /tmp/z2m
+          mkdir dist-z2m
+          cp /tmp/z2m/m2s-zigbee-ncp-esp32c5-z2m211-5g-ota.bin dist-z2m/
+          (cd dist-z2m && sha256sum ./*.bin > SHA256SUMS-z2m211 && cat SHA256SUMS-z2m211)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zigbee-z2m-c5
+          path: dist-z2m/*
+          if-no-files-found: error
+
   release:
     name: Pliki wydania
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, z2m]
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
@@ -100,6 +123,10 @@ jobs:
         with:
           name: radio-firmware-${{ needs.build.outputs.version }}
           path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: zigbee-z2m-c5
+          path: dist-z2m
       # Wydanie (z notatkami z docs/wydania/) tworzy docker.yml po opublikowaniu obrazów; tu tylko dokładamy pliki.
       - name: Czekanie na wydanie i dołączenie plików
         env:
@@ -119,4 +146,4 @@ jobs:
           idx = json.load(open(os.path.join(sys.argv[1], "firmware.json")))
           assert idx["version"] == os.environ["GITHUB_REF_NAME"], "wersja zestawu inna niż tag"
           PY
-          gh release upload "${GITHUB_REF_NAME}" dist/* --repo "${GITHUB_REPOSITORY}" --clobber
+          gh release upload "${GITHUB_REF_NAME}" dist/* dist-z2m/* --repo "${GITHUB_REPOSITORY}" --clobber
