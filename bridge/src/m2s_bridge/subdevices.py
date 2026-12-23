@@ -161,7 +161,11 @@ def update(
         caption = _text(primary.caption)
         if suffix:
             caption = caption.removesuffix(suffix)
-        base = _text(names.get(node)) or caption or saved.get("label", "")
+        # Jeden kanał (licznik się nie liczy): nazwa z panelu to nazwa kanału, także gdy z importu została inna
+        # nazwa urządzenia. Przy kilku kanałach nagłówkiem jest nazwa urządzenia.
+        own = _text(names.get(node))
+        single = sum(dev.type != "meter" for dev in grouped) <= 1
+        base = (caption or own if single else own or caption) or saved.get("label", "")
         saved["name"] = _header(base, saved.get("vendor", ""), saved.get("product", ""))
 
 
@@ -187,6 +191,6 @@ def render(devices: Iterable[Device], lock: ChannelLock) -> tuple[list[dict[str,
         key = (identifier, function)
         counts[key] = count = counts.get(key, 0) + 1
         # Nagłówek podurządzenia i podpis kanału są w Cloud niezależne.
-        caption = _text(dev.caption) if dev.type in ("onoff", "midea_ac") else ""
+        caption = _text(dev.caption)
         captions[number] = caption or (f"{function} {count}" if count > 1 else function)
     return [entries[key] for key in sorted(entries)], captions

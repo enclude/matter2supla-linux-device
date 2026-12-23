@@ -167,7 +167,7 @@ def test_subdevices_keep_assignment_after_restart_and_replacement(tmp_path):
         {"id": 3, "name": "IKEA Lamp", "channels": [2]},
     ]
     assert [channel["initial_caption"] for channel in document["channels"]] == [
-        "Pralka", "Licznik energii", "Ściemniacz", "Symulacja", "Salon",
+        "Pralka", "Pralka - licznik", "Ściemniacz", "Symulacja", "Salon",
     ]
     write_supla_config(config, out, "s", "m")
     assert out.read_text(encoding="utf-8") == before

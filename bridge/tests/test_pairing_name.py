@@ -46,7 +46,7 @@ async def test_plug_with_meter_gets_name_and_linked_meter(paths):
     assert "Lampa salon" in message
     assert captions(manager) == [("onoff", 1, "Lampa salon"), ("meter", 2, "Lampa salon - licznik")]
     supla = yaml.safe_load(paths[1].read_text(encoding="utf-8"))
-    assert [c["initial_caption"] for c in supla["channels"]] == ["Lampa salon", "Licznik energii"]
+    assert [c["initial_caption"] for c in supla["channels"]] == ["Lampa salon", "Lampa salon - licznik"]
     assert supla["m2s"]["subdevices"][0]["name"] == "Lampa salon (IKEA of Sweden GRILLPLATS Plug)"
     # nazwa endpointu przeszła do kanału, w `names` zostaje tylko nazwa węzła
     assert load_config(paths[0]).names == ((5, 0, "Lampa salon"),)
@@ -164,3 +164,14 @@ async def test_web_passes_name_and_rejects_non_text(paths):
         assert captions(manager) == [("onoff", 1, "Biurko")]
     finally:
         await client.close()
+
+
+async def test_renamed_single_channel_renames_subdevice_header(paths):
+    # Nazwa węzła została z parowania (albo importu), a kanał dostał potem inną: nagłówek idzie za kanałem.
+    manager = await make_manager(paths)
+    await pair(manager, fixture_node("ikea-grillplats-plug.json", 5), name="Kanał 2")
+    await manager.set_caption(manager.config.devices[0].name, "Kanał 3")
+    manager.regenerate_supla()  # zmiana nazwy sama nie restartuje supla-device; trafia tam przy następnym generowaniu
+    supla = yaml.safe_load(paths[1].read_text(encoding="utf-8"))
+    assert supla["m2s"]["subdevices"][0]["name"] == "Kanał 3 (IKEA of Sweden GRILLPLATS Plug)"
+    assert (5, 0, "Kanał 2") in manager.config.names

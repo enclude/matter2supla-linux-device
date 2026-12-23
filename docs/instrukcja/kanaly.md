@@ -48,7 +48,7 @@ Pod wspólnym nagłówkiem w SUPLA Cloud nadal widać dwa kanały. Od wersji 0.9
 
 Od wersji 0.7.0 nowe urządzenie Matter lub Zigbee z kanałem dostaje w SUPLA własne podurządzenie. Gniazdko i jego licznik energii mają osobne numery kanałów pod wspólnym nagłówkiem. Bramka przesyła nazwę podurządzenia i wersję oprogramowania, jeśli urządzenie ją podało. Numery seryjne pozostają poza SUPLA.
 
-Od wersji 0.9.1 nowy przekaźnik otrzymuje jako podpis początkowy nazwę z panelu. Podpis już zarejestrowanego kanału edytuj w SUPLA Cloud. Jeśli zamiast nazwy podurządzenia widzisz tylko jego numer, odśwież stronę Cloud po rejestracji.
+Nowy kanał otrzymuje jako podpis początkowy nazwę z panelu (od 0.14.0 każdego typu, wcześniej tylko przekaźniki i termostaty Midea). Kanał bez nazwy dostaje nazwę funkcji, np. „Ściemniacz”. Podpis już zarejestrowanego kanału edytuj w SUPLA Cloud. Nagłówek urządzenia z jednym kanałem (licznik się nie liczy) ma nazwę tego kanału, a przy kilku kanałach nazwę urządzenia. Zmiana nazwy w panelu trafia do SUPLA przy następnym wygenerowaniu konfiguracji, np. po restarcie łącznika. Jeśli zamiast nazwy podurządzenia widzisz tylko jego numer, odśwież stronę Cloud po rejestracji.
 
 Zastane samodzielne kanały zachowują numery, nazwy w SUPLA i historię. Nowe funkcje dopisane do takiego urządzenia również dostają samodzielne kanały. Grupy świateł i kanały wirtualne mają własne kanały poza podurządzeniami.
 

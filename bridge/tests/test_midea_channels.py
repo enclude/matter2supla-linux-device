@@ -75,7 +75,7 @@ def test_lock_and_later_thermometer(tmp_path):
     assert lock.channels[0]["subdevice_id"] != sub_id == lock.channels[2]["subdevice_id"]
     doc = yaml.safe_load(path.read_text())
     assert doc["m2s"]["subdevices"][1] == {"id": sub_id, "channels": [1, 2], "name": "Salon (Midea)"}
-    assert [c["initial_caption"] for c in doc["channels"][1:]] == ["Salon", "Temperatura w pokoju"]
+    assert [c["initial_caption"] for c in doc["channels"][1:]] == ["Salon", "Salon - temperatura"]
     assert doc["channels"][1]["thermometer_channel"] == 2
     with pytest.raises(ChannelConflictError):
         check_lock_file(cfg(plug, {**TEMP, "supla_channel": 1}, {**AC, "supla_channel": 2}), path)
