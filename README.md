@@ -2,7 +2,7 @@
 
 Bramka na Linuksie łączy urządzenia **Matter** (Thread i Wi-Fi), **Zigbee**, klimatyzatory **Midea** i licznik trójfazowy **DTSU** z SUPLA Cloud. Sterujesz nimi w aplikacji SUPLA i w lokalnym panelu WWW. Kanały należą do jednego urządzenia „Matter2Supla”.
 
-**[Wydanie 0.15.2](docs/wydania/v0.15.2.md)** rozpoznaje [czujnik ruchu eWeLink MS01](docs/instrukcja/zigbee.md#czujnik-ruchu-ewelink-ms01) przed pierwszym raportem o ruchu.
+**[Wydanie 0.15.3](docs/wydania/v0.15.3.md)** porządkuje przypisania [pokrętła BILRESA](docs/instrukcja/akcje-lokalne.md#piloty). Każdy kanał pilota ma własną kolumnę, a na telefonie kanały są jeden pod drugim.
 
 **[Wydanie 0.15.0](docs/wydania/v0.15.0.md)** pokazuje [datę sparowania urządzeń](docs/instrukcja/panel.md#data-sparowania), porządkuje listę [pilotów](docs/instrukcja/akcje-lokalne.md#piloty) naprawia kontrolę kopii zapasowych i daje czytelniejsze komunikaty przy parowaniu i aktualizacji. Dołącza też eksperymentalne obrazy koordynatora Zigbee dla ESP32-C5 i XIAO ESP32-C6 z poprawką parowania.
 

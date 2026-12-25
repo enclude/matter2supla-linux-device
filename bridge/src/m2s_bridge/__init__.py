@@ -3,4 +3,4 @@
 
 """Łącznik Matter, Zigbee i Midea przez MQTT dla supla-device."""
 
-__version__ = "0.15.2"
+__version__ = "0.15.3"
