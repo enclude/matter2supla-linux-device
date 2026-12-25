@@ -386,6 +386,18 @@
   .bind { min-width: 0; margin: 8px 0; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
   .bind legend, .rule-form legend { font-weight: 600; padding-inline: 5px; }
   .bind-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 84px auto; align-items: end; gap: 6px 8px; }
+  .wheel-bindings { display: grid; gap: 8px 12px; margin: 8px 0; }
+  .wheel-channel { display: grid; min-width: 0; gap: 8px; }
+  .wheel-channel h4 { margin: 0; padding: 8px 10px; background: var(--soft); border-radius: 6px; }
+  .wheel-channel .bind { margin: 0; }
+  .wheel-channel .bind-controls { grid-template-columns: minmax(0, 1fr) auto; }
+  .wheel-channel .bind-target, .wheel-channel .bind-action { grid-column: 1 / -1; }
+  .wheel-channel .bind-controls button { grid-column: 2; }
+  .wheel-channel .bind-target label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  @media (min-width: 860px) {
+    .wheel-bindings { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .wheel-channel { grid-row: span 7; grid-template-rows: subgrid; }
+  }
   .bind.hot { background: var(--ok-bg); border-color: var(--on); }
   .rule-line { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 12px; align-items: center; padding: 10px 0; }
   .action-rule + .action-rule { border-top: 1px solid var(--line); }
@@ -6736,6 +6748,9 @@ function remoteCard(r, data) {
   if (!readOnly()) {
     const form = el("form");
     const pickers = [];
+    const wheel = r.layout === "wheel" ? el("div", "wheel-bindings") : null;
+    const columns = new Map();
+    if (wheel) form.append(wheel);
     if (!r.gestures.length) form.append(el("p", "empty", "Naciśnij przycisk pilota, aby pojawił się pierwszy gest."));
     for (const g of r.gestures) {
       const row = el("fieldset", "bind");
@@ -6750,10 +6765,34 @@ function remoteCard(r, data) {
       const controls = el("div", "bind-controls");
       const target = field("Kanał celu", picker.channel);
       target.classList.add("bind-target");
-      controls.append(target, field("Akcja", picker.action), field("Wartość (%)", picker.value), test);
+      const action = field("Akcja", picker.action);
+      controls.append(target, action, field("Wartość (%)", picker.value), test);
       picker.refresh();
-      row.append(el("legend", null, g.label), controls);
-      form.append(row);
+      if (wheel) {
+        const channel = g.key.split(":")[0];
+        if (!columns.has(channel)) {
+          const column = el("div", "wheel-channel");
+          const heading = el("h4", null, "Kanał " + channel);
+          heading.id = "wheel-" + r.node_id + "-" + channel;
+          column.setAttribute("role", "group");
+          column.setAttribute("aria-labelledby", heading.id);
+          column.append(heading);
+          columns.set(channel, column);
+          wheel.append(column);
+        }
+        picker.channel.options[0].textContent = "Wybierz kanał celu";
+        action.classList.add("bind-action");
+        const showAction = () => { action.hidden = !picker.channel.value; };
+        picker.channel.addEventListener("change", showAction);
+        showAction();
+        test.hidden = !g.binding;
+        const gesture = g.label.replace(/^Kanał [1-3]: /, "");
+        row.append(el("legend", null, gesture[0].toUpperCase() + gesture.slice(1)), controls);
+        columns.get(channel).append(row);
+      } else {
+        row.append(el("legend", null, g.label), controls);
+        form.append(row);
+      }
     }
     const buttons = el("div", "actions");
     const save = el("button", "primary", "Zapisz przypisania");

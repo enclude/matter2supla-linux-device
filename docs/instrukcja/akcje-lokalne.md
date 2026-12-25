@@ -32,6 +32,8 @@ Gesty przycisku Matter:
 
 Pokrętło (osobno dla każdej z trzech części): obrót w prawo i w lewo (każdy ząbek to krok 4%), naciśnięcie, podwójne naciśnięcie, przytrzymanie i puszczenie.
 
+W edytorze przypisań pokrętła BILRESA każdy z trzech kanałów ma własną kolumnę. Gesty w tym samym wierszu odpowiadają sobie. Na wąskim ekranie kanały są jeden pod drugim. Po wybraniu kanału celu pojawia się lista akcji. Przycisk „Próba” dotyczy zapisanej akcji.
+
 Rozwiń „Przypisania”. Przy wybranym geście ustaw **Kanał celu**, **Akcję** i wartość procentową, jeśli akcja jej wymaga. Kliknij „Zapisz przypisania”. Lista akcji zależy od rodzaju kanału:
 
 | Kanał | Akcje |

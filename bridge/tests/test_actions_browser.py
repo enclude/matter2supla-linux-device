@@ -34,7 +34,7 @@ class ActionsPanel:
             {"channel": 0, "caption": "Ruch w korytarzu", "binary": True, "type": "motion",
              "events": ["wykryto ruch", "brak ruchu"], "measures": [], "actions": []},
             {"channel": 1, "caption": "Lampa w salonie", "binary": True, "type": "light_cct",
-             "events": ["włączono", "wyłączono"], "measures": [], "actions": ["on", "off", "brightness"]},
+             "events": ["włączono", "wyłączono"], "measures": [], "actions": ["on", "off", "level"]},
             {"channel": 2, "caption": "Licznik pralki", "binary": False, "type": "meter",
              "events": [], "measures": ["power"], "actions": []},
         ]
@@ -297,6 +297,52 @@ async def test_actions_read_only_preview(tmp_path):
             assert await page.locator("#level-form-box").is_hidden()
             assert await page.locator("#notify-form-box").is_hidden()
             assert not api.calls
+            await browser.close()
+    finally:
+        await listener.close()
+        await runner.cleanup()
+
+
+async def test_wheel_channels_and_gesture_rows(tmp_path):
+    from m2s_bridge.remotes import Remote, WHEEL
+
+    manager, _, runner, listener = await panel(tmp_path, PANEL_PASSWORD)
+    api = ActionsPanel(manager.actions_view())
+    wheel = Remote(42, WHEEL)
+    api.remote.update(node_id="42", transport="matter", layout=WHEEL, layout_label="pokrętło (3 kanały)",
+                      gestures=[{"key": k, "label": label, "binding": None} for k, label in wheel.gestures()])
+    try:
+        async with playwright_api.async_playwright() as p:
+            browser = await browser_or_skip(p)
+            page = await browser.new_page(viewport={"width": 1280, "height": 900})
+            page.set_default_timeout(6000)
+            await api.attach(page)
+            await open_actions(page, listener)
+            await page.get_by_text("Przypisania (0/18)", exact=True).click()
+            columns = page.locator(".wheel-channel")
+            await columns.last.wait_for()
+            assert await columns.count() == 3
+            assert await columns.locator("select:visible").count() == 18
+            gesture = page.get_by_role("group", name="Kanał 2", exact=True).locator('[data-gesture="2:right"]')
+            await gesture.get_by_label("Kanał celu").select_option("1")
+            await gesture.get_by_label("Akcja").select_option("level")
+            await gesture.get_by_label("Wartość (%)").fill("65")
+            for width in (1280, 860, 375, 320):
+                await page.set_viewport_size({"width": width, "height": 900})
+                boxes = [await col.bounding_box() for col in await columns.all()]
+                assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                if width >= 860:
+                    assert len({b["x"] for b in boxes}) == 3
+                    for i in range(6):
+                        assert len({(await col.locator("fieldset").nth(i).bounding_box())["y"]
+                                    for col in await columns.all()}) == 1
+                else:
+                    assert len({b["y"] for b in boxes}) == 3 and len({b["x"] for b in boxes}) == 1
+            await page.get_by_role("button", name="Zapisz przypisania").click()
+            await page.get_by_text("Przypisania (1/18)", exact=True).wait_for()
+            bindings = api.calls[-1][1]["bindings"]
+            assert len(bindings) == 18 and bindings["2:right"] == {"target": 1, "action": "level", "value": 65}
+            assert await columns.get_by_role("button", name="Próba zapisanej akcji").count() == 1
             await browser.close()
     finally:
         await listener.close()
