@@ -524,11 +524,12 @@ async def test_core_dimmer_state_and_commands():
 
 
 def test_ewelink_ms01_is_motion_sensor_without_zone_type():
-    """MS01, który zasnął przed podaniem ZoneType: kanał ruchu dopiero po pierwszym stanie strefy."""
+    """MS01, który zasnął przed podaniem ZoneType: kanał ruchu przed pierwszym stanem strefy."""
     snapshot = sleepy_motion_snapshot()
     zone = snapshot["endpoints"]["1"]["in"]["1280"]
     attributes = zm.matter_attributes(snapshot)
-    assert zm.OCCUPANCY in attributes["1/29/1"] and sensor.slots(attributes) == []
+    assert sensor.slots(attributes) == [("motion", 1)]
+    assert sensor.values(attributes, "motion", 1, ()) is None
     for status, state in ((0x0001, 1), (0x0000, 0), (0x0008, 0)):  # bit 3 = słaba bateria, nie ruch
         zone["2"] = status
         attributes = zm.matter_attributes(snapshot)
@@ -542,4 +543,13 @@ def test_unknown_ias_model_without_zone_type_has_no_channel():
     snapshot = sleepy_motion_snapshot()
     snapshot["model"] = "XX01"
     snapshot["endpoints"]["1"]["in"]["1280"]["2"] = 1
+    assert sensor.slots(zm.matter_attributes(snapshot)) == []
+
+
+def test_ms01_requires_ias_endpoint_and_respects_zone_type():
+    snapshot = sleepy_motion_snapshot()
+    inputs = snapshot["endpoints"]["1"]["in"]
+    inputs["1280"]["1"] = zm.ZONE_CONTACT
+    assert sensor.slots(zm.matter_attributes(snapshot)) == []
+    del inputs["1280"]
     assert sensor.slots(zm.matter_attributes(snapshot)) == []

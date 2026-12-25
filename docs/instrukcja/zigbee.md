@@ -304,7 +304,9 @@ Lista pochodzi z `GET /api/zigbee/devices` (tylko odczyt, bez klucza sieci) i od
 
 ### Czujnik ruchu eWeLink MS01
 
-Czujnik (sprzedawany też jako SONOFF SNZB-03) daje kanał ruchu, gdy bramka pozna stan jego strefy. Jeśli zasnął w trakcie parowania, zostaje na liście [Urządzenia bez kanału](kanaly.md#urządzenia-bez-kanału) do pierwszego wykrycia ruchu. Każdy czujnik ruchu, otwarcia lub zalania bez odczytanego typu bramka dopytuje sama, gdy się obudzi. Gdy przejście przed czujnikiem nic nie zmienia, sprawdź baterię i sparuj go ponownie blisko bramki. Obsługa sprawdzona testami z atrapami, jeszcze nie na sprzęcie.
+Bramka rozpoznaje eWeLink MS01 (SONOFF SNZB-03) po producencie, modelu i klastrze IAS Zone. Przy włączonym automatycznym dodawaniu kanał ruchu powstaje także wtedy, gdy czujnik zasnął przed pierwszym odczytem. Przy wyłączonym dodaj go z listy [Urządzenia bez kanału](kanaly.md#urządzenia-bez-kanału).
+
+Do pierwszego odczytu stan jest nieznany. Przejdź przed czujnikiem, żeby go wybudzić. Bramka pyta o brakujący typ lub stan strefy po wybudzeniu czujnika ruchu, otwarcia lub zalania. Gdy przejście przed czujnikiem nic nie zmienia, sprawdź baterię i sparuj go ponownie blisko bramki. Obsługa sprawdzona testami z atrapami, jeszcze nie na sprzęcie.
 
 ### Czujnik obecności Tuya TS0601
 

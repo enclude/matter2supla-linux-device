@@ -173,7 +173,7 @@ ALARM1 = 0x0001
 # Rodzaj strefy znanych modeli, gdy czujnik zasnął, zanim podał ZoneType. Odczytany typ ma pierwszeństwo.
 IAS_MODEL_ZONES = {("EWELINK", "MS01"): ZONE_MOTION}  # czujnik ruchu, sprzedawany też jako SONOFF SNZB-03
 # Typy urządzeń Matter, po których sensor.py rozpoznaje rodzaj czujnika.
-M_CONTACT_SENSOR, M_LEAK_DETECTOR = 0x0015, 0x0043
+M_CONTACT_SENSOR, M_LEAK_DETECTOR, M_OCCUPANCY_SENSOR = 0x0015, 0x0043, 0x0107
 
 # Typy urządzeń (profil, typ) -> typ urządzenia Matter: tylko dla opisu i pewności rodzaju światła.
 PROFILE_HA, PROFILE_ZLL = 0x0104, 0xC05E
@@ -305,6 +305,8 @@ def _ias_zone(
             attributes[f"{endpoint}/{M_BOOLEAN_STATE}/0"] = alarm
     elif zone_type == ZONE_MOTION and not has_occupancy:
         servers.append(OCCUPANCY)
+        if model_zone == ZONE_MOTION:
+            device_types.append(M_OCCUPANCY_SENSOR)
         if alarm is not None:
             attributes[f"{endpoint}/{OCCUPANCY}/0"] = int(alarm)
 
@@ -341,6 +343,13 @@ def _electrical(endpoint: int, cache: dict[int, Any], attributes: dict[str, Any]
             attributes[f"{endpoint}/{M_POWER}/{matter_id}"] = round(value * 1000)
 
 
+def model_zone_type(attributes: dict[str, Any]) -> int | None:
+    """Typ strefy IAS według producenta i modelu z BasicInformation."""
+    vendor = str(attributes.get(f"0/{M_BASIC}/1")).strip().upper()
+    model = str(attributes.get(f"0/{M_BASIC}/3")).strip().upper()
+    return IAS_MODEL_ZONES.get((vendor, model))
+
+
 def matter_attributes(snapshot: dict[str, Any]) -> dict[str, Any]:
     """Atrybuty urządzenia Zigbee w postaci węzła Matter (`endpoint/klaster/atrybut`)."""
     attributes: dict[str, Any] = {
@@ -354,9 +363,7 @@ def matter_attributes(snapshot: dict[str, Any]) -> dict[str, Any]:
         str(snapshot.get("manufacturer")).strip().upper() == "GLEDOPTO"
         and str(snapshot.get("model")).strip().upper() == "GL-SD-001P"
     )
-    model_zone = IAS_MODEL_ZONES.get(
-        (str(snapshot.get("manufacturer")).strip().upper(), str(snapshot.get("model")).strip().upper())
-    )
+    model_zone = model_zone_type(attributes)
     for endpoint, data in endpoints_of(snapshot).items():
         if gledopto_dimmer and endpoint == 11:
             inputs = {k: v for k, v in (data.get("in") or {}).items() if int(k) != COLOR}

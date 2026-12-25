@@ -34,6 +34,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from . import zigbee_model as zm
+
 BOOLEAN_STATE_CLUSTER = 0x0045
 TEMPERATURE_CLUSTER = 0x0402  # MeasuredValue: 0,01 °C, null = brak pomiaru
 HUMIDITY_CLUSTER = 0x0405  # MeasuredValue: 0,01 %
@@ -91,7 +93,12 @@ def slots(attributes: dict[str, Any]) -> list[tuple[str, int]]:
             found.append(("leak", endpoint))
         elif CONTACT_DEVICE_TYPE in types and isinstance(flag, bool):
             found.append(("contact", endpoint))
-        if _occupancy(attributes, endpoint) is not None:
+        # Znany model IAS może spać przed pierwszym raportem. Sam typ nie daje stanu ruchu.
+        known_pir = (
+            zm.M_OCCUPANCY_SENSOR in types
+            and zm.model_zone_type(attributes) == zm.ZONE_MOTION
+        )
+        if known_pir or _occupancy(attributes, endpoint) is not None:
             found.append(("motion", endpoint))
     temperature = _first_endpoint(attributes, TEMPERATURE_CLUSTER)
     if temperature is not None:

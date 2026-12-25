@@ -38,6 +38,7 @@ from zigbee_fakes import (
     contact_snapshot,
     factory_for,
     plug_snapshot,
+    sleepy_motion_snapshot,
 )
 
 SETTINGS = ZigbeeSettings(radio="ziggurat", path="ws://127.0.0.1:9999")
@@ -94,6 +95,26 @@ async def test_existing_devices_get_channels_and_file_uses_ieee(tmp_path):
     assert view["devices"][0]["transport"] == "zigbee" and view["devices"][0]["ieee"] == PLUG_IEEE
     assert view["zigbee"]["state"] == "running" and view["zigbee"]["devices"] == 2
     await finish(task)
+
+
+async def test_sleeping_ms01_gets_one_motion_channel_before_first_report(tmp_path):
+    snapshot = sleepy_motion_snapshot()
+    gateway = FakeGateway([snapshot])
+    manager, _, task = await make(tmp_path, gateway)
+    try:
+        dev, = manager.config.devices
+        assert (dev.ieee, dev.endpoint, dev.type) == (snapshot["ieee"], 1, "motion")
+        assert manager.core.sensor_state(dev) is None
+        zone = gateway.devices[dev.ieee].cluster(1, 0x0500)
+        for status in (1, 0):
+            zone.update_attribute(2, status)
+            async with asyncio.timeout(2):
+                while manager.core.sensor_state(dev) != {"state": status}:
+                    await asyncio.sleep(0.01)
+        assert await manager.auto_add() == []
+        assert manager.config.devices == (dev,)
+    finally:
+        await finish(task)
 
 
 async def test_join_without_channel_with_name(tmp_path):
